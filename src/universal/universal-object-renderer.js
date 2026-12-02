@@ -1,5 +1,6 @@
 import * as THREE from "../../vendor/three-r179.1/build/three.module.js";
 import { TopologySurfaceObject } from "../render/topology-surface-object.js";
+import { ObjectIdentityRegistry } from "../domains/living-object-identity.js";
 import {
   entitySemanticContent,
   geometryFamilyForKind,
@@ -189,13 +190,15 @@ export class UniversalRenderedEntity {
     this.geometry = createGeometryForFamily(this.geometryFamily);
     this.placeholderMaterial = new THREE.MeshBasicMaterial({ color: 0x07131d });
     this.mesh = new THREE.Mesh(this.geometry, this.placeholderMaterial);
-    this.mesh.name = `universal:${this.entity.id}`;
-    this.mesh.userData.universalEntityId = this.entity.id;
+    this.mesh.name = `universal:${this.entity.identity.objectId}`;
+    this.mesh.userData.objectId = this.entity.identity.objectId;
+    this.mesh.userData.universalEntityId = this.entity.identity.objectId;
+    this.mesh.userData.legacyEntityId = this.entity.id;
     this.mesh.userData.universalKind = this.entity.kind;
     this.mesh.userData.geometryFamily = this.geometryFamily;
 
     this.surface = new TopologySurfaceObject({
-      id: this.entity.id,
+      id: this.entity.identity.objectId,
       mesh: this.mesh,
       shape: shapeForGeometryFamily(this.geometryFamily),
       content: entitySemanticContent(this.entity),
@@ -222,7 +225,10 @@ export class UniversalRenderedEntity {
     if (nextFamily !== this.geometryFamily) return false;
 
     this.entity = next;
-    this.mesh.userData.universalEntityId = next.id;
+    if (next.identity.objectId !== this.entity.identity.objectId) throw new Error("ENTITY_IDENTITY_CHANGE: update cannot replace the owning object");
+    this.mesh.userData.objectId = next.identity.objectId;
+    this.mesh.userData.universalEntityId = next.identity.objectId;
+    this.mesh.userData.legacyEntityId = next.id;
     this.mesh.userData.universalKind = next.kind;
     const blocks = entitySemanticContent(next);
     const byId = new Map(blocks.map(block => [block.id, block]));
@@ -277,12 +283,21 @@ export class UniversalObjectRenderer {
     this.palette = { ...palette };
     this.enableDisplacement = enableDisplacement;
     this.objects = new Map();
+    this.legacyIds = new Map();
+    this.identityRegistry = new ObjectIdentityRegistry();
   }
 
   create(entityInput) {
     const entity = normalizeUniversalEntity(entityInput);
-    const existing = this.objects.get(entity.id);
-    if (existing) return existing;
+    const objectId = entity.identity.objectId;
+    const existing = this.objects.get(objectId);
+    if (existing) {
+      if (existing.entity.id !== entity.id) throw new Error("OBJECT_ID_COLLISION: " + objectId);
+      return existing;
+    }
+    this.identityRegistry.claim(entity.identity, entity.id);
+    const aliasOwner = this.legacyIds.get(entity.id);
+    if (aliasOwner && aliasOwner !== objectId) throw new Error("LEGACY_ID_COLLISION: " + entity.id);
 
     const rendered = new UniversalRenderedEntity({
       entity,
@@ -291,13 +306,15 @@ export class UniversalObjectRenderer {
       palette: this.palette,
       enableDisplacement: this.enableDisplacement,
     });
-    this.objects.set(entity.id, rendered);
+    this.objects.set(objectId, rendered);
+    this.legacyIds.set(entity.id, objectId);
     return rendered;
   }
 
   upsert(entityInput) {
     const entity = normalizeUniversalEntity(entityInput);
-    const existing = this.objects.get(entity.id);
+    const objectId = entity.identity.objectId;
+    const existing = this.objects.get(objectId);
     if (!existing) return this.create(entity);
     if (existing.update(entity)) return existing;
     existing.dispose();
@@ -306,15 +323,18 @@ export class UniversalObjectRenderer {
   }
 
   get(id) {
-    return this.objects.get(String(id)) ?? null;
+    const key = String(id);
+    return this.objects.get(key) ?? this.objects.get(this.legacyIds.get(key)) ?? null;
   }
 
   remove(id) {
     const key = String(id);
-    const rendered = this.objects.get(key);
+    const objectId = this.objects.has(key) ? key : this.legacyIds.get(key);
+    const rendered = objectId ? this.objects.get(objectId) : null;
     if (!rendered) return false;
     rendered.dispose();
-    this.objects.delete(key);
+    this.objects.delete(objectId);
+    this.legacyIds.delete(rendered.entity.id);
     return true;
   }
 
@@ -327,6 +347,8 @@ export class UniversalObjectRenderer {
   dispose() {
     for (const rendered of this.objects.values()) rendered.dispose();
     this.objects.clear();
+    this.legacyIds.clear();
+    this.identityRegistry = new ObjectIdentityRegistry();
   }
 }
 

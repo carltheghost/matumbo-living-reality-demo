@@ -1,4 +1,5 @@
 import { stableHash } from "../domains/surface-semantic-field.js";
+import { adaptLegacyIdentity, createObjectId, createLineageId } from "../domains/living-object-identity.js";
 
 export const UNIVERSAL_ENTITY_SCHEMA = "matumbo.universal-entity";
 export const UNIVERSAL_ENTITY_VERSION = 1;
@@ -178,17 +179,30 @@ export function inferEntityKind(input = {}) {
 
 export function normalizeUniversalEntity(input = {}) {
   const kind = inferEntityKind(input);
-  const id = String(input.id ?? `${kind}-entity`);
+  const suppliedId = input.id;
+  const id = String(suppliedId ?? createObjectId());
   const title = String(input.title ?? input.label ?? id);
   const status = String(input.status ?? defaultStateForKind(kind));
   const geometryFamily = GEOMETRY_FAMILIES.includes(input.geometryFamily)
     ? input.geometryFamily
     : geometryFamilyForKind(kind);
+  const identity = input.identity?.objectId
+    ? adaptLegacyIdentity({ ...input, id }, { namespace: "universal-entity", stableKey: id })
+    : suppliedId
+      ? adaptLegacyIdentity({ ...input, id }, { namespace: "universal-entity", stableKey: id })
+      : Object.freeze({
+          objectId: id,
+          lineageId: createLineageId("universal-entity", id),
+          parentObjectId: null,
+          lineageRole: "root",
+          legacyId: null,
+        });
 
   const entity = {
     schema: UNIVERSAL_ENTITY_SCHEMA,
     version: UNIVERSAL_ENTITY_VERSION,
     id,
+    identity,
     kind,
     title,
     summary: String(input.summary ?? input.description ?? ""),

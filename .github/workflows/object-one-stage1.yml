@@ -1,0 +1,35 @@
+name: Object-One Stage 1
+
+on:
+  pull_request:
+    paths:
+      - "schemas/matumbo.living-object-3.1.schema.json"
+      - "src/domains/living-object-identity.js"
+      - "src/domains/block-world.js"
+      - "src/domains/block-world-snapshot.js"
+      - "src/universal/universal-entity.js"
+      - "src/universal/universal-object-renderer.js"
+      - "scripts/object-one-validator.mjs"
+      - "tests/object-one-*.test.mjs"
+      - "tests/block-world.test.mjs"
+      - "tests/block-world-snapshot.test.mjs"
+      - "tests/block-migration.test.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  object-one-stage1:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate schema JSON
+        run: node -e "JSON.parse(require('node:fs').readFileSync('schemas/matumbo.living-object-3.1.schema.json','utf8'))"
+      - name: Run the 19-test Object-One validator suite
+        run: node --test tests/object-one-validator.test.mjs
+      - name: Run Object-One identity and Block World regressions
+        run: node --test tests/object-one-universal-identity.test.mjs tests/block-world-object-identity.test.mjs tests/block-world.test.mjs tests/block-world-snapshot.test.mjs tests/block-world-grab.test.mjs tests/block-world-direct-input.test.mjs tests/block-migration.test.mjs

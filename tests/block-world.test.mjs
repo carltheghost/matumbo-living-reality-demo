@@ -163,7 +163,7 @@ test("directory keeps selected and hovered cubes reachable beyond the capped row
     .map((child) => child.dataset.blockId);
   assert.equal(rowIds().includes(selected.id), true, "selected cube remains visible even when outside the first 18 IDs");
 
-  const hovered = base.blocks.find((block) => block.id === "block:6:2:2");
+  const hovered = base.blocks.find((block) => block.legacyId === "block:6:2:2");
   assert.ok(hovered, "fixture should expose a far hover target");
   layer.setHoveredBlock(hovered.id);
   assert.equal(rowIds().includes(hovered.id), true, "hovered cube remains visible even when outside the first 18 IDs");
@@ -252,6 +252,10 @@ test("moving a selected cube is one bounded immutable grid step and rejects coll
   const moved = createBlockWorldMoveDraft(base, candidate.id, delta);
   const movedBlock = moved.blocks.find((block) => block.blockType === candidate.blockType && block.source === "local-draft" && block.id !== candidate.id);
   assert.ok(movedBlock);
+  assert.equal(movedBlock.id, candidate.id, "moving a block must preserve its canonical identity");
+  assert.deepEqual(movedBlock.coordinate, [candidate.x + delta.dx, candidate.y + delta.dy, candidate.z + delta.dz]);
+  assert.deepEqual(movedBlock.transform.position, { x: movedBlock.x, y: movedBlock.y, z: movedBlock.z });
+  assert.equal(movedBlock.transform.revision, candidate.transform.revision + 1);
   assert.deepEqual(moved.lastEdit.from, [candidate.x, candidate.y, candidate.z]);
   assert.deepEqual(moved.lastEdit.to, [candidate.x + delta.dx, candidate.y + delta.dy, candidate.z + delta.dz]);
   assert.equal(base.blocks.some((block) => block.id === candidate.id), true);

@@ -1,0 +1,52 @@
+# Object-One Stage 1 — identity and data contract
+
+Schema: `matumbo.living-object/3.1`
+
+Canonical schema:
+`schemas/matumbo.living-object-3.1.schema.json`
+
+Semantic validator:
+`scripts/object-one-validator.mjs`
+
+## Identity
+
+- New objects use 128-bit cryptographically random UUIDv7-form IDs.
+- Existing universal entities use a deterministic, namespaced 128-bit migration ID derived from their stable legacy ID.
+- Default Block World fixture IDs use immutable fixture-slot keys, not coordinates.
+- Legacy coordinate IDs are retained only as `legacyId` aliases.
+- Every renderer registry rejects a canonical-ID collision or conflicting legacy alias.
+- Existing canonical `obj_<32 hex>` IDs are preserved.
+
+The deterministic migration generator uses FNV-1a 128-bit over a namespaced immutable key. It is not a security hash. Collision checks stop ingestion if two records claim one ID. Integrity hashes use SHA-256.
+
+## Transform and Block World
+
+Every normalized Block World block carries:
+- canonical `identity.objectId` and `identity.lineageId`;
+- one `transform` with named XYZ position, normalized identity quaternion, positive named XYZ scale, and revision;
+- legacy `x/y/z/coordinate` projections for existing grid and renderer APIs.
+
+Movement preserves object ID, lineage ID, nested content IDs and ownerBlockId. It advances transform revision. Open/close and content edits do not replace identity.
+
+Block snapshots now serialize canonical IDs, legacy aliases, nested content IDs and transform revision. Older snapshots without canonical IDs receive deterministic migration-slot IDs once during normalization; the normalized snapshot carries those IDs on subsequent exports/imports.
+
+## Renderer identity
+
+`UniversalObjectRenderer` indexes one `UniversalRenderedEntity` and one authoritative mesh by canonical objectId. Legacy IDs are lookup aliases only. The mesh and topology surface carry the canonical objectId. The existing no-child-card mesh behavior remains intact.
+
+## Transformation validation
+
+`validateObjectSet(records)` checks:
+- parent/child lineage identity;
+- same regionId on source historical reference and child active region;
+- ownerObjectId transfer to the child;
+- no duplicate active region owner;
+- matching information hash.
+
+The renderer's geometry remapping remains a later integration stage. This PR does not claim the 0.16R / 25-degree candidate is production-certified or that shape-change remapping is deployed.
+
+## Verification
+
+The 19-test validator suite is `tests/object-one-validator.test.mjs`.
+Block World and universal renderer regressions run in the Stage 1 workflow.
+No Pages deployment is performed by this PR.

@@ -8,7 +8,9 @@
  * projection.
  */
 
-export const BLOCK_WORLD_SCHEMA_VERSION = 1;
+import { createObjectId, createStableObjectId, createLineageId, isCoordinateDerivedLegacyId } from "./living-object-identity.js";
+
+export const BLOCK_WORLD_SCHEMA_VERSION = 2;
 export const BLOCK_WORLD_SOURCE = "semantic-block-fabric";
 export const BLOCK_WORLD_UPDATED_AT = "2025-01-01T00:00:00.000Z";
 export const BLOCK_WORLD_ID = "block-world:living-reality";
@@ -344,8 +346,11 @@ function normalizeContents(contents, { id, x, y, z, type, source, container }) {
     if (!Array.isArray(offset) || offset.length !== 3 || !offset.every(Number.isInteger)) {
       throw new TypeError(`block.contents[${index}].offset must be an integer [x, y, z]`);
     }
+    if (entry.ownerBlockId !== undefined && entry.ownerBlockId !== id) {
+      throw new TypeError(`block.contents[${index}].ownerBlockId must match the owning block ID`);
+    }
     return freeze({
-      id: `${id}/content:${index + 1}`,
+      id: typeof entry.id === "string" && entry.id.trim() ? entry.id : `${id}/content:${index + 1}`,
       ownerBlockId: id,
       kind: "semantic-block-content",
       contentType: requireString(entry.contentType ?? entry.type ?? "block-content", `block.contents[${index}].contentType`),
@@ -363,17 +368,18 @@ function normalizeContents(contents, { id, x, y, z, type, source, container }) {
   });
 }
 
-function blockRecord({ x, y, z, type, source = "fixture", container, open = false, contents }) {
+function blockRecord({ id: suppliedId = null, legacyId = null, transformRevision = 0, x, y, z, type, source = "fixture", container, open = false, contents }) {
   requireInteger(x, "x");
   requireInteger(y, "y");
   requireInteger(z, "z");
   const definition = BLOCK_TYPES[type];
   if (!definition) throw new TypeError(`Unknown block type: ${type}`);
+  const objectId = suppliedId ?? createObjectId();
   const inferredContainer = container === undefined
     ? (contents === undefined ? isDefaultContainer(x, y, z, type) : contents.length > 0)
     : Boolean(container);
   const normalizedContents = normalizeContents(contents, {
-    id: `block:${blockKey(x, y, z)}`,
+    id: objectId,
     x,
     y,
     z,
@@ -382,7 +388,22 @@ function blockRecord({ x, y, z, type, source = "fixture", container, open = fals
     container: inferredContainer,
   });
   return freeze({
-    id: `block:${blockKey(x, y, z)}`,
+    id: objectId,
+    legacyId: legacyId ?? null,
+    identity: Object.freeze({
+      objectId,
+      lineageId: createLineageId("block-world", objectId),
+      kind: "semantic-block",
+      parentObjectId: null,
+      lineageRole: "root",
+    }),
+    transform: Object.freeze({
+      position: Object.freeze({ x, y, z }),
+      rotation: Object.freeze({ x: 0, y: 0, z: 0, w: 1 }),
+      scale: Object.freeze({ x: 1, y: 1, z: 1 }),
+      unit: "world-unit",
+      revision: transformRevision,
+    }),
     kind: "semantic-block",
     blockType: definition.id,
     label: definition.label,
@@ -425,21 +446,24 @@ function typeAt(x, y, z) {
   return y === heightAt(x, z) - 1 ? "grass" : "stone";
 }
 
-function makeDefaultBlocks(width, depth) {
+function makeDefaultBlocks(width, depth, worldId = BLOCK_WORLD_ID) {
   const blocks = [];
+  let slot = 0;
   for (let x = 0; x < width; x += 1) {
     for (let z = 0; z < depth; z += 1) {
       const height = heightAt(x, z);
-      for (let y = 0; y < height; y += 1) blocks.push(blockRecord({ x, y, z, type: typeAt(x, y, z) }));
+      for (let y = 0; y < height; y += 1) blocks.push(blockRecord({ id: createStableObjectId("block-world:" + worldId, "fixture-slot:" + slot++), legacyId: "block:" + blockKey(x, y, z), x, y, z, type: typeAt(x, y, z) }));
     }
   }
   return blocks;
 }
 
-function normalizeBlocks(blocks, width, depth) {
+function normalizeBlocks(blocks, width, depth, worldId = BLOCK_WORLD_ID) {
   if (!Array.isArray(blocks)) throw new TypeError("blocks must be an array");
   const seen = new Set();
-  const normalized = blocks.map((block, index) => {
+  const seenIds = new Set();
+  const ordered = blocks.slice().sort((a, b) => blockKey(a?.x, a?.y, a?.z).localeCompare(blockKey(b?.x, b?.y, b?.z)));
+  const normalized = ordered.map((block, index) => {
     if (!block || typeof block !== "object" || Array.isArray(block)) throw new TypeError(`blocks[${index}] must be an object`);
     const x = requireInteger(block.x, `blocks[${index}].x`);
     const y = requireInteger(block.y, `blocks[${index}].y`);
@@ -448,7 +472,18 @@ function normalizeBlocks(blocks, width, depth) {
     const key = blockKey(x, y, z);
     if (seen.has(key)) throw new TypeError(`duplicate block coordinate: ${key}`);
     seen.add(key);
+    const legacyId = block.legacyId ?? (typeof block.id === "string" && !/^obj_[0-9a-f]{32}$/.test(block.id) ? block.id : null);
+    const objectId = typeof block.id === "string" && /^obj_[0-9a-f]{32}$/.test(block.id)
+      ? block.id
+      : createStableObjectId("block-world:" + worldId, isCoordinateDerivedLegacyId(block.id)
+        ? `migration-slot:${index}`
+        : typeof block.id === "string" && block.id.trim() ? `legacy-id:${block.id}` : `migration-slot:${index}`);
+    if (seenIds.has(objectId)) throw new Error(`OBJECT_ID_COLLISION: ${objectId}`);
+    seenIds.add(objectId);
     return blockRecord({
+      id: objectId,
+      legacyId,
+      transformRevision: block.transform?.revision ?? block.transformRevision ?? 0,
       x,
       y,
       z,
@@ -467,13 +502,13 @@ function baseProjection({
   worldId = BLOCK_WORLD_ID,
   width = BLOCK_WORLD_WIDTH,
   depth = BLOCK_WORLD_DEPTH,
-  blocks = makeDefaultBlocks(width, depth),
+  blocks = null,
 } = {}) {
   requireString(updatedAt, "updatedAt");
   requireString(worldId, "worldId");
   requireInteger(width, "width", 1);
   requireInteger(depth, "depth", 1);
-  const normalized = normalizeBlocks(blocks, width, depth);
+  const normalized = normalizeBlocks(blocks ?? makeDefaultBlocks(width, depth, worldId), width, depth, worldId);
   const entityCount = normalized.length;
   const containerCount = normalized.filter((block) => block.container).length;
   const openContainerCount = normalized.filter((block) => block.container && block.open).length;
@@ -547,7 +582,8 @@ export function createBlockWorldDraft(base, edit) {
   const key = blockKey(x, y, z);
   const blocks = base.blocks.filter((block) => blockKey(block.x, block.y, block.z) !== key);
   if (action !== "remove") {
-    blocks.push(blockRecord({ x, y, z, type: edit.blockType ?? edit.type ?? "crystal", source: "local-draft" }));
+    const prior = base.blocks.find((block) => block.x === x && block.y === y && block.z === z);
+    blocks.push(blockRecord({ id: prior?.id ?? null, legacyId: prior?.legacyId ?? null, transformRevision: prior?.transform?.revision ?? 0, x, y, z, type: edit.blockType ?? edit.type ?? "crystal", source: "local-draft" }));
   }
   const next = baseProjection({
     updatedAt: base.updatedAt,
@@ -585,7 +621,7 @@ function resolveBlock(base, target) {
   requireBlockProjection(base);
   let block = null;
   if (typeof target === "string") {
-    block = base.blocks.find((candidate) => candidate.id === target) ?? null;
+    block = base.blocks.find((candidate) => candidate.id === target || candidate.legacyId === target) ?? null;
   } else if (target && typeof target === "object") {
     const targetId = target.blockId ?? target.id;
     if (typeof targetId === "string") block = base.blocks.find((candidate) => candidate.id === targetId) ?? null;
@@ -788,6 +824,9 @@ function blockAtCoordinate(base, coordinate) {
 function heldBlockRecord(block, coordinate, originCoordinate = coordinate) {
   const [x, y, z] = coordinate;
   const normalized = blockRecord({
+    id: block.id,
+    legacyId: block.legacyId ?? null,
+    transformRevision: block.transform?.revision ?? 0,
     x,
     y,
     z,
@@ -981,6 +1020,9 @@ export function createBlockWorldPlaceDraft(base, target = undefined, coordinate 
   const occupied = blockAtCoordinate(base, destination);
   if (occupied) throw new RangeError("place destination is occupied by another block");
   const placed = blockRecord({
+    id: held.id,
+    legacyId: held.legacyId ?? null,
+    transformRevision: held.transform?.revision ?? 0,
     x: destination[0],
     y: destination[1],
     z: destination[2],
@@ -1079,6 +1121,9 @@ export function createBlockWorldDirectManipulationDraft(base, target, delta) {
   }
 
   const placed = blockRecord({
+    id: block.id,
+    legacyId: block.legacyId ?? null,
+    transformRevision: (block.transform?.revision ?? 0) + 1,
     x: destination[0],
     y: destination[1],
     z: destination[2],
@@ -1191,6 +1236,9 @@ export function createBlockWorldInteractionDraft(base, interaction = {}) {
     const nextOpen = action === "open" ? true : action === "close" ? false : !block.open;
     const blocks = base.blocks.map((candidate) => candidate.id === block.id
       ? blockRecord({
+        id: candidate.id,
+        legacyId: candidate.legacyId ?? null,
+        transformRevision: candidate.transform?.revision ?? 0,
         x: candidate.x,
         y: candidate.y,
         z: candidate.z,
@@ -1230,6 +1278,9 @@ export function createBlockWorldInteractionDraft(base, interaction = {}) {
     && candidate.z === nextCoordinate.z);
   if (occupied) throw new RangeError("move destination is occupied by another block");
   const moved = blockRecord({
+    id: block.id,
+    legacyId: block.legacyId ?? null,
+    transformRevision: (block.transform?.revision ?? 0) + 1,
     x: nextCoordinate.x,
     y: nextCoordinate.y,
     z: nextCoordinate.z,
