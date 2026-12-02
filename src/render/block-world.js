@@ -1224,7 +1224,7 @@ export function createBlockWorldLayer({
     if (!edgeGeometry) return;
     const cue = new three.LineSegments(edgeGeometry, selectionMaterial);
     cue.name = "block-world-selection-cue";
-    cue.scale.setScalar(1.08);
+    setObjectScale(cue, 1.08);
     cue.renderOrder = 20;
     cue.visible = blockId === selectedId;
     cue.userData.blockWorldId = blockId;
@@ -1239,7 +1239,7 @@ export function createBlockWorldLayer({
     if (!edgeGeometry) return;
     const cue = new three.LineSegments(edgeGeometry, gazeLockMaterial);
     cue.name = "block-world-gaze-lock-cue";
-    cue.scale.setScalar(1.16);
+    setObjectScale(cue, 1.16);
     cue.renderOrder = 21;
     cue.visible = blockId === gazeLockedId;
     cue.userData.blockWorldId = blockId;
@@ -1277,7 +1277,7 @@ export function createBlockWorldLayer({
     if (!edgeGeometry || !material) return;
     const frame = new three.LineSegments(edgeGeometry, material);
     frame.name = "block-world-glass-frame";
-    frame.scale.setScalar(1.015);
+    setObjectScale(frame, 1.015);
     frame.renderOrder = 4;
     frame.userData.blockWorldId = blockId;
     frame.userData.blockWorldGlassFrame = true;
@@ -1297,7 +1297,7 @@ export function createBlockWorldLayer({
       cue.userData.blockWorldGazeLockActive = active;
       if (!active || !cue?.scale?.setScalar) return;
       const pulse = motionReduced ? 1.16 : 1.16 + Math.sin(Number(time) * 4.2) * 0.035;
-      cue.scale.setScalar(pulse);
+      setObjectScale(cue, pulse);
       cue.userData.blockWorldGazeLockAction = gazeLockAction;
     });
   }
@@ -1787,10 +1787,19 @@ export function createBlockWorldLayer({
     });
   }
 
+  function setObjectScale(object, x, y = x, z = x) {
+    const scale = object?.scale;
+    if (scale?.set) { scale.set(x, y, z); return; }
+    if (x === y && y === z && scale?.setScalar) { scale.setScalar(x); return; }
+    if (scale && typeof scale === "object") {
+      scale.x = x; scale.y = y; scale.z = z;
+    }
+  }
+
   function setBaseScale(mesh, scale = 1) {
     if (!mesh) return;
     mesh.userData.blockWorldBaseScale = Number.isFinite(Number(scale)) ? Number(scale) : 1;
-    mesh.scale.setScalar(mesh.userData.blockWorldBaseScale);
+    setObjectScale(mesh, mesh.userData.blockWorldBaseScale);
   }
 
   function cameraVector(input) {
@@ -1958,13 +1967,14 @@ export function createBlockWorldLayer({
       const selectionScaleMult = motionReduced
         ? (isGazeLocked ? 1.045 : 1)
         : isHovered ? 1.1 : isSelected ? 1.025 : isGazeLocked ? 1.055 : 1;
-      mesh.scale.set(
+      setObjectScale(
+        mesh,
         dampValue(mesh.scale.x, manipulated.scale[0] * selectionScaleMult * openShrink, 12, dt, snap),
         dampValue(mesh.scale.y, manipulated.scale[1] * selectionScaleMult * openShrink, 12, dt, snap),
         dampValue(mesh.scale.z, manipulated.scale[2] * selectionScaleMult * openShrink, 12, dt, snap),
       );
     } else {
-      mesh.scale.setScalar(dampValue(currentScale, targetScale, 12, dt, snap));
+      setObjectScale(mesh, dampValue(currentScale, targetScale, 12, dt, snap));
     }
     if (mesh.rotation) {
       mesh.rotation.y = dampValue(mesh.rotation.y ?? 0, targetRotationY, 10, dt, snap);
@@ -2447,7 +2457,7 @@ export function createBlockWorldLayer({
     dragPreviewMesh.userData.blockWorldPreviewState = hasDirectDelta(previewDelta)
       ? "DRAG PREVIEW ACTIVE · RELEASE TO PLACE"
       : "DRAG READY · MOVE TO PREVIEW · RELEASE TO PLACE";
-    dragPreviewMesh.scale.setScalar(hasDirectDelta(previewDelta) ? 1.08 : 1.04);
+    setObjectScale(dragPreviewMesh, hasDirectDelta(previewDelta) ? 1.08 : 1.04);
   }
 
   function render() {
@@ -2838,7 +2848,7 @@ export function createBlockWorldLayer({
             // near invisible, and applyPresentation damps it up to its peek
             // perch while the shell opens around it.
             contentMesh.position.set(mesh.position.x, baseY + 0.1, mesh.position.z);
-            contentMesh.scale.setScalar(0.01);
+            setObjectScale(contentMesh, 0.01);
           }
           contentMesh.userData.blockWorld = cloneSnapshot(block);
           contentMesh.userData.blockWorldId = block.id;
@@ -2934,10 +2944,7 @@ export function createBlockWorldLayer({
       const euler = asNumberTriple(rotation);
       if (mesh.rotation?.set) mesh.rotation.set(euler[0], euler[1], euler[2]);
     }
-    if (mesh.scale?.set) mesh.scale.set(scale[0], scale[1], scale[2]);
-    else if (mesh.scale && typeof mesh.scale === "object") {
-      mesh.scale.x = scale[0]; mesh.scale.y = scale[1]; mesh.scale.z = scale[2];
-    }
+    setObjectScale(mesh, scale[0], scale[1], scale[2]);
     mesh.userData.blockWorldManipulatedTransform = cloneSnapshot({ position, rotation, scale });
     return true;
   }
