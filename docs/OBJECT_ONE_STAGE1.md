@@ -11,14 +11,16 @@ Semantic validator:
 ## Identity
 
 - New objects use 128-bit cryptographically random UUIDv7-form IDs.
-- Existing universal entities use a deterministic, namespaced 128-bit migration ID derived from their stable legacy ID.
-- Default Block World fixture IDs use immutable fixture-slot keys, not coordinates.
-- Legacy non-coordinate IDs use a deterministic namespaced migration key.
-- Legacy coordinate IDs and records with no stable key receive a new random UUIDv7-form ID during migration; the normalized snapshot must be persisted immediately. The old coordinate string remains only as a `legacyId` alias.
+- Every new canonical objectId and lineageId is generated from 128 cryptographically random bits in UUIDv7 form.
+- Migration aliases are namespaced lookup keys only; they are never hashed or encoded into the new ID.
+- The first migration claim generates a random UUIDv7-form ID. An in-process alias map preserves that assignment for repeated reads in the current session.
+- The durable migration owner must persist the alias-to-objectId mapping alongside the normalized snapshot. Cross-restart migration stability is not claimed until that durable mapping exists.
+- Default Block World fixture IDs use immutable fixture-slot aliases to memoize random UUIDv7-form IDs, not coordinates.
+- Legacy coordinate IDs receive random UUIDv7-form IDs; the old coordinate string remains only as a `legacyId` alias.
 - Every renderer registry rejects a canonical-ID collision or conflicting legacy alias.
 - Existing canonical `obj_<32 hex>` IDs are preserved.
 
-The deterministic migration generator uses FNV-1a 128-bit over a namespaced immutable key. It is not a security hash. Collision checks stop ingestion if two records claim one ID. Integrity hashes use SHA-256.
+No deterministic hash or coordinate value is used to generate canonical identity. Collision checks stop ingestion if two records claim one ID. Integrity hashes use SHA-256.
 
 ## Transform and Block World
 

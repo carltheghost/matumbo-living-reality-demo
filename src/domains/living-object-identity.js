@@ -31,20 +31,14 @@ export function createObjectId({ cryptoProvider = globalThis.crypto, now = Date.
   return "obj_" + bytesToHex(bytes);
 }
 
-function fnv128(text) {
-  const prime = 0x0000000001000000000000000000013bn;
-  const mask = (1n << 128n) - 1n;
-  let hash = 0x6c62272e07bb014262b821756295c58dn;
-  for (const byte of new TextEncoder().encode(text)) {
-    hash ^= BigInt(byte);
-    hash = (hash * prime) & mask;
-  }
-  return hash.toString(16).padStart(32, "0");
-}
+const migratedObjectIds = new Map();
+const migratedLineageIds = new Map();
 
 /**
- * Deterministic migration generator. stableKey must be an immutable source
- * slot or legacy identity, never a position or coordinate.
+ * Migration generator. The first claim for an immutable source alias creates
+ * a cryptographically random UUIDv7-form ID; the alias map preserves that ID
+ * for repeat reads in this process. Durable adapters must persist the mapping.
+ * stableKey is never used as ID material and coordinate aliases are rejected.
  */
 export function createStableObjectId(namespace, stableKey) {
   if (typeof namespace !== "string" || !namespace.trim()
@@ -54,11 +48,19 @@ export function createStableObjectId(namespace, stableKey) {
   if (COORDINATE_ID_RE.test(stableKey)) {
     throw new TypeError("coordinate-derived identity keys are forbidden");
   }
-  return "obj_" + fnv128("matumbo.living-object/3.1|" + namespace + "|" + stableKey);
+  const key = namespace + "|" + stableKey;
+  if (!migratedObjectIds.has(key)) migratedObjectIds.set(key, createObjectId());
+  return migratedObjectIds.get(key);
 }
 
 export function createLineageId(namespace, stableKey) {
-  return "lin_" + fnv128("matumbo.lineage/3.1|" + namespace + "|" + stableKey);
+  if (typeof namespace !== "string" || !namespace.trim()
+      || typeof stableKey !== "string" || !stableKey.trim()) {
+    throw new TypeError("namespace and immutable lineage key are required");
+  }
+  const key = namespace + "|" + stableKey;
+  if (!migratedLineageIds.has(key)) migratedLineageIds.set(key, "lin_" + createObjectId().slice(4));
+  return migratedLineageIds.get(key);
 }
 
 export function isCoordinateDerivedLegacyId(value) {
