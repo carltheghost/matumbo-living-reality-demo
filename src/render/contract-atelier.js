@@ -669,10 +669,15 @@ export function createContractAtelierConsole({
         status: "open",
       });
       // Legacy hosts retain their callback; never suppress a failed binding.
-      if (typeof onContractApproved === "function") {
-        onContractApproved({ contract, proposal });
-      }
+      // Commit approval before notifying optional observers. A faulty hook
+      // must never roll back a user decision or leave the proposal pending.
       proposalQueue.setProposalStatus(proposal.id, "approved", { by: "user" });
+      if (typeof onContractApproved === "function") {
+        try { onContractApproved({ contract, proposal }); }
+        catch (error) {
+          statusEl.dataset.approvalNotificationError = String(error?.message ?? error).slice(0, 120);
+        }
+      }
       }
       statusEl.textContent = `APPROVED · BOOK OPENED · "${String(proposal.eventLabel).toUpperCase().slice(0, 44)}" · SIMULATED ONLY`;
     } catch (error) {

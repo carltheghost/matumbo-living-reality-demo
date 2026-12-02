@@ -25,7 +25,8 @@ export const CONTRACT_ATELIER_MAX_OUTCOMES = 6;
 export const CONTRACT_ATELIER_MAX_STAKE = 10000;
 export const CONTRACT_ATELIER_STAKE_UNIT = "rehearsal credits";
 
-export const CONTRACT_ATELIER_MARKET_TYPES = Object.freeze(["binary", "pool", "multi"]);
+export const CONTRACT_ATELIER_MARKET_TYPES = Object.freeze(["home_away", "over_under", "yes_no"]);
+const CONTRACT_ATELIER_ACCEPTED_MARKET_TYPES = Object.freeze([...CONTRACT_ATELIER_MARKET_TYPES, "binary", "pool", "multi"]);
 export const CONTRACT_ATELIER_ROLES = Object.freeze(["house", "player"]);
 export const CONTRACT_ATELIER_TOPICS = Object.freeze(["sports", "politics", "weather", "transport", "custom"]);
 export const CONTRACT_ATELIER_LOGIC_KINDS = Object.freeze(["condition", "and", "or", "if_else"]);
@@ -155,7 +156,7 @@ export function evaluateContractLogic(node, facts = {}) {
 
 function normalizeOutcomes(type, outcomes) {
   if (outcomes === null || outcomes === undefined) {
-    if (type === "binary") return ["YES", "NO"];
+    if (type === "binary" || type === "yes_no" || type === "home_away") return ["YES", "NO"];
     throw new TypeError(`${type} contracts need an explicit outcomes list`);
   }
   if (!Array.isArray(outcomes)) throw new TypeError("outcomes must be an array of labels");
@@ -163,9 +164,9 @@ function normalizeOutcomes(type, outcomes) {
     .map((entry) => safeText(entry).trim().replace(/\s+/g, " ").slice(0, 32))
     .filter((label) => label.length > 0);
   const unique = [...new Set(labels)];
-  if (type === "binary" || type === "pool") {
+  if (type === "binary" || type === "pool" || type === "yes_no" || type === "home_away") {
     if (unique.length !== 2) throw new TypeError(`${type} contracts need exactly two distinct outcomes`);
-  } else if (type === "multi") {
+  } else if (type === "multi" || type === "over_under") {
     if (unique.length < 2 || unique.length > CONTRACT_ATELIER_MAX_OUTCOMES) {
       throw new TypeError(`multi contracts need 2–${CONTRACT_ATELIER_MAX_OUTCOMES} distinct outcomes`);
     }
@@ -229,7 +230,7 @@ export function createContractAtelier({ seed = "local-contracts", now = null } =
 
   function buildContract({ key, type, role, topic, title, logic, outcomes }) {
     const marketType = safeText(type);
-    if (!CONTRACT_ATELIER_MARKET_TYPES.includes(marketType)) {
+    if (!CONTRACT_ATELIER_ACCEPTED_MARKET_TYPES.includes(marketType)) {
       throw new TypeError(`unknown market type: ${marketType || "(missing)"}`);
     }
     const creatorRole = safeText(role);
@@ -324,7 +325,7 @@ export function createContractAtelier({ seed = "local-contracts", now = null } =
     if (contract.status !== "open") throw new TypeError("contract is already resolved");
     const outcome = evaluateContractLogic(contract.logic, facts);
     let winningSide;
-    if (contract.type === "binary") {
+    if (["binary", "yes_no", "home_away"].includes(contract.type)) {
       winningSide = outcome ? contract.outcomes[0] : contract.outcomes[1];
     } else if (contract.type === "pool") {
       winningSide = outcome ? contract.outcomes[0] : contract.outcomes[1];
@@ -340,7 +341,7 @@ export function createContractAtelier({ seed = "local-contracts", now = null } =
     const winningStakes = contract.stakes.filter((stake) => stake.side === winningSide);
     const winningTotal = winningStakes.reduce((sum, stake) => sum + stake.amount, 0);
     let payouts;
-    if (contract.type === "binary") {
+    if (["binary", "yes_no", "home_away"].includes(contract.type)) {
       // Fictional double-or-nothing paid by the rehearsal house; no real funds move.
       payouts = freeze(winningStakes.map((stake) => freeze({
         stakeId: stake.id,
