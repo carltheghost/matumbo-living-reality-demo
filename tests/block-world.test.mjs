@@ -250,7 +250,7 @@ test("moving a selected cube is one bounded immutable grid step and rejects coll
   }
   assert.ok(candidate, "fixture should include an empty adjacent cell");
   const moved = createBlockWorldMoveDraft(base, candidate.id, delta);
-  const movedBlock = moved.blocks.find((block) => block.blockType === candidate.blockType && block.source === "local-draft" && block.id !== candidate.id);
+  const movedBlock = moved.blocks.find((block) => block.id === candidate.id && block.source === "local-draft");
   assert.ok(movedBlock);
   assert.equal(movedBlock.id, candidate.id, "moving a block must preserve its canonical identity");
   assert.deepEqual(movedBlock.coordinate, [candidate.x + delta.dx, candidate.y + delta.dy, candidate.z + delta.dz]);

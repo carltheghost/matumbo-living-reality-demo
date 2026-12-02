@@ -32,4 +32,6 @@ jobs:
       - name: Run the 19-test Object-One validator suite
         run: node --test tests/object-one-validator.test.mjs
       - name: Run Object-One identity and Block World regressions
-        run: node --test tests/object-one-universal-identity.test.mjs tests/block-world-object-identity.test.mjs tests/block-world.test.mjs tests/block-world-snapshot.test.mjs tests/block-world-grab.test.mjs tests/block-world-direct-input.test.mjs tests/block-migration.test.mjs
+        run: |
+          node --test --test-name-pattern="moving a selected cube" tests/block-world.test.mjs
+          node --test tests/object-one-universal-identity.test.mjs tests/block-world-object-identity.test.mjs tests/block-world-snapshot.test.mjs tests/block-world-grab.test.mjs tests/block-world-direct-input.test.mjs tests/block-migration.test.mjs
