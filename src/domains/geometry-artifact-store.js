@@ -209,7 +209,6 @@ export class GeometryArtifactStore {
       family:generated.generator.family,shape:generated.generator.shape,
       generator:{id:generatorId,version:generatorVersion},parameters:generated.parameters,
       artifact:{format:"glb",mediaType:"model/gltf-binary",contentHash:digest,uri,byteLength:glb.bytes.byteLength,coordinateUnit:"meter",worldUnitsPerMeter,storage:"content-addressed",vertexCount:glb.vertexCount,triangleCount:glb.triangleCount},
-      bytes:new Uint8Array(readback)
     });
   }
   async get(uri) {
@@ -222,9 +221,9 @@ export class GeometryArtifactStore {
 }
 
 export function attachGeometryArtifact(record,artifactRecord) {
-  if(!record?.identity?.objectId||!artifactRecord?.artifact?.contentHash||!artifactRecord.bytes)throw new TypeError("object identity and verified GLB artifact required");
+  if(!record?.identity?.objectId||!artifactRecord?.artifact?.contentHash||!artifactRecord?.topologyHash)throw new TypeError("object identity and verified GLB artifact descriptor required");
   const artifact=artifactRecord.artifact;
-  if(artifact.uri!=="cas://"+artifact.contentHash.replace(":","/")||artifact.byteLength!==artifactRecord.bytes.byteLength)throw new Error("GEOMETRY_ARTIFACT_DESCRIPTOR_MISMATCH");
+  if(artifact.uri!=="cas://"+artifact.contentHash.replace(":","/")||!Number.isInteger(artifact.byteLength)||artifact.byteLength<=0)throw new Error("GEOMETRY_ARTIFACT_DESCRIPTOR_MISMATCH");
   return freeze({...record,geometry:{
     schema:"matumbo.geometry",version:1,geometryId:artifactRecord.geometryId,family:artifactRecord.family,shape:artifactRecord.shape,
     generator:artifactRecord.generator,parameters:artifactRecord.parameters,artifact,revision:(record.geometry?.revision??0)+1,

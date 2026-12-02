@@ -12,7 +12,7 @@ export class FileSystemGeometryArtifactBackend {
     this.root=resolve(rootDirectory);
   }
   pathFor(uri) {
-    const match=/^cas:\/sha256\/([a-f0-9]{64})$/.exec(uri);
+    const match=/^cas:\/\/sha256\/([a-f0-9]{64})$/.exec(uri);
     if(!match)throw new TypeError("invalid SHA-256 CAS URI");
     return join(this.root,match[1].slice(0,2),match[1]+".glb");
   }

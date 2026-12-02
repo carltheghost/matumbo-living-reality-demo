@@ -242,5 +242,9 @@ export async function createObjectWithGeometry(objectRecord, artifactStore, geom
   }
   const artifactRecord = await artifactStore.createGeometryArtifact(geometryRequest);
   const record = attachGeometryArtifact(objectRecord, artifactRecord);
-  return Object.freeze({ record, artifact: artifactRecord.artifact, topologyHash: artifactRecord.topologyHash, bytes: artifactRecord.bytes });
+  const bytes = await artifactStore.get(artifactRecord.artifact.uri);
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength !== artifactRecord.artifact.byteLength) {
+    throw new Error("GEOMETRY_ARTIFACT_READBACK_FAILED");
+  }
+  return Object.freeze({ record, artifact: artifactRecord.artifact, topologyHash: artifactRecord.topologyHash, bytes });
 }

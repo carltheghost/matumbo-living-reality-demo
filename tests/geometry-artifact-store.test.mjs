@@ -75,8 +75,9 @@ test("memory CAS stores real GLB bytes, verifies digest, and deduplicates identi
   const artifact=await store.createGeometryArtifact({generatorId:"matumbo.geometry.box",generatorVersion:1,parameters:boxParams,worldUnitsPerMeter:2});
   assert.match(artifact.artifact.contentHash,/^sha256:[a-f0-9]{64}$/);
   assert.equal(artifact.artifact.uri,"cas://sha256/"+artifact.artifact.contentHash.slice(7));
-  assert.equal(artifact.artifact.byteLength,artifact.bytes.byteLength);
-  assert.equal(await sha256(artifact.bytes),artifact.artifact.contentHash);
+  const storedBytes=await store.get(artifact.artifact.uri);
+  assert.equal(artifact.artifact.byteLength,storedBytes.byteLength);
+  assert.equal(await sha256(storedBytes),artifact.artifact.contentHash);
   assert.match(artifact.topologyHash,/^sha256:[a-f0-9]{64}$/);
   assert.equal(artifact.artifact.format,"glb");
   assert.equal(artifact.artifact.mediaType,"model/gltf-binary");
@@ -85,7 +86,7 @@ test("memory CAS stores real GLB bytes, verifies digest, and deduplicates identi
   assert.equal(artifact.artifact.vertexCount,24);
   assert.equal(artifact.artifact.triangleCount,12);
   const retrieved=await store.get(artifact.artifact.uri);
-  assert.deepEqual(retrieved,artifact.bytes);
+  assert.deepEqual(retrieved,storedBytes);
   const second=await store.createGeometryArtifact({generatorId:"matumbo.geometry.box",generatorVersion:1,parameters:boxParams,worldUnitsPerMeter:2});
   assert.equal(second.artifact.contentHash,artifact.artifact.contentHash);
 });
@@ -97,7 +98,7 @@ test("filesystem CAS persists bytes across backend instances and verifies readba
     const artifact=await store.createGeometryArtifact({generatorId:"matumbo.geometry.uv-sphere",generatorVersion:1,parameters:sphereParams});
     const secondStore=new GeometryArtifactStore({backend:new FileSystemGeometryArtifactBackend({rootDirectory:root})});
     const bytes=await secondStore.get(artifact.artifact.uri);
-    assert.deepEqual(bytes,artifact.bytes);
+    assert.deepEqual(bytes,await store.get(artifact.artifact.uri));
     assert.equal(await sha256(bytes),artifact.artifact.contentHash);
     const file=join(root,artifact.artifact.contentHash.slice(7,9),artifact.artifact.contentHash.slice(7)+".glb");
     const disk=await readFile(file);
