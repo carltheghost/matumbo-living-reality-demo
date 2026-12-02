@@ -6,6 +6,8 @@
  * namespaced migration key. Coordinates are never an identity input. Imports
  * and renderer registries reject collisions.
  */
+import { attachGeometryArtifact } from "./geometry-artifact-store.js";
+
 const OBJECT_RE = /^obj_[0-9a-f]{32}$/;
 const LINEAGE_RE = /^lin_[0-9a-f]{32}$/;
 const COORDINATE_ID_RE = /^block:-?\d+:-?\d+:-?\d+$/;
@@ -231,4 +233,14 @@ export function transferSemanticRegion(parentRecord, childRecord, regionId, info
   child.revision.information += 1;
   child.revision.surface += 1;
   return Object.freeze({ parent, child, transformation, requiresAtomicCommit: true });
+}
+
+/** Create an object record with verified GLB geometry through the artifact-store contract. */
+export async function createObjectWithGeometry(objectRecord, artifactStore, geometryRequest) {
+  if (!artifactStore || typeof artifactStore.createGeometryArtifact !== "function") {
+    throw new TypeError("A GeometryArtifactStore-compatible store is required");
+  }
+  const artifactRecord = await artifactStore.createGeometryArtifact(geometryRequest);
+  const record = attachGeometryArtifact(objectRecord, artifactRecord);
+  return Object.freeze({ record, artifact: artifactRecord.artifact, bytes: artifactRecord.bytes });
 }

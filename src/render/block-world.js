@@ -2890,9 +2890,14 @@ export function createBlockWorldLayer({
   }
 
   function asNumberTriple(value, fallback = [0, 0, 0]) {
-    if (!Array.isArray(value)) return [...fallback];
+    const components = Array.isArray(value)
+      ? value
+      : value && typeof value === "object" && ["x", "y", "z"].every((axis) => axis in value)
+        ? [value.x, value.y, value.z]
+        : null;
+    if (!components) return [...fallback];
     return [0, 1, 2].map((index) => {
-      const number = Number(value[index]);
+      const number = Number(components[index]);
       return Number.isFinite(number) ? number : fallback[index];
     });
   }
@@ -2904,12 +2909,17 @@ export function createBlockWorldLayer({
   function applyStoredBlockTransform(mesh, block) {
     const stored = block?.transform;
     if (!mesh || !stored || typeof stored !== "object") return false;
-    const position = asNumberTriple(stored.position, null);
-    const rotation = asNumberTriple(stored.rotation, null);
-    const scale = asNumberTriple(stored.scale, null);
-    if (!position || !rotation || !scale) return false;
+    const position = asNumberTriple(stored.position);
+    const scale = asNumberTriple(stored.scale, [1, 1, 1]);
+    const rotation = stored.rotation;
     mesh.position.set(position[0], position[1], position[2]);
-    if (mesh.rotation) mesh.rotation.set(rotation[0], rotation[1], rotation[2]);
+    if (rotation && typeof rotation === "object" && !Array.isArray(rotation)
+      && ["x", "y", "z", "w"].every((axis) => Number.isFinite(rotation[axis]))) {
+      mesh.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w).normalize();
+    } else {
+      const euler = asNumberTriple(rotation);
+      if (mesh.rotation) mesh.rotation.set(euler[0], euler[1], euler[2]);
+    }
     mesh.scale.set(scale[0], scale[1], scale[2]);
     mesh.userData.blockWorldManipulatedTransform = cloneSnapshot({ position, rotation, scale });
     return true;
