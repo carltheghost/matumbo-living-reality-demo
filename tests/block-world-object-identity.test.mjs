@@ -24,7 +24,7 @@ test("Block World fixture IDs are stable canonical IDs and never coordinate stri
   assert.deepEqual(a.blocks,b.blocks);
   assert.equal(new Set(a.blocks.map(x=>x.id)).size,a.blocks.length);
   assert.ok(a.blocks.every(x=>/^obj_[0-9a-f]{32}$/.test(x.id)));
-  assert.ok(a.blocks.every(x=>!/^block:-?\\d+:-?\\d+:-?\\d+$/.test(x.id)));
+  assert.ok(a.blocks.every(x=>!/^block:-?\d+:-?\d+:-?\d+$/.test(x.id)));
 });
 
 test("moving a block preserves object and nested content identity",()=>{

@@ -8,7 +8,7 @@
  */
 const OBJECT_RE = /^obj_[0-9a-f]{32}$/;
 const LINEAGE_RE = /^lin_[0-9a-f]{32}$/;
-const COORDINATE_ID_RE = /^block:-?\\d+:-?\\d+:-?\\d+$/;
+const COORDINATE_ID_RE = /^block:-?\d+:-?\d+:-?\d+$/;
 
 function bytesToHex(bytes) {
   return Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
