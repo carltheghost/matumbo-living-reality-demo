@@ -1741,10 +1741,16 @@ export function createBlockWorldLayer({
     asArray(block.contents).forEach((content, contentIndex) => {
       const peekOffset = getBlockWorldContainerPeekOffset(content, contentIndex, block.contents.length);
       const contentMesh = new three.Mesh(contentGeometry, contentMaterialFor(content.blockType));
+      const shell = blockMeshes.get(block.id);
+      const shellPosition = shell?.position ?? {
+        x: block.x - (currentProjection.dimensions.width - 1) / 2,
+        y: block.y * 0.82 - 0.25,
+        z: block.z - (currentProjection.dimensions.depth - 1) / 2,
+      };
       setBasePosition(contentMesh, {
-        x: block.x - (currentProjection.dimensions.width - 1) / 2 + peekOffset.x,
-        y: block.y * 0.82 - 0.25 + peekOffset.y,
-        z: block.z - (currentProjection.dimensions.depth - 1) / 2 + peekOffset.z,
+        x: shellPosition.x + peekOffset.x,
+        y: shellPosition.y + peekOffset.y,
+        z: shellPosition.z + peekOffset.z,
       });
       setBaseScale(contentMesh, 1);
       contentMesh.userData.blockWorld = cloneSnapshot(block);
@@ -1787,10 +1793,31 @@ export function createBlockWorldLayer({
     });
   }
 
+  function scaleComponents(scale, fallback = [1, 1, 1], userData = null) {
+    const cached = userData?.blockWorldAdapterScale;
+    return [0, 1, 2].map((index) => {
+      const axis = ["x", "y", "z"][index];
+      const candidates = [
+        cached?.[axis],
+        scale?.[axis],
+        scale?.value,
+      ];
+      const value = candidates.find((candidate) => Number.isFinite(Number(candidate)));
+      return value === undefined ? fallback[index] : Number(value);
+    });
+  }
+
   function setObjectScale(object, x, y = x, z = x) {
     const scale = object?.scale;
     if (scale?.set) { scale.set(x, y, z); return; }
-    if (x === y && y === z && scale?.setScalar) { scale.setScalar(x); return; }
+    if (scale?.setScalar) {
+      // Lightweight adapters expose only one scalar. Keep the exact per-axis
+      // values in userData for later renderer frames; use their mean for the
+      // adapter's single visible scale value. Real THREE vectors retain XYZ.
+      if (object.userData) object.userData.blockWorldAdapterScale = Object.freeze({ x, y, z });
+      scale.setScalar((x + y + z) / 3);
+      return;
+    }
     if (scale && typeof scale === "object") {
       scale.x = x; scale.y = y; scale.z = z;
     }
@@ -1946,21 +1973,21 @@ export function createBlockWorldLayer({
     // Bloom petals keep their deterministic fan orientation while hover adds
     // a small eased lift/tilt. Both are presentation transforms only.
     const targetRotationY = manipulated
-      ? manipulated.rotation[1]
+      ? manipulated.rotation[1] + (!motionReduced && isHovered ? 0.075 : 0)
       : bloomRotation + (!motionReduced && isHovered ? 0.075 : 0);
     const targetRotationX = manipulated
-      ? manipulated.rotation[0]
+      ? manipulated.rotation[0] + (!motionReduced && isHovered ? -0.035 : 0)
       : isLid ? -1.25 * openAmount : !motionReduced && isHovered ? -0.035 : 0;
     const targetRotationZ = manipulated ? manipulated.rotation[2] : 0;
     const snap = motionReduced || dt <= 0;
     mesh.position.x = dampValue(mesh.position.x, manipulated ? manipulated.position[0] : base.x + scatter.x + depth.x, 11, dt, snap);
     mesh.position.y = dampValue(mesh.position.y, (manipulated ? manipulated.position[1] : base.y + scatter.y + depth.y) + hoverLift + (isLid ? openAmount * 0.27 : 0), 11, dt, snap);
     mesh.position.z = dampValue(mesh.position.z, manipulated ? manipulated.position[2] : base.z + scatter.z + depth.z, 11, dt, snap);
-    const currentScale = Number.isFinite(Number(mesh.scale.x))
-      ? Number(mesh.scale.x)
-      : Number.isFinite(Number(mesh.scale.value))
-        ? Number(mesh.scale.value)
-        : mesh.userData.blockWorldBaseScale;
+    const currentScale = scaleComponents(
+      mesh.scale,
+      [mesh.userData.blockWorldBaseScale, mesh.userData.blockWorldBaseScale, mesh.userData.blockWorldBaseScale],
+      mesh.userData,
+    );
     if (manipulated) {
       // A stretched cube keeps its per-axis gizmo scale; the selection/hover
       // multiplier still applies on top so focus feedback keeps working.
@@ -1969,12 +1996,12 @@ export function createBlockWorldLayer({
         : isHovered ? 1.1 : isSelected ? 1.025 : isGazeLocked ? 1.055 : 1;
       setObjectScale(
         mesh,
-        dampValue(mesh.scale.x, manipulated.scale[0] * selectionScaleMult * openShrink, 12, dt, snap),
-        dampValue(mesh.scale.y, manipulated.scale[1] * selectionScaleMult * openShrink, 12, dt, snap),
-        dampValue(mesh.scale.z, manipulated.scale[2] * selectionScaleMult * openShrink, 12, dt, snap),
+        dampValue(currentScale[0], manipulated.scale[0] * selectionScaleMult * openShrink, 12, dt, snap),
+        dampValue(currentScale[1], manipulated.scale[1] * selectionScaleMult * openShrink, 12, dt, snap),
+        dampValue(currentScale[2], manipulated.scale[2] * selectionScaleMult * openShrink, 12, dt, snap),
       );
     } else {
-      setObjectScale(mesh, dampValue(currentScale, targetScale, 12, dt, snap));
+      setObjectScale(mesh, dampValue(currentScale[0], targetScale, 12, dt, snap));
     }
     if (mesh.rotation) {
       mesh.rotation.y = dampValue(mesh.rotation.y ?? 0, targetRotationY, 10, dt, snap);
@@ -2837,17 +2864,20 @@ export function createBlockWorldLayer({
         block.contents.forEach((content, contentIndex) => {
           const peekOffset = getBlockWorldContainerPeekOffset(content, contentIndex, block.contents.length);
           const contentMesh = new three.Mesh(contentGeometry, contentMaterialFor(content.blockType));
+          // The shell may have an absolute gizmo transform. Bloom from its
+          // rendered frame, not the stale grid-derived baseY.
+          const shellPosition = mesh.position;
           setBasePosition(contentMesh, {
-            x: mesh.position.x + peekOffset.x,
-            y: baseY + peekOffset.y,
-            z: mesh.position.z + peekOffset.z,
+            x: shellPosition.x + peekOffset.x,
+            y: shellPosition.y + peekOffset.y,
+            z: shellPosition.z + peekOffset.z,
           });
           setBaseScale(contentMesh, 1);
           if (newlyOpened && !reducedMotion) {
             // Rise-from-inside intro: the cube starts at the shell's heart,
             // near invisible, and applyPresentation damps it up to its peek
             // perch while the shell opens around it.
-            contentMesh.position.set(mesh.position.x, baseY + 0.1, mesh.position.z);
+            contentMesh.position.set(shellPosition.x, shellPosition.y + 0.1, shellPosition.z);
             setObjectScale(contentMesh, 0.01);
           }
           contentMesh.userData.blockWorld = cloneSnapshot(block);
@@ -2921,28 +2951,33 @@ export function createBlockWorldLayer({
     if (!mesh || !stored || typeof stored !== "object") return false;
     const position = asNumberTriple(stored.position);
     const scale = asNumberTriple(stored.scale, [1, 1, 1]);
-    const rotation = stored.rotation;
+    const storedRotation = stored.rotation;
+    let rotation;
     mesh.position.set(position[0], position[1], position[2]);
-    if (rotation && typeof rotation === "object" && !Array.isArray(rotation)
-      && ["x", "y", "z", "w"].every((axis) => Number.isFinite(rotation[axis]))) {
+    if (storedRotation && typeof storedRotation === "object" && !Array.isArray(storedRotation)
+      && ["x", "y", "z", "w"].every((axis) => Number.isFinite(storedRotation[axis]))) {
+      const raw = storedRotation;
+      const length = Math.hypot(raw.x, raw.y, raw.z, raw.w);
+      const inverseLength = length > 0 ? 1 / length : 1;
+      const x = length > 0 ? raw.x * inverseLength : 0;
+      const y = length > 0 ? raw.y * inverseLength : 0;
+      const z = length > 0 ? raw.z * inverseLength : 0;
+      const w = length > 0 ? raw.w * inverseLength : 1;
+      const sinr = 2 * (w * x + y * z), cosr = 1 - 2 * (x * x + y * y);
+      const sinp = 2 * (w * y - z * x);
+      const roll = Math.atan2(sinr, cosr);
+      const pitch = Math.asin(Math.max(-1, Math.min(1, sinp)));
+      const siny = 2 * (w * z + x * y), cosy = 1 - 2 * (y * y + z * z);
+      const yaw = Math.atan2(siny, cosy);
+      rotation = [roll, pitch, yaw];
       if (mesh.quaternion?.set) {
-        mesh.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w).normalize?.();
+        mesh.quaternion.set(x, y, z, w).normalize?.();
       } else if (mesh.rotation?.set) {
-        // Lightweight renderer/test adapters may expose Euler rotation but no
-        // quaternion object. Convert the canonical quaternion instead of
-        // throwing or silently dropping orientation.
-        const {x,y,z,w}=rotation;
-        const sinr=2*(w*x+y*z),cosr=1-2*(x*x+y*y);
-        const sinp=2*(w*y-z*x);
-        const roll=Math.atan2(sinr,cosr);
-        const pitch=Math.asin(Math.max(-1,Math.min(1,sinp)));
-        const siny=2*(w*z+x*y),cosy=1-2*(y*y+z*z);
-        const yaw=Math.atan2(siny,cosy);
-        mesh.rotation.set(roll,pitch,yaw);
+        mesh.rotation.set(roll, pitch, yaw);
       }
     } else {
-      const euler = asNumberTriple(rotation);
-      if (mesh.rotation?.set) mesh.rotation.set(euler[0], euler[1], euler[2]);
+      rotation = asNumberTriple(storedRotation);
+      if (mesh.rotation?.set) mesh.rotation.set(rotation[0], rotation[1], rotation[2]);
     }
     setObjectScale(mesh, scale[0], scale[1], scale[2]);
     mesh.userData.blockWorldManipulatedTransform = cloneSnapshot({ position, rotation, scale });
