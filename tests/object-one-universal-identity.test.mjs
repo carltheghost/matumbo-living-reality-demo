@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeUniversalEntity } from "../src/universal/universal-entity.js";
 import { createUniversalObjectRenderer } from "../src/universal/universal-object-renderer.js";
+import { FEATURE_DEFINITIONS } from "../src/render/feature-navigator.js";
+import { ObjectIdentityRegistry } from "../src/domains/living-object-identity.js";
 
 test("legacy universal entity IDs adapt to stable canonical identity",()=>{
   const a=normalizeUniversalEntity({id:"contract:one",kind:"contract",title:"One"});
@@ -35,4 +37,13 @@ test("renderer rejects a canonical object ID collision",()=>{
   renderer.create({id:"legacy:a",identity:{objectId,lineageId:"lin_"+"a".repeat(32),kind:"root",parentObjectId:null,lineageRole:"root"},kind:"contract"});
   assert.throws(()=>renderer.create({id:"legacy:b",identity:{objectId,lineageId:"lin_"+"b".repeat(32),kind:"root",parentObjectId:null,lineageRole:"root"},kind:"contract"}),/OBJECT_ID_COLLISION|LEGACY_ID_COLLISION/);
   renderer.dispose();
+});
+
+test("built-in feature inventory migrates without canonical identity collisions",()=>{
+  const registry=new ObjectIdentityRegistry();
+  const records=FEATURE_DEFINITIONS.map(feature=>normalizeUniversalEntity({
+    id:"feature:"+feature.id,kind:"feature",title:feature.label,summary:feature.description
+  }));
+  for(const record of records) registry.claim(record.identity,record.id);
+  assert.equal(new Set(records.map(record=>record.identity.objectId)).size,records.length);
 });
