@@ -3,6 +3,7 @@ name: Object-One Stage 1
 on:
   pull_request:
     paths:
+      - ".github/workflows/object-one-stage1.yml"
       - "schemas/matumbo.living-object-3.1.schema.json"
       - "src/domains/living-object-identity.js"
       - "src/domains/geometry-artifact-store.js"
@@ -43,6 +44,8 @@ jobs:
         run: node --test tests/object-one-validator.test.mjs
       - name: Run geometry registry, GLB and CAS storage tests
         run: node --test tests/geometry-artifact-store.test.mjs tests/geometry-artifact-indexeddb.test.mjs
+      - name: Run browser IndexedDB and all 18 universal geometry families
+        run: node --test tests/geometry-artifact-indexeddb.test.mjs tests/universal-reality-bridge.test.mjs
       - name: Run complete Block World domain suite
         run: node --test tests/block-world.test.mjs
       - name: Run Object-One identity and Block World regressions

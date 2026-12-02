@@ -124,3 +124,10 @@ test("artifact store rejects invalid units and missing durable backend",async()=
   const store=new GeometryArtifactStore({backend:new MemoryGeometryArtifactBackend()});
   await assert.rejects(()=>store.createGeometryArtifact({generatorId:"matumbo.geometry.box",generatorVersion:1,parameters:boxParams,worldUnitsPerMeter:0}),/positive/);
 });
+
+test("generator descriptors reject unsupported family substitutions",()=>{
+  const registry=new GeometryGeneratorRegistry();
+  registry.register({id:"matumbo.geometry.test.irregular",version:1,family:"artifact-stone",shape:"irregular",parameterUnits:["revision:count"],generate:()=>({positions:new Float32Array([0,0,0,1,0,0,0,1,0]),indices:new Uint32Array([0,1,2])})});
+  assert.equal(registry.get("matumbo.geometry.test.irregular",1).descriptor.family,"artifact-stone");
+  assert.throws(()=>registry.register({id:"matumbo.geometry.test.irregular",version:1,family:"sphere",shape:"sphere",generate:()=>({})}),/GENERATOR_ID_IMMUTABLE/);
+});
