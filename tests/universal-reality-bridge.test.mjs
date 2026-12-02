@@ -154,7 +154,7 @@ test('Reality Lens bridge awaits durable GLB preparation before synchronous enti
     await bridge.sync();
     const snapshot=bridge.getSnapshot();
     assert.equal(snapshot.featureCount,1);
-    assert.equal(snapshot.universalObjectCount,1);
+    assert.equal(snapshot.universalObjectCount,3,"selected Academy feature renders its primary object and two companion objects");
     const rendered=[...renderer.objects.values()][0];
     assert.ok(rendered.entity.geometryArtifact);
     assert.equal(rendered.entity.geometryArtifact.family,'artifact-stone');
