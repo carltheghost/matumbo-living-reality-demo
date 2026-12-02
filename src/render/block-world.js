@@ -2934,7 +2934,10 @@ export function createBlockWorldLayer({
       const euler = asNumberTriple(rotation);
       if (mesh.rotation?.set) mesh.rotation.set(euler[0], euler[1], euler[2]);
     }
-    mesh.scale.set(scale[0], scale[1], scale[2]);
+    if (mesh.scale?.set) mesh.scale.set(scale[0], scale[1], scale[2]);
+    else if (mesh.scale && typeof mesh.scale === "object") {
+      mesh.scale.x = scale[0]; mesh.scale.y = scale[1]; mesh.scale.z = scale[2];
+    }
     mesh.userData.blockWorldManipulatedTransform = cloneSnapshot({ position, rotation, scale });
     return true;
   }
