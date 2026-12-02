@@ -501,10 +501,10 @@ function normalizeBlocks(blocks, width, depth, worldId = BLOCK_WORLD_ID) {
       contents: Object.prototype.hasOwnProperty.call(block, "contents") ? block.contents : undefined,
     });
   });
-  // Keep renderer order deterministic without using random canonical IDs as
-  // a presentation sort key. Coordinates are only a stable display ordering;
-  // they never participate in objectId or lineageId generation.
-  return normalized.sort((a, b) => blockKey(a.x, a.y, a.z).localeCompare(blockKey(b.x, b.y, b.z)));
+  // Canonical record order remains stable by immutable object identity.
+  // Renderer interaction tests must calculate the full requested 3-D delta;
+  // they must not infer an axis from whichever UUID sorts first.
+  return normalized.sort((a, b) => a.id.localeCompare(b.id));
 }
 
 function baseProjection({

@@ -431,11 +431,18 @@ test("renderer carry controls expose grab, hold, and place without changing cano
   assert.equal(layer.getSnapshot().draft.blocks.length, base.blocks.length - 1);
   const held = layer.holdSelected(destination);
   assert.equal(held.action, "hold");
-  assert.deepEqual(held.heldBlock.coordinate, [candidate.x + destination.dx, candidate.y, candidate.z]);
+  const expectedCoordinate = [
+    candidate.x + destination.dx,
+    candidate.y + destination.dy,
+    candidate.z + destination.dz,
+  ];
+  assert.deepEqual(held.heldBlock.coordinate, expectedCoordinate,
+    "hold applies the complete requested 3-D delta regardless of UUID ordering");
   const placed = layer.placeHeld();
   assert.equal(placed.action, "place");
   assert.equal(layer.getSnapshot().holding, false);
   assert.equal(layer.getSnapshot().draft.blocks.length, base.blocks.length);
   assert.equal(layer.getSnapshot().canonicalProjection.blocks.length, base.blocks.length);
-  assert.equal(layer.getSnapshot().draft.blocks.some((block) => block.x === candidate.x + destination.dx && block.y === candidate.y && block.z === candidate.z), true);
+  assert.equal(layer.getSnapshot().draft.blocks.some((block) =>
+    block.x === expectedCoordinate[0] && block.y === expectedCoordinate[1] && block.z === expectedCoordinate[2]), true);
 });
