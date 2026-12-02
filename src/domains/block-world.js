@@ -462,8 +462,7 @@ function normalizeBlocks(blocks, width, depth, worldId = BLOCK_WORLD_ID) {
   if (!Array.isArray(blocks)) throw new TypeError("blocks must be an array");
   const seen = new Set();
   const seenIds = new Set();
-  const ordered = blocks.slice().sort((a, b) => blockKey(a?.x, a?.y, a?.z).localeCompare(blockKey(b?.x, b?.y, b?.z)));
-  const normalized = ordered.map((block, index) => {
+  const normalized = blocks.map((block, index) => {
     if (!block || typeof block !== "object" || Array.isArray(block)) throw new TypeError(`blocks[${index}] must be an object`);
     const x = requireInteger(block.x, `blocks[${index}].x`);
     const y = requireInteger(block.y, `blocks[${index}].y`);

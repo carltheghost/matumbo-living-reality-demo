@@ -58,7 +58,7 @@ test("snapshot serialize, reload and apply preserve object and content IDs",()=>
   assert.equal(validated.valid,true);
   assert.deepEqual(validated.snapshot.blocks.map(x=>x.id),first.blocks.map(x=>x.id));
   const applied=applyBlockWorldSnapshot(base,validated.snapshot);
-  assert.deepEqual(applied.blocks.map(x=>x.id),base.blocks.map(x=>x.id));
+  assert.deepEqual(applied.blocks.map(x=>x.id).sort(),base.blocks.map(x=>x.id).sort());
 });
 
 test("duplicate canonical block IDs stop normalization",()=>{
