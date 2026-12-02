@@ -415,10 +415,10 @@ export function proposalReadinessQuestion() {
     kind: "score",
     instructions:
       "How ready is this contract proposal for Tumbo's review? Level 1 = fully reviewable; level 0 = not reviewable.",
-    criteria: [
-      "not reviewable: missing required proposal fields, invalid stake range, or no longer pending",
-      "fully reviewable: clear title, named event, at least two distinct outcomes, sane min/max stake range, source and research notes, and pending status",
-    ],
+    criteria: {
+      "0.0": "Not reviewable: required proposal fields are missing, the stake range is invalid, or the proposal is no longer pending.",
+      "1.0": "Fully reviewable: clear title, named event, at least two distinct outcomes, a sane min/max stake range, source and research notes, and pending status.",
+    },
   };
 }
 

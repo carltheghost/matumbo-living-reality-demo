@@ -5050,6 +5050,8 @@ function alignFeatureSurface(featureId, method = 'surface') {
 
 function openWorldEvents(method = 'button', refresh = true, options = {}) {
   alignFeatureSurface('world-events', method);
+  worldEventsConsole?.open();
+  const refreshPromise = refresh ? worldEventsConsole?.refresh(method, { query: options.query }) : null;
   featureNavigator?.close();
   setBlockWorldFocusMode(true);
   setBlockWorldPresentation(true, { cubeFirstUi: true });
@@ -5086,14 +5088,12 @@ function openWorldEvents(method = 'button', refresh = true, options = {}) {
   assetMarketConsole?.close();
   sportsEvidenceLayer && (sportsEvidenceLayer.visible = false);
   deviceProjectionConsole?.close();
-  worldEventsConsole?.open();
   if (refresh) {
     // `projection=field` is a shareable presentation preference layered on
-    // the same explicit World Pulse read.  Wait for that one refresh before
+    // the same explicit World Pulse read. Wait for that one refresh before
     // entering the existing projection HUD; failed/empty responses remain in
     // the visible console's honest unavailable state and never fabricate
-    // projected cubes. No second provider request is introduced here.
-    const refreshPromise = worldEventsConsole?.refresh(method, { query: options.query });
+    // projected cubes.
     if (options.signalLens || options.projectField === true) {
       void refreshPromise?.then(() => {
         // A URL lens is still only a presentation filter over the single
@@ -7540,6 +7540,7 @@ featureNavigator = createFeatureNavigator({
       ledgerProofConsole?.open();
       sportsEventsConsole?.close();
     } else if (feature.id === 'gateway') {
+      openLivePublicStatus(`feature-gateway:${method}`, !genericNoAutoRefresh && featureNavigator !== null);
       launchConsole?.close();
       socialExplorer?.close();
       roomSpaces?.close();
@@ -7562,11 +7563,8 @@ featureNavigator = createFeatureNavigator({
       sportsEventsConsole?.close();
       // World Gateway / Evidence is public-read-first. The old local gateway
       // fixture remains mounted only for compatibility tests and is hidden by
-      // the public-status-only presentation. During navigator bootstrap the
-      // feature callback runs before `featureNavigator` receives its object;
-      // defer the one URL refresh until after bootstrap so this path cannot
-      // issue duplicate provider requests.
-      openLivePublicStatus(`feature-gateway:${method}`, !genericNoAutoRefresh && featureNavigator !== null);
+      // the public-status-only presentation. The bootstrap guard above prevents
+      // duplicate provider requests during navigator construction.
     } else if (feature.id === 'world-events') {
       launchConsole?.close();
       socialExplorer?.close();
