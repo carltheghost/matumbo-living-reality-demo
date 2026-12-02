@@ -1,9 +1,10 @@
 /**
  * Canonical identity adapter for matumbo.living-object/3.1.
  *
- * New objects use UUIDv7-shaped random identifiers. Legacy records use a
- * deterministic 128-bit namespaced migration key. Coordinates are never an
- * identity input. All imports and renderer registries must reject collisions.
+ * New objects and coordinate-keyed legacy migrations use UUIDv7-shaped random
+ * identifiers. Stable non-coordinate legacy IDs use a deterministic 128-bit
+ * namespaced migration key. Coordinates are never an identity input. Imports
+ * and renderer registries reject collisions.
  */
 const OBJECT_RE = /^obj_[0-9a-f]{32}$/;
 const LINEAGE_RE = /^lin_[0-9a-f]{32}$/;

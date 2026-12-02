@@ -13,7 +13,8 @@ Semantic validator:
 - New objects use 128-bit cryptographically random UUIDv7-form IDs.
 - Existing universal entities use a deterministic, namespaced 128-bit migration ID derived from their stable legacy ID.
 - Default Block World fixture IDs use immutable fixture-slot keys, not coordinates.
-- Legacy coordinate IDs are retained only as `legacyId` aliases.
+- Legacy non-coordinate IDs use a deterministic namespaced migration key.
+- Legacy coordinate IDs and records with no stable key receive a new random UUIDv7-form ID during migration; the normalized snapshot must be persisted immediately. The old coordinate string remains only as a `legacyId` alias.
 - Every renderer registry rejects a canonical-ID collision or conflicting legacy alias.
 - Existing canonical `obj_<32 hex>` IDs are preserved.
 
@@ -28,7 +29,7 @@ Every normalized Block World block carries:
 
 Movement preserves object ID, lineage ID, nested content IDs and ownerBlockId. It advances transform revision. Open/close and content edits do not replace identity.
 
-Block snapshots now serialize canonical IDs, legacy aliases, nested content IDs and transform revision. Older snapshots without canonical IDs receive deterministic migration-slot IDs once during normalization; the normalized snapshot carries those IDs on subsequent exports/imports.
+Block snapshots now serialize canonical IDs, legacy aliases, nested content IDs and transform revision. Older snapshots without canonical IDs receive random UUIDv7-form IDs once during normalization; the normalized snapshot carries those IDs on subsequent exports/imports. No coordinate or coordinate-sorted index is used as the ID input.
 
 ## Renderer identity
 

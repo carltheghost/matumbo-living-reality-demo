@@ -79,4 +79,8 @@ test("legacy coordinate IDs migrate once and survive later movement",()=>{
   assert.equal(old.legacyId,"block:1:0:1");
   const moved=createBlockWorldMoveDraft(base,old.id,{dx:1,dy:0,dz:0});
   assert.equal(moved.blocks[0].id,old.id);
+  const snapshot=createBlockWorldSnapshot(moved);
+  const restored=applyBlockWorldSnapshot(moved,validateBlockWorldSnapshot(serializeBlockWorldSnapshot(snapshot)).snapshot);
+  assert.equal(restored.blocks[0].id,old.id);
+  assert.equal(restored.blocks[0].legacyId,"block:1:0:1");
 });

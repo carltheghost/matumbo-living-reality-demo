@@ -1,4 +1,4 @@
-import { createStableObjectId, isCoordinateDerivedLegacyId } from "./living-object-identity.js";
+import { createObjectId, createStableObjectId, isCoordinateDerivedLegacyId } from "./living-object-identity.js";
 import {
   BLOCK_TYPES,
   BLOCK_WORLD_ID,
@@ -328,11 +328,9 @@ function normalizeSnapshotRecord(record, errors, warnings) {
     const legacyId = entry.legacyId ?? (typeof entry.id === "string" && !/^obj_[0-9a-f]{32}$/.test(entry.id) ? entry.id : null);
     const objectId = typeof entry.id === "string" && /^obj_[0-9a-f]{32}$/.test(entry.id)
       ? entry.id
-      : createStableObjectId("block-world:" + worldId, isCoordinateDerivedLegacyId(entry.id)
-        ? "snapshot-migration-slot:" + index
-        : typeof entry.id === "string" && entry.id.trim()
-          ? "snapshot-legacy-id:" + entry.id
-          : "snapshot-migration-slot:" + index);
+      : typeof entry.id === "string" && entry.id.trim() && !isCoordinateDerivedLegacyId(entry.id)
+        ? createStableObjectId("block-world:" + worldId, "snapshot-legacy-id:" + entry.id)
+        : createObjectId();
     if (seenObjectIds.has(objectId)) errors.push(errorRecord("duplicate-object-id", path + ".id", "Snapshot contains a duplicate canonical object ID."));
     seenObjectIds.add(objectId);
     const contentCountBefore = contentCountRef.count;

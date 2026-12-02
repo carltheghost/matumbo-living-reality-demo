@@ -34,7 +34,7 @@ function fixture(kind="sports-event"){
 }
 
 test("01 creates unique canonical UUIDv7 object IDs",()=>{const ids=new Set(Array.from({length:64},()=>createObjectId()));assert.equal(ids.size,64);assert.ok([...ids].every(id=>/^obj_[0-9a-f]{32}$/.test(id)));});
-test("02 deterministic migration IDs are namespace scoped",()=>{assert.equal(createStableObjectId("legacy","slot-1"),createStableObjectId("legacy","slot-1"));assert.notEqual(createStableObjectId("legacy","slot-1"),createStableObjectId("other","slot-1"));});
+test("02 deterministic migration IDs are namespace scoped and reject coordinate keys",()=>{assert.equal(createStableObjectId("legacy","slot-1"),createStableObjectId("legacy","slot-1"));assert.notEqual(createStableObjectId("legacy","slot-1"),createStableObjectId("other","slot-1"));assert.throws(()=>createStableObjectId("legacy","block:1:0:1"),/coordinate-derived/);});
 test("03 lineage IDs use the canonical format",()=>assert.match(createLineageId("legacy","slot-1"),/^lin_[0-9a-f]{32}$/));
 test("04 identity registry rejects duplicate legacy aliases",()=>{const r=new ObjectIdentityRegistry();r.claim({objectId:"obj_"+"1".repeat(32),lineageId:"lin_"+"1".repeat(32)},"legacy");assert.throws(()=>r.claim({objectId:"obj_"+"2".repeat(32),lineageId:"lin_"+"2".repeat(32)},"legacy"),/LEGACY_ID_COLLISION/);});
 test("05 object movement preserves identity and information",()=>{const x=fixture();const y=moveObjectRecord(x,{x:2,y:3,z:4});assert.equal(y.identity.objectId,x.identity.objectId);assert.equal(y.identity.lineageId,x.identity.lineageId);assert.deepEqual(y.information,x.information);assert.deepEqual(y.transform.position,{x:2,y:3,z:4});});

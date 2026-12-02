@@ -474,9 +474,9 @@ function normalizeBlocks(blocks, width, depth, worldId = BLOCK_WORLD_ID) {
     const legacyId = block.legacyId ?? (typeof block.id === "string" && !/^obj_[0-9a-f]{32}$/.test(block.id) ? block.id : null);
     const objectId = typeof block.id === "string" && /^obj_[0-9a-f]{32}$/.test(block.id)
       ? block.id
-      : createStableObjectId("block-world:" + worldId, isCoordinateDerivedLegacyId(block.id)
-        ? `migration-slot:${index}`
-        : typeof block.id === "string" && block.id.trim() ? `legacy-id:${block.id}` : `migration-slot:${index}`);
+      : typeof block.id === "string" && block.id.trim() && !isCoordinateDerivedLegacyId(block.id)
+        ? createStableObjectId("block-world:" + worldId, `legacy-id:${block.id}`)
+        : createObjectId();
     if (seenIds.has(objectId)) throw new Error(`OBJECT_ID_COLLISION: ${objectId}`);
     seenIds.add(objectId);
     return blockRecord({
