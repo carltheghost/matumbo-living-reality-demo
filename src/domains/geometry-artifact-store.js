@@ -1,9 +1,15 @@
 import { canonicalJson, sha256 } from "./living-object-integrity.js";
 
+const encoder = new TextEncoder();
+
 export const SIX_REGION_ORDER = Object.freeze([
   "lens:writers", "lens:h2h", "lens:form",
   "lens:transitive", "lens:own-read", "lens:possession"
 ]);
+const SIX_REGION_CONTENT_KEYS = Object.freeze({
+  "lens:writers":"writers","lens:h2h":"h2h","lens:form":"form",
+  "lens:transitive":"transitive","lens:own-read":"ownRead","lens:possession":"possession"
+});
 
 const GENERATOR_ID = /^[a-z][a-z0-9.-]*$/;
 const FAMILY_ID = /^[a-z][a-z0-9-]*$/;
@@ -164,7 +170,7 @@ export function createSixRegionSurfaceLayout({ownerObjectId,geometryFamily,revis
     policy:"topology-ranked-six-section",version:1,geometryFamily,status:"unresolved",
     ownerObjectId,revision,evidenceSectionOrder:SIX_REGION_ORDER,
     regions:SIX_REGION_ORDER.map(sectionId=>({
-      regionId:sectionId,ownerObjectId,sectionId,contentKey:"information.evidence."+sectionId.slice(5),
+      regionId:sectionId,ownerObjectId,sectionId,contentKey:"information.evidence.sixLenses."+SIX_REGION_CONTENT_KEYS[sectionId],
       anchorStatus:"pending",status:"active",topologyAnchor:null,placementPolicy:"awaiting-Elia-topology-correspondence"
     }))
   });
@@ -190,6 +196,7 @@ export class GeometryArtifactStore {
     const geometryId="geometry:"+await sha256({generatorId,generatorVersion,parameters:generated.parameters});
     const glb=encodeGlb(generated.mesh,{geometryId,generator:generated.generator,parameters:generated.parameters});
     const digest=await sha256(glb.bytes);
+    const topologyHash=await sha256({positions:Array.from(generated.mesh.positions),indices:Array.from(generated.mesh.indices)});
     const uri="cas://"+digest.replace(":","/");
     const stored=await this.backend.put(uri,glb.bytes);
     if(stored.byteLength!==glb.bytes.byteLength)throw new Error("ARTIFACT_STORE_LENGTH_MISMATCH");
@@ -198,7 +205,7 @@ export class GeometryArtifactStore {
     const readbackHash=await sha256(readback);
     if(readbackHash!==digest)throw new Error("ARTIFACT_STORE_HASH_MISMATCH");
     return freeze({
-      schema:"matumbo.geometry-artifact/1",geometryId,
+      schema:"matumbo.geometry-artifact/1",geometryId,topologyHash,
       family:generated.generator.family,shape:generated.generator.shape,
       generator:{id:generatorId,version:generatorVersion},parameters:generated.parameters,
       artifact:{format:"glb",mediaType:"model/gltf-binary",contentHash:digest,uri,byteLength:glb.bytes.byteLength,coordinateUnit:"meter",worldUnitsPerMeter,storage:"content-addressed",vertexCount:glb.vertexCount,triangleCount:glb.triangleCount},
@@ -221,6 +228,6 @@ export function attachGeometryArtifact(record,artifactRecord) {
   return freeze({...record,geometry:{
     schema:"matumbo.geometry",version:1,geometryId:artifactRecord.geometryId,family:artifactRecord.family,shape:artifactRecord.shape,
     generator:artifactRecord.generator,parameters:artifactRecord.parameters,artifact,revision:(record.geometry?.revision??0)+1,
-    topologyRevision:(record.geometry?.topologyRevision??0)+1,topologyHash:record.geometry?.topologyHash??artifact.contentHash,shapeChangePolicy:"transform"
+    topologyRevision:(record.geometry?.topologyRevision??0)+1,topologyHash:artifactRecord.topologyHash,shapeChangePolicy:"transform"
   }});
 }

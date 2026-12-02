@@ -56,6 +56,14 @@ test("six-region layout preserves canonical IDs and order without inventing plac
   const layout=createSixRegionSurfaceLayout({ownerObjectId:"obj_"+"a".repeat(32),geometryFamily:"sphere"});
   assert.deepEqual(layout.evidenceSectionOrder,SIX_REGION_ORDER);
   assert.deepEqual(layout.regions.map(x=>x.regionId),SIX_REGION_ORDER);
+  assert.deepEqual(layout.regions.map(x=>x.contentKey),[
+    "information.evidence.sixLenses.writers",
+    "information.evidence.sixLenses.h2h",
+    "information.evidence.sixLenses.form",
+    "information.evidence.sixLenses.transitive",
+    "information.evidence.sixLenses.ownRead",
+    "information.evidence.sixLenses.possession"
+  ]);
   assert.equal(layout.status,"unresolved");
   assert.ok(layout.regions.every(x=>x.anchorStatus==="pending"&&x.topologyAnchor===null));
   assert.ok(Object.isFrozen(layout.regions));
@@ -69,6 +77,7 @@ test("memory CAS stores real GLB bytes, verifies digest, and deduplicates identi
   assert.equal(artifact.artifact.uri,"cas://sha256/"+artifact.artifact.contentHash.slice(7));
   assert.equal(artifact.artifact.byteLength,artifact.bytes.byteLength);
   assert.equal(await sha256(artifact.bytes),artifact.artifact.contentHash);
+  assert.match(artifact.topologyHash,/^sha256:[a-f0-9]{64}$/);
   assert.equal(artifact.artifact.format,"glb");
   assert.equal(artifact.artifact.mediaType,"model/gltf-binary");
   assert.equal(artifact.artifact.coordinateUnit,"meter");
@@ -102,6 +111,8 @@ test("identity adapter obtains and binds a real content-addressed geometry artif
   const result=await createObjectWithGeometry(object,store,{generatorId:"matumbo.geometry.box",generatorVersion:1,parameters:boxParams});
   assert.equal(result.record.identity.objectId,object.identity.objectId);
   assert.equal(result.record.geometry.artifact.uri,"cas://sha256/"+result.record.geometry.artifact.contentHash.slice(7));
+  assert.equal(result.record.geometry.topologyHash,result.topologyHash);
+  assert.notEqual(result.record.geometry.topologyHash,result.record.geometry.artifact.contentHash);
   assert.equal(result.bytes.byteLength,result.record.geometry.artifact.byteLength);
   assert.equal(await sha256(result.bytes),result.record.geometry.artifact.contentHash);
   assert.equal(result.record.geometry.shapeChangePolicy,"transform");

@@ -242,5 +242,5 @@ export async function createObjectWithGeometry(objectRecord, artifactStore, geom
   }
   const artifactRecord = await artifactStore.createGeometryArtifact(geometryRequest);
   const record = attachGeometryArtifact(objectRecord, artifactRecord);
-  return Object.freeze({ record, artifact: artifactRecord.artifact, bytes: artifactRecord.bytes });
+  return Object.freeze({ record, artifact: artifactRecord.artifact, topologyHash: artifactRecord.topologyHash, bytes: artifactRecord.bytes });
 }
