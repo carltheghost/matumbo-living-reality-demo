@@ -36,7 +36,7 @@ Block snapshots now serialize canonical IDs, legacy aliases, nested content IDs 
 
 ## Transformation validation
 
-`validateObjectSet(records)` checks:
+`transferSemanticRegion(parent, child, regionId, informationHash, createdAt)` builds the paired parent/child update. It preserves the exact regionId, changes ownerObjectId to the child, records the parent historical reference, increments the affected revisions, and marks the result for one atomic compare-and-swap commit. The caller must supply the SHA-256 information digest from the canonical integrity service.\n\n`validateObjectSet(records)` checks:
 - parent/child lineage identity;
 - same regionId on source historical reference and child active region;
 - ownerObjectId transfer to the child;

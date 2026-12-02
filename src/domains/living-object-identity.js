@@ -143,3 +143,91 @@ export const OBJECT_ONE_ID_PATTERNS = Object.freeze({
   objectId: OBJECT_RE.source,
   lineageId: LINEAGE_RE.source,
 });
+
+
+/**
+ * Build one atomic parent/child data transaction when a semantic region cannot
+ * be mapped to a changed surface. The caller supplies the SHA-256 digest from
+ * the canonical integrity service and persists both returned records together
+ * with compare-and-swap on the parent's aggregate revision.
+ */
+export function transferSemanticRegion(parentRecord, childRecord, regionId, informationHash, createdAt) {
+  if (!parentRecord?.identity?.objectId || !childRecord?.identity?.objectId) {
+    throw new TypeError("Parent and child canonical records are required");
+  }
+  const parentId = parentRecord.identity.objectId;
+  const childId = childRecord.identity.objectId;
+  if (parentId === childId) throw new Error("TRANSFORM_IDENTITY_COLLISION: child must have a new objectId");
+  if (childRecord.identity.parentObjectId !== parentId
+      || childRecord.identity.lineageId !== parentRecord.identity.lineageId
+      || childRecord.identity.lineageRole !== "transformed-information") {
+    throw new Error("TRANSFORM_LINEAGE_INVALID: child must reference parent and preserve lineage");
+  }
+  if (!/^sha256:[a-f0-9]{64}$/.test(informationHash ?? "")) {
+    throw new TypeError("A canonical SHA-256 informationHash is required");
+  }
+  if (typeof createdAt !== "string" || !Number.isFinite(Date.parse(createdAt))) {
+    throw new TypeError("createdAt must be an ISO date-time");
+  }
+  const sourceIndex = parentRecord.semanticSurface?.regions?.findIndex(region => region.regionId === regionId) ?? -1;
+  if (sourceIndex < 0) throw new Error("TRANSFORM_REGION_NOT_FOUND: " + regionId);
+  const sourceRegion = parentRecord.semanticSurface.regions[sourceIndex];
+  if (sourceRegion.status !== "active" || sourceRegion.ownerObjectId !== parentId) {
+    throw new Error("TRANSFORM_REGION_NOT_ACTIVE: " + regionId);
+  }
+  const parent = structuredClone(parentRecord);
+  const child = structuredClone(childRecord);
+  child.semanticSurface ??= { ownerObjectId: childId, revision: 0, evidenceSectionOrder: parent.semanticSurface.evidenceSectionOrder, layout: parent.semanticSurface.layout, regions: [] };
+  if (child.semanticSurface.ownerObjectId !== childId) throw new Error("CHILD_SURFACE_OWNER_MISMATCH");
+  child.semanticSurface.regions ??= [];
+  const existingChildRegion = child.semanticSurface.regions.find(region => region.regionId === regionId);
+  if (existingChildRegion && (existingChildRegion.contentKey !== sourceRegion.contentKey
+      || JSON.stringify(existingChildRegion.value) !== JSON.stringify(sourceRegion.value))) {
+    throw new Error("TRANSFORM_REGION_CONFLICT: child already has different content for this regionId");
+  }
+  const activeChildRegion = {
+    ...sourceRegion,
+    ownerObjectId: childId,
+    status: "active",
+    transformedToObjectId: null,
+    anchorStatus: "pending",
+    topologyAnchor: null,
+  };
+  if (existingChildRegion) {
+    Object.assign(existingChildRegion, activeChildRegion);
+  } else {
+    child.semanticSurface.regions.push(activeChildRegion);
+  }
+  const historicalParentRegion = parent.semanticSurface.regions[sourceIndex];
+  Object.assign(historicalParentRegion, {
+    ownerObjectId: childId,
+    status: "transformed",
+    transformedToObjectId: childId,
+    anchorStatus: "transformed",
+    topologyAnchor: null,
+  });
+  const transformation = {
+    transformationId: "tx_" + createObjectId().slice(4),
+    kind: "surface-region-to-object",
+    sourceObjectId: parentId,
+    sourceRegionId: regionId,
+    targetObjectId: childId,
+    targetRegionId: regionId,
+    lineageId: parentRecord.identity.lineageId,
+    informationHash,
+    createdAt,
+    status: "committed",
+  };
+  parent.information ??= {};
+  parent.information.transformations ??= [];
+  parent.information.transformations.push(transformation);
+  parent.semanticSurface.revision += 1;
+  parent.revision.aggregate += 1;
+  parent.revision.information += 1;
+  parent.revision.surface += 1;
+  child.semanticSurface.revision += 1;
+  child.revision.aggregate += 1;
+  child.revision.information += 1;
+  child.revision.surface += 1;
+  return Object.freeze({ parent, child, transformation, requiresAtomicCommit: true });
+}
