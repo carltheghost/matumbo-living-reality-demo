@@ -11,6 +11,7 @@ on:
       - "src/domains/geometry-artifact-indexeddb.js"
       - "src/domains/living-object-integrity.js"
       - "src/domains/block-world.js"
+      - "src/render/block-world.js"
       - "src/domains/block-world-snapshot.js"
       - "src/universal/universal-entity.js"
       - "src/universal/universal-object-renderer.js"
