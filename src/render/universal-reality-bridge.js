@@ -1,11 +1,11 @@
 import * as THREE from '../../vendor/three-r179.1/build/three.module.js';
-import { createUniversalObjectRenderer, prepareUniversalEntityGeometry } from '../universal/universal-object-renderer.js';
+import { createUniversalObjectRenderer, prepareUniversalEntityGeometry, ensureUniversalFamilyGenerators } from '../universal/universal-object-renderer.js';
 import { GeometryArtifactStore } from '../domains/geometry-artifact-store.js';
 import { IndexedDBGeometryArtifactBackend } from '../domains/geometry-artifact-indexeddb.js';
 import {
-  featureToCompanionEntities,
-  featureToPrimaryEntity,
-  normalizeUniversalEntity,
+  assertCanonicalUniversalEntity,
+  createCanonicalUniversalEntity,
+  geometryFamilyForKind,
 } from '../universal/universal-entity.js';
 
 const BRIDGE_SOURCE='matumbo-universal-reality-bridge';
@@ -122,11 +122,9 @@ export function projectionEntitiesForFeature(featureId,projection){
 
 function projectionRecordEntity(record,featureId,index=0){
   const kind=inferProjectionEntityKind(record);
-  const title=clean(record?.title??record?.label??record?.name??record?.id,`${kind} ${index+1}`);
-  const summary=clean(
-    record?.summary??record?.description??record?.boundary??record?.status,
-    `Projected ${kind} record from the shared Living Reality.`,
-  );
+  const title=clean(record?.title??record?.label??record?.name??record?.id,kind+' '+(index+1));
+  const summary=clean(record?.summary??record?.description??record?.boundary??record?.status,
+    'Projected '+kind+' record from the shared Living Reality.');
   const metrics={};
   for(const [key,value] of Object.entries(record??{})){
     if(Object.keys(metrics).length>=3)break;
@@ -134,17 +132,13 @@ function projectionRecordEntity(record,featureId,index=0){
     const simple=scalar(value);
     if(simple!=='')metrics[key]=simple;
   }
-  return normalizeUniversalEntity({
-    id:`${featureId}:projection:${clean(record?.id,index)}`,
-    kind,
-    title,
-    summary,
-    status:clean(record?.status,'observed'),
-    metrics,
+  return {
+    entityKey:'projection:'+featureId+':'+clean(record?.id,index),
+    kind,title,summary,status:clean(record?.status,'observed'),metrics,
     relations:array(record?.relations).map(value=>typeof value==='string'?value:value?.id).filter(Boolean),
     provenance:[BRIDGE_SOURCE,clean(record?.source,'simfabric-projection')],
-    source:record,
-  });
+    content:[],
+  };
 }
 
 function readLedgerContracts(scope=globalThis){
@@ -168,7 +162,7 @@ function selectedContractId(scope=globalThis){
   }catch{return null;}
 }
 
-export function contractEntitiesFromRecords(contracts=[],selectedId=null){
+export function contractEntitySeedsFromRecords(contracts=[],selectedId=null){
   const list=array(contracts);
   const contract=(selectedId&&list.find(item=>String(item?.id)===String(selectedId)))??list.at(-1);
   if(!contract)return [];
@@ -179,116 +173,133 @@ export function contractEntitiesFromRecords(contracts=[],selectedId=null){
   const receipts=array(contract?.receipts);
   const latestReceipt=receipts.at(-1)??null;
   const title=clean(contract?.title??contract?.label??contract?.id,'Living Contract');
-
-  const contractEntity=normalizeUniversalEntity({
-    id:`contract:${contract.id}`,
-    kind:'contract',
-    title,
-    summary:`${rules.length} conditions · ${approvals.length}/${Math.max(1,parties.length)} approvals · ${receipts.length} receipts`,
+  const contractKey='contract:'+contract.id;
+  const contractEntity={
+    entityKey:contractKey,kind:'contract',title,
+    summary:rules.length+' conditions · '+approvals.length+'/'+Math.max(1,parties.length)+' approvals · '+receipts.length+' receipts',
     status:clean(contract?.status,'draft'),
-    metrics:{
-      conditions:rules.length,
-      approvals:`${approvals.length}/${parties.length}`,
-      evidence:evidence.length,
-    },
-    relations:[
-      ...parties.map(party=>`party:${party}`),
-      ...receipts.slice(-3).map(receipt=>`receipt:${receipt?.id??'local'}`),
-    ],
+    metrics:{conditions:rules.length,approvals:approvals.length+'/'+parties.length,evidence:evidence.length},
+    relations:[...parties.map(party=>'party:'+party),...receipts.slice(-3).map(receipt=>'receipt:'+(receipt?.id??'local'))],
     actions:['inspect','expand','trace'],
     provenance:[BRIDGE_SOURCE,'contract-ledger',String(contract.id)],
     content:rules.slice(0,4).map((rule,index)=>({
-      id:`rule-${rule?.id??index}`,
-      label:rule?.label??`Condition ${index+1}`,
-      value:clean(rule?.state??rule?.when?.op??'condition'),
-      priority:.78-index*.05,
-      kind:'condition',
-      action:'inspect',
+      id:'rule-'+(rule?.id??index),label:rule?.label??'Condition '+(index+1),
+      value:clean(rule?.state??rule?.when?.op??'condition'),priority:.78-index*.05,
+      kind:'condition',action:'inspect',
     })),
-    source:contract,
-  });
-
-  const slipEntity=normalizeUniversalEntity({
-    id:`contract:${contract.id}:slip`,
-    kind:'slip',
-    title:'Covenant Slip',
-    summary:latestReceipt
-      ? 'Latest receipt, evidence ancestry and effects carried by this contract.'
-      : 'Contract state slip awaiting its first local receipt.',
+  };
+  const slipEntity={
+    entityKey:contractKey+':slip',kind:'slip',title:'Covenant Slip',
+    summary:latestReceipt?'Latest receipt, evidence ancestry and effects carried by this contract.':'Contract state slip awaiting its first local receipt.',
     status:latestReceipt?'attached':'pending',
-    metrics:{
-      receipts:receipts.length,
-      evidence:latestReceipt?.evidenceIds?.length??evidence.length,
-      effects:latestReceipt?.effects?.length??0,
-    },
-    relations:[contractEntity.id,...parties.slice(0,2).map(party=>`party:${party}`)],
-    actions:['inspect','trace'],
-    provenance:[BRIDGE_SOURCE,'contract-ledger','covenant-slip'],
-    content:latestReceipt?.id?[{
-      id:'receipt-id',
-      label:'RECEIPT',
-      value:String(latestReceipt.id),
-      priority:.84,
-      kind:'proof',
-      action:'inspect',
-    }]:[],
-    source:latestReceipt??contract,
-  });
-
-  const contractorEntity=normalizeUniversalEntity({
-    id:`contract:${contract.id}:contractor`,
-    kind:'contractor',
+    metrics:{receipts:receipts.length,evidence:latestReceipt?.evidenceIds?.length??evidence.length,effects:latestReceipt?.effects?.length??0},
+    relations:[contractKey,...parties.slice(0,2).map(party=>'party:'+party)],
+    actions:['inspect','trace'],provenance:[BRIDGE_SOURCE,'contract-ledger','covenant-slip'],
+    content:latestReceipt?.id?[{id:'receipt-id',label:'RECEIPT',value:String(latestReceipt.id),priority:.84,kind:'proof',action:'inspect'}]:[],
+  };
+  const contractorEntity={
+    entityKey:contractKey+':contractor',kind:'contractor',
     title:parties.length?parties.join(' · '):'Contract Participants',
     summary:'Parties, approval state and obligations connected to the same living contract.',
     status:approvals.length>=parties.length&&parties.length?'approved':'active',
-    metrics:{
-      parties:parties.length,
-      approved:approvals.length,
-      obligations:rules.length,
-    },
-    relations:[contractEntity.id,slipEntity.id],
-    actions:['inspect','trace'],
-    provenance:[BRIDGE_SOURCE,'contract-ledger','participants'],
-    source:{parties,approvals},
-  });
-
-  return Object.freeze([contractEntity,slipEntity,contractorEntity]);
-}
-
-function realContractEntities(scope){
-  return contractEntitiesFromRecords(readLedgerContracts(scope),selectedContractId(scope));
-}
-
-export function entitiesForFeature({
-  feature,
-  featureId=feature?.id,
-  projection=null,
-  selected=false,
-  scope=globalThis,
-}={}){
-  if(!featureId)return [];
-  if(featureId==='contract-atelier'||featureId==='contracts'){
-    const real=realContractEntities(scope);
-    if(real.length)return real;
-  }
-
-  const projected=projectionEntitiesForFeature(featureId,projection)
-    .slice(0,selected?MAX_VISIBLE_ENTITIES:1)
-    .map((record,index)=>projectionRecordEntity(record,featureId,index));
-  if(projected.length)return Object.freeze(projected);
-
-  const normalizedFeature={
-    ...feature,
-    id:featureId,
-    title:feature?.title??feature?.label??featureId,
-    label:feature?.label??feature?.title??featureId,
-    summary:feature?.summary??feature?.description??'Living Reality object',
-    description:feature?.description??feature?.summary??'',
-    accent:feature?.accent??null,
+    metrics:{parties:parties.length,approved:approvals.length,obligations:rules.length},
+    relations:[contractKey,contractKey+':slip'],actions:['inspect','trace'],
+    provenance:[BRIDGE_SOURCE,'contract-ledger','participants'],content:[],
   };
-  return selected
-    ? featureToCompanionEntities(normalizedFeature,`assembly:${featureId}`).slice(0,MAX_VISIBLE_ENTITIES)
-    : Object.freeze([featureToPrimaryEntity(normalizedFeature,`assembly:${featureId}`)]);
+  return [contractEntity,slipEntity,contractorEntity];
+}
+
+function realContractEntitySeeds(scope){
+  return contractEntitySeedsFromRecords(readLedgerContracts(scope),selectedContractId(scope));
+}
+
+const canonicalIdentityByKey=new Map();
+const canonicalArtifactByFamily=new WeakMap();
+
+async function canonicalizeSeeds(seeds,artifactStore){
+  ensureUniversalFamilyGenerators();
+  let artifacts=canonicalArtifactByFamily.get(artifactStore);
+  if(!artifacts){artifacts=new Map();canonicalArtifactByFamily.set(artifactStore,artifacts);}
+  const records=[];
+  for(const seed of seeds){
+    const family=geometryFamilyForKind(seed.kind);
+    let artifactPromise=artifacts.get(family);
+    if(!artifactPromise){
+      artifactPromise=artifactStore.createGeometryArtifact({
+        generatorId:'matumbo.geometry.universal.'+family,
+        generatorVersion:1,
+        parameters:{sourceRevision:{value:1,unit:'count'}},
+      });
+      artifacts.set(family,artifactPromise);
+      artifactPromise.catch(()=>{if(artifacts.get(family)===artifactPromise)artifacts.delete(family);});
+    }
+    const artifactRecord=await artifactPromise;
+    const previousIdentity=canonicalIdentityByKey.get(seed.entityKey)??null;
+    const record=await createCanonicalUniversalEntity(seed,artifactRecord,{identity:previousIdentity});
+    canonicalIdentityByKey.set(seed.entityKey,record.identity);
+    records.push(record);
+  }
+  return Object.freeze(records);
+}
+
+export async function entitiesForFeature({
+  feature,featureId=feature?.id,projection=null,selected=false,scope=globalThis,artifactStore,
+}={}){
+  if(!featureId)return Object.freeze([]);
+  if(!artifactStore)throw new TypeError('canonical bridge requires a geometry artifact store');
+  let seeds=[];
+  if(featureId==='contract-atelier'||featureId==='contracts')seeds=realContractEntitySeeds(scope);
+  if(!seeds.length){
+    seeds=projectionEntitiesForFeature(featureId,projection)
+      .slice(0,selected?MAX_VISIBLE_ENTITIES:1)
+      .map((record,index)=>projectionRecordEntity(record,featureId,index));
+  }
+  if(!seeds.length){
+    const kind=inferEntityKindForFeature(featureId,feature);
+    const base={
+      entityKey:'assembly:'+featureId+':'+featureId,kind,
+      title:clean(feature?.label??feature?.title,featureId),
+      summary:clean(feature?.summary??feature?.description,'Living Reality object'),
+      status:'observed',metrics:{},relations:['assembly:'+featureId],
+      provenance:['ivlens-feature-catalog','feature:'+featureId],content:[],
+    };
+    seeds=[base];
+    if(selected)seeds.push(...companionSeeds(base).slice(0,MAX_VISIBLE_ENTITIES-1));
+  }
+  return canonicalizeSeeds(seeds,artifactStore);
+}
+
+function inferEntityKindForFeature(featureId,feature){
+  const kind=inferProjectionEntityKind({id:featureId,kind:feature?.kind,type:feature?.type,group:feature?.group});
+  return kind==='generic'?({academy:'artifact',chess:'event','block-world':'artifact','reality-lens':'gateway'}[featureId]??'artifact'):kind;
+}
+
+function companionSeeds(primary){
+  const prefix=primary.entityKey;
+  const add=(suffix,kind,title,summary,metrics={})=>({
+    entityKey:prefix+':'+suffix,kind,title,summary,status:'observed',
+    metrics,relations:[prefix],provenance:['derived-companion',prefix],content:[],
+  });
+  if(primary.kind==='contract')return [
+    add('slip','slip','Covenant Slip','Receipt, value, state, evidence and ancestry attached to this contract.',{receipts:0,evidence:0}),
+    add('contractor','contractor','Contract Participants','Participant identity, role and permissions expressed as a living object.',{parties:0}),
+  ];
+  if(primary.kind==='person'||primary.kind==='room')return [
+    add('message','message','Message / Statement','Local statement attached to this space.',{messages:0}),
+    add('slip','slip','Consent Slip','Consent and provenance state belonging to the same object network.',{consent:'unavailable'}),
+  ];
+  if(primary.kind==='bot')return [
+    add('slip','slip','Agent Action Slip','Bounded local proposal/receipt state for the agent.',{proposals:0,applied:0}),
+    add('proof','proof','Evidence / Provenance','Visible ancestry for the current advisory projection.',{sources:0}),
+  ];
+  if(primary.kind==='event'||primary.kind==='market')return [
+    add('position','position','Observed Position','A bounded local position/evidence view with no execution authority.',{confidence:'unavailable'}),
+    add('proof','proof','Evidence','Evidence object linked to the event/market projection.',{sources:0}),
+  ];
+  return [
+    add('slip','slip','State Slip','Portable semantic state attached to the object.',{revision:0}),
+    add('proof','proof','Provenance','Evidence and ancestry linked to the object surface.',{sources:0}),
+  ];
 }
 
 function preserveFeature(featureId){
@@ -347,18 +358,20 @@ function layoutRendered(record){
 }
 
 function sameIds(rendered,entities){
-  return rendered.length===entities.length&&rendered.every((item,index)=>item.entity.id===entities[index]?.id);
+  return rendered.length===entities.length&&rendered.every((item,index)=>item.entity.identity.objectId===entities[index]?.identity?.objectId);
 }
 
 async function syncRecord(record,entities,artifactStore){
-  // Prepare every exact family mesh and verify its persisted GLB before the
-  // synchronous renderer entry point is allowed to create an entity.
+  if(!Array.isArray(entities)||!entities.length)throw new TypeError("CANONICAL_BRIDGE_ENTITIES_REQUIRED");
+  for(const entity of entities)await assertCanonicalUniversalEntity(entity);
+  // The bridge boundary is canonical-only. No normalization, migration, or
+  // inferred identity is permitted between its inputs and renderer preparation.
   const prepared=await Promise.all(entities.map(entity=>prepareUniversalEntityGeometry(entity,{artifactStore})));
   if(record.disposed)return;
   if(!sameIds(record.rendered,entities)){
     for(const rendered of record.rendered){
       rendered.mesh.removeFromParent();
-      record.renderer.remove(rendered.entity.id);
+      record.renderer.remove(rendered.entity.identity.objectId);
     }
     record.rendered=[];
     for(const item of prepared){
@@ -419,7 +432,7 @@ export function createUniversalRealityBridge({
     restoreLegacyMaterials(record.restore);
     for(const rendered of record.rendered){
       rendered.mesh.removeFromParent();
-      renderer.remove(rendered.entity.id);
+      renderer.remove(rendered.entity.identity.objectId);
     }
     record.group.removeFromParent();
     records.delete(featureId);
@@ -459,12 +472,13 @@ export function createUniversalRealityBridge({
         continue;
       }
       record.group.visible=true;
-      const entities=entitiesForFeature({
+      const entities=await entitiesForFeature({
         feature:featureObject.feature,
         featureId,
         projection,
         selected:featureId===selectedId||featureId==='contract-atelier',
         scope,
+        artifactStore:durableArtifactStore,
       });
       await syncRecord(record,entities,durableArtifactStore);
     }
@@ -483,7 +497,8 @@ export function createUniversalRealityBridge({
   async function setFeatureEntities(featureId,entities){
     const owner=assembly();
     const featureObject=owner?.getFeatureObject?.(featureId);
-    if(!featureObject?.root||!Array.isArray(entities)||!entities.length)return false;
+    if(!featureObject?.root||!Array.isArray(entities)||!entities.length)throw new TypeError("CANONICAL_BRIDGE_ENTITIES_REQUIRED");
+    for(const entity of entities)await assertCanonicalUniversalEntity(entity);
     let record=records.get(featureId);
     if(!record){
       record=createRecord(featureObject,featureId,renderer);
@@ -491,7 +506,7 @@ export function createUniversalRealityBridge({
     }
     softenLegacySurface(featureObject.root,featureId,record.restore);
     record.group.visible=!preserveFeature(featureId);
-    await syncRecord(record,entities.map(normalizeUniversalEntity),durableArtifactStore);
+    await syncRecord(record,entities,durableArtifactStore);
     return true;
   }
 

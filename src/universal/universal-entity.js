@@ -1,3 +1,4 @@
+import { sha256 } from "../domains/living-object-integrity.js";
 import { stableHash } from "../domains/surface-semantic-field.js";
 import { adaptLegacyIdentity, createObjectId, createLineageId } from "../domains/living-object-identity.js";
 
@@ -177,6 +178,250 @@ export function inferEntityKind(input = {}) {
   return GROUP_KIND[group] ?? "generic";
 }
 
+const CANONICAL_REQUIRED_KEYS = Object.freeze([
+  "schema", "version", "identity", "revision", "transform", "geometry",
+  "semanticSurface", "information", "liveState", "settlementCapsule",
+  "lifecycle", "presentation", "actions", "concurrency", "integrity",
+]);
+
+export async function assertCanonicalUniversalEntity(record, { verifyHashes = true } = {}) {
+  const fail = (code) => { throw new TypeError(code); };
+  const object = value => value && typeof value === "object" && !Array.isArray(value);
+  const has = (value, keys) => object(value) && keys.every(key => Object.hasOwn(value, key));
+  const exact = (value, keys) => has(value, keys) && Object.keys(value).length === keys.length;
+  const finite = value => typeof value === "number" && Number.isFinite(value);
+  if (!exact(record, CANONICAL_REQUIRED_KEYS)
+      || record.schema !== "matumbo.living-object" || record.version !== "3.1") {
+    fail("CANONICAL_LIVING_OBJECT_3_1_REQUIRED");
+  }
+  const identity = record.identity;
+  if (!exact(identity, ["objectId", "lineageId", "kind", "createdAt", "parentObjectId", "lineageRole"])
+      || !/^obj_[0-9a-f]{32}$/.test(identity.objectId ?? "")
+      || !/^lin_[0-9a-f]{32}$/.test(identity.lineageId ?? "")
+      || typeof identity.kind !== "string" || !identity.kind
+      || !Number.isFinite(Date.parse(identity.createdAt))
+      || !["root", "child", "transformed-information"].includes(identity.lineageRole)
+      || !(identity.parentObjectId === null || typeof identity.parentObjectId === "string")
+      || (identity.lineageRole === "root" && identity.parentObjectId !== null)
+      || (identity.lineageRole !== "root" && !identity.parentObjectId)) {
+    fail("CANONICAL_LIVING_OBJECT_IDENTITY_INVALID");
+  }
+  const revision = record.revision;
+  if (!exact(revision, ["aggregate", "information", "surface", "live", "settlement"])
+      || Object.values(revision).some(value => !Number.isSafeInteger(value) || value < 0)) {
+    fail("CANONICAL_LIVING_OBJECT_REVISION_INVALID");
+  }
+  const transform = record.transform;
+  if (!exact(transform, ["position", "rotation", "rotationUnit", "scale", "scaleUnit", "unit", "revision"])
+      || transform.unit !== "world-unit" || transform.rotationUnit !== "dimensionless"
+      || transform.scaleUnit !== "dimensionless" || !Number.isSafeInteger(transform.revision)
+      || !has(transform.position, ["x", "y", "z"])
+      || !["x", "y", "z"].every(axis => finite(transform.position[axis]))
+      || !has(transform.scale, ["x", "y", "z"])
+      || !["x", "y", "z"].every(axis => finite(transform.scale[axis]) && transform.scale[axis] > 0)
+      || !has(transform.rotation, ["x", "y", "z", "w"])
+      || !["x", "y", "z", "w"].every(axis => finite(transform.rotation[axis]))
+      || Math.abs(Math.hypot(transform.rotation.x, transform.rotation.y, transform.rotation.z, transform.rotation.w) - 1) > 1e-9) {
+    fail("CANONICAL_LIVING_OBJECT_TRANSFORM_INVALID");
+  }
+  const geometry = record.geometry;
+  const artifact = geometry?.artifact;
+  if (!exact(geometry, ["schema", "version", "geometryId", "family", "shape", "generator", "parameters", "artifact", "revision", "topologyRevision", "topologyHash", "shapeChangePolicy"])
+      || geometry.schema !== "matumbo.geometry" || geometry.version !== 1
+      || !GEOMETRY_FAMILIES.includes(geometry.family)
+      || typeof geometry.geometryId !== "string" || !geometry.geometryId
+      || typeof geometry.shape !== "string" || !geometry.shape
+      || !exact(geometry.generator, ["id", "version"]) || typeof geometry.generator.id !== "string"
+      || !Number.isSafeInteger(geometry.generator.version) || geometry.generator.version < 1
+      || !object(geometry.parameters)
+      || !exact(artifact, ["format", "mediaType", "contentHash", "uri", "byteLength", "coordinateUnit", "worldUnitsPerMeter", "storage", "vertexCount", "triangleCount"])
+      || artifact.format !== "glb" || artifact.mediaType !== "model/gltf-binary"
+      || artifact.storage !== "content-addressed" || artifact.coordinateUnit !== "meter"
+      || !/^sha256:[a-f0-9]{64}$/.test(artifact.contentHash ?? "")
+      || artifact.uri !== "cas://sha256/" + artifact.contentHash.slice(7)
+      || !Number.isSafeInteger(artifact.byteLength) || artifact.byteLength < 1
+      || !Number.isSafeInteger(artifact.vertexCount) || artifact.vertexCount < 3
+      || !Number.isSafeInteger(artifact.triangleCount) || artifact.triangleCount < 1
+      || !finite(artifact.worldUnitsPerMeter) || artifact.worldUnitsPerMeter <= 0
+      || !/^sha256:[a-f0-9]{64}$/.test(geometry.topologyHash ?? "")
+      || geometry.shapeChangePolicy !== "transform") {
+    fail("CANONICAL_LIVING_OBJECT_GEOMETRY_INVALID");
+  }
+  const order = ["lens:writers", "lens:h2h", "lens:form", "lens:transitive", "lens:own-read", "lens:possession"];
+  const surface = record.semanticSurface;
+  if (!exact(surface, ["ownerObjectId", "revision", "evidenceSectionOrder", "layout", "regions"])
+      || surface.ownerObjectId !== identity.objectId
+      || !Number.isSafeInteger(surface.revision) || surface.revision < 0
+      || JSON.stringify(surface.evidenceSectionOrder) !== JSON.stringify(order)
+      || !exact(surface.layout, ["policy", "version", "geometryFamily", "status"])
+      || surface.layout.policy !== "topology-ranked-six-section"
+      || surface.layout.geometryFamily !== geometry.family
+      || !Number.isSafeInteger(surface.layout.version) || surface.layout.version < 1
+      || !["resolved", "partial", "unresolved"].includes(surface.layout.status)
+      || !Array.isArray(surface.regions)) {
+    fail("CANONICAL_LIVING_OBJECT_SURFACE_INVALID");
+  }
+  const regionIds = surface.regions.map(region => region?.regionId);
+  if (new Set(regionIds).size !== regionIds.length || JSON.stringify(regionIds) !== JSON.stringify(order)) {
+    fail("CANONICAL_LIVING_OBJECT_SIX_REGIONS_INVALID");
+  }
+  for (const id of order) {
+    const region = surface.regions.find(item => item.regionId === id);
+    if (!has(region, ["regionId", "ownerObjectId", "sectionId", "contentKey", "kind", "label", "value", "action", "topologyAnchor", "anchorStatus", "status", "transformedToObjectId"])
+        || region.ownerObjectId !== identity.objectId || region.sectionId !== id
+        || region.status !== "active" || typeof region.contentKey !== "string"
+        || !region.contentKey) fail("CANONICAL_LIVING_OBJECT_REGION_INVALID:" + id);
+  }
+  const info = record.information;
+  const six = info?.evidence?.sixLenses;
+  if (!has(info, ["event", "evidence", "forecastHistory", "content", "provenance", "transformations"])
+      || !has(info.evidence, ["sixLenses"])
+      || !has(six, ["writers", "h2h", "form", "transitive", "ownRead", "possession"])
+      || !has(info.forecastHistory, ["headReceiptId", "receipts"])
+      || !Array.isArray(info.forecastHistory.receipts)
+      || !Array.isArray(info.content) || !Array.isArray(info.provenance)
+      || !Array.isArray(info.transformations)) fail("CANONICAL_LIVING_OBJECT_INFORMATION_INVALID");
+  const live = record.liveState;
+  const settlement = record.settlementCapsule;
+  const dispute = settlement?.disputeResolution;
+  const lifecycle = record.lifecycle;
+  const recovery = lifecycle?.recovery;
+  if (!has(live, ["revision", "sequence", "status", "score", "period", "clock", "providerUpdatedAt", "observedAt", "freshness", "missingRevisions", "reconciliationRequired", "history"])
+      || !Number.isSafeInteger(live.revision) || live.revision < 0
+      || !Array.isArray(live.missingRevisions) || !Array.isArray(live.history)
+      || typeof live.reconciliationRequired !== "boolean"
+      || !has(settlement, ["status", "identityLock", "termsCommitment", "fundingCommitment", "finalResultId", "parentCommitment", "childCommitments", "participantOwnership", "feePolicyVersion", "entitlements", "claimReceipts", "voidRecords", "integrityChain", "disputeResolution"])
+      || !has(settlement.identityLock, ["locked", "lockedAt", "commitmentId", "economicIdentityHash"])
+      || !["uncommitted", "committed", "funded", "settling", "settled", "void", "disputed"].includes(settlement.status)
+      || !["locked", "lockedAt", "commitmentId", "economicIdentityHash"].every(key => Object.hasOwn(settlement.identityLock, key))
+      || !Array.isArray(settlement.childCommitments) || !Array.isArray(settlement.participantOwnership)
+      || !Array.isArray(settlement.entitlements) || !Array.isArray(settlement.claimReceipts)
+      || !Array.isArray(settlement.voidRecords) || !Array.isArray(settlement.integrityChain)
+      || !has(dispute, ["policy", "status", "algorithmStage", "aiStage", "humanStage"])
+      || dispute.policy !== "algorithms-then-ai-then-human-on-disagreement"
+      || !has(dispute.algorithmStage, ["status", "algorithmIds", "result", "evidenceHash"])
+      || !Array.isArray(dispute.algorithmStage.algorithmIds) || !dispute.algorithmStage.algorithmIds.length
+      || !has(dispute.aiStage, ["status", "modelId", "result", "evidenceHash"])
+      || !has(dispute.humanStage, ["required", "status", "reviewerId", "result", "evidenceHash"])
+      || !has(lifecycle, ["state", "archivedAt", "deletedAt", "tombstonedAt", "recovery", "auditRetention"])
+      || !has(recovery, ["policy", "status", "authorizedBy", "authorizationId"])
+      || recovery.policy !== "allowed" || lifecycle.auditRetention !== "permanent-audit-record"
+      || !has(record.presentation, ["visible", "visibilityScope", "displayMode"])
+      || typeof record.presentation.visible !== "boolean"
+      || !["world", "owner", "private", "hidden"].includes(record.presentation.visibilityScope)
+      || !["normal", "compact", "minimized", "none"].includes(record.presentation.displayMode)
+      || !Array.isArray(record.actions)
+      || record.actions.some(action => !has(action, ["actionId", "ownerObjectId", "regionId", "handler", "arguments", "authority", "enabled"])
+        || action.ownerObjectId !== identity.objectId
+        || !surface.regions.some(region => region.regionId === action.regionId)
+        || !/^[a-z][a-z0-9.-]*$/.test(action.handler ?? ""))
+      || !has(record.concurrency, ["writePolicy", "expectedAggregateRevision", "idempotencyKeyRequired", "eventReplay"])
+      || record.concurrency.writePolicy !== "optimistic-compare-and-swap"
+      || record.concurrency.expectedAggregateRevision !== revision.aggregate
+      || record.concurrency.idempotencyKeyRequired !== true
+      || record.concurrency.eventReplay !== "ordered-idempotent") {
+    fail("CANONICAL_LIVING_OBJECT_RECORD_INCOMPLETE");
+  }
+  const integrity = record.integrity;
+  if (!has(integrity, ["algorithm", "serialization", "canonicalHash", "surfaceHash", "previousRevisionHash", "revisionHash"])
+      || integrity.algorithm !== "SHA-256" || integrity.serialization !== "RFC8785"
+      || !/^sha256:[a-f0-9]{64}$/.test(integrity.canonicalHash ?? "")
+      || !/^sha256:[a-f0-9]{64}$/.test(integrity.surfaceHash ?? "")
+      || !/^sha256:[a-f0-9]{64}$/.test(integrity.revisionHash ?? "")
+      || (integrity.previousRevisionHash !== null && !/^sha256:[a-f0-9]{64}$/.test(integrity.previousRevisionHash ?? ""))) {
+    fail("CANONICAL_LIVING_OBJECT_INTEGRITY_INVALID");
+  }
+  if (verifyHashes) {
+    const withoutIntegrity = structuredClone(record);
+    delete withoutIntegrity.integrity;
+    const canonicalHash = await sha256(withoutIntegrity);
+    const surfaceHash = await sha256(surface);
+    const revisionHash = await sha256({ canonicalHash, previousRevisionHash: integrity.previousRevisionHash });
+    if (canonicalHash !== integrity.canonicalHash || surfaceHash !== integrity.surfaceHash
+        || revisionHash !== integrity.revisionHash) fail("CANONICAL_LIVING_OBJECT_INTEGRITY_MISMATCH");
+  }
+  return record;
+}
+
+export async function createCanonicalUniversalEntity(seed, artifactRecord, { identity = null, createdAt = new Date().toISOString() } = {}) {
+  if (!seed || typeof seed !== "object" || !artifactRecord?.artifact) {
+    throw new TypeError("canonical entity seed and verified geometry artifact are required");
+  }
+  const kind = ENTITY_KINDS.includes(seed.kind) ? seed.kind : "generic";
+  const family = artifactRecord.family;
+  if (!GEOMETRY_FAMILIES.includes(family)) throw new TypeError("canonical geometry family required");
+  const objectId = identity?.objectId ?? createObjectId();
+  const lineageId = identity?.lineageId ?? createLineageId("living-object", objectId);
+  const order = ["lens:writers", "lens:h2h", "lens:form", "lens:transitive", "lens:own-read", "lens:possession"];
+  const keys = ["writers", "h2h", "form", "transitive", "ownRead", "possession"];
+  const title = String(seed.title ?? kind);
+  const summary = String(seed.summary ?? "");
+  const evidence = seed.evidence && typeof seed.evidence === "object" ? seed.evidence : {};
+  const record = {
+    schema: "matumbo.living-object",
+    version: "3.1",
+    identity: { objectId, lineageId, kind, createdAt, parentObjectId: null, lineageRole: "root" },
+    revision: { aggregate: 1, information: 0, surface: 0, live: 0, settlement: 0 },
+    transform: { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, rotationUnit: "dimensionless", scale: { x: 1, y: 1, z: 1 }, scaleUnit: "dimensionless", unit: "world-unit", revision: 0 },
+    geometry: { schema: "matumbo.geometry", version: 1, geometryId: artifactRecord.geometryId, family, shape: artifactRecord.shape, generator: artifactRecord.generator, parameters: artifactRecord.parameters, artifact: artifactRecord.artifact, revision: 1, topologyRevision: 1, topologyHash: artifactRecord.topologyHash, shapeChangePolicy: "transform" },
+    semanticSurface: {
+      ownerObjectId: objectId, revision: 0, evidenceSectionOrder: order,
+      layout: { policy: "topology-ranked-six-section", version: 1, geometryFamily: family, status: "unresolved" },
+      regions: order.map((regionId, index) => ({
+        regionId, ownerObjectId: objectId, sectionId: regionId,
+        contentKey: "information.evidence.sixLenses." + keys[index],
+        kind: "evidence", label: regionId, value: evidence[keys[index]] ?? null,
+        action: "inspect-evidence", topologyAnchor: null, anchorStatus: "pending",
+        status: "active", transformedToObjectId: null,
+      })),
+    },
+    information: {
+      event: { title, summary, status: String(seed.status ?? "observed"), metrics: seed.metrics ?? {} },
+      evidence: { sixLenses: Object.fromEntries(keys.map(key => [key, evidence[key] ?? {
+        status: "unavailable", sourceRefs: [], observedAt: null, dataCutoffAt: null,
+        sampleSize: null, coverage: null, value: null, limitations: [],
+      }])) },
+      forecastHistory: { headReceiptId: null, receipts: [] },
+      content: Array.isArray(seed.content) ? seed.content.map(item => ({ ...item })) : [],
+      provenance: Array.isArray(seed.provenance) ? seed.provenance.map(source => ({ source: String(source) })) : [],
+      transformations: [],
+    },
+    liveState: { revision: 0, sequence: null, status: "scheduled", score: null, period: null, clock: null, providerUpdatedAt: null, observedAt: null, freshness: "unavailable", missingRevisions: [], reconciliationRequired: false, history: [] },
+    settlementCapsule: {
+      status: "uncommitted",
+      identityLock: { locked: false, lockedAt: null, commitmentId: null, economicIdentityHash: null },
+      termsCommitment: null, fundingCommitment: null, finalResultId: null, parentCommitment: null,
+      childCommitments: [], participantOwnership: [], feePolicyVersion: null, entitlements: [],
+      claimReceipts: [], voidRecords: [], integrityChain: [],
+      disputeResolution: {
+        policy: "algorithms-then-ai-then-human-on-disagreement", status: "not-disputed",
+        algorithmStage: { status: "pending", algorithmIds: ["canonical-rules-v1"], result: null, evidenceHash: null },
+        aiStage: { status: "not-started", modelId: null, result: null, evidenceHash: null },
+        humanStage: { required: false, status: "not-required", reviewerId: null, result: null, evidenceHash: null },
+      },
+    },
+    lifecycle: { state: "active", archivedAt: null, deletedAt: null, tombstonedAt: null, recovery: { policy: "allowed", status: "not-requested", authorizedBy: null, authorizationId: null }, auditRetention: "permanent-audit-record" },
+    presentation: { visible: true, visibilityScope: "owner", displayMode: "normal" },
+    actions: [],
+    concurrency: { writePolicy: "optimistic-compare-and-swap", expectedAggregateRevision: 1, idempotencyKeyRequired: true, eventReplay: "ordered-idempotent" },
+    integrity: { algorithm: "SHA-256", serialization: "RFC8785", canonicalHash: null, surfaceHash: null, previousRevisionHash: null, revisionHash: null },
+  };
+  const canonicalHash = await sha256(recordWithoutIntegrity(record));
+  record.integrity.canonicalHash = canonicalHash;
+  record.integrity.surfaceHash = await sha256(record.semanticSurface);
+  record.integrity.revisionHash = await sha256({ canonicalHash, previousRevisionHash: null });
+  return assertCanonicalUniversalEntity(record);
+}
+
+function recordWithoutIntegrity(record) {
+  const copy = structuredClone(record);
+  delete copy.integrity;
+  return copy;
+}
+
+// Legacy renderer projection adapter retained for non-bridge renderer APIs.
+// Reality Bridge never imports or calls this function: its boundary is
+// assertCanonicalUniversalEntity() and complete matumbo.living-object/3.1 only.
 export function normalizeUniversalEntity(input = {}) {
   const kind = inferEntityKind(input);
   const suppliedId = input.id;
@@ -394,140 +639,16 @@ function deterministicMetrics(feature) {
   return { activity, links, depth };
 }
 
-export function featureToPrimaryEntity(feature, regionId = "explore") {
-  const kind = inferEntityKind({ featureId: feature.id, group: feature.group });
-  return normalizeUniversalEntity({
-    id: `${regionId}:${feature.id}`,
-    featureId: feature.id,
-    kind,
-    title: feature.label,
-    summary: feature.summary,
-    status: defaultStateForKind(kind),
-    metrics: deterministicMetrics(feature),
-    relations: [regionId, feature.group, "shared-universe"].filter(Boolean),
-    actions: ["inspect", "expand", "trace"],
-    provenance: ["ivlens-feature-catalog", `feature:${feature.id}`],
-    accent: feature.accent,
-    source: { regionId, featureId: feature.id },
-  });
-}
-
-export function featureToCompanionEntities(feature, regionId = "explore") {
-  const primary = featureToPrimaryEntity(feature, regionId);
-  const suffix = feature.id.replace(/[^a-z0-9-]/gi, "-");
-  const result = [primary];
-
-  if (primary.kind === "contract") {
-    result.push(normalizeUniversalEntity({
-      id: `${regionId}:${suffix}:slip`,
-      kind: "slip",
-      title: "Covenant Slip",
-      summary: "Receipt, value, state, evidence and ancestry attached to this contract object.",
-      status: "attached",
-      metrics: { receipts: 3, evidence: 2, revision: 1 },
-      relations: [primary.id, `${regionId}:contractor`],
-      provenance: ["derived-companion", primary.id],
-    }));
-    result.push(normalizeUniversalEntity({
-      id: `${regionId}:${suffix}:contractor`,
-      kind: "contractor",
-      title: "Contractor / Participant",
-      summary: "Participant identity, role and permissions expressed as a living object rather than a card.",
-      status: "active",
-      metrics: { role: "participant", approvals: 1, obligations: 2 },
-      relations: [primary.id],
-      provenance: ["derived-companion", primary.id],
-    }));
-  } else if (primary.kind === "person" || primary.kind === "room") {
-    result.push(normalizeUniversalEntity({
-      id: `${regionId}:${suffix}:message`,
-      kind: "message",
-      title: "Message / Statement",
-      summary: "Local statement attached to this space.",
-      status: "local",
-      metrics: { messages: 4, unread: 1 },
-      relations: [primary.id],
-      provenance: ["derived-companion", primary.id],
-    }));
-    result.push(normalizeUniversalEntity({
-      id: `${regionId}:${suffix}:slip`,
-      kind: "slip",
-      title: "Consent Slip",
-      summary: "Consent and provenance state belonging to the same object network.",
-      status: "attached",
-      metrics: { consent: "yes", revision: 1 },
-      relations: [primary.id],
-      provenance: ["derived-companion", primary.id],
-    }));
-  } else if (primary.kind === "bot") {
-    result.push(normalizeUniversalEntity({
-      id: `${regionId}:${suffix}:slip`,
-      kind: "slip",
-      title: "Agent Action Slip",
-      summary: "Bounded local proposal/receipt state for the agent.",
-      status: "advisory",
-      metrics: { proposals: 3, applied: 0 },
-      relations: [primary.id],
-      provenance: ["derived-companion", primary.id],
-    }));
-    result.push(normalizeUniversalEntity({
-      id: `${regionId}:${suffix}:proof`,
-      kind: "proof",
-      title: "Evidence / Provenance",
-      summary: "Visible ancestry for the current advisory projection.",
-      status: "verified",
-      metrics: { sources: 2, ancestry: 4 },
-      relations: [primary.id],
-      provenance: ["derived-companion", primary.id],
-    }));
-  } else if (primary.kind === "event" || primary.kind === "market") {
-    result.push(normalizeUniversalEntity({
-      id: `${regionId}:${suffix}:position`,
-      kind: "position",
-      title: "Observed Position",
-      summary: "A bounded local position/evidence view with no execution authority.",
-      status: "observed",
-      metrics: { confidence: "local", evidence: 3 },
-      relations: [primary.id],
-      provenance: ["derived-companion", primary.id],
-    }));
-    result.push(normalizeUniversalEntity({
-      id: `${regionId}:${suffix}:proof`,
-      kind: "proof",
-      title: "Evidence",
-      summary: "Evidence object linked to the event/market projection.",
-      status: "verified",
-      metrics: { sources: 3, revision: 1 },
-      relations: [primary.id],
-      provenance: ["derived-companion", primary.id],
-    }));
-  } else {
-    result.push(normalizeUniversalEntity({
-      id: `${regionId}:${suffix}:slip`,
-      kind: "slip",
-      title: "State Slip",
-      summary: "Portable semantic state attached to the object.",
-      status: "attached",
-      metrics: { revision: 1, links: 2 },
-      relations: [primary.id],
-      provenance: ["derived-companion", primary.id],
-    }));
-    result.push(normalizeUniversalEntity({
-      id: `${regionId}:${suffix}:proof`,
-      kind: "proof",
-      title: "Provenance",
-      summary: "Evidence and ancestry linked to the object surface.",
-      status: "verified",
-      metrics: { sources: 2, ancestry: 3 },
-      relations: [primary.id],
-      provenance: ["derived-companion", primary.id],
-    }));
-  }
-
-  return freeze(result);
-}
-
 export function supportsUniversalEntity(input) {
-  const entity = normalizeUniversalEntity(input);
-  return ENTITY_KINDS.includes(entity.kind) && GEOMETRY_FAMILIES.includes(entity.geometryFamily);
+  // This predicate intentionally does not migrate legacy Universal Entities.
+  // Cryptographic verification is asynchronous and belongs to the canonical
+  // bridge boundary via assertCanonicalUniversalEntity().
+  return Boolean(input && input.schema === "matumbo.living-object"
+    && input.version === "3.1"
+    && /^obj_[0-9a-f]{32}$/.test(input.identity?.objectId ?? "")
+    && /^lin_[0-9a-f]{32}$/.test(input.identity?.lineageId ?? "")
+    && Array.isArray(input.semanticSurface?.regions)
+    && input.geometry?.schema === "matumbo.geometry"
+    && input.integrity?.algorithm === "SHA-256"
+    && input.integrity?.serialization === "RFC8785");
 }

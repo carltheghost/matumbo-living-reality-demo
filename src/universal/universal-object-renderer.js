@@ -119,7 +119,7 @@ function meshDataFromBufferGeometry(geometry) {
   return {positions,normals:normal?normals:undefined,indices};
 }
 
-function ensureUniversalFamilyGenerators() {
+export function ensureUniversalFamilyGenerators() {
   for(const family of GEOMETRY_FAMILIES){
     const id=FAMILY_GENERATOR_PREFIX+family;
     const existing=geometryGeneratorRegistry.get(id,1);
