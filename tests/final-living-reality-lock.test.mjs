@@ -66,11 +66,7 @@ test('TUMBO-SIM transfer chip is one continuously rotating cube', async () => {
 
 test('desktop tabs use six decorated faces and movable panels', async () => {
   const source = await readFile(new URL('../src/render/tab-engine.js', import.meta.url), 'utf8');
-<<<<<<< HEAD
-  assert.ok(source.includes('const faceMarks = ['));
-=======
   assert.ok(source.includes("const faceMarks = ["));
->>>>>>> aad7cd5 (Repair full-suite Block World, browser test resolution and stale helpers)
   assert.match(source, /symbol: '⌖', code: 'TACT'/);
   assert.match(source, /symbol: 'T', code: 'TUMBO'/);
   assert.match(source, /symbol: 'Ω', code: 'REALITY'/);
