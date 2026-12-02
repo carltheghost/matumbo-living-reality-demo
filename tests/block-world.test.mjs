@@ -131,7 +131,10 @@ test("feature inventory renders one non-empty actionable block per enabled featu
   assert.ok(rail, "feature rail should mount dynamically");
   const clusters = rail.children.slice(1);
   assert.equal(clusters.length, 4);
-  assert.equal(clusters.reduce((count, cluster) => count + cluster.children[1].children.length, 0), FEATURE_DEFINITIONS.length);
+  const renderedFeatureIds = clusters.flatMap((cluster) => cluster.children[1].children.map((block) => block.dataset.featureId)).sort();
+  assert.equal(renderedFeatureIds.length, FEATURE_DEFINITIONS.length);
+  assert.deepEqual(renderedFeatureIds, FEATURE_DEFINITIONS.map((feature) => feature.id).sort(),
+    "every enabled feature must be assigned to exactly one visible cluster");
   assert.ok(clusters.every((cluster) => cluster.dataset.featureCluster));
   const worldToggle = clusters[0].children[0];
   worldToggle.listeners.get("focus")();
