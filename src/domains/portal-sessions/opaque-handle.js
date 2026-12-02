@@ -1,6 +1,7 @@
 let handleCounter = 0;
 
-const HEX = /^[0-9a-f]+$/i;
+const HANDLE_ID = /^h_[0-9a-f]{8}$/i;
+const issuedHandles = new WeakSet();
 
 function fnv1a(input) {
   let hash = 0x811c9dc5;
@@ -35,7 +36,7 @@ export function createHandle({ serviceId, capabilities, issuedAt, ttlMs }) {
 
   handleCounter += 1;
   const handleId = `h_${fnv1a(`${serviceId}${issuedAt}${handleCounter}`)}`;
-  return Object.freeze({
+  const handle = Object.freeze({
     schemaVersion: 1,
     handleId,
     serviceId,
@@ -44,6 +45,8 @@ export function createHandle({ serviceId, capabilities, issuedAt, ttlMs }) {
     expiresAt: issuedAt + ttlMs,
     status: 'active'
   });
+  issuedHandles.add(handle);
+  return handle;
 }
 
 export function isExpired(handle, now) {
@@ -55,10 +58,10 @@ export function isExpired(handle, now) {
 }
 
 export function revoke(handle) {
-  if (!handle || typeof handle !== 'object' || !HEX.test(String(handle.handleId ?? ''))) {
+  if (!handle || typeof handle !== 'object' || !issuedHandles.has(handle) || !HANDLE_ID.test(String(handle.handleId ?? ''))) {
     throw new TypeError('invalid handle');
   }
-  return Object.freeze({
+  const revoked = Object.freeze({
     schemaVersion: 1,
     handleId: handle.handleId,
     serviceId: handle.serviceId,
@@ -67,4 +70,10 @@ export function revoke(handle) {
     expiresAt: handle.expiresAt,
     status: 'revoked'
   });
+  issuedHandles.add(revoked);
+  return revoked;
+}
+
+export function isAuthenticHandle(handle) {
+  return Boolean(handle && typeof handle === 'object' && issuedHandles.has(handle));
 }

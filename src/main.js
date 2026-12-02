@@ -6937,7 +6937,10 @@ featureNavigator = createFeatureNavigator({
       setRealityLens('world', `feature:${method}`);
       realityAssembly?.open({lensMode:true});
       featureNavigator?.close();
-      if (preserveCubeSubstrate) restorePortalCubeReadout(method);
+      if (preserveCubeSubstrate) {
+        restorePortalCubeReadout(method);
+        return;
+      }
       return;
     }
     if (feature.id === 'person') {
@@ -6966,7 +6969,10 @@ featureNavigator = createFeatureNavigator({
         personStudio?.open();
         featureNavigator?.close();
       }
-      if (preserveCubeSubstrate) restorePortalCubeReadout(method);
+      if (preserveCubeSubstrate) {
+        restorePortalCubeReadout(method);
+        return;
+      }
       return;
     }
     if (feature.id === 'agent') {
