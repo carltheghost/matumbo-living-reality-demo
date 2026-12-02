@@ -25,10 +25,12 @@ export async function resolve(specifier, context, nextResolve) {
   if (specifier === "three") {
     return { url: new URL("./three.mjs", stubDir).href, shortCircuit: true };
   }
-  const parent = context.parentURL || "";
-  if (parent.endsWith(TARGET) && Object.hasOwn(relativeStubs, specifier)) {
+  // Preserve cache-busted imports while matching the underlying module path.
+  const parent = (context.parentURL || "").split("?")[0];
+  const cleanSpecifier = specifier.split("?")[0];
+  if (parent.endsWith(TARGET) && Object.hasOwn(relativeStubs, cleanSpecifier)) {
     return {
-      url: new URL("./" + relativeStubs[specifier], stubDir).href,
+      url: new URL("./" + relativeStubs[cleanSpecifier], stubDir).href,
       shortCircuit: true,
     };
   }

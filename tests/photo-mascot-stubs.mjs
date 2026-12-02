@@ -135,7 +135,9 @@ export async function resolve(specifier, context, nextResolve) {
   if (specifier === "three") {
     return { url: "photo-mascot-test:three-stub", shortCircuit: true };
   }
-  if (/(^|\/)photo-mascot-presence\.js$/.test(specifier)) {
+  // The application imports this module with a cache-busting query string.
+  const cleanSpecifier = specifier.split("?")[0];
+  if (/(^|\/)photo-mascot-presence\.js$/.test(cleanSpecifier)) {
     return { url: "photo-mascot-test:presence-stub", shortCircuit: true };
   }
   return nextResolve(specifier, context);
