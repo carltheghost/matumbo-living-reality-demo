@@ -9,6 +9,12 @@
  */
 
 import { createObjectId, createStableObjectId, createLineageId, isCoordinateDerivedLegacyId } from "./living-object-identity.js";
+const coordinateLegacyObjectIds = new Map();
+function migratedCoordinateObjectId(namespace, legacyId) {
+  const key = namespace + "|" + legacyId;
+  if (!coordinateLegacyObjectIds.has(key)) coordinateLegacyObjectIds.set(key, createObjectId());
+  return coordinateLegacyObjectIds.get(key);
+}
 
 export const BLOCK_WORLD_SCHEMA_VERSION = 2;
 export const BLOCK_WORLD_SOURCE = "semantic-block-fabric";
@@ -474,9 +480,11 @@ function normalizeBlocks(blocks, width, depth, worldId = BLOCK_WORLD_ID) {
     const legacyId = block.legacyId ?? (typeof block.id === "string" && !/^obj_[0-9a-f]{32}$/.test(block.id) ? block.id : null);
     const objectId = typeof block.id === "string" && /^obj_[0-9a-f]{32}$/.test(block.id)
       ? block.id
-      : typeof block.id === "string" && block.id.trim() && !isCoordinateDerivedLegacyId(block.id)
-        ? createStableObjectId("block-world:" + worldId, `legacy-id:${block.id}`)
-        : createObjectId();
+      : isCoordinateDerivedLegacyId(legacyId)
+        ? migratedCoordinateObjectId("block-world:" + worldId, legacyId)
+        : typeof legacyId === "string" && legacyId.trim()
+          ? createStableObjectId("block-world:" + worldId, `legacy-id:${legacyId}`)
+          : createObjectId();
     if (seenIds.has(objectId)) throw new Error(`OBJECT_ID_COLLISION: ${objectId}`);
     seenIds.add(objectId);
     return blockRecord({

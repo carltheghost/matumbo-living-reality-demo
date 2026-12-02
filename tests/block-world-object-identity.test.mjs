@@ -77,6 +77,10 @@ test("legacy coordinate IDs migrate once and survive later movement",()=>{
   assert.notEqual(old.id,"block:1:0:1");
   assert.match(old.id,/^obj_[0-9a-f]{32}$/);
   assert.equal(old.legacyId,"block:1:0:1");
+  const repeated=createBlockWorldContribution({width:3,depth:3,blocks:[
+    {id:"block:1:0:1",x:1,y:0,z:1,blockType:"stone"}
+  ]});
+  assert.equal(repeated.blocks[0].id,old.id,"one legacy coordinate alias must map to the same generated UUID within the migration session");
   const moved=createBlockWorldMoveDraft(base,old.id,{dx:1,dy:0,dz:0});
   assert.equal(moved.blocks[0].id,old.id);
   const snapshot=createBlockWorldSnapshot(moved);

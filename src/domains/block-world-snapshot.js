@@ -1,4 +1,10 @@
 import { createObjectId, createStableObjectId, isCoordinateDerivedLegacyId } from "./living-object-identity.js";
+const snapshotCoordinateLegacyIds = new Map();
+function migratedSnapshotObjectId(worldId, legacyId) {
+  const key = worldId + "|" + legacyId;
+  if (!snapshotCoordinateLegacyIds.has(key)) snapshotCoordinateLegacyIds.set(key, createObjectId());
+  return snapshotCoordinateLegacyIds.get(key);
+}
 import {
   BLOCK_TYPES,
   BLOCK_WORLD_ID,
@@ -328,9 +334,11 @@ function normalizeSnapshotRecord(record, errors, warnings) {
     const legacyId = entry.legacyId ?? (typeof entry.id === "string" && !/^obj_[0-9a-f]{32}$/.test(entry.id) ? entry.id : null);
     const objectId = typeof entry.id === "string" && /^obj_[0-9a-f]{32}$/.test(entry.id)
       ? entry.id
-      : typeof entry.id === "string" && entry.id.trim() && !isCoordinateDerivedLegacyId(entry.id)
-        ? createStableObjectId("block-world:" + worldId, "snapshot-legacy-id:" + entry.id)
-        : createObjectId();
+      : isCoordinateDerivedLegacyId(legacyId)
+        ? migratedSnapshotObjectId(worldId, legacyId)
+        : typeof legacyId === "string" && legacyId.trim()
+          ? createStableObjectId("block-world:" + worldId, "snapshot-legacy-id:" + legacyId)
+          : createObjectId();
     if (seenObjectIds.has(objectId)) errors.push(errorRecord("duplicate-object-id", path + ".id", "Snapshot contains a duplicate canonical object ID."));
     seenObjectIds.add(objectId);
     const contentCountBefore = contentCountRef.count;
