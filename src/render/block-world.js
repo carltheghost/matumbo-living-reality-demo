@@ -2818,7 +2818,11 @@ export function createBlockWorldLayer({
         // Keep the historical object name for host selectors; the explicit
         // signal metadata below carries the new deep-red affordance contract.
         cue.name = "block-world-container-cue";
-        setBasePosition(cue, { x: mesh.position.x, y: baseY + BLOCK_WORLD_CONTAINER_SIGNAL_OFFSET_Y, z: mesh.position.z });
+        setBasePosition(cue, {
+          x: mesh.position.x,
+          y: mesh.position.y + BLOCK_WORLD_CONTAINER_SIGNAL_OFFSET_Y,
+          z: mesh.position.z,
+        });
         setBaseScale(cue, open ? 1.15 : 1);
         cue.userData.blockWorldId = block.id;
         cue.userData.blockWorldContainerCue = true;
@@ -2841,7 +2845,12 @@ export function createBlockWorldLayer({
         // openAmount in applyPresentation, so its base position stays at the
         // closed rest pose and the opening animates instead of popping.
         const lid = new three.Mesh(lidGeometry, contentMaterialFor(block.blockType));
-        setBasePosition(lid, { x: mesh.position.x, y: baseY + 0.43, z: mesh.position.z });
+        // The cap belongs to the shell's transformed coordinate frame too.
+        setBasePosition(lid, {
+          x: mesh.position.x,
+          y: mesh.position.y + 0.43,
+          z: mesh.position.z,
+        });
         setBaseScale(lid, 1);
         lid.userData.blockWorld = cloneSnapshot(block);
         lid.userData.blockWorldId = block.id;
