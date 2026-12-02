@@ -237,8 +237,8 @@ export function transferSemanticRegion(parentRecord, childRecord, regionId, info
   return Object.freeze({ parent, child, transformation, requiresAtomicCommit: true });
 }
 
-/** Create an object record with verified GLB geometry through the artifact-store contract. */
-export async function createObjectWithGeometry(objectRecord, artifactStore, geometryRequest) {
+/** Asynchronously prepare a canonical Object-One record before any synchronous renderer create. */
+export async function prepareCanonicalGeometryRecord(objectRecord, artifactStore, geometryRequest) {
   if (!artifactStore || typeof artifactStore.createGeometryArtifact !== "function") {
     throw new TypeError("A GeometryArtifactStore-compatible store is required");
   }
@@ -249,4 +249,9 @@ export async function createObjectWithGeometry(objectRecord, artifactStore, geom
     throw new Error("GEOMETRY_ARTIFACT_READBACK_FAILED");
   }
   return Object.freeze({ record, artifact: artifactRecord.artifact, topologyHash: artifactRecord.topologyHash, bytes });
+}
+
+/** Backwards-compatible name for the canonical async preparation operation. */
+export async function createObjectWithGeometry(objectRecord, artifactStore, geometryRequest) {
+  return prepareCanonicalGeometryRecord(objectRecord, artifactStore, geometryRequest);
 }

@@ -1,6 +1,8 @@
 import * as THREE from "../../vendor/three-r179.1/build/three.module.js";
 import { TopologySurfaceObject } from "../render/topology-surface-object.js";
 import { ObjectIdentityRegistry } from "../domains/living-object-identity.js";
+import { geometryGeneratorRegistry, GeometryArtifactStore } from "../domains/geometry-artifact-store.js";
+import { GEOMETRY_FAMILIES } from "./universal-entity.js";
 import {
   entitySemanticContent,
   geometryFamilyForKind,
@@ -98,6 +100,89 @@ function foldedMessageGeometry() {
   return geometry;
 }
 
+const preparedUniversalRecords = new WeakSet();
+const universalArtifactCache = new WeakMap();
+const FAMILY_GENERATOR_PREFIX="matumbo.geometry.universal.";
+
+function meshDataFromBufferGeometry(geometry) {
+  const position=geometry.getAttribute("position");
+  if(!position||position.itemSize!==3||position.count<3)throw new TypeError("universal geometry has no valid position attribute");
+  const normal=geometry.getAttribute("normal");
+  const positions=new Float32Array(position.count*3),normals=new Float32Array(position.count*3);
+  for(let i=0;i<position.count;i++){
+    positions[i*3]=position.getX(i);positions[i*3+1]=position.getY(i);positions[i*3+2]=position.getZ(i);
+    if(normal){normals[i*3]=normal.getX(i);normals[i*3+1]=normal.getY(i);normals[i*3+2]=normal.getZ(i);}
+  }
+  const sourceIndices=geometry.index?.array;
+  const indices=sourceIndices?new Uint32Array(sourceIndices):Uint32Array.from({length:position.count},(_,i)=>i);
+  return {positions,normals:normal?normals:undefined,indices};
+}
+
+function ensureUniversalFamilyGenerators() {
+  for(const family of GEOMETRY_FAMILIES){
+    const id=FAMILY_GENERATOR_PREFIX+family;
+    const existing=geometryGeneratorRegistry.get(id,1);
+    if(existing){
+      if(existing.descriptor.family!==family)throw new Error("UNIVERSAL_GENERATOR_FAMILY_COLLISION: "+family);
+      continue;
+    }
+    geometryGeneratorRegistry.register({
+      id,version:1,family,shape:shapeForGeometryFamily(family),
+      parameterUnits:["sourceRevision:count"],
+      generate:()=>{
+        const geometry=createGeometryForFamily(family);
+        try{return meshDataFromBufferGeometry(geometry);}
+        finally{geometry.dispose();}
+      },
+    });
+  }
+}
+
+/** Prepare the exact family mesh and verified GLB before synchronous creation. */
+export async function prepareUniversalEntityGeometry(entityInput,{
+  artifactStore,
+  worldUnitsPerMeter=1,
+}={}) {
+  if(!artifactStore||typeof artifactStore.createGeometryArtifact!=="function"||typeof artifactStore.get!=="function"){
+    throw new TypeError("a durable geometry artifact store is required");
+  }
+  const entity=normalizeUniversalEntity(entityInput);
+  const family=entity.geometryFamily||geometryFamilyForKind(entity.kind);
+  if(!GEOMETRY_FAMILIES.includes(family))throw new RangeError("UNRESOLVABLE_GEOMETRY_FAMILY: "+family);
+  ensureUniversalFamilyGenerators();
+  const generatorId=FAMILY_GENERATOR_PREFIX+family;
+  let cache=universalArtifactCache.get(artifactStore);
+  if(!cache){cache=new Map();universalArtifactCache.set(artifactStore,cache);}
+  const cacheKey=family+"|"+worldUnitsPerMeter;
+  let artifactPromise=cache.get(cacheKey);
+  if(!artifactPromise){
+    artifactPromise=(async()=>{
+      const artifactRecord=await artifactStore.createGeometryArtifact({
+        generatorId,generatorVersion:1,
+        parameters:{sourceRevision:{value:1,unit:"count"}},
+        worldUnitsPerMeter,
+      });
+      if(artifactRecord.family!==family||artifactRecord.generator.id!==generatorId
+        ||artifactRecord.artifact?.format!=="glb")throw new Error("UNIVERSAL_GEOMETRY_DESCRIPTOR_MISMATCH: "+family);
+      const bytes=await artifactStore.get(artifactRecord.artifact.uri);
+      if(!(bytes instanceof Uint8Array)||bytes.byteLength!==artifactRecord.artifact.byteLength){
+        throw new Error("UNIVERSAL_GEOMETRY_BYTES_UNAVAILABLE: "+family);
+      }
+      return {artifact:artifactRecord.artifact,topologyHash:artifactRecord.topologyHash,bytes:new Uint8Array(bytes)};
+    })();
+    cache.set(cacheKey,artifactPromise);
+    artifactPromise.catch(()=>{if(cache.get(cacheKey)===artifactPromise)cache.delete(cacheKey);});
+  }
+  const verified=await artifactPromise;
+  const prepared={
+    entity:Object.freeze({...entity,geometryArtifact:verified.artifact,geometryTopologyHash:verified.topologyHash}),
+    artifact:verified.artifact,topologyHash:verified.topologyHash,
+    bytes:new Uint8Array(verified.bytes),family,generatorId,
+  };
+  preparedUniversalRecords.add(prepared);
+  return Object.freeze(prepared);
+}
+
 export function createGeometryForFamily(family) {
   switch (family) {
     case "contract-shell": {
@@ -187,6 +272,14 @@ export class UniversalRenderedEntity {
   } = {}) {
     this.entity = normalizeUniversalEntity(entity);
     this.geometryFamily = this.entity.geometryFamily || geometryFamilyForKind(this.entity.kind);
+    if(this.entity.geometryArtifact){
+      if(this.entity.geometryArtifact.format!=="glb"
+        ||this.entity.geometryArtifact.uri!=="cas://sha256/"+String(this.entity.geometryArtifact.contentHash??"").replace(/^sha256:/,"")
+        ||this.entity.geometryArtifact.coordinateUnit!=="meter"
+        ||this.entity.geometryArtifact.family!==this.geometryFamily){
+        throw new Error("UNVERIFIED_OR_MISMATCHED_GEOMETRY_ARTIFACT: "+this.geometryFamily);
+      }
+    }
     this.geometry = createGeometryForFamily(this.geometryFamily);
     this.placeholderMaterial = new THREE.MeshBasicMaterial({ color: 0x07131d });
     this.mesh = new THREE.Mesh(this.geometry, this.placeholderMaterial);
@@ -223,6 +316,7 @@ export class UniversalRenderedEntity {
     const next = normalizeUniversalEntity(entityInput);
     const nextFamily = next.geometryFamily || geometryFamilyForKind(next.kind);
     if (nextFamily !== this.geometryFamily) return false;
+    if(this.entity.geometryArtifact?.contentHash!==next.geometryArtifact?.contentHash)return false;
 
     this.entity = next;
     if (next.identity.objectId !== this.entity.identity.objectId) throw new Error("ENTITY_IDENTITY_CHANGE: update cannot replace the owning object");
@@ -285,6 +379,23 @@ export class UniversalObjectRenderer {
     this.objects = new Map();
     this.legacyIds = new Map();
     this.identityRegistry = new ObjectIdentityRegistry();
+  }
+
+  createPrepared(prepared) {
+    if(!preparedUniversalRecords.has(prepared))throw new Error("UNVERIFIED_GEOMETRY_PREPARATION");
+    if(!(prepared.bytes instanceof Uint8Array)||prepared.bytes.byteLength!==prepared.artifact.byteLength
+      ||prepared.artifact.family!==prepared.family)throw new Error("PREPARED_GEOMETRY_BYTES_MISMATCH");
+    return this.create(prepared.entity);
+  }
+
+  upsertPrepared(prepared) {
+    if(!preparedUniversalRecords.has(prepared))throw new Error("UNVERIFIED_GEOMETRY_PREPARATION");
+    const entity=prepared.entity,objectId=entity.identity.objectId;
+    const existing=this.objects.get(objectId);
+    if(!existing)return this.createPrepared(prepared);
+    if(existing.update(entity))return existing;
+    existing.dispose();this.objects.delete(objectId);
+    return this.createPrepared(prepared);
   }
 
   create(entityInput) {

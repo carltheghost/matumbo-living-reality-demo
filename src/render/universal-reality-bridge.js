@@ -1,5 +1,7 @@
 import * as THREE from '../../vendor/three-r179.1/build/three.module.js';
-import { createUniversalObjectRenderer } from '../universal/universal-object-renderer.js';
+import { createUniversalObjectRenderer, prepareUniversalEntityGeometry } from '../universal/universal-object-renderer.js';
+import { GeometryArtifactStore } from '../domains/geometry-artifact-store.js';
+import { IndexedDBGeometryArtifactBackend } from '../domains/geometry-artifact-indexeddb.js';
 import {
   featureToCompanionEntities,
   featureToPrimaryEntity,
@@ -348,20 +350,24 @@ function sameIds(rendered,entities){
   return rendered.length===entities.length&&rendered.every((item,index)=>item.entity.id===entities[index]?.id);
 }
 
-function syncRecord(record,entities){
+async function syncRecord(record,entities,artifactStore){
+  // Prepare every exact family mesh and verify its persisted GLB before the
+  // synchronous renderer entry point is allowed to create an entity.
+  const prepared=await Promise.all(entities.map(entity=>prepareUniversalEntityGeometry(entity,{artifactStore})));
+  if(record.disposed)return;
   if(!sameIds(record.rendered,entities)){
     for(const rendered of record.rendered){
       rendered.mesh.removeFromParent();
       record.renderer.remove(rendered.entity.id);
     }
     record.rendered=[];
-    for(const entity of entities){
-      const rendered=record.renderer.create(entity);
+    for(const item of prepared){
+      const rendered=record.renderer.createPrepared(item);
       record.group.add(rendered.mesh);
       record.rendered.push(rendered);
     }
   }else{
-    entities.forEach(entity=>record.renderer.upsert(entity));
+    prepared.forEach(item=>record.renderer.upsertPrepared(item));
   }
   layoutRendered(record);
 }
@@ -389,10 +395,14 @@ export function createUniversalRealityBridge({
     topologyOptions:{seamAngle:Math.PI/7,curvatureThreshold:.02},
     enableDisplacement:true,
   }),
+  artifactStore=null,
   pollMs=900,
 }={}){
   const records=new Map();
+  const durableArtifactStore=artifactStore??new GeometryArtifactStore({backend:new IndexedDBGeometryArtifactBackend()});
   let timer=0;
+  let syncPromise=null;
+  let lastPreparationError=null;
   let destroyed=false;
   let projection=scope?.SIMFABRIC?.getProjection?.()??scope?.__SIMFABRIC_PROJECTION__??null;
   let lastSelected=null;
@@ -404,6 +414,7 @@ export function createUniversalRealityBridge({
   function removeRecord(featureId){
     const record=records.get(featureId);
     if(!record)return;
+    record.disposed=true;
     restoreLegacyMaterials(record.restore);
     for(const rendered of record.rendered){
       rendered.mesh.removeFromParent();
@@ -414,7 +425,9 @@ export function createUniversalRealityBridge({
   }
 
   function sync(){
-    if(destroyed)return false;
+    if(destroyed)return Promise.resolve(false);
+    if(syncPromise)return syncPromise;
+    syncPromise=(async()=>{
     const owner=assembly();
     if(!owner?.getSnapshot||!owner?.getFeatureObject)return false;
     const snapshot=owner.getSnapshot();
@@ -452,14 +465,21 @@ export function createUniversalRealityBridge({
         selected:featureId===selectedId||featureId==='contract-atelier',
         scope,
       });
-      syncRecord(record,entities);
+      await syncRecord(record,entities,durableArtifactStore);
     }
 
+    if(destroyed)return false;
     for(const id of [...records.keys()])if(!liveIds.has(id))removeRecord(id);
+    lastPreparationError=null;
     return true;
+    })().catch(error=>{
+      lastPreparationError=String(error?.message??error);
+      throw error;
+    }).finally(()=>{syncPromise=null;});
+    return syncPromise;
   }
 
-  function setFeatureEntities(featureId,entities){
+  async function setFeatureEntities(featureId,entities){
     const owner=assembly();
     const featureObject=owner?.getFeatureObject?.(featureId);
     if(!featureObject?.root||!Array.isArray(entities)||!entities.length)return false;
@@ -470,18 +490,18 @@ export function createUniversalRealityBridge({
     }
     softenLegacySurface(featureObject.root,featureId,record.restore);
     record.group.visible=!preserveFeature(featureId);
-    syncRecord(record,entities.map(normalizeUniversalEntity));
+    await syncRecord(record,entities.map(normalizeUniversalEntity),durableArtifactStore);
     return true;
   }
 
   function onProjection(event){
     projection=event?.detail?.projection??event?.detail??scope?.SIMFABRIC?.getProjection?.()??projection;
-    sync();
+    void sync().catch(()=>{});
   }
 
   scope?.addEventListener?.('simfabric:projection',onProjection);
-  timer=scope?.setInterval?.(sync,pollMs)??0;
-  sync();
+  timer=scope?.setInterval?.(()=>{void sync().catch(()=>{});},pollMs)??0;
+  void sync().catch(()=>{});
 
   const api=Object.freeze({
     source:BRIDGE_SOURCE,
@@ -494,6 +514,8 @@ export function createUniversalRealityBridge({
         selectedId:lastSelected,
         featureCount:records.size,
         universalObjectCount:[...records.values()].reduce((sum,record)=>sum+record.rendered.length,0),
+        geometryPreparationError:lastPreparationError,
+        geometryStorage:"indexeddb-content-addressed",
         preserved:Object.freeze([...records.keys()].filter(preserveFeature)),
         features:Object.freeze(Object.fromEntries([...records].map(([id,record])=>[
           id,

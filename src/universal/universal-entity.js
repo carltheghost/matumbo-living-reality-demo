@@ -208,6 +208,23 @@ export function normalizeUniversalEntity(input = {}) {
     summary: String(input.summary ?? input.description ?? ""),
     status,
     geometryFamily,
+    geometryArtifact: input.geometryArtifact && typeof input.geometryArtifact==="object"
+      ? {
+          format:String(input.geometryArtifact.format??""),
+          mediaType:String(input.geometryArtifact.mediaType??""),
+          contentHash:String(input.geometryArtifact.contentHash??""),
+          uri:String(input.geometryArtifact.uri??""),
+          byteLength:Number(input.geometryArtifact.byteLength),
+          coordinateUnit:String(input.geometryArtifact.coordinateUnit??""),
+          worldUnitsPerMeter:Number(input.geometryArtifact.worldUnitsPerMeter),
+          storage:String(input.geometryArtifact.storage??""),
+          vertexCount:Number(input.geometryArtifact.vertexCount),
+          triangleCount:Number(input.geometryArtifact.triangleCount),
+          family:String(input.geometryArtifact.family??geometryFamily),
+          generator:input.geometryArtifact.generator??null,
+        }
+      : null,
+    geometryTopologyHash:typeof input.geometryTopologyHash==="string"?input.geometryTopologyHash:null,
     priority: clamp(input.priority ?? .72),
     metrics: normalizeMetrics(input.metrics),
     relations: normalizeRelations(input.relations),
