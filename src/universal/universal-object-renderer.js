@@ -175,7 +175,7 @@ export async function prepareUniversalEntityGeometry(entityInput,{
   }
   const verified=await artifactPromise;
   const prepared={
-    entity:Object.freeze({...entity,geometryArtifact:verified.artifact,geometryTopologyHash:verified.topologyHash}),
+    entity:Object.freeze({...entity,geometryArtifact:Object.freeze({...verified.artifact,family}),geometryTopologyHash:verified.topologyHash}),
     artifact:verified.artifact,topologyHash:verified.topologyHash,
     bytes:new Uint8Array(verified.bytes),family,generatorId,
   };
