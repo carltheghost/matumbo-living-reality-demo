@@ -396,10 +396,11 @@ export function createUniversalRealityBridge({
     enableDisplacement:true,
   }),
   artifactStore=null,
+  artifactIndexedDB=globalThis.indexedDB,
   pollMs=900,
 }={}){
   const records=new Map();
-  const durableArtifactStore=artifactStore??new GeometryArtifactStore({backend:new IndexedDBGeometryArtifactBackend()});
+  const durableArtifactStore=artifactStore??new GeometryArtifactStore({backend:new IndexedDBGeometryArtifactBackend({indexedDB:artifactIndexedDB})});
   let timer=0;
   let syncPromise=null;
   let lastPreparationError=null;

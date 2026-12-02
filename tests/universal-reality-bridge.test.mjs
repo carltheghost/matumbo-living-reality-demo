@@ -118,6 +118,9 @@ test('live index loads the universal bridge after main and the bridge is Reality
   assert.match(bridge,/__TUMBO_CONTRACT_ATELIER__/);
   assert.match(bridge,/simfabric:projection/);
   assert.match(bridge,/setFeatureEntities/);
+  assert.match(bridge,/IndexedDBGeometryArtifactBackend/);
+  assert.match(bridge,/await syncRecord\(record,entities,durableArtifactStore\)/);
+  assert.match(bridge,/createPrepared\(item\)/);
   assert.match(bridge,/universal-organism/);
 });
 
