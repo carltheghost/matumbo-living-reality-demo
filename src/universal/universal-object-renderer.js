@@ -1,6 +1,7 @@
 import * as THREE from "../../vendor/three-r179.1/build/three.module.js";
 import { TopologySurfaceObject } from "../render/topology-surface-object.js";
 import { ObjectIdentityRegistry } from "../domains/living-object-identity.js";
+import { sha256 } from "../domains/living-object-integrity.js";
 import { geometryGeneratorRegistry, GeometryArtifactStore } from "../domains/geometry-artifact-store.js";
 import { GEOMETRY_FAMILIES } from "./universal-entity.js";
 import {
@@ -138,6 +139,149 @@ function ensureUniversalFamilyGenerators() {
   }
 }
 
+const CANONICAL_OBJECT_SCHEMA = "matumbo.living-object";
+const CANONICAL_EVIDENCE_ORDER = Object.freeze([
+  "lens:writers", "lens:h2h", "lens:form",
+  "lens:transitive", "lens:own-read", "lens:possession",
+]);
+
+async function assertCanonicalRendererRecord(record) {
+  const required = [
+    "schema", "version", "identity", "revision", "transform", "geometry",
+    "semanticSurface", "information", "liveState", "settlementCapsule",
+    "lifecycle", "presentation", "actions", "concurrency", "integrity",
+  ];
+  if (!record || typeof record !== "object" || Array.isArray(record)
+      || record.schema !== CANONICAL_OBJECT_SCHEMA || record.version !== "3.1"
+      || required.some(key => !Object.hasOwn(record, key))) {
+    throw new Error("CANONICAL_RENDERER_RECORD_REQUIRED");
+  }
+  const hasKeys = (value, keys) => value && typeof value === "object"
+    && !Array.isArray(value) && keys.every(key => Object.hasOwn(value, key));
+  const identity = record.identity, revision = record.revision, transform = record.transform;
+  if (!hasKeys(identity, ["objectId", "lineageId", "kind", "createdAt", "parentObjectId", "lineageRole"])
+      || !/^obj_[0-9a-f]{32}$/.test(identity.objectId ?? "")
+      || !/^lin_[0-9a-f]{32}$/.test(identity.lineageId ?? "")
+      || typeof identity.kind !== "string" || !identity.kind
+      || !Number.isFinite(Date.parse(identity.createdAt))
+      || !(identity.parentObjectId === null || typeof identity.parentObjectId === "string")
+      || !["root", "child", "transformed-information"].includes(identity.lineageRole)) {
+    throw new Error("CANONICAL_RENDERER_IDENTITY_INVALID");
+  }
+  if (!hasKeys(revision, ["aggregate", "information", "surface", "live", "settlement"])
+      || Object.values(revision).some(value => !Number.isSafeInteger(value) || value < 0)) {
+    throw new Error("CANONICAL_RENDERER_REVISION_INVALID");
+  }
+  const position = transform?.position, rotation = transform?.rotation;
+  const scale = transform?.scale;
+  if (!hasKeys(transform, ["position", "rotation", "rotationUnit", "scale", "scaleUnit", "unit", "revision"])
+      || transform.unit !== "world-unit" || transform.rotationUnit !== "dimensionless"
+      || transform.scaleUnit !== "dimensionless" || !Number.isSafeInteger(transform.revision)
+      || transform.revision < 0
+      || !position || !["x", "y", "z"].every(key => Number.isFinite(position[key]))) {
+    throw new Error("CANONICAL_RENDERER_POSITION_INVALID");
+  }
+  if (!rotation || !["x", "y", "z", "w"].every(key => Number.isFinite(rotation[key]))
+      || Math.abs(Math.hypot(rotation.x, rotation.y, rotation.z, rotation.w) - 1) > 1e-9) {
+    throw new Error("CANONICAL_RENDERER_ROTATION_INVALID");
+  }
+  if (!scale || !["x", "y", "z"].every(key => Number.isFinite(scale[key]) && scale[key] > 0)) {
+    throw new Error("CANONICAL_RENDERER_SCALE_INVALID");
+  }
+  const geometry = record.geometry, artifact = geometry?.artifact;
+  if (!hasKeys(geometry, ["schema", "version", "geometryId", "family", "shape", "generator", "parameters", "artifact", "revision", "topologyRevision", "topologyHash", "shapeChangePolicy"])
+      || geometry.schema !== "matumbo.geometry" || geometry.version !== 1
+      || typeof geometry.geometryId !== "string" || !geometry.geometryId
+      || typeof geometry.shape !== "string" || !geometry.shape
+      || !hasKeys(geometry.generator, ["id", "version"])
+      || typeof geometry.generator.id !== "string" || !geometry.generator.id
+      || !Number.isSafeInteger(geometry.generator.version) || geometry.generator.version < 1
+      || !geometry.parameters || typeof geometry.parameters !== "object"
+      || !Number.isSafeInteger(geometry.revision) || geometry.revision < 1
+      || !Number.isSafeInteger(geometry.topologyRevision) || geometry.topologyRevision < 1
+      || !GEOMETRY_FAMILIES.includes(geometry.family)
+      || geometry.shapeChangePolicy !== "transform"
+      || artifact?.format !== "glb" || artifact?.mediaType !== "model/gltf-binary"
+      || artifact?.storage !== "content-addressed"
+      || !/^sha256:[a-f0-9]{64}$/.test(artifact.contentHash ?? "")
+      || artifact.uri !== "cas://sha256/" + artifact.contentHash.slice(7)
+      || !Number.isSafeInteger(artifact.byteLength) || artifact.byteLength < 1
+      || !Number.isSafeInteger(artifact.vertexCount) || artifact.vertexCount < 3
+      || !Number.isSafeInteger(artifact.triangleCount) || artifact.triangleCount < 1
+      || artifact.coordinateUnit !== "meter"
+      || !Number.isFinite(artifact.worldUnitsPerMeter) || artifact.worldUnitsPerMeter <= 0
+      || !/^sha256:[a-f0-9]{64}$/.test(geometry.topologyHash ?? "")) {
+    throw new Error("CANONICAL_RENDERER_GEOMETRY_INVALID");
+  }
+  const surface = record.semanticSurface;
+  if (!hasKeys(surface, ["ownerObjectId", "revision", "evidenceSectionOrder", "layout", "regions"])
+      || !Number.isSafeInteger(surface.revision) || surface.revision < 0
+      || !hasKeys(surface.layout, ["policy", "version", "geometryFamily", "status"])
+      || surface.layout.policy !== "topology-ranked-six-section"
+      || surface.layout.geometryFamily !== geometry.family
+      || !Number.isSafeInteger(surface.layout.version) || surface.layout.version < 1
+      || !["resolved", "partial", "unresolved"].includes(surface.layout.status)
+      || surface.ownerObjectId !== identity.objectId
+      || JSON.stringify(surface.evidenceSectionOrder) !== JSON.stringify(CANONICAL_EVIDENCE_ORDER)
+      || !Array.isArray(surface.regions)) {
+    throw new Error("CANONICAL_RENDERER_SURFACE_INVALID");
+  }
+  const regionIds = surface.regions.map(region => region?.regionId);
+  if (new Set(regionIds).size !== regionIds.length
+      || CANONICAL_EVIDENCE_ORDER.some(id => !regionIds.includes(id))) {
+    throw new Error("CANONICAL_RENDERER_SIX_REGIONS_INVALID");
+  }
+  for (const id of CANONICAL_EVIDENCE_ORDER) {
+    const region = surface.regions.find(item => item.regionId === id);
+    if (!hasKeys(region, ["regionId", "ownerObjectId", "sectionId", "contentKey", "kind", "label", "value", "action", "topologyAnchor", "anchorStatus", "status", "transformedToObjectId"])
+        || region.ownerObjectId !== identity.objectId || region.sectionId !== id
+        || region.status !== "active") {
+      throw new Error("CANONICAL_RENDERER_REGION_OWNER_INVALID: " + id);
+    }
+  }
+  const info = record.information;
+  const six = info?.evidence?.sixLenses;
+  if (!hasKeys(info, ["event", "evidence", "forecastHistory", "content", "provenance", "transformations"])
+      || !hasKeys(info.evidence, ["sixLenses"])
+      || !hasKeys(six, ["writers", "h2h", "form", "transitive", "ownRead", "possession"])
+      || !hasKeys(info.forecastHistory, ["headReceiptId", "receipts"])
+      || !Array.isArray(info.forecastHistory.receipts)
+      || !Array.isArray(info.content) || !Array.isArray(info.provenance)
+      || !Array.isArray(info.transformations)) {
+    throw new Error("CANONICAL_RENDERER_INFORMATION_INVALID");
+  }
+  if (!hasKeys(record.liveState, ["revision", "sequence", "status", "score", "period", "clock", "providerUpdatedAt", "observedAt", "freshness", "missingRevisions", "reconciliationRequired", "history"])
+      || !hasKeys(record.settlementCapsule, ["status", "identityLock", "termsCommitment", "fundingCommitment", "finalResultId", "parentCommitment", "childCommitments", "participantOwnership", "feePolicyVersion", "entitlements", "claimReceipts", "voidRecords", "integrityChain", "disputeResolution"])
+      || !hasKeys(record.lifecycle, ["state", "archivedAt", "deletedAt", "tombstonedAt", "recovery", "auditRetention"])
+      || !hasKeys(record.presentation, ["visible", "visibilityScope", "displayMode"])
+      || !Array.isArray(record.actions)
+      || !hasKeys(record.concurrency, ["writePolicy", "expectedAggregateRevision", "idempotencyKeyRequired", "eventReplay"])) {
+    throw new Error("CANONICAL_RENDERER_RECORD_INCOMPLETE");
+  }
+  const integrity = record.integrity;
+  if (integrity?.algorithm !== "SHA-256" || integrity.serialization !== "RFC8785"
+      || !/^sha256:[a-f0-9]{64}$/.test(integrity.canonicalHash ?? "")
+      || !/^sha256:[a-f0-9]{64}$/.test(integrity.surfaceHash ?? "")
+      || !/^sha256:[a-f0-9]{64}$/.test(integrity.revisionHash ?? "")
+      || (integrity.previousRevisionHash !== null
+          && !/^sha256:[a-f0-9]{64}$/.test(integrity.previousRevisionHash ?? ""))) {
+    throw new Error("CANONICAL_RENDERER_INTEGRITY_INVALID");
+  }
+  const withoutIntegrity = structuredClone(record);
+  delete withoutIntegrity.integrity;
+  const canonicalHash = await sha256(withoutIntegrity);
+  const surfaceHash = await sha256(surface);
+  const revisionHash = await sha256({
+    canonicalHash,
+    previousRevisionHash: integrity.previousRevisionHash,
+  });
+  if (canonicalHash !== integrity.canonicalHash || surfaceHash !== integrity.surfaceHash
+      || revisionHash !== integrity.revisionHash) {
+    throw new Error("CANONICAL_RENDERER_INTEGRITY_MISMATCH");
+  }
+  return { geometry, artifact, family: geometry.family };
+}
+
 /** Prepare the exact family mesh and verified GLB before synchronous creation. */
 export async function prepareUniversalEntityGeometry(entityInput,{
   artifactStore,
@@ -145,6 +289,35 @@ export async function prepareUniversalEntityGeometry(entityInput,{
 }={}) {
   if(!artifactStore||typeof artifactStore.createGeometryArtifact!=="function"||typeof artifactStore.get!=="function"){
     throw new TypeError("a durable geometry artifact store is required");
+  }
+  if (entityInput?.schema === CANONICAL_OBJECT_SCHEMA) {
+    const canonical = await assertCanonicalRendererRecord(entityInput);
+    const bytes = await artifactStore.get(canonical.artifact.uri);
+    if (!(bytes instanceof Uint8Array)
+        || bytes.byteLength !== canonical.artifact.byteLength
+        || await sha256(bytes) !== canonical.artifact.contentHash) {
+      throw new Error("CANONICAL_RENDERER_ARTIFACT_READBACK_INVALID");
+    }
+    const entity = normalizeUniversalEntity({
+      id: entityInput.identity.objectId,
+      identity: entityInput.identity,
+      kind: entityInput.identity.kind,
+      title: entityInput.information?.event?.title ?? entityInput.identity.kind,
+      summary: entityInput.information?.event?.summary ?? "",
+      geometryFamily: canonical.family,
+      geometryArtifact: { ...canonical.artifact, family: canonical.family },
+      geometryTopologyHash: entityInput.geometry.topologyHash,
+      semanticSurface: entityInput.semanticSurface,
+      information: entityInput.information,
+    });
+    const prepared = {
+      entity, canonicalRecord: entityInput, artifact: canonical.artifact,
+      topologyHash: entityInput.geometry.topologyHash,
+      bytes: new Uint8Array(bytes), family: canonical.family,
+      generatorId: entityInput.geometry.generator.id,
+    };
+    preparedUniversalRecords.add(prepared);
+    return Object.freeze(prepared);
   }
   const entity=normalizeUniversalEntity(entityInput);
   const family=entity.geometryFamily||geometryFamilyForKind(entity.kind);
@@ -314,12 +487,16 @@ export class UniversalRenderedEntity {
   update(entityInput) {
     if (this.disposed) return false;
     const next = normalizeUniversalEntity(entityInput);
+    // Identity is immutable. Check it before any other update decision or mutation.
+    // A rejected identity swap must leave the old entity and mesh ownership intact.
+    if (next.identity.objectId !== this.entity.identity.objectId) {
+      throw new Error("ENTITY_IDENTITY_CHANGE: update cannot replace the owning object");
+    }
     const nextFamily = next.geometryFamily || geometryFamilyForKind(next.kind);
     if (nextFamily !== this.geometryFamily) return false;
     if(this.entity.geometryArtifact?.contentHash!==next.geometryArtifact?.contentHash)return false;
 
     this.entity = next;
-    if (next.identity.objectId !== this.entity.identity.objectId) throw new Error("ENTITY_IDENTITY_CHANGE: update cannot replace the owning object");
     this.mesh.userData.objectId = next.identity.objectId;
     this.mesh.userData.universalEntityId = next.identity.objectId;
     this.mesh.userData.legacyEntityId = next.id;
@@ -396,6 +573,7 @@ export class UniversalObjectRenderer {
     if(!existing)return this.createPrepared(prepared);
     if(existing.update(entity))return existing;
     existing.dispose();this.objects.delete(objectId);
+    this.legacyIds.delete(existing.entity.id);
     return this.createPrepared(prepared);
   }
 
@@ -430,7 +608,9 @@ export class UniversalObjectRenderer {
     if (!existing) return this.create(entity);
     if (existing.update(entity)) return existing;
     existing.dispose();
-    this.objects.delete(entity.id);
+    // The primary index is always the canonical objectId, never the legacy alias.
+    this.objects.delete(objectId);
+    this.legacyIds.delete(existing.entity.id);
     return this.create(entity);
   }
 

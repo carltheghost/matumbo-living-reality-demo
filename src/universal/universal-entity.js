@@ -233,6 +233,12 @@ export function normalizeUniversalEntity(input = {}) {
     accent: input.accent ?? null,
     source: input.source ?? null,
     content: Array.isArray(input.content) ? input.content.map(block => ({ ...block })) : [],
+    semanticSurface: input.semanticSurface && typeof input.semanticSurface === "object"
+      ? input.semanticSurface
+      : null,
+    information: input.information && typeof input.information === "object"
+      ? input.information
+      : null,
     interactionState: {
       selected: Boolean(input.interactionState?.selected),
       focused: Boolean(input.interactionState?.focused),
@@ -245,8 +251,59 @@ export function normalizeUniversalEntity(input = {}) {
   return freeze(entity);
 }
 
+const CANONICAL_EVIDENCE_REGIONS = Object.freeze([
+  "lens:writers",
+  "lens:h2h",
+  "lens:form",
+  "lens:transitive",
+  "lens:own-read",
+  "lens:possession",
+]);
+const CANONICAL_EVIDENCE_KEYS = Object.freeze([
+  "writers",
+  "h2h",
+  "form",
+  "transitive",
+  "ownRead",
+  "possession",
+]);
+
 export function entitySemanticContent(entityInput) {
   const entity = normalizeUniversalEntity(entityInput);
+  if (entity.semanticSurface) {
+    const surface = entity.semanticSurface;
+    const regions = surface.regions;
+    if (surface.ownerObjectId !== entity.identity.objectId
+        || JSON.stringify(surface.evidenceSectionOrder) !== JSON.stringify(CANONICAL_EVIDENCE_REGIONS)
+        || !Array.isArray(regions)) {
+      throw new Error("CANONICAL_SIX_REGION_BINDING_INVALID");
+    }
+    const byId = new Map(regions.map(region => [region.regionId, region]));
+    if (byId.size !== regions.length
+        || CANONICAL_EVIDENCE_REGIONS.some(id => !byId.has(id))) {
+      throw new Error("CANONICAL_SIX_REGION_BINDING_INVALID");
+    }
+    const six = entity.information?.evidence?.sixLenses ?? {};
+    return freeze(CANONICAL_EVIDENCE_REGIONS.map((id, index) => {
+      const region = byId.get(id);
+      if (region.ownerObjectId !== entity.identity.objectId
+          || region.status !== "active"
+          || region.sectionId !== id) {
+        throw new Error("CANONICAL_SIX_REGION_OWNER_INVALID: " + id);
+      }
+      const evidence = six[CANONICAL_EVIDENCE_KEYS[index]];
+      return {
+        id,
+        label: String(region.label ?? id).toUpperCase(),
+        value: region.value ?? evidence ?? null,
+        priority: clamp(region.priority ?? (1 - index * .08)),
+        kind: region.kind ?? "evidence",
+        state: region.state ?? region.status,
+        action: region.action ?? "inspect-evidence",
+        provenance: [...(entity.provenance ?? []), ...(region.provenance ?? [])],
+      };
+    }));
+  }
   const metrics = Object.entries(entity.metrics).slice(0, 3);
   const relations = entity.relations.slice(0, 4);
 
