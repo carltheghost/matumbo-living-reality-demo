@@ -1,4 +1,5 @@
 import { stableHash } from "../domains/surface-semantic-field.js";
+import { adaptLegacyIdentity, createObjectId, createLineageId } from "../domains/living-object-identity.js";
 
 export const UNIVERSAL_ENTITY_SCHEMA = "matumbo.universal-entity";
 export const UNIVERSAL_ENTITY_VERSION = 1;
@@ -178,22 +179,52 @@ export function inferEntityKind(input = {}) {
 
 export function normalizeUniversalEntity(input = {}) {
   const kind = inferEntityKind(input);
-  const id = String(input.id ?? `${kind}-entity`);
+  const suppliedId = input.id;
+  const id = String(suppliedId ?? createObjectId());
   const title = String(input.title ?? input.label ?? id);
   const status = String(input.status ?? defaultStateForKind(kind));
   const geometryFamily = GEOMETRY_FAMILIES.includes(input.geometryFamily)
     ? input.geometryFamily
     : geometryFamilyForKind(kind);
+  const identity = input.identity?.objectId
+    ? adaptLegacyIdentity({ ...input, id }, { namespace: "universal-entity", stableKey: id })
+    : suppliedId
+      ? adaptLegacyIdentity({ ...input, id }, { namespace: "universal-entity", stableKey: id })
+      : Object.freeze({
+          objectId: id,
+          lineageId: createLineageId("universal-entity", id),
+          parentObjectId: null,
+          lineageRole: "root",
+          legacyId: null,
+        });
 
   const entity = {
     schema: UNIVERSAL_ENTITY_SCHEMA,
     version: UNIVERSAL_ENTITY_VERSION,
     id,
+    identity,
     kind,
     title,
     summary: String(input.summary ?? input.description ?? ""),
     status,
     geometryFamily,
+    geometryArtifact: input.geometryArtifact && typeof input.geometryArtifact==="object"
+      ? {
+          format:String(input.geometryArtifact.format??""),
+          mediaType:String(input.geometryArtifact.mediaType??""),
+          contentHash:String(input.geometryArtifact.contentHash??""),
+          uri:String(input.geometryArtifact.uri??""),
+          byteLength:Number(input.geometryArtifact.byteLength),
+          coordinateUnit:String(input.geometryArtifact.coordinateUnit??""),
+          worldUnitsPerMeter:Number(input.geometryArtifact.worldUnitsPerMeter),
+          storage:String(input.geometryArtifact.storage??""),
+          vertexCount:Number(input.geometryArtifact.vertexCount),
+          triangleCount:Number(input.geometryArtifact.triangleCount),
+          family:String(input.geometryArtifact.family??geometryFamily),
+          generator:input.geometryArtifact.generator??null,
+        }
+      : null,
+    geometryTopologyHash:typeof input.geometryTopologyHash==="string"?input.geometryTopologyHash:null,
     priority: clamp(input.priority ?? .72),
     metrics: normalizeMetrics(input.metrics),
     relations: normalizeRelations(input.relations),
@@ -202,6 +233,12 @@ export function normalizeUniversalEntity(input = {}) {
     accent: input.accent ?? null,
     source: input.source ?? null,
     content: Array.isArray(input.content) ? input.content.map(block => ({ ...block })) : [],
+    semanticSurface: input.semanticSurface && typeof input.semanticSurface === "object"
+      ? input.semanticSurface
+      : null,
+    information: input.information && typeof input.information === "object"
+      ? input.information
+      : null,
     interactionState: {
       selected: Boolean(input.interactionState?.selected),
       focused: Boolean(input.interactionState?.focused),
@@ -214,8 +251,59 @@ export function normalizeUniversalEntity(input = {}) {
   return freeze(entity);
 }
 
+const CANONICAL_EVIDENCE_REGIONS = Object.freeze([
+  "lens:writers",
+  "lens:h2h",
+  "lens:form",
+  "lens:transitive",
+  "lens:own-read",
+  "lens:possession",
+]);
+const CANONICAL_EVIDENCE_KEYS = Object.freeze([
+  "writers",
+  "h2h",
+  "form",
+  "transitive",
+  "ownRead",
+  "possession",
+]);
+
 export function entitySemanticContent(entityInput) {
   const entity = normalizeUniversalEntity(entityInput);
+  if (entity.semanticSurface) {
+    const surface = entity.semanticSurface;
+    const regions = surface.regions;
+    if (surface.ownerObjectId !== entity.identity.objectId
+        || JSON.stringify(surface.evidenceSectionOrder) !== JSON.stringify(CANONICAL_EVIDENCE_REGIONS)
+        || !Array.isArray(regions)) {
+      throw new Error("CANONICAL_SIX_REGION_BINDING_INVALID");
+    }
+    const byId = new Map(regions.map(region => [region.regionId, region]));
+    if (byId.size !== regions.length
+        || CANONICAL_EVIDENCE_REGIONS.some(id => !byId.has(id))) {
+      throw new Error("CANONICAL_SIX_REGION_BINDING_INVALID");
+    }
+    const six = entity.information?.evidence?.sixLenses ?? {};
+    return freeze(CANONICAL_EVIDENCE_REGIONS.map((id, index) => {
+      const region = byId.get(id);
+      if (region.ownerObjectId !== entity.identity.objectId
+          || region.status !== "active"
+          || region.sectionId !== id) {
+        throw new Error("CANONICAL_SIX_REGION_OWNER_INVALID: " + id);
+      }
+      const evidence = six[CANONICAL_EVIDENCE_KEYS[index]];
+      return {
+        id,
+        label: String(region.label ?? id).toUpperCase(),
+        value: region.value ?? evidence ?? null,
+        priority: clamp(region.priority ?? (1 - index * .08)),
+        kind: region.kind ?? "evidence",
+        state: region.state ?? region.status,
+        action: region.action ?? "inspect-evidence",
+        provenance: [...(entity.provenance ?? []), ...(region.provenance ?? [])],
+      };
+    }));
+  }
   const metrics = Object.entries(entity.metrics).slice(0, 3);
   const relations = entity.relations.slice(0, 4);
 

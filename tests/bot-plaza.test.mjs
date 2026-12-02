@@ -802,7 +802,7 @@ test("bot plaza console renders contract proposals in the drafts section", () =>
     maxStake: 5000,
     sourceNotes: "User said Rivals at home.",
   });
-  createBotPlazaConsole({ documentRoot, registry, runtime });
+  createBotPlazaConsole({ documentRoot, registry, runtime, now: () => Date.parse(FIXED_NOW) });
   const textOf = (node) => (node.textContent ?? "") + (node.children ?? []).map(textOf).join("\n");
   const text = textOf(documentRoot.getElementById("bot-plaza-drafts"));
   assert.match(text, /PROPOSAL · PENDING · Big Game/);

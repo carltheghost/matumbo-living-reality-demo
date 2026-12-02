@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as THREE from '../vendor/three-r179.1/build/three.module.js';
+import { indexedDB } from 'fake-indexeddb';
+import { createUniversalRealityBridge } from '../src/render/universal-reality-bridge.js';
+import { GeometryArtifactStore } from '../src/domains/geometry-artifact-store.js';
+import { IndexedDBGeometryArtifactBackend } from '../src/domains/geometry-artifact-indexeddb.js';
+import { sha256 } from '../src/domains/living-object-integrity.js';
 import {
   contractEntitiesFromRecords,
   entitiesForFeature,
@@ -113,6 +118,9 @@ test('live index loads the universal bridge after main and the bridge is Reality
   assert.match(bridge,/__TUMBO_CONTRACT_ATELIER__/);
   assert.match(bridge,/simfabric:projection/);
   assert.match(bridge,/setFeatureEntities/);
+  assert.match(bridge,/IndexedDBGeometryArtifactBackend/);
+  assert.match(bridge,/await syncRecord\(record,entities,durableArtifactStore\)/);
+  assert.match(bridge,/createPrepared\(item\)/);
   assert.match(bridge,/universal-organism/);
 });
 
@@ -120,4 +128,50 @@ test('Block World remains preserved by the universal bridge',async()=>{
   const bridge=await readFile(new URL('../src/render/universal-reality-bridge.js',import.meta.url),'utf8');
   assert.match(bridge,/SPECIAL_PRESERVE=new Set\(\['block-world'\]\)/);
   assert.match(bridge,/if\(preserveFeature\(featureId\)\)/);
+});
+
+
+test('Reality Lens bridge awaits durable GLB preparation before synchronous entity creation',async()=>{
+  const artifactStore=new GeometryArtifactStore({backend:new IndexedDBGeometryArtifactBackend({
+    indexedDB,databaseName:'bridge-preparation-'+Date.now()
+  })});
+  const root=new THREE.Group();
+  const feature={id:'academy',label:'Academy',description:'Knowledge object'};
+  const featureObject={root,feature,shape:'irregular'};
+  const owner={
+    getSnapshot:()=>({selectedId:'academy',objects:[{id:'academy'}],revision:1}),
+    getFeatureObject:id=>id==='academy'?featureObject:null,
+  };
+  const scope={
+    location:{search:'?feature=reality-lens'},
+    __TUMBO_REALITY_ASSEMBLY__:owner,
+    addEventListener(){},removeEventListener(){},
+    setInterval(){return 0;},clearInterval(){},
+  };
+  const renderer=createUniversalObjectRenderer({atlasSize:64,enableDisplacement:false});
+  const bridge=createUniversalRealityBridge({scope,renderer,artifactStore,pollMs:100000});
+  try{
+    await bridge.sync();
+    const snapshot=bridge.getSnapshot();
+    assert.equal(snapshot.featureCount,1);
+    assert.equal(snapshot.universalObjectCount,3,"selected Academy feature renders its primary object and two companion objects");
+    const rendered=[...renderer.objects.values()][0];
+    assert.ok(rendered.entity.geometryArtifact);
+    assert.equal(rendered.entity.geometryArtifact.family,'artifact-stone');
+    const bytes=await artifactStore.get(rendered.entity.geometryArtifact.uri);
+    assert.ok(bytes instanceof Uint8Array);
+    assert.equal(bytes.byteLength,rendered.entity.geometryArtifact.byteLength);
+    assert.equal(await sha256(bytes),rendered.entity.geometryArtifact.contentHash);
+    assert.equal(rendered.mesh.userData.geometryFamily,'artifact-stone');
+  }finally{
+    bridge.destroy();
+    await artifactStore.backend.close();
+  }
+});
+
+test('Reality Lens bridge fails closed when durable browser storage is unavailable',()=>{
+  const scope={location:{search:'?feature=reality-lens'},__TUMBO_REALITY_ASSEMBLY__:{
+    getSnapshot:()=>({objects:[]}),getFeatureObject:()=>null
+  },addEventListener(){},removeEventListener(){},setInterval(){return 0;},clearInterval(){}};
+  assert.throws(()=>createUniversalRealityBridge({scope,artifactStore:null}),/IndexedDB is unavailable/);
 });
