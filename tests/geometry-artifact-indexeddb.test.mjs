@@ -8,16 +8,17 @@ import { GEOMETRY_FAMILIES } from "../src/universal/universal-entity.js";
 import { createUniversalObjectRenderer, prepareUniversalEntityGeometry } from "../src/universal/universal-object-renderer.js";
 
 let sequence=0;
-function backend(){return new IndexedDBGeometryArtifactBackend({indexedDB,databaseName:"geometry-cas-test-"+(++sequence)});}
+function backend(databaseName="geometry-cas-test-"+(++sequence)){return new IndexedDBGeometryArtifactBackend({indexedDB,databaseName});}
 function uriFor(bytes){return sha256(bytes).then(hash=>"cas://"+hash.replace(":","/"));}
 function transactionDone(tx){return new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error??new Error("transaction aborted"));});}
 
 test("IndexedDB CAS put/get round-trips actual bytes and is persistent across backend instances",async()=>{
-  const first=backend(),bytes=Uint8Array.from([0x67,0x6c,0x54,0x46,2,0,0,0,10,20,30]),uri=await uriFor(bytes);
+  const databaseName="geometry-cas-persistence-"+(++sequence);
+  const first=backend(databaseName),bytes=Uint8Array.from([0x67,0x6c,0x54,0x46,2,0,0,0,10,20,30]),uri=await uriFor(bytes);
   try{
     const put=await first.put(uri,bytes);
     assert.deepEqual(put,{uri,byteLength:bytes.byteLength,created:true});
-    const second=backend();
+    const second=backend(databaseName);
     try{
       const restored=await second.get(uri);
       assert.deepEqual(restored,bytes);

@@ -384,7 +384,8 @@ export class UniversalObjectRenderer {
   createPrepared(prepared) {
     if(!preparedUniversalRecords.has(prepared))throw new Error("UNVERIFIED_GEOMETRY_PREPARATION");
     if(!(prepared.bytes instanceof Uint8Array)||prepared.bytes.byteLength!==prepared.artifact.byteLength
-      ||prepared.artifact.family!==prepared.family)throw new Error("PREPARED_GEOMETRY_BYTES_MISMATCH");
+      ||prepared.entity?.geometryFamily!==prepared.family
+      ||prepared.entity?.geometryArtifact?.family!==prepared.family)throw new Error("PREPARED_GEOMETRY_BYTES_MISMATCH");
     return this.create(prepared.entity);
   }
 

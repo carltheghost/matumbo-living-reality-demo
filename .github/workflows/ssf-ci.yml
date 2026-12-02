@@ -31,6 +31,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install browser IndexedDB test implementation
+        run: npm install --no-save --package-lock=false fake-indexeddb@6.2.4
       - name: Syntax
         run: |
           node --check src/domains/surface-semantic-field.js
