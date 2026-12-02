@@ -2915,10 +2915,24 @@ export function createBlockWorldLayer({
     mesh.position.set(position[0], position[1], position[2]);
     if (rotation && typeof rotation === "object" && !Array.isArray(rotation)
       && ["x", "y", "z", "w"].every((axis) => Number.isFinite(rotation[axis]))) {
-      mesh.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w).normalize();
+      if (mesh.quaternion?.set) {
+        mesh.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w).normalize?.();
+      } else if (mesh.rotation?.set) {
+        // Lightweight renderer/test adapters may expose Euler rotation but no
+        // quaternion object. Convert the canonical quaternion instead of
+        // throwing or silently dropping orientation.
+        const {x,y,z,w}=rotation;
+        const sinr=2*(w*x+y*z),cosr=1-2*(x*x+y*y);
+        const sinp=2*(w*y-z*x);
+        const roll=Math.atan2(sinr,cosr);
+        const pitch=Math.asin(Math.max(-1,Math.min(1,sinp)));
+        const siny=2*(w*z+x*y),cosy=1-2*(y*y+z*z);
+        const yaw=Math.atan2(siny,cosy);
+        mesh.rotation.set(roll,pitch,yaw);
+      }
     } else {
       const euler = asNumberTriple(rotation);
-      if (mesh.rotation) mesh.rotation.set(euler[0], euler[1], euler[2]);
+      if (mesh.rotation?.set) mesh.rotation.set(euler[0], euler[1], euler[2]);
     }
     mesh.scale.set(scale[0], scale[1], scale[2]);
     mesh.userData.blockWorldManipulatedTransform = cloneSnapshot({ position, rotation, scale });
