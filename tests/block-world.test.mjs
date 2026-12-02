@@ -399,30 +399,13 @@ test("renderer carry controls expose grab, hold, and place without changing cano
   const base = createBlockWorldContribution();
   const documentRoot = makeDocument();
   const layer = createBlockWorldLayer({ documentRoot, projection: base });
-  const directions = [
-    { dx: 1, dy: 0, dz: 0 },
-    { dx: -1, dy: 0, dz: 0 },
-    { dx: 0, dy: 0, dz: 1 },
-    { dx: 0, dy: 0, dz: -1 },
-  ];
-  let candidate = null;
-  let destination = null;
-  for (const block of base.blocks) {
-    const empty = directions.find((delta) => {
-      const x = block.x + delta.dx;
-      const y = block.y + delta.dy;
-      const z = block.z + delta.dz;
-      return x >= 0 && x < base.dimensions.width
-        && y >= 0 && y < base.dimensions.height
-        && z >= 0 && z < base.dimensions.depth
-        && !base.blocks.some((other) => other.x === x && other.y === y && other.z === z);
-    });
-    if (empty) {
-      candidate = block;
-      destination = empty;
-      break;
-    }
-  }
+  // Lock this regression to the negative-Z case that exposed the old
+  // assertion bug. UUID order must not decide which axis the test exercises.
+  const destination = { dx: 0, dy: 0, dz: -1 };
+  const candidate = base.blocks.find((block) =>
+    block.z > 0
+    && !base.blocks.some((other) =>
+      other.x === block.x && other.y === block.y && other.z === block.z - 1));
   assert.ok(candidate, "fixture should include an empty carry destination");
   layer.selectBlock(candidate.id, "test");
   const grabbed = layer.grabSelected();
