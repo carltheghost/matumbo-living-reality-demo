@@ -48,6 +48,11 @@ function freshQuote(overrides = {}) {
     price: 0.62,
     updatedAt: new Date(NOW - 60_000).toISOString(),
     source: "kalshi",
+    quoteType: "market-implied-price",
+    probabilityEstimate: null,
+    modelConfidence: null,
+    verificationStatus: "provider-reported-unverified",
+    outcomeVerified: false,
     ...overrides,
   };
 }
