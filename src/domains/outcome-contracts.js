@@ -90,6 +90,7 @@ const CREDENTIAL_VALUE_PATTERNS = Object.freeze([
   /\bAKIA[0-9A-Z]{16}\b/,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/,
   /\b(?:api[_-]?key|access[_-]?token|private[_-]?key|client[_-]?secret)\s*[:=]\s*\S+/i,
+  /\b(?:secret|password|token|credential|authorization)\s*[:=]\s*\S+/i,
 ]);
 
 function safeText(value, fallback = "") {
