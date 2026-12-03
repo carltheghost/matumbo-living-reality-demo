@@ -465,6 +465,8 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
     if (canonicalJson(expectedAwards) !== canonicalJson(grading.awards)) {
       throw new Error("settlement blocked: recorded awards differ from the independently recomputed plan");
     }
+    const verifiedAtMs = typeof verifiedAt === "string" ? Date.parse(verifiedAt) : NaN;
+    if (!Number.isFinite(verifiedAtMs)) throw new Error("settlement blocked: receipt timestamp is invalid");
     const contractEscrows = grading.escrowIds.map((id) => escrows.get(id));
     const contractNfts = grading.nftIds.map((id) => nfts.get(id));
     if (new Set(grading.escrowIds).size !== grading.escrowIds.length || new Set(grading.nftIds).size !== grading.nftIds.length) {
@@ -493,14 +495,19 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
       ) {
         throw new Error("settlement blocked: award-to-escrow identity or amount mismatch");
       }
-      const originalHolder = nft.transfers?.[0]?.from ?? nft.holder;
+      let holderAtSettlement = nft.transfers?.[0]?.from ?? nft.holder;
+      for (const transfer of nft.transfers ?? []) {
+        if (Number.isFinite(Date.parse(transfer.at)) && Date.parse(transfer.at) <= verifiedAtMs) {
+          holderAtSettlement = transfer.to;
+        }
+      }
       return {
         stakeId: award.stakeId,
         participant: award.participant,
         amountCents: toCents(award.amount),
         escrowId: escrow.id,
         nftId: nft.id,
-        holderAtSettlement: originalHolder,
+        holderAtSettlement,
         kind: escrow.kind,
         expiresAt: escrow.expiresAt,
       };
@@ -515,8 +522,6 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
       kind: grading.kind,
       context: "settlement-receipt",
     });
-    const timestamp = typeof verifiedAt === "string" ? Date.parse(verifiedAt) : NaN;
-    if (!Number.isFinite(timestamp)) throw new Error("settlement blocked: receipt timestamp is invalid");
     return {
       schemaVersion: 1,
       type: "matumbo.outcome-settlement-receipt/1",
