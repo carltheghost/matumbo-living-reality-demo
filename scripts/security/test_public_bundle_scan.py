@@ -27,6 +27,17 @@ class PublicBundleScanTests(unittest.TestCase):
             findings = scan_tree(root)
             self.assertEqual(findings, [("bundle.js", "private-key-pem")])
 
+    def test_secret_file_names_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.env.production').write_text('PLACEHOLDER=only', encoding='utf-8')
+            (root / 'private.pem').write_text('not-a-real-certificate', encoding='utf-8')
+            findings = scan_tree(root)
+            self.assertEqual(
+                findings,
+                [('.env.production', 'secret-file-name'), ('private.pem', 'secret-file-name')],
+            )
+
     def test_provider_and_github_tokens_are_detected(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
