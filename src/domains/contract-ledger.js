@@ -64,15 +64,15 @@ const LEDGER_EVENT_TYPES = Object.freeze([
  */
 export function applyLifecycleEvent(state, event) {
   if (!LIFECYCLE_STATUSES.includes(state)) return null;
-  if (eventType === 'reversed') return 'reversed';
-  if (eventType === 'cancelled') return 'cancelled';
-  if (eventType === 'status_change' && toStatusInput) {
+  if (event.type === 'reversed') return 'reversed';
+  if (event.type === 'cancelled') return 'cancelled';
+  if (event.type === 'status_change' && event.toStatus) {
     const allowed = VALID_TRANSITIONS[state] || [];
-    if (allowed.includes(toStatusInput)) return toStatusInput;
+    if (allowed.includes(event.toStatus)) return event.toStatus;
     return null;
   }
-  if (eventType === 'graded' && state === 'active') return 'graded';
-  if (eventType === 'claimed' && state === 'graded') return 'claimed';
+  if (event.type === 'graded' && state === 'active') return 'graded';
+  if (event.type === 'claimed' && state === 'graded') return 'claimed';
   return null;
 }
 
@@ -135,7 +135,7 @@ const FORBIDDEN_AUDIT_FIELDS = new Set([
 ]);
 const CREDENTIAL_VALUE_PATTERNS = [
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i,
-  /\\bBearer\\s+[A-Za-z0-9._~+\\/-]+=*/i,
+  /\bBearer\s+[A-Za-z0-9._~+\/-]+=*/i,
   /\\b(?:sk-[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\\b/,
   /\\bAKIA[0-9A-Z]{16}\\b/,
   /\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\b/,
@@ -226,18 +226,17 @@ export function createContractLedger() {
    * @returns {LedgerEntry}
    */
   function record(event) {
-    if (!event || !contractId || !eventType) {
+    if (!event || !event.contractId || !event.type) {
       console.warn('[contract-ledger] record() missing contractId or type');
       return null;
     }
-
-    const contractId = safeAuditText(contractId, 'contractId');
-    const eventType = safeAuditText(eventType, 'event type');
-    const fromStatus = safeAuditText(fromStatus, 'fromStatus');
-    const toStatusInput = safeAuditText(toStatusInput, 'toStatus');
-    const participant = safeAuditText(participant, 'participant');
-    const side = safeAuditText(side, 'side');
-    const reason = safeAuditText(reason, 'reason');
+    const contractId = safeAuditText(event.contractId, 'contractId');
+    const eventType = safeAuditText(event.type, 'event type');
+    const fromStatus = safeAuditText(event.fromStatus, 'fromStatus');
+    const toStatusInput = safeAuditText(event.toStatus, 'toStatus');
+    const participant = safeAuditText(event.participant, 'participant');
+    const side = safeAuditText(event.side, 'side');
+    const reason = safeAuditText(event.reason, 'reason');
     const payload = event.payload == null ? null : safeAuditPayload(event.payload);
     const ts = typeof event.ts === 'number' ? event.ts : Date.now();
     const prev = currentStatus(contractId);
@@ -257,8 +256,8 @@ export function createContractLedger() {
         toStatus = next;
         statusMap.set(contractId, next);
       } else if (prev) {
-        // illegal transition — still record audit but do not change status
-        console.warn(`[contract-ledger] illegal transition ${prev} + ${eventType} for ${contractId}`);
+        // Illegal transition is recorded without logging caller-supplied data.
+        console.warn('[contract-ledger] illegal lifecycle transition');
       }
     } else if (eventType === 'reversed') {
       statusMap.set(contractId, 'reversed');
@@ -270,15 +269,15 @@ export function createContractLedger() {
 
     const entry = Object.freeze({
       id: makeId(),
-      contractId: contractId,
+      contractId,
       type: eventType,
       fromStatus: fromStatus != null ? fromStatus : prev,
-      toStatus: toStatus,
+      toStatus,
       participant: participant || null,
       amount: typeof event.amount === 'number' ? event.amount : null,
       side: side || null,
       reason: reason || null,
-      payload: payload,
+      payload,
       ts,
       expiresAt: event.expiresAt === undefined ? null : event.expiresAt,
       claimed: event.claimed === true,
