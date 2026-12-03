@@ -114,7 +114,13 @@ A successful quote has this conceptual shape:
       source: "kalshi",
       unit: "TUMBO_POINTS",
       simulated: true,
-      realMoney: false
+      realMoney: false,
+      quoteType: "market-implied-price",
+      probabilityEstimate: null,
+      modelConfidence: null,
+      verificationStatus: "provider-reported-unverified",
+      outcomeVerified: false,
+      freshnessStatus: "fresh-at-attachment"
     }
 
 `price` is a provider-reported market-implied price between zero and one. It
