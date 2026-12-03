@@ -465,8 +465,9 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
     if (canonicalJson(expectedAwards) !== canonicalJson(grading.awards)) {
       throw new Error("settlement blocked: recorded awards differ from the independently recomputed plan");
     }
-    const verifiedAtMs = typeof verifiedAt === "string" ? Date.parse(verifiedAt) : NaN;
-    if (!Number.isFinite(verifiedAtMs)) throw new Error("settlement blocked: receipt timestamp is invalid");
+    if (typeof verifiedAt !== "string" || !Number.isFinite(Date.parse(verifiedAt))) {
+      throw new Error("settlement blocked: receipt timestamp is invalid");
+    }
     const contractEscrows = grading.escrowIds.map((id) => escrows.get(id));
     const contractNfts = grading.nftIds.map((id) => nfts.get(id));
     if (new Set(grading.escrowIds).size !== grading.escrowIds.length || new Set(grading.nftIds).size !== grading.nftIds.length) {
