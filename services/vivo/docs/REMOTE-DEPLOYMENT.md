@@ -83,6 +83,20 @@ database ports, or debug ports on the host. The backend binds inside the
 private Compose network and uses expose-only wiring; only Caddy publishes
 ports 80 and 443. Do not mount the Docker socket into either service.
 
+## Digital Way credential rule
+
+Owner credentials are PC-only. SSH private keys, owner bearer tokens, provider API
+keys, TLS private keys, and other credentials must remain on Tumbo's PC. They
+must not be copied to a remote host, CI secret store, browser storage, chat, Git,
+container image, or public page. Example environment files contain placeholders
+only; never populate them with real credentials in a repository checkout.
+
+Because this optional remote-host recipe requires an owner token and TLS private
+key on the host, it is NOT authorized for activation under the current PC-only
+rule. Keep it stopped. Public Lens remains the static GitHub Pages app until an
+owner-approved PC-resident access design exists. Do not move a secret off the PC
+to make this recipe work.
+
 ## Validate and start
 
 From the repository root, after filling the untracked env file:
