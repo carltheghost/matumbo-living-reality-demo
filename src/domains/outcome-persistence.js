@@ -22,7 +22,7 @@ const FIELDS = Object.freeze({
   'vault.recordRelicClaim': ['relicId', 'holder', 'amount'], 'vault.reset': [],
 });
 const READS = {
-  desk: ['get', 'getLifecycle', 'list', 'getNft', 'listEscrows', 'listNfts', 'claimableFor', 'verifySettlementReceipt', 'verifyClaimReceipt', 'createContribution'],
+  desk: ['get', 'getLifecycle', 'list', 'getNft', 'listEscrows', 'listNfts', 'claimableFor', 'getClaimReceipt', 'verifySettlementReceipt', 'verifyClaimReceipt', 'createContribution'],
   vault: ['getRelic', 'listRelics', 'verifyFrozenCore', 'createContribution'],
 };
 const clone = (value) => JSON.parse(JSON.stringify(value));
