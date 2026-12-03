@@ -117,8 +117,12 @@ A successful quote has this conceptual shape:
       realMoney: false
     }
 
-`price` is a probability-style value between zero and one. It is not a
-dollar balance, account balance, wager amount, or settlement amount.
+`price` is a provider-reported market-implied price between zero and one. It
+is not a model estimate, calibrated probability, confidence score, or verified
+outcome. It is not a dollar balance, account balance, wager amount, or
+settlement amount. The adapter explicitly carries `probabilityEstimate: null`,
+`modelConfidence: null`, `verificationStatus: "provider-reported-unverified"`,
+and `outcomeVerified: false`. A market price can move and can be wrong.
 
 The module deliberately rejects prices equal to zero or one.
 
@@ -147,7 +151,9 @@ Matching is intentionally conservative. If the evidence is insufficient,
 the function returns `null`.
 
 The integrator should treat `null` as "no verified market match", not as a
-reason to invent a probability.
+reason to invent a probability. A text match is a candidate association, not
+proof that two records refer to the same event; preserve the market ID and
+provider question so the user can inspect the match.
 
 ## 5. No-market rendering
 
@@ -166,7 +172,11 @@ A missing feed and a missing game market are normal states.
     }
 
 The Reality Lens Ω projection should render this as an unavailable/informational
-state using the existing contract UI language.
+state using the existing contract UI language. Keep model estimate, market
+price, evidence quality, and outcome verification in separate fields. Never
+render a provider market price as "model confidence" or "verified probability".
+A market price is provider-reported and unverified; only an independent
+resolution workflow may mark an outcome verified.
 
 It should NOT:
 
