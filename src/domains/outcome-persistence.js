@@ -80,6 +80,12 @@ function safeJSON(value, depth = 0) {
   }
   throw new TypeError('Contract journal requires bounded plain JSON');
 }
+function safeFailureMessage(error) {
+  const message = String(error?.message ?? error);
+  return CREDENTIAL_VALUE_PATTERNS.some((pattern) => pattern.test(message))
+    ? 'Operation failed; sensitive diagnostic content withheld'
+    : message;
+}
 function timestamp(value) {
   const ms = value instanceof Date ? value.getTime() : typeof value === 'string' ? Date.parse(value) : value;
   if (!Number.isSafeInteger(ms) || ms < 0 || ms > 8_640_000_000_000_000) throw new TypeError('Invalid contract journal clock');
@@ -185,7 +191,7 @@ export function createPersistentContractWorkspace({ storage = null, storageKey =
   try { load(); }
   catch (error) { throw new Error(`Contract workspace restore failed; saved data was not changed: ${error.message}`); }
   function held(error) {
-    status = { mode: storage ? 'durable' : 'memory', status: 'error', error: String(error.message ?? error) };
+    status = { mode: storage ? 'durable' : 'memory', status: 'error', error: safeFailureMessage(error) };
     throw new Error(`Contract workspace held: ${status.error}`);
   }
   function mutate(operation, input) {
