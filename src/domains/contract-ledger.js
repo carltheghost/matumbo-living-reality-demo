@@ -216,14 +216,14 @@ export function createContractLedger() {
   /**
    * Record a lifecycle / audit event.
    * @param {Object} event
-   * @param {string} contractId
-   * @param {string} eventType
-   * @param {string} [fromStatus]
-   * @param {string} [toStatusInput]
-   * @param {string} [participant]
+   * @param {string} event.contractId
+   * @param {string} event.type
+   * @param {string} [event.fromStatus]
+   * @param {string} [event.toStatus]
+   * @param {string} [event.participant]
    * @param {number} [event.amount]
-   * @param {string} [side]
-   * @param {string} [reason]
+   * @param {string} [event.side]
+   * @param {string} [event.reason]
    * @param {Object} [event.payload]
    * @param {number} [event.ts]
    * @returns {LedgerEntry}
