@@ -37,6 +37,7 @@ const CREDENTIAL_VALUE_PATTERNS = [
   /\b(?:sk-[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/,
   /\bAKIA[0-9A-Z]{16}\b/,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/,
+  /\b(?:api[_-]?key|access[_-]?token|private[_-]?key|client[_-]?secret)\s*[:=]\s*\S+/i,
 ];
 function freeze(value) {
   if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); }
@@ -66,7 +67,11 @@ function safeJSON(value, depth = 0) {
     for (const [key, item] of Object.entries(value)) {
       if (['__proto__', 'prototype', 'constructor'].includes(key)) throw new TypeError('Unsafe journal key');
       const normalizedKey = key.replace(/[^a-z0-9]/gi, '').toLowerCase();
-      if (FORBIDDEN_SECRET_FIELDS.has(normalizedKey)) {
+      if (
+        FORBIDDEN_SECRET_FIELDS.has(normalizedKey) ||
+        /(?:api|private|signing|wallet)key$/.test(normalizedKey) ||
+        /(?:token|secret|password|credential)$/.test(normalizedKey)
+      ) {
         throw new TypeError('Credential fields are forbidden in the settlement journal');
       }
       safeJSON(item, depth + 1);
