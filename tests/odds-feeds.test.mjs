@@ -345,7 +345,7 @@ test("market price remains separate from model probability and outcome verificat
     assert.equal(result.oddsQuote.probabilityEstimate, null);
     assert.equal(result.oddsQuote.modelConfidence, null);
     assert.equal(result.oddsQuote.outcomeVerified, false);
-    assert.equal(result.oddsVerificationStatus, undefined);
+    assert.equal(result.oddsVerificationStatus, "provider-reported-unverified");
     assert.equal(result.oddsOutcomeVerified, false);
   } finally { Date.now = originalNow; }
 });
