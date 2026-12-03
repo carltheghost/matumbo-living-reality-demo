@@ -5,7 +5,8 @@
 `src/domains/odds-feeds.js` is a read-only odds adapter.
 
 Kalshi and Polymarket public market data is used only as an informational
-probability quote attached to simulated TUMBO-point contract drafts.
+market-implied price attached to simulated TUMBO-point contract drafts. It is
+not a model probability, model confidence, or a verified outcome.
 
 The odds feed does not create, fund, sign, submit, settle, custody, or
 execute any real-money position.
