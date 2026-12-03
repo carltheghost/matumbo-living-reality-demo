@@ -26,7 +26,8 @@ test("settlement requires a recomputed plan and emits a complete immutable recei
   const contract = book(d);
   const graded = d.recordResult({ contractId: contract.id, result: "HOME" });
   assert.equal(graded.status, "graded");
-  assert.equal(graded.settlementReceipt, undefined);
+  assert.ok(graded.settlementReceipt, "grading emits a pre-settlement verification receipt");
+  assert.equal(d.verifySettlementReceipt({ contractId: contract.id }).valid, true);
 
   const settled = d.settle({ contractId: contract.id });
   const receipt = settled.settlementReceipt;
