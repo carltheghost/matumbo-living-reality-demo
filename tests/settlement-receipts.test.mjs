@@ -126,3 +126,34 @@ test("credential-shaped strings and secret fields are rejected before journal pe
   assert.equal(workspace.vault.listRelics().length, 0);
   assert.equal(workspace.getPersistenceStatus().status, "ok");
 });
+
+
+test("settlement and claim receipts remain verifiable after durable journal replay", () => {
+  const values = new Map();
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+  };
+  const options = {
+    storage,
+    outcomeSeed: "receipt-replay",
+    relicSeed: "receipt-replay",
+    now: () => Date.parse(NOW),
+  };
+  const first = createPersistentContractWorkspace(options);
+  const contract = first.outcomeDesk.createContract({
+    eventId: "evt:durable-receipt",
+    eventLabel: "Durable receipt fixture",
+    outcomes: ["YES", "NO"],
+    creator: "house",
+  });
+  first.outcomeDesk.join({ contractId: contract.id, participant: "alice", outcome: "YES", stakeAmount: 25 });
+  first.outcomeDesk.join({ contractId: contract.id, participant: "bob", outcome: "NO", stakeAmount: 25 });
+  first.outcomeDesk.recordResult({ contractId: contract.id, result: "YES" });
+  const nft = first.outcomeDesk.listNfts().find((entry) => entry.contractId === contract.id);
+  const claim = first.outcomeDesk.claimAward({ nftId: nft.id, idempotencyKey: "request:durable-claim" });
+  const restored = createPersistentContractWorkspace(options);
+  assert.deepEqual(restored.outcomeDesk.getClaimReceipt({ nftId: nft.id }), claim);
+  assert.equal(restored.outcomeDesk.verifySettlementReceipt({ contractId: contract.id }).valid, true);
+  assert.equal(restored.outcomeDesk.verifyClaimReceipt({ nftId: nft.id }).valid, true);
+});
