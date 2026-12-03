@@ -77,7 +77,7 @@ jobs:
           mkdir -p remote-browser-evidence
           data_dir="$(mktemp -d)"
           server_pid=''
-          owner_token='owner-test-0123456789abcdefghijklmnopqrstuvwxyz-ABCDE'
+          owner_token="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
           cleanup() {
             if [ -n "$server_pid" ] && kill -0 "$server_pid" 2>/dev/null; then
               kill "$server_pid" 2>/dev/null || true
