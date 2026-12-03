@@ -131,7 +131,7 @@ export function summarizeParticipantHistory(entries, participant) {
 const FORBIDDEN_AUDIT_FIELDS = new Set([
   'apikey', 'privatekey', 'secret', 'token', 'accesstoken', 'refreshtoken',
   'authorization', 'bearer', 'password', 'credential', 'mnemonic',
-  'seedphrase', 'signingkey', 'walletkey',
+  'seedphrase', 'signingkey', 'walletkey', 'secretkey', 'walletseed',
 ]);
 const CREDENTIAL_VALUE_PATTERNS = [
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i,
@@ -140,6 +140,7 @@ const CREDENTIAL_VALUE_PATTERNS = [
   /\bAKIA[0-9A-Z]{16}\b/,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/,
   /\b(?:api[_-]?key|access[_-]?token|private[_-]?key|client[_-]?secret)\s*[:=]\s*\S+/i,
+  /\b(?:secret|password|token|credential|authorization)\s*[:=]\s*\S+/i,
 ];
 
 function safeAuditText(value, label) {
@@ -165,6 +166,7 @@ function safeAuditPayload(value, depth = 0) {
       if (
         FORBIDDEN_AUDIT_FIELDS.has(normalizedKey) ||
         /(?:api|private|signing|wallet)key$/.test(normalizedKey) ||
+        /(?:secretkey|walletseed)$/.test(normalizedKey) ||
         /(?:token|secret|password|credential)$/.test(normalizedKey)
       ) throw new TypeError('Credential fields are forbidden in the contract ledger');
       copy[key] = safeAuditPayload(item, depth + 1);
