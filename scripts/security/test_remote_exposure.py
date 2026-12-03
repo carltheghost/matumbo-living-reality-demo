@@ -28,6 +28,14 @@ class RemoteExposureTests(unittest.TestCase):
         self.assertIn("server.listen(Number(process.env.MATUMBO_PREVIEW_PORT??8081),'127.0.0.1'", preview)
         self.assertNotIn("server.listen(Number(process.env.MATUMBO_PREVIEW_PORT??8081),'0.0.0.0'", preview)
 
+    def test_remote_env_example_keeps_owner_and_provider_secrets_empty(self):
+        example = (ROOT / "services/vivo/docs/REMOTE-DEPLOYMENT.env.example").read_text(encoding="utf-8")
+        newline = chr(10)
+        self.assertIn("VIVO_OWNER_TOKEN=" + newline, example)
+        self.assertIn("OPENAI_API_KEY=" + newline, example)
+        self.assertIn("VIVO_BACKEND_KEY_FILE=" + newline, example)
+        self.assertNotIn("/secure/secret-store", example)
+
     def test_owner_credentials_are_not_authorized_to_leave_owner_pc(self):
         doc = (ROOT / "services/vivo/docs/REMOTE-DEPLOYMENT.md").read_text(encoding="utf-8")
         self.assertIn("remain on Tumbo's PC only", doc)
