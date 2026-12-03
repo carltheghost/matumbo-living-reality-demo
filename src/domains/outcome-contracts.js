@@ -442,7 +442,7 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
     return freeze([...contract.lifecycle]);
   }
 
-  function settlementReceiptPayload(contract, verifiedAt) {
+  function settlementReceiptPayload(contract, verifiedAt, receiptRows = null) {
     if (!contract?.grading) throw new Error("settlement blocked: grading record is missing");
     const grading = contract.grading;
     const plan = planGrading({
@@ -495,11 +495,10 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
       ) {
         throw new Error("settlement blocked: award-to-escrow identity or amount mismatch");
       }
-      let holderAtSettlement = nft.transfers?.[0]?.from ?? nft.holder;
-      for (const transfer of nft.transfers ?? []) {
-        if (Number.isFinite(Date.parse(transfer.at)) && Date.parse(transfer.at) <= verifiedAtMs) {
-          holderAtSettlement = transfer.to;
-        }
+      const holderAtSettlement = receiptRows?.[index]?.holderAtSettlement ?? nft.holder;
+      const knownHolders = [nft.transfers?.[0]?.from ?? nft.holder, ...(nft.transfers ?? []).map((transfer) => transfer.to)];
+      if (!knownHolders.includes(holderAtSettlement)) {
+        throw new Error("settlement blocked: receipt holder is absent from award transfer history");
       }
       return {
         stakeId: award.stakeId,
@@ -561,7 +560,7 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
       if (receiptDigest !== expectedDigest || receiptId !== `settlement:${expectedDigest}`) {
         return freeze({ valid: false, reason: "settlement receipt checksum mismatch" });
       }
-      const expectedPayload = settlementReceiptPayload(contract, candidate.verifiedAt);
+      const expectedPayload = settlementReceiptPayload(contract, candidate.verifiedAt, candidate.rows);
       if (canonicalJson(payload) !== canonicalJson(expectedPayload)) {
         return freeze({ valid: false, reason: "settlement receipt does not match current verified ledger state" });
       }
