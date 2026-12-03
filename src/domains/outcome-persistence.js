@@ -29,7 +29,7 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 const FORBIDDEN_SECRET_FIELDS = new Set([
   'apikey', 'privatekey', 'secret', 'token', 'accesstoken', 'refreshtoken',
   'authorization', 'bearer', 'password', 'credential', 'mnemonic',
-  'seedphrase', 'signingkey', 'walletkey',
+  'seedphrase', 'signingkey', 'walletkey', 'secretkey', 'walletseed',
 ]);
 const CREDENTIAL_VALUE_PATTERNS = [
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i,
@@ -38,6 +38,7 @@ const CREDENTIAL_VALUE_PATTERNS = [
   /\bAKIA[0-9A-Z]{16}\b/,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/,
   /\b(?:api[_-]?key|access[_-]?token|private[_-]?key|client[_-]?secret)\s*[:=]\s*\S+/i,
+  /\b(?:secret|password|token|credential|authorization)\s*[:=]\s*\S+/i,
 ];
 function freeze(value) {
   if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); }
@@ -70,6 +71,7 @@ function safeJSON(value, depth = 0) {
       if (
         FORBIDDEN_SECRET_FIELDS.has(normalizedKey) ||
         /(?:api|private|signing|wallet)key$/.test(normalizedKey) ||
+        /(?:secretkey|walletseed)$/.test(normalizedKey) ||
         /(?:token|secret|password|credential)$/.test(normalizedKey)
       ) {
         throw new TypeError('Credential fields are forbidden in the settlement journal');
