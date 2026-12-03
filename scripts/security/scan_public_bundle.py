@@ -21,6 +21,10 @@ PATTERNS = (
     ("stripe-secret", re.compile(r"\bsk_live_[A-Za-z0-9]{20,}\b")),
 )
 
+SECRET_FILE_NAMES = {'.env', '.env.local', '.env.production', '.env.development', 'id_rsa', 'id_ed25519', 'credentials.json', 'secrets.json'}
+SECRET_FILE_SUFFIXES = {'.pem', '.key', '.p12', '.pfx'}
+TEXT_SUFFIXES = {'.html', '.htm', '.js', '.mjs', '.cjs', '.css', '.json', '.map', '.svg', '.xml', '.txt', '.webmanifest', '.md', '.yaml', '.yml', '.toml', '.ini', '.conf', '.sh', '.py'}
+
 
 def scan_tree(root: Path) -> list[tuple[str, str]]:
     root = root.resolve(strict=True)
@@ -30,9 +34,15 @@ def scan_tree(root: Path) -> list[tuple[str, str]]:
     for path in sorted(root.rglob("*")):
         if path.is_symlink() or not path.is_file():
             continue
+        relative = path.relative_to(root).as_posix()
+        if path.name.lower() in SECRET_FILE_NAMES or path.suffix.lower() in SECRET_FILE_SUFFIXES:
+            findings.append((relative, "secret-file-name"))
+            continue
+        if path.suffix.lower() not in TEXT_SUFFIXES:
+            continue
         try:
             if path.stat().st_size > 20 * 1024 * 1024:
-                findings.append((path.relative_to(root).as_posix(), "oversized-file"))
+                findings.append((relative, "oversized-text-file"))
                 continue
             raw = path.read_bytes()
         except OSError:
@@ -44,7 +54,6 @@ def scan_tree(root: Path) -> list[tuple[str, str]]:
             content = raw.decode("utf-8")
         except UnicodeDecodeError:
             continue
-        relative = path.relative_to(root).as_posix()
         for name, pattern in PATTERNS:
             if pattern.search(content):
                 findings.append((relative, name))
