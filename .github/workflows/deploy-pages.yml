@@ -61,6 +61,10 @@ jobs:
               html = html.replace('</body>', f'{marker}</body>')
           p.write_text(html, encoding='utf-8')
           PY
+      - name: Verify security scanner and private network boundaries
+        run: |
+          python3 scripts/security/test_public_bundle_scan.py
+          python3 scripts/security/test_remote_exposure.py
       - name: Scan the exact public bundle for credentials and private keys
         run: python3 scripts/security/scan_public_bundle.py dist
       - name: Verify the static Vivo phone route and local-only boundary
