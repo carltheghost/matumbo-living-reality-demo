@@ -865,12 +865,10 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
       grading,
       voidReason: voidReason !== null ? safeText(voidReason).slice(0, 160) : null,
     });
-    if (voidReason !== null || kind === "no_stakes") {
-      const settlementReceipt = buildSettlementReceipt(finished);
-      const verification = verifySettlementReceiptFor(finished, settlementReceipt);
-      if (!verification.valid) throw new Error("settlement blocked: " + verification.reason);
-      finished = freeze({ ...finished, settlementReceipt, settlementVerification: verification });
-    }
+    const settlementReceipt = buildSettlementReceipt(finished);
+    const verification = verifySettlementReceiptFor(finished, settlementReceipt);
+    if (!verification.valid) throw new Error("settlement blocked: " + verification.reason);
+    finished = freeze({ ...finished, settlementReceipt, settlementVerification: verification });
     contracts.set(finished.id, finished);
     recordTrace(voidReason !== null ? "void" : "grade", finished.id, `${landed} · ${kind.toUpperCase()} · ${escrowIds.length} escrowed`);
     return finished;
@@ -921,7 +919,7 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
     if (contract.status !== "graded") {
       throw new TypeError(`only a graded book can settle (status: "${contract.status}")`);
     }
-    const settlementReceipt = buildSettlementReceipt(contract);
+    const settlementReceipt = contract.settlementReceipt ?? buildSettlementReceipt(contract);
     const verification = verifySettlementReceiptFor(contract, settlementReceipt);
     if (!verification.valid) throw new Error("settlement blocked: " + verification.reason);
     const settled = applyTransition(contract, "settled", "settlement receipt verified: plan, pool, awards and escrow identities agree");
@@ -997,8 +995,7 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
       : safeText(idempotencyKey);
     let contract = get(nft.contractId);
     if (!contract) throw new Error("claim blocked: contract is missing");
-    if (contract.status === "graded") contract = settle({ contractId: contract.id });
-    if (!["settled", "voided", "claimed"].includes(contract.status)) {
+    if (!["graded", "settled", "voided", "claimed"].includes(contract.status)) {
       throw new Error("claim blocked: settlement has not reached a verified final state");
     }
     const settlementVerification = verifySettlementReceiptFor(contract);
@@ -1061,7 +1058,9 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
     if (!book.every((nft) => nft.claimed)) return;
     let current = contract;
     if (current.status === "graded") {
-      current = applyTransition(current, "settled", "escrow fully settled: every award accounted to the cent");
+      const verification = verifySettlementReceiptFor(current);
+      if (!verification.valid) throw new Error("claim completion blocked: " + verification.reason);
+      current = applyTransition(current, "settled", "settlement receipt verified: every award accounted to the cent");
     }
     applyTransition(current, "claimed", "every award claimed — the book is complete");
   }
