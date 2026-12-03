@@ -225,6 +225,14 @@ test("validateQuoteShape rejects malformed quotes", () => {
   );
 });
 
+test("validateQuoteShape rejects provider prices mislabelled as model certainty or verified outcomes", () => {
+  assert.equal(validateQuoteShape(freshQuote({ quoteType: "model-estimate" })), false);
+  assert.equal(validateQuoteShape(freshQuote({ probabilityEstimate: 0.99 })), false);
+  assert.equal(validateQuoteShape(freshQuote({ modelConfidence: 0.99 })), false);
+  assert.equal(validateQuoteShape(freshQuote({ verificationStatus: "verified" })), false);
+  assert.equal(validateQuoteShape(freshQuote({ outcomeVerified: true })), false);
+});
+
 test("validateQuoteShape rejects impossible prices", () => {
   assert.equal(validateQuoteShape(freshQuote({ price: 0 })), false);
   assert.equal(validateQuoteShape(freshQuote({ price: 1 })), false);
