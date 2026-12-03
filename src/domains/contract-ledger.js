@@ -152,6 +152,7 @@ function safeAuditText(value, label) {
 }
 
 function safeAuditPayload(value, depth = 0) {
+  if (value === undefined) return undefined;
   if (depth > 8) throw new TypeError('Ledger audit payload is too deeply nested');
   if (value === null || typeof value === 'boolean') return value;
   if (typeof value === 'number' && Number.isFinite(value)) return value;
