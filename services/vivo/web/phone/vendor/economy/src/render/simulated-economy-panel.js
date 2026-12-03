@@ -170,6 +170,8 @@ function addStyles(documentRoot) {
 .sim-economy-house-pool-contribution strong{color:#e9fbff;font-size:10px}
 .sim-economy-house-pool-contribution span{color:#9ebbc6;font-size:9px;line-height:1.35}
 .sim-economy-empty{padding:10px;border:1px dashed rgba(137,222,247,.22);border-radius:9px;color:#8db6c1;font-size:10px}
+.sim-economy-prediction-trust{display:grid;gap:5px;padding:9px;border:1px solid rgba(255,210,122,.28);border-radius:9px;background:rgba(121,75,40,.09);color:#f0d9a2;font-size:9px;line-height:1.45}
+.sim-economy-prediction-trust strong{color:#ffe7b6;font-size:9px;letter-spacing:.08em}
 .sim-economy-status{min-height:18px;color:#9de6c8;font-size:10px}
 .sim-economy-status[data-tone=error]{color:#ffb7c0}
 .sim-economy-note{margin:0;color:#91b1bc;font-size:9px;line-height:1.45}
@@ -321,8 +323,21 @@ export function mountSimulatedEconomyPanel({
   predictionPrice.step = "1";
   const predictionCreate = button(documentRoot, "Open demo market", "prediction:create", "sim-economy-primary");
   const predictionForm = documentRoot.createElement("div");
-  predictionForm.append(field(documentRoot, "Question", predictionTitle, "sim-economy-prediction-title"), field(documentRoot, "Outcomes · comma separated", predictionOutcomes, "sim-economy-prediction-outcomes"), field(documentRoot, "Cost per share · fluff", predictionPrice, "sim-economy-prediction-price"), actions(documentRoot, [predictionCreate]), text(documentRoot, "p", "Settlement is manual demo input only. A source note is recorded; live odds and live feeds are rejected.", "sim-economy-note"));
+  predictionForm.append(field(documentRoot, "Question", predictionTitle, "sim-economy-prediction-title"), field(documentRoot, "Outcomes · comma separated", predictionOutcomes, "sim-economy-prediction-outcomes"), field(documentRoot, "Cost per share · TUMBO-SIM fluff (not odds)", predictionPrice, "sim-economy-prediction-price"), actions(documentRoot, [predictionCreate]), text(documentRoot, "p", "This is a simulated accounting cost, not a probability, market quote, confidence score, or forecast. Settlement is manual demo input only.", "sim-economy-note"));
   predictionTab.append(section(documentRoot, "Prediction market", predictionForm));
+  const predictionTrust = documentRoot.createElement("section");
+  predictionTrust.className = "sim-economy-prediction-trust";
+  predictionTrust.dataset.verification = "unverified";
+  predictionTrust.setAttribute("aria-label", "Prediction uncertainty and verification");
+  predictionTrust.append(
+    text(documentRoot, "strong", "UNCERTAINTY & VERIFICATION"),
+    text(documentRoot, "span", "Model estimate · NOT AVAILABLE — no forecasting model is connected."),
+    text(documentRoot, "span", "Market signal · NOT AVAILABLE — no external market quote is loaded."),
+    text(documentRoot, "span", "Evidence · UNVERIFIED — user-entered local demo data only."),
+    text(documentRoot, "span", "Resolution · MANUAL SIMULATION — no independent oracle or dispute tribunal has verified an outcome."),
+    text(documentRoot, "span", "A probability estimate, evidence quality, market price, and verified result are different things. None is inferred from the others."),
+  );
+  predictionTab.append(predictionTrust);
   const marketList = documentRoot.createElement("div");
   marketList.className = "sim-economy-records";
   predictionTab.append(marketList);
@@ -445,6 +460,22 @@ export function mountSimulatedEconomyPanel({
     }
   }
 
+  function predictionTrustBlock(root, settled) {
+    const block = root.createElement("div");
+    block.className = "sim-economy-prediction-trust";
+    block.dataset.verification = "unverified";
+    block.append(
+      text(root, "strong", "NO CERTAINTY CLAIM"),
+      text(root, "span", "Model estimate · NOT AVAILABLE — no forecast is attached."),
+      text(root, "span", "Market signal · NOT AVAILABLE — pool size is not market odds."),
+      text(root, "span", "Evidence · UNVERIFIED — local user-entered demo source."),
+      text(root, "span", settled
+        ? "Outcome verification · NOT VERIFIED — a local manual entry is not an oracle result."
+        : "Outcome verification · PENDING — this market has no independently verified result."),
+    );
+    return block;
+  }
+
   function refreshMarkets() {
     marketList.replaceChildren();
     const markets = model.predictionMarkets();
@@ -461,14 +492,17 @@ export function mountSimulatedEconomyPanel({
         const form = documentRoot.createElement("div");
         form.append(field(documentRoot, "Position outcome", outcomeSelect, `sim-economy-market-${market.id}-outcome`), field(documentRoot, "Units", units, `sim-economy-market-${market.id}-units`), actions(documentRoot, [buy]), field(documentRoot, "Demo outcome", settleOutcome, `sim-economy-market-${market.id}-settle`), field(documentRoot, "Provenance source", source, `sim-economy-market-${market.id}-source`), actions(documentRoot, [settle]));
         controls.push(form);
-        const node = record(documentRoot, market.title, `${market.status.toUpperCase()} · pool ${assetAmount(market.poolFluff, "TUMBO")} · ${market.outcomes.join(" / ")}`, controls);
+        const node = record(documentRoot, market.title, `${market.status.toUpperCase()} · simulated pool ${assetAmount(market.poolFluff, "TUMBO")} · ${market.outcomes.join(" / ")}`, controls);
+        node.append(predictionTrustBlock(documentRoot, false));
         node.dataset.marketId = market.id;
         node.querySelector?.(`[data-action="prediction:buy:${market.id}"]`)?.addEventListener("click", () => {});
         // Store the controls on the record for the delegated action handler.
         node._simPredictionControls = { outcomeSelect, units, settleOutcome, source };
         marketList.append(node);
       } else {
-        marketList.append(record(documentRoot, market.title, `SETTLED · ${market.settlement?.outcome ?? "recorded"} · explicit demo provenance`));
+        const settled = record(documentRoot, market.title, `SETTLED IN LOCAL SIMULATION · ${market.settlement?.outcome ?? "recorded"} · user-entered outcome`);
+        settled.append(predictionTrustBlock(documentRoot, true));
+        marketList.append(settled);
       }
     }
   }
