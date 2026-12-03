@@ -583,6 +583,11 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
     return verifySettlementReceiptFor(contract, receipt ?? contract.settlementReceipt);
   }
 
+  function getClaimReceipt({ nftId } = {}) {
+    const prior = claimLedger.get(safeText(nftId));
+    return prior?.receipt ?? null;
+  }
+
   function verifyClaimReceipt({ nftId, receipt = null } = {}) {
     const nft = getNft(nftId);
     if (!nft) return freeze({ valid: false, reason: "unknown award nft id" });
@@ -1119,6 +1124,9 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
         lifecycle: contract.lifecycle.map((entry) => entry.status),
         stakeCount: contract.stakes.length,
         totalStaked: Math.round(contract.stakes.reduce((sum, stake) => sum + stake.amount, 0) * 100) / 100,
+        settlementReceiptId: contract.settlementReceipt?.receiptId ?? null,
+        settlementReceiptDigest: contract.settlementReceipt?.receiptDigest ?? null,
+        settlementVerified: contract.settlementReceipt ? verifySettlementReceiptFor(contract).valid : false,
       })),
       escrows: escrowList.map((escrow) => freeze({
         id: escrow.id,
@@ -1137,6 +1145,8 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
         relicId: nft.relicId ?? null,
         claimed: nft.claimed,
         transfers: nft.transfers.length,
+        claimReceiptId: claimLedger.get(nft.id)?.receipt?.receiptId ?? null,
+        claimReceiptDigest: claimLedger.get(nft.id)?.receipt?.receiptDigest ?? null,
       })),
       trace: freeze([...trace].slice(-24)),
       boundary: OUTCOME_CONTRACTS_BOUNDARY,
@@ -1181,13 +1191,36 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
           simulation: true,
         })),
       ],
-      evidence: [{
-        id: "outcome-contracts:eternal-escrow-log",
-        kind: "simulated-escrow-log",
-        contractIds: all.map((contract) => contract.id),
-        escrowIds: listEscrows().map((escrow) => escrow.id),
-        status: "local",
-      }],
+      evidence: [
+        {
+          id: "outcome-contracts:eternal-escrow-log",
+          kind: "simulated-escrow-log",
+          contractIds: all.map((contract) => contract.id),
+          escrowIds: listEscrows().map((escrow) => escrow.id),
+          status: "local",
+        },
+        ...all.filter((contract) => contract.settlementReceipt).map((contract) => ({
+          id: contract.settlementReceipt.receiptId,
+          kind: "verified-simulated-settlement-receipt",
+          contractId: contract.id,
+          receiptDigest: contract.settlementReceipt.receiptDigest,
+          planDigest: contract.settlementReceipt.planDigest,
+          integrityAlgorithm: contract.settlementReceipt.integrityAlgorithm,
+          verified: verifySettlementReceiptFor(contract).valid,
+          simulation: true,
+          authority: "none",
+        })),
+        ...[...claimLedger.values()].map(({ receipt }) => ({
+          id: receipt.receiptId,
+          kind: "verified-simulated-claim-receipt",
+          contractId: receipt.contractId,
+          nftId: receipt.nftId,
+          receiptDigest: receipt.receiptDigest,
+          settlementReceiptId: receipt.settlementReceiptId,
+          simulation: true,
+          authority: "none",
+        })),
+      ],
       capabilities: [
         { id: "outcome-contracts.grade", mode: "local-rehearsal", authority: "none", executable: false },
         { id: "outcome-contracts.claim", mode: "local-rehearsal", authority: "none", executable: false },
@@ -1227,6 +1260,7 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
     listEscrows,
     listNfts,
     claimableFor,
+    getClaimReceipt,
     verifySettlementReceipt,
     verifyClaimReceipt,
     reset,
