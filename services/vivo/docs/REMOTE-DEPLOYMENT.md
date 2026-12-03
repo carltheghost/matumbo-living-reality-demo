@@ -83,6 +83,15 @@ database ports, or debug ports on the host. The backend binds inside the
 private Compose network and uses expose-only wiring; only Caddy publishes
 ports 80 and 443. Do not mount the Docker socket into either service.
 
+## Public surface inventory
+
+Treat every DNS name, route, and TLS certificate as public and discoverable.
+Certificate-transparency logs can reveal newly issued hostnames and subdomains;
+never rely on an obscure or unlisted name as an access-control boundary.
+Document each public listener, authenticate it independently, and keep unused
+hostnames and routes disabled. This repository change creates no DNS name or
+remote service; the optional remote-host recipe below remains disabled.
+
 ## Digital Way credential rule
 
 Owner credentials are PC-only. SSH private keys, owner bearer tokens, provider API
