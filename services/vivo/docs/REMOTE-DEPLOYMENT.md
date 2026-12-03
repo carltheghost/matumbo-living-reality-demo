@@ -86,7 +86,7 @@ ports 80 and 443. Do not mount the Docker socket into either service.
 ## Digital Way credential rule
 
 Owner credentials are PC-only. SSH private keys, owner bearer tokens, provider API
-keys, TLS private keys, and other credentials must remain on Tumbo's PC. They
+keys, TLS private keys, and other credentials must remain on Tumbo's PC only. They
 must not be copied to a remote host, CI secret store, browser storage, chat, Git,
 container image, or public page. Example environment files contain placeholders
 only; never populate them with real credentials in a repository checkout.
