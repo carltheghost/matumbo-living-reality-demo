@@ -64,6 +64,7 @@ test("a claim first verifies settlement and carries the exact settlement receipt
   assert.equal(claim.gradingPlanDigest, d.get(contract.id).grading.planDigest);
   assert.match(claim.receiptId, /^claim:/);
   assert.equal(d.verifyClaimReceipt({ nftId: nft.id }).valid, true);
+  assert.deepEqual(d.getClaimReceipt({ nftId: nft.id }), claim);
 
   const altered = structuredClone(claim);
   altered.amount = 999;
