@@ -5,7 +5,7 @@
  * Read-only public market-data adapters for Kalshi and Polymarket.
  *
  * IMPORTANT:
- * - These feeds provide informational market probabilities only.
+ * - These feeds provide provider-reported market-implied prices only, never model confidence or verified outcomes.
  * - TUMBO contracts remain simulated points.
  * - No wallet, signing, custody, order placement, settlement, or mainnet
  *   functionality exists in this module.
