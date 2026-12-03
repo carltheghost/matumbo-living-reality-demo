@@ -538,11 +538,11 @@ function validateQuoteShape(quote) {
     return false;
   }
 
-  if (object.quoteType !== undefined && object.quoteType !== "market-implied-price") return false;
-  if (object.probabilityEstimate !== undefined && object.probabilityEstimate !== null) return false;
-  if (object.modelConfidence !== undefined && object.modelConfidence !== null) return false;
-  if (object.verificationStatus !== undefined && object.verificationStatus !== "provider-reported-unverified") return false;
-  if (object.outcomeVerified !== undefined && object.outcomeVerified !== false) return false;
+  if (object.quoteType !== "market-implied-price") return false;
+  if (object.probabilityEstimate !== null) return false;
+  if (object.modelConfidence !== null) return false;
+  if (object.verificationStatus !== "provider-reported-unverified") return false;
+  if (object.outcomeVerified !== false) return false;
 
   return true;
 }
