@@ -457,8 +457,19 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
     if (plan.plan !== grading.plan || plan.digest !== grading.planDigest) {
       throw new Error("settlement blocked: grading plan verification failed");
     }
+    const expectedAwards = plan.payouts.flatMap((payout, index) => payout.amountCents > 0 ? [{
+      stakeId: contract.stakes[index].id,
+      participant: payout.participant,
+      amount: payout.amountCents / 100,
+    }] : []);
+    if (canonicalJson(expectedAwards) !== canonicalJson(grading.awards)) {
+      throw new Error("settlement blocked: recorded awards differ from the independently recomputed plan");
+    }
     const contractEscrows = grading.escrowIds.map((id) => escrows.get(id));
     const contractNfts = grading.nftIds.map((id) => nfts.get(id));
+    if (new Set(grading.escrowIds).size !== grading.escrowIds.length || new Set(grading.nftIds).size !== grading.nftIds.length) {
+      throw new Error("settlement blocked: duplicate escrow or award identity");
+    }
     if (contractEscrows.length !== grading.awards.length || contractNfts.length !== grading.awards.length) {
       throw new Error("settlement blocked: award, escrow and NFT counts differ");
     }
@@ -504,7 +515,7 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
       kind: grading.kind,
       context: "settlement-receipt",
     });
-    const timestamp = Date.parse(verifiedAt);
+    const timestamp = typeof verifiedAt === "string" ? Date.parse(verifiedAt) : NaN;
     if (!Number.isFinite(timestamp)) throw new Error("settlement blocked: receipt timestamp is invalid");
     return {
       schemaVersion: 1,
@@ -581,6 +592,9 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
     const contract = get(nft.contractId);
     const settlement = verifySettlementReceiptFor(contract);
     if (!settlement.valid) return freeze({ valid: false, reason: "linked settlement receipt is not verified" });
+    if (canonicalJson(candidate) !== canonicalJson(prior.receipt)) {
+      return freeze({ valid: false, reason: "claim receipt differs from the stored immutable receipt" });
+    }
     const { receiptId, receiptDigest, ...payload } = candidate;
     const expectedDigest = hashOutcomeSeed(canonicalJson(payload));
     if (
