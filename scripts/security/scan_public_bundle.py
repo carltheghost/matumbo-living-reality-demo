@@ -23,7 +23,7 @@ PATTERNS = (
 
 SECRET_FILE_NAMES = {'.env', '.env.local', '.env.production', '.env.development', 'id_rsa', 'id_ed25519', 'credentials.json', 'secrets.json'}
 SECRET_FILE_SUFFIXES = {'.pem', '.key', '.p12', '.pfx'}
-TEXT_SUFFIXES = {'.html', '.htm', '.js', '.mjs', '.cjs', '.css', '.json', '.map', '.svg', '.xml', '.txt', '.webmanifest', '.md', '.yaml', '.yml', '.toml', '.ini', '.conf', '.sh', '.py'}
+TEXT_SUFFIXES = {'.html', '.htm', '.js', '.mjs', '.cjs', '.css', '.json', '.map', '.svg', '.xml', '.txt', '.webmanifest', '.md', '.yaml', '.yml', '.toml', '.ini', '.conf', '.sh', '.py', '.example'}
 
 
 def scan_tree(root: Path) -> list[tuple[str, str]]:
