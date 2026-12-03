@@ -32,6 +32,8 @@ class RemoteExposureTests(unittest.TestCase):
         doc = (ROOT / "services/vivo/docs/REMOTE-DEPLOYMENT.md").read_text(encoding="utf-8")
         self.assertIn("remain on Tumbo's PC only", doc)
         self.assertIn("must not be copied to a remote host", doc)
+        self.assertIn("Certificate-transparency logs", doc)
+        self.assertIn("never rely on an obscure or unlisted name", doc)
 
 
 if __name__ == "__main__":
