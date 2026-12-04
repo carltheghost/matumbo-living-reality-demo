@@ -5,6 +5,7 @@ import {REALITY_LENS_GROUPS,realityLensEngine,resolveRealityLensGroup} from '../
 import {realityLensCopy,realityLensLabel,realityObjectSurfaceEngine} from '../domains/reality-object-engine.js?v=20260923-object-surface6';
 import {buildRealityAssemblyScene,LOD_FAR} from './reality-assembly-scene.js?v=20260923-spatial-tabs21';
 import {createInsideNavigation} from './inside-navigation.js';
+import {buildObjectSpaceRecord,OBJECT_SPACE_SCHEMA,OBJECT_SPACE_CONTENT_SCHEMA} from '../domains/object-space.js';
 
 // The lens contains only equal-status feature tabs; no center cube or anchor.
 export const CLEAN_LANDING_CAMERA={position:[36,25,110],target:[0,2,0],fov:60,mergeThreshold:LOD_FAR};
