@@ -339,7 +339,6 @@ export function createCastSender({
       if (!currentViewContext) throw new Error("VIEW_CONTEXT_SNAPSHOT_REQUIRED");
       const objectIndex = await objectIndexProvider?.(issued.session.worldVersion);
       update = viewContextApi.createViewContextUpdate(currentViewContext, { selectedObjectId }, objectIndex ?? {});
-      currentViewContext = viewContextApi.applyViewContextUpdate(currentViewContext, update, objectIndex ?? {});
     }
     const command = await contract.createCommand(issued.session.sessionId, {
       commandId: cryptoProvider.randomUUID?.() ?? ("select-" + String(now())),
@@ -347,6 +346,10 @@ export function createCastSender({
       payload: { selectedObjectId, update },
     });
     await sendCommand(command);
+    if (update && viewContextApi?.applyViewContextUpdate) {
+      const objectIndex = await objectIndexProvider?.(issued.session.worldVersion);
+      currentViewContext = viewContextApi.applyViewContextUpdate(currentViewContext, update, objectIndex ?? {});
+    }
     return command.sequence;
   }
 
