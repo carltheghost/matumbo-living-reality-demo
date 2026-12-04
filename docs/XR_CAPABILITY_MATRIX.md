@@ -109,3 +109,111 @@ A capability is “implemented” only when production code is connected. It is 
 ## Not claimed
 
 This branch does not implement Cast, projector output, AR acceptance, hand-tracking locomotion or physical Quest verification. It does not locate the exact screenshot WORLD PROJECTION panel source. The existing “Browser only” panel copy must not be removed until the corresponding capabilities are connected and verified.
+
+
+## Dual display transport decision — QR relay + Google Cast
+
+Decision: retain BOTH presentation paths. They are two transports into one receiver/session contract, not two world implementations.
+
+### Path A — QR / hosted browser relay
+
+Intended coverage: televisions and projectors with a usable browser, HTTPS, WebSocket support, and enough WebGL/WebGL2 capacity for the selected Lens quality tier.
+
+Important pairing correction: a QR code rendered only on the phone cannot be scanned by a typical TV browser without a TV camera or an additional scanner. Many televisions do not have a camera. Do not claim universal QR pairing from that flow.
+
+Use one of these explicit bootstrap variants:
+1. **Recommended universal browser bootstrap:** TV opens a stable HTTPS receiver URL using its browser. The TV displays a short-lived pairing QR/code. The phone scans/enters it and becomes the presenter. This is the conventional, TV-browser-compatible direction.
+2. **Owner-requested phone-displayed QR variant:** phone displays the QR containing the short receiver URL and one-time join ticket; TV must have a camera/scanner or an explicit remote-control URL/code-entry mechanism. This variant is supported only where that TV capability is confirmed. Do not require a TV camera for the baseline path.
+
+The user-requested “phone shows QR, TV opens its own browser” is therefore not universally achievable on TVs without a camera/scanner or another URL-transfer mechanism. The product should preserve the requested phone-QR option while providing the TV-displayed QR bootstrap as the universal browser fallback.
+
+### Relay architecture
+
+- Host the receiver page and relay on an approved public HTTPS/WSS service, not on Tumbo's PC.
+- Both phone and TV establish outbound TLS connections to the relay. No inbound PC listener, custom SSDP/mDNS daemon, exposed Docker service, or Tailscale routing is required.
+- Use WSS for the initial MVP: one authenticated, isolated room per presentation session, with server-side message validation and bounded message sizes/rates.
+- WebRTC data channels may be evaluated later as an optional direct peer path, but signaling still requires the hosted relay and STUN/TURN may be needed. Do not make direct peer connectivity a launch prerequisite.
+- The relay carries session control and bounded view/selection commands, not continuous video frames and not the full canonical world state.
+- The TV fetches the signed/versioned Lens application and canonical read-only world snapshot from the hosted application origin. The relay coordinates session identity, presenter authority, camera/view revisions and authorized commands.
+- Receiver binding, authenticated handshake, replay protection, session isolation, expiry and revocation must be enforced. Pairing secrets are one-time, short-lived, high-entropy, scoped to one session, and never embedded as persistent credentials in receiver JavaScript or URLs retained in history/logs.
+- A reconnect must re-authenticate and obtain a fresh server-authorized session lease. Expired/revoked sessions fail closed.
+- Keep the initial session read-only on the receiver. Any future mutating command requires a specific permission and server-side validation.
+
+### Relay latency and responsiveness budgets
+
+These are proposed engineering acceptance targets, not measured results or Cast guarantees:
+
+| Metric | Target |
+|---|---:|
+| Phone command → relay acknowledgement | p95 ≤ 100 ms |
+| Phone command → TV command receipt | p95 ≤ 150 ms |
+| Phone command → visible receiver response | p95 ≤ 200 ms |
+| Camera/view update rate | 15–30 Hz, adaptive |
+| Heartbeat | every 5 seconds |
+| Session stale detection | 15 seconds without heartbeat |
+| Pairing ticket lifetime | ≤ 90 seconds, single-use |
+| Reconnect | re-authenticate; no silent authority restoration |
+
+Use coalescing/latest-value semantics for camera updates, but ordered sequence numbers for selection and discrete commands. Add a monotonically increasing view revision and command sequence to reject stale/replayed updates. Do not queue an unbounded backlog while the TV is suspended.
+
+### Weak-TV browser fallback
+
+Receiver startup must feature-detect WebGL/WebGL2, shader/texture limits, memory pressure signals where available, viewport and input capabilities. The browser is not assumed to support WebXR.
+
+Quality tiers:
+- **Full:** full Lens geometry and normal effects.
+- **Reduced:** capped pixel ratio, lower object detail, reduced post-processing, no expensive shadows/bloom, fewer simultaneous labels/particles.
+- **Minimal:** static/low-motion semantic object presentation, limited camera controls, selected-object focus and status. No expensive continuous animation.
+- **Unsupported:** clear compatibility explanation and offer Cast/HDMI/external receiver where available. Do not show a false “connected” state.
+
+The receiver should preserve the phone's controller connection if rendering fails. Report receiver render health to the phone and allow the user to stop/retry without changing canonical world state.
+
+### Path B — Google Cast
+
+- Use the official Cast Sender SDK and a registered Custom Web Receiver for the full Lens experience; the Default Media Receiver is not a substitute for a custom interactive world receiver.
+- Google documents Android, iOS and web senders, plus Web and Android TV receiver options. Sender/receiver platform support and same-network requirements must be verified for each device combination.
+- Cast device discovery is platform-managed. Do not add a PC discovery listener or custom SSDP/mDNS service.
+- Use the Cast session as the transport and receiver launch mechanism; bind it to the same M1 session contract and short-lived receiver authorization. Do not put persistent secrets in receiver JavaScript.
+- Cast and QR relay must enter the same receiver bootstrap, world identity/version, ViewContext and command authorization layer.
+
+### Measurable tap definition
+
+Count deliberate user actions from the already-open Lens screen until the real world is visibly rendered on the TV. Count a device-picker selection as a tap. Exclude TV remote navigation only when reporting the phone's tap count, and report it separately.
+
+| Path | First-use phone taps | Repeat-use phone taps | Other actions |
+|---|---:|---:|---|
+| QR, TV-displayed QR scanned by phone | 2: Connect display, Scan/Join | 1: Scan/Join if the TV receiver is already open | TV browser must first be opened and receiver page loaded |
+| Owner-requested phone-displayed QR | 1: Show pairing QR | 1: Show pairing QR | TV must scan it or use remote URL/code entry; not universal |
+| Cast, no preferred receiver | At least 2: Cast, select TV | At least 2 unless OS/platform retains a target and exposes direct reconnect | Native picker/OS confirmation may add an interaction |
+| Cast, one remembered/preselected receiver and active receiver | 1: Cast/Connect | 1: Cast/Connect | Only if the platform API and device state permit direct launch without a chooser |
+
+**One-tap promise:** define as exactly one deliberate tap on the Lens screen to a visible, independently rendered world on a previously paired, remembered receiver that is online and eligible. First-time discovery and receiver selection are onboarding, not counted as one-tap repeat launch. If the Cast SDK requires a device picker, report the actual extra selection; do not market that flow as one tap.
+
+### Capability matrix additions
+
+| TV class | QR/WSS browser route | Cast route | Required qualification |
+|---|---|---|---|
+| Samsung Tizen 2026 (Chromium M130) | Promising; WebSocket and WebGL feature probes required | Only if the specific model has a compatible Cast receiver | Physical model test |
+| Samsung Tizen 2025 (Chromium M120) | Promising; test WebGL limits and memory | Model-dependent | Physical model test |
+| Samsung Tizen 2024 (Chromium M108) | Candidate; reduced tier likely needed for complex scenes | Model-dependent | Physical model test |
+| Samsung Tizen 2023 (Chromium M94) | Candidate; reduced/minimal tiers and runtime probes | Model-dependent | Physical model test |
+| Samsung Tizen 2022 (Chromium M85) | Compatibility uncertain for modern bundle/features; feature probe and fallback required | Model-dependent | Physical model test |
+| Samsung Tizen 2021 and older | Do not assume full receiver compatibility; minimal fallback or external device | Model-dependent | Exact model/browser test |
+| LG webOS | Browser-dependent; verify WebSocket, WebGL/WebGL2, ES modules and memory on exact model | Model-dependent | Exact webOS/model test |
+| Google TV / Android TV with browser | Candidate if browser can run receiver page and WebGL | Cast-enabled models can use Cast receiver | Exact model and receiver test |
+| Roku TV | Do not assume general-purpose browser receiver availability | Do not assume Google Cast | Separate platform app/adapter or external device |
+| Apple TV | Do not assume a general-purpose Safari receiver app | AirPlay is a separate future adapter, not Google Cast | Separate adapter/device test |
+| Fire TV | Browser/app-dependent; exact browser and WebGL test | Do not assume Google Cast | Exact model/browser test |
+
+Samsung engine versions above are from Samsung's published Web Engine Specifications. They are not proof of maTumbo receiver compatibility. Other platform rows are planning classifications, not verified support claims.
+
+### Acceptance test additions
+
+- QR and Cast both open the same receiver application and world identity/version.
+- Phone remains the presenter/controller; TV has an independent camera/view.
+- Relay outage leaves the TV in a safe read-only disconnected state and does not corrupt canonical world state.
+- Expired, replayed, wrong-session and revoked commands are rejected.
+- Weak TV is downgraded to reduced/minimal or marked unsupported without dropping the phone session.
+- Measure p50/p95 command-to-visible latency on real devices and record Wi-Fi/network conditions.
+- Record actual phone tap count and TV remote actions for first-time and repeat pairing.
+- Verify no new PC listener, custom discovery daemon, exposed Docker, unauthenticated WebSocket, Tailscale Cast routing or persistent receiver credential.
