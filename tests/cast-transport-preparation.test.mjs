@@ -64,6 +64,24 @@ test("disconnect revokes the session and reconnect requires a fresh challenge an
   assert.deepEqual(reconnect.permissions, ["world.read"]);
 });
 
+
+test("replayed challenges, receiver substitution and cross-session updates fail closed", () => {
+  const handshake = byType("sender.handshake");
+  const replay = fixture.negativeCases.find((entry) => entry.type === "replayed-handshake");
+  const receiverMismatch = fixture.negativeCases.find((entry) => entry.type === "receiver-binding-mismatch");
+  const crossSession = fixture.negativeCases.find((entry) => entry.type === "cross-session-update");
+  assert.equal(replay.expected, "reject");
+  assert.equal(replay.reason, "challenge-already-consumed");
+  assert.equal(replay.challengeId, handshake.challengeId);
+  assert.equal(replay.nonce, handshake.nonce);
+  assert.equal(receiverMismatch.expected, "reject");
+  assert.equal(receiverMismatch.reason, "receiver-binding-mismatch");
+  assert.notEqual(receiverMismatch.receiverId, handshake.receiverId);
+  assert.equal(crossSession.expected, "reject");
+  assert.equal(crossSession.reason, "session-isolation");
+  assert.notEqual(crossSession.sessionId, handshake.sessionId);
+});
+
 test("fixtures contain no persistent receiver credentials or Tailscale route", () => {
   const serialized = JSON.stringify(fixture);
   assert.equal(forbiddenCredentialKeys.test(serialized), false);
