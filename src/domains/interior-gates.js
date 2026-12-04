@@ -12,7 +12,7 @@ export function createInteriorGateRegistry({worldId,worldVersion,repository,reso
  for(const [v,l] of [[repository,"durable repository"],[resolveObject,"canonical object resolver"],[resolveRelationship,"canonical relationship resolver"],[authorizeDestination,"destination authorizer"],[sessionHistory,"authenticated session history"]]){
   if(!v)throw new TypeError(l+" required");
  }
- for(const m of ["get","putIfAbsent","compareAndSwap","delete"])if(typeof repository[m]!=="function")throw new TypeError("durable repository."+m+" required");
+ for(const m of ["get","putIfAbsent","compareAndSwap","delete","list"])if(typeof repository[m]!=="function")throw new TypeError("durable repository."+m+" required");
  if(typeof resolveObject!=="function"||typeof resolveRelationship!=="function"||typeof authorizeDestination!=="function")throw new TypeError("canonical resolver and authorizer functions required");
  if(typeof sessionHistory.get!=="function"||typeof sessionHistory.append!=="function")throw new TypeError("authenticated session history adapter required");
  const mutexes=new Map();
@@ -31,6 +31,14 @@ export function createInteriorGateRegistry({worldId,worldVersion,repository,reso
   if(!relation||relation.deleted||relation.revision!==gate.relationshipRevision||relation.targetObjectId!==gate.destinationObjectId||relation.type!==gate.relationType||relation.worldVersion!==worldVersion)throw new Error("INTERIOR_GATE_RELATION_STALE");
   return {source,destination,relation};
  }
+ async function assertAcyclic(sourceObjectId,destinationObjectId){
+  const all=await repository.list({worldId,worldVersion});
+  const graph=new Map();
+  for(const g of all??[]){const list=graph.get(g.sourceObjectId)??[];list.push(g.destinationObjectId);graph.set(g.sourceObjectId,list);}
+  const visiting=new Set(),visited=new Set();
+  const visit=node=>{if(node===sourceObjectId)return true;if(visiting.has(node))return false;if(visited.has(node))return false;visiting.add(node);for(const next of graph.get(node)??[])if(visit(next))return true;visiting.delete(node);visited.add(node);return false;};
+  if(visit(destinationObjectId))throw new Error("INTERIOR_GATE_CYCLE");
+ }
  async function register({gateId,sourceObjectId,sourceRegionId,destinationObjectId,destinationRegionId,relationId,relationType,createdBy}={}){
   const gate=freeze({schema:INTERIOR_GATE_SCHEMA,gateId:id(gateId,"gateId"),worldId,worldVersion,sourceObjectId:id(sourceObjectId,"sourceObjectId"),sourceRegionId:id(sourceRegionId,"sourceRegionId"),destinationObjectId:id(destinationObjectId,"destinationObjectId"),destinationRegionId:id(destinationRegionId,"destinationRegionId"),relationId:id(relationId,"relationId"),relationType:id(relationType,"relationType"),createdBy:id(createdBy,"createdBy")});
   if(gate.sourceObjectId===gate.destinationObjectId&&gate.sourceRegionId===gate.destinationRegionId)throw new Error("INTERIOR_GATE_SELF_LOOP");
@@ -38,6 +46,7 @@ export function createInteriorGateRegistry({worldId,worldVersion,repository,reso
   if(!relation||relation.deleted||relation.targetObjectId!==gate.destinationObjectId||relation.type!==gate.relationType||relation.worldVersion!==worldVersion)throw new Error("INTERIOR_GATE_RELATION_UNVERIFIED");
   const source=await resolveObject(gate.sourceObjectId),destination=await resolveObject(gate.destinationObjectId);
   if(!source||!destination||!source.hasRegion(gate.sourceRegionId)||!destination.hasRegion(gate.destinationRegionId))throw new Error("INTERIOR_GATE_REGION_NOT_FOUND");
+  await assertAcyclic(gate.sourceObjectId,gate.destinationObjectId);
   const record=freeze({...gate,relationshipRevision:relation.revision,createdAt:now()});
   if(await repository.putIfAbsent(record.gateId,record)!==true)throw new Error("INTERIOR_GATE_ID_EXISTS");
   return record;
@@ -52,7 +61,8 @@ export function createInteriorGateRegistry({worldId,worldVersion,repository,reso
    const prior=await sessionHistory.get(sessionId);
    if(!prior||prior.revoked||prior.expiresAt<=now()||prior.worldId!==worldId||prior.worldVersion!==worldVersion)throw new Error("INTERIOR_GATE_SESSION_INVALID");
    const frame=freeze({objectId:destination.objectId,regionId:gate.destinationRegionId,gateId:gate.gateId,relationshipRevision:gate.relationshipRevision});
-   const entry=freeze({sessionId,sequence:(prior.sequence??0)+1,from:prior.current??null,to:frame,gateId:gate.gateId,worldId,worldVersion,at:now()});
+   const stack=[...(prior.stack??[]),...(prior.current?[prior.current]:[])];
+   const entry=freeze({sessionId,sequence:(prior.sequence??0)+1,from:prior.current??null,to:frame,stack,gateId:gate.gateId,worldId,worldVersion,at:now()});
    await sessionHistory.append(sessionId,entry);
    return freeze({destination:frame,breadcrumbs:freeze([...(prior.breadcrumbs??[]),prior.current??null,frame].filter(Boolean)),historySequence:entry.sequence});
   });
@@ -69,7 +79,7 @@ export function createInteriorGateRegistry({worldId,worldVersion,repository,reso
    if(!object||object.deleted||object.worldVersion!==worldVersion||!object.hasRegion(previous.regionId))throw new Error("INTERIOR_GATE_RETURN_DESTINATION_CHANGED");
    const auth=await authorizeDestination({sessionId,principalId,objectId:previous.objectId,regionId:previous.regionId,action:"view.inspect"});
    if(auth!==true&&auth?.authorized!==true)throw new Error("INTERIOR_GATE_RETURN_DENIED");
-   const entry=freeze({sessionId,sequence:(state.sequence??0)+1,from:state.current??null,to:previous,kind:"return",worldId,worldVersion,at:now()});
+   const entry=freeze({sessionId,sequence:(state.sequence??0)+1,from:state.current??null,to:previous,stack:stack.slice(0,-1),kind:"return",worldId,worldVersion,at:now()});
    await sessionHistory.append(sessionId,entry);
    return freeze({destination:previous,historySequence:entry.sequence});
   });
