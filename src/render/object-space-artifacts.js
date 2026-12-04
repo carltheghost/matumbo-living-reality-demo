@@ -15,15 +15,33 @@ export function createInformationArtifacts({
   if(!THREE?.Group||!THREE?.Mesh||!THREE?.SphereGeometry||!THREE?.MeshStandardMaterial) throw new TypeError("Existing Three.js namespace required");
   if(!Array.isArray(contentItems)||contentItems.length===0) throw new Error("EMPTY_OBJECT_INTERIOR");
   const root=new THREE.Group();root.name="object-information:"+objectId+":"+regionId;root.userData={objectId,regionId,presentationOnly:true};
-  const geometry=new THREE.SphereGeometry(Math.max(.12,Math.min(.34,1.4/Math.sqrt(contentItems.length))),12,8);
-  const materials=new Map(),meshes=[];let disposed=false;
+  const size=Math.max(.12,Math.min(.34,1.4/Math.sqrt(contentItems.length)));
+  const geometries=new Map(),materials=new Map(),meshes=[];let disposed=false;
+  const geometryFor=kind=>{
+    if(geometries.has(kind))return geometries.get(kind);
+    const constructors={
+      evidence:()=>new THREE.IcosahedronGeometry?.(size,0),
+      history:()=>new THREE.TorusGeometry?.(size*.72,size*.22,8,18),
+      object:()=>new THREE.DodecahedronGeometry?.(size,0),
+      document:()=>new THREE.BoxGeometry?.(size*1.2,size*1.5,size*.22),
+      media:()=>new THREE.OctahedronGeometry?.(size,0),
+      deed:()=>new THREE.TorusKnotGeometry?.(size*.65,size*.18,32,6),
+      provenance:()=>new THREE.TetrahedronGeometry?.(size,0),
+      commitment:()=>new THREE.OctahedronGeometry?.(size*.9,1),
+      link:()=>new THREE.TorusGeometry?.(size*.7,size*.2,8,16),
+      record:()=>new THREE.BoxGeometry?.(size,size,size),
+    };
+    let geometry=constructors[kind]?.();
+    if(!geometry)geometry=new THREE.SphereGeometry(size,12,8);
+    geometries.set(kind,geometry);return geometry;
+  };
   const colors={evidence:0x65d6c7,history:0xd9b46b,object:0x9d9cff,document:0x83b6ed,media:0xb88ce8,deed:0xe5a45b,provenance:0x78c7a4,commitment:0xe5d27a,link:0x72c5df,record:0xb5c0ce};
   const materialFor=kind=>{const color=colors[kind]??colors.record;if(!materials.has(color))materials.set(color,new THREE.MeshStandardMaterial({color,roughness:.38,metalness:.35}));return materials.get(color);};
   contentItems.forEach((item,index)=>{
     if(!item||typeof item.id!=="string"||typeof item.kind!=="string")throw new TypeError("Typed canonical resource reference required");
     const visualKind=VISUAL_KIND[item.kind];if(!visualKind)throw new TypeError("UNSUPPORTED_SPATIAL_RESOURCE_KIND:"+item.kind);
     const angle=Math.PI*2*index/contentItems.length;
-    const mesh=new THREE.Mesh(geometry,materialFor(visualKind));
+    const mesh=new THREE.Mesh(geometryFor(visualKind),materialFor(visualKind));
     mesh.position.set(origin.x+Math.cos(angle)*radius,origin.y+Math.sin(index*1.618)*.24,origin.z+Math.sin(angle)*radius);
     mesh.name="information-artifact:"+item.id;
     mesh.userData={canonicalObjectId:objectId,regionId,contentId:item.id,contentKind:item.kind,visualKind,
@@ -38,7 +56,7 @@ export function createInformationArtifacts({
   return Object.freeze({
     group:root,meshes:Object.freeze(meshes),
     inspect(mesh){if(disposed||!mesh?.userData?.inspectable||!root.children.includes(mesh))return false;mesh.userData.onInspect?.();return true;},
-    dispose(){if(disposed)return;disposed=true;root.clear();geometry.dispose();for(const material of materials.values())material.dispose();materials.clear();},
+    dispose(){if(disposed)return;disposed=true;root.clear();for(const geometry of geometries.values())geometry.dispose();geometries.clear();for(const material of materials.values())material.dispose();materials.clear();},
     getSnapshot(){return Object.freeze({objectId,regionId,artifactCount:meshes.length,disposed,sourceIds:Object.freeze(meshes.map(x=>x.userData.sourceId))});},
   });
 }
