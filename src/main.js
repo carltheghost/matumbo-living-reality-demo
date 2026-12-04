@@ -9431,7 +9431,7 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
     const entry = {x:entryWorld.x,y:entryWorld.y,z:entryWorld.z};
     const inside = {x:insideWorld.x,y:insideWorld.y,z:insideWorld.z};
     const scaleMagnitude = Math.max(worldScale.x,worldScale.y,worldScale.z);
-    let localColliders = interior.colliders;
+    let localColliders = Array.isArray(interior.colliders) ? interior.colliders : [];
     if ((!Array.isArray(localColliders) || localColliders.length===0) &&
         (descriptor.archetype==="seal-coin" || descriptor.archetype==="seal")) {
       const outer=geometry.outerRadius??3,inner=geometry.innerRadius??2.1,chamber=geometry.chamberRadius??1.2;
