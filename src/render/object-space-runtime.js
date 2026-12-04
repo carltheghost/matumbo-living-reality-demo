@@ -1,5 +1,6 @@
 import { validateObjectSpaceContent, OBJECT_SPACE_CONTENT_SCHEMA } from "../domains/object-space.js";
 import { projectObjectInformation, projectOriginalSealRegions } from "./object-space-information.js";
+import { buildCanonicalObjectInterior } from "../domains/object-interior-content-contract.js";
 import { createObjectInteriorHierarchy } from "./object-interior-hierarchy.js";
 
 /** Scale-aware transition duration; the movement runtime remains the only camera owner. */
@@ -131,7 +132,19 @@ export function createObjectSpaceRuntime({
   }else{
    const children=await resolveChildren(record.id,{signal,worldVersion});
    if(signal?.aborted)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
-   manifest=buildGenericManifest(record,{children,worldId,worldVersion,objectRevision,sessionId});
+   if(record.schema==="matumbo.living-object"&&record.version==="3.1"){
+    const canonical=buildCanonicalObjectInterior(record,{resolveChild:()=>children});
+    const nodes=canonical.regions.map((region,index)=>({
+      id:region.regionId,parentId:index===0?null:canonical.regions[index-1].regionId,label:region.label,
+      regionId:region.regionId,depth:region.depth,content:region.content.map(item=>({
+       ...item,id:item.contentId,contentId:item.contentId,sourcePath:item.sourcePath,present:item.present,
+      })),contentCount:region.content.length,
+    }));
+    const items=canonical.regions.flatMap(region=>region.content.map(normalizeContentItem).filter(Boolean));
+    const objectSpace=validateObjectSpaceContent({schema:OBJECT_SPACE_CONTENT_SCHEMA,objectId:canonical.objectId,items});
+    manifest=freeze({schema:"matumbo.object-interior/v1",objectId:canonical.objectId,worldId,worldVersion,
+      objectRevision,sessionId,source:"canonical-object-one-3.1",sourceRevision:canonical.sourceRevision,nodes,objectSpace});
+   }else manifest=buildGenericManifest(record,{children,worldId,worldVersion,objectRevision,sessionId});
   }
   if(manifest.objectId!==objectIdOf(record)||manifest.worldVersion!==worldVersion||manifest.objectRevision!==objectRevision||manifest.sessionId!==sessionId)
    throw new Error("OBJECT_INTERIOR_CONTEXT_BINDING_MISMATCH");
