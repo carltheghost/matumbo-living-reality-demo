@@ -196,6 +196,35 @@ test("owner revocation is authenticated, receiver-enforced and replay-protected"
   assert.equal(pair.owner.getSession(issued.session.sessionId).state, "revoked");
 });
 
+test("handshake proofs and acknowledgements cannot be replayed", async () => {
+  const pair = makePair();
+  const issued = await pair.owner.issueSession({
+    worldId: "world-1", worldVersion: "version-7", receiverId: "receiver-1",
+    endpoint: "google-cast", role: "presenter", permissions: { controlView: true },
+  });
+  await pair.receiver.acceptSession({ session: issued.session, pairingSecret: issued.pairingSecret });
+  const challenge = pair.owner.createHandshakeChallenge(issued.session.sessionId);
+  const receiverProof = await pair.receiver.createHandshakeProof(issued.session.sessionId, challenge);
+  await assert.rejects(pair.receiver.createHandshakeProof(issued.session.sessionId, challenge), /HANDSHAKE_LOCAL_PROOF_REPLAY_REJECTED/);
+  await pair.owner.verifyHandshakeProof(issued.session.sessionId, challenge, receiverProof);
+  await assert.rejects(pair.owner.verifyHandshakeProof(issued.session.sessionId, challenge, receiverProof), /HANDSHAKE_PEER_PROOF_REPLAY_REJECTED/);
+  const ownerProof = await pair.owner.createHandshakeProof(issued.session.sessionId, challenge);
+  await pair.receiver.verifyHandshakeProof(issued.session.sessionId, challenge, ownerProof);
+  const ack = await pair.receiver.createHandshakeAcknowledgment(issued.session.sessionId, challenge);
+  await assert.rejects(pair.receiver.createHandshakeAcknowledgment(issued.session.sessionId, challenge), /HANDSHAKE_ACK_REPLAY_REJECTED/);
+  await pair.owner.verifyHandshakeAcknowledgment(issued.session.sessionId, challenge, ack);
+  await assert.rejects(pair.owner.verifyHandshakeAcknowledgment(issued.session.sessionId, challenge, ack), /HANDSHAKE_ACK_REPLAY_REJECTED/);
+});
+
+test("authenticated revocation remains valid when delivery is delayed but session is still live", async () => {
+  const pair = makePair({ ttlMs: 120_000 });
+  const issued = await pair.establish();
+  const notice = await pair.owner.createRevocationNotice(issued.session.sessionId, "owner-revoked");
+  pair.advance(31_000);
+  assert.equal(await pair.receiver.applyRevocationNotice(notice), true);
+  assert.equal(pair.receiver.getSession(issued.session.sessionId).state, "revoked");
+});
+
 test("expired sessions fail closed on both endpoints", async () => {
   const pair = makePair({ ttlMs: 2000 });
   const issued = await pair.establish();
