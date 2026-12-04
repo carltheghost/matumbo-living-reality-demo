@@ -22,14 +22,15 @@ export function createObjectSpaceGateHandler({gateRegistry,movement=null,getAuth
   try{
    const geometry=await resolveDestinationGeometry({objectId:transition.destination.objectId,regionId:transition.destination.regionId,worldVersion:session.worldVersion});
    if(!geometry||geometry.objectId!==transition.destination.objectId||geometry.regionId!==transition.destination.regionId||
-      geometry.worldVersion!==session.worldVersion)throw new Error("INTERIOR_GATE_DESTINATION_GEOMETRY_MISMATCH");
+      (geometry.worldVersion!==undefined&&geometry.worldVersion!==session.worldVersion))throw new Error("INTERIOR_GATE_DESTINATION_GEOMETRY_MISMATCH");
+   const boundGeometry=Object.freeze({...geometry,worldVersion:session.worldVersion});
    if(typeof enterDestination==="function"){
-    const result=await enterDestination({transition,geometry,session,commit,abort});
+    const result=await enterDestination({transition,geometry:boundGeometry,session,commit,abort});
     return Object.freeze({...transition,geometryBound:true,result});
    }
    if(!movement)throw new Error("INTERIOR_GATE_CANONICAL_MOVEMENT_CALLBACK_REQUIRED");
-   const moved=movement.enterNestedInterior({objectId:transition.destination.objectId,entry:geometry.entry,inside:geometry.inside,
-    target:geometry.target,solids:geometry.solids??[],clearanceRadius:geometry.clearanceRadius});
+   const moved=movement.enterNestedInterior({objectId:transition.destination.objectId,entry:boundGeometry.entry,inside:boundGeometry.inside,
+    target:boundGeometry.target,solids:boundGeometry.solids??[],clearanceRadius:boundGeometry.clearanceRadius});
    if(moved!==true)throw new Error("INTERIOR_GATE_MOVEMENT_REJECTED");
    const committed=await commit();
    return Object.freeze({...committed,geometryBound:true});
