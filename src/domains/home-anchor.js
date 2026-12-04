@@ -222,7 +222,16 @@ export function createHomeAnchorRegistry({
   async function load(objectId) {
     if (!persistence) throw new Error("HOME_ANCHOR_DURABLE_PERSISTENCE_UNAVAILABLE");
     const anchor=await persistence.readAnchor({worldId,worldVersion,objectId});
-    anchors.set(objectId,anchor);unanchored.delete(objectId);return anchor;
+    if(anchor.revision >= (anchors.get(objectId)?.revision ?? -1)) anchors.set(objectId,anchor);
+    unanchored.delete(objectId);return anchors.get(objectId);
+  }
+  async function refresh(objectIds=[]) {
+    if(!persistence)throw new Error("HOME_ANCHOR_DURABLE_PERSISTENCE_UNAVAILABLE");
+    const ids=[...new Set([...anchors.keys(),...unanchored,...objectIds])];
+    const results=await Promise.allSettled(ids.map(id=>load(id)));
+    return freeze({refreshed:results.filter(item=>item.status==="fulfilled").length,
+      unavailable:results.map((item,index)=>item.status==="rejected"?ids[index]:null).filter(Boolean),
+      anchors:getAnchors(),unanchored:freeze([...unanchored])});
   }
   async function registerOwnerAnchor(record,proposedTransform,{principalId}={}) {
     if (!persistence) throw new Error("HOME_ANCHOR_DURABLE_PERSISTENCE_UNAVAILABLE");
@@ -259,6 +268,6 @@ export function createHomeAnchorRegistry({
     const stored=await persistence.compareAndSwapAnchor(current,next,{principalId,expectedRevision});
     anchors.set(objectId,stored);return stored;
   }
-  return Object.freeze({seed,load,registerOwnerAnchor,getAnchors,reconcile,restore,relocate,
+  return Object.freeze({seed,load,refresh,registerOwnerAnchor,getAnchors,reconcile,restore,relocate,
     get size(){return anchors.size;},get unanchored(){return freeze([...unanchored]);},get persistent(){return persistence!==null;}});
 }
