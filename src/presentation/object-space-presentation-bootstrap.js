@@ -98,7 +98,7 @@ export function installObjectSpacePresentationBootstrap({
           castAdapter:endpoints.find(x=>x.id==="cast-receiver"),
           presentationAdapter:endpoints.find(x=>x.id==="presentation-projector"),
           qrAdapter:endpoints.find(x=>x.id==="qr-browser-receiver"),
-          onConnected:()=>host.publishCurrent(),
+          onConnected:()=>host.snapshot().runtime.inside?host.publishCurrent():null,
           onStatus:detail.onEndpointStatus,
         });
       }
