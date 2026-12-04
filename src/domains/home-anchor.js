@@ -142,9 +142,14 @@ export function createHomeAnchorRegistry({worldId="world:canonical",worldVersion
     if(typeof getObservedTransform!=="function")throw new TypeError("getObservedTransform is required");
     const observed=[];
     for(const a of anchors.values()){const pose=getObservedTransform(a.objectId);if(pose)observed.push({id:a.objectId,...pose});}
-    const source=[...anchors.values()].map(a=>({id:a.objectId,worldId:a.worldId,worldVersion:a.worldVersion,ownerId:a.ownerId,
-      parentObjectId:a.parentObjectId,homeAnchor:{localTransform:a.localTransform,parentObjectId:a.parentObjectId,
-        toleranceFraction:a.toleranceFraction,ownerId:a.ownerId,revision:a.revision,source:a.source}}));
+    const byId=new Map([...anchors.values()].map(a=>[a.objectId,a]));
+    const source=records.map(record=>{
+      const a=byId.get(record?.id);
+      if(!a)return record;
+      return {...record,worldId:a.worldId,worldVersion:a.worldVersion,ownerId:a.ownerId,parentObjectId:a.parentObjectId,
+        homeAnchor:{localTransform:a.localTransform,parentObjectId:a.parentObjectId,toleranceFraction:a.toleranceFraction,
+          ownerId:a.ownerId,movePolicy:a.movePolicy,revision:a.revision,source:a.source}};
+    });
     return reconcileHomeAnchors(source,observed);
   }
   function restore(report,applyTransform){return restoreHomeAnchors(report,applyTransform);}
