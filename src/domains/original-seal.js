@@ -7,6 +7,7 @@
  * legal title, or real-world ownership is created.
  */
 import { createObjectId, createLineageId } from "./living-object-identity.js";
+import { assertCanonicalUniversalEntity } from "../universal/universal-entity.js";
 
 export const ORIGINAL_SEAL_SCHEMA = "matumbo.object-seal";
 export const ORIGINAL_SEAL_VERSION = 1;
@@ -80,27 +81,18 @@ const digest = async value => {
   return "sha256:" + [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, "0")).join("");
 };
 
-function assertObjectOne(record) {
-  if (!record || record.schema !== "matumbo.living-object" || record.version !== "3.1"
-      || !record.identity || !record.identity.objectId || !record.semanticSurface
-      || record.semanticSurface.ownerObjectId !== record.identity.objectId) {
-    throw new TypeError("A canonical Object-One 3.1 record is required");
-  }
-  objectId(record.identity.objectId);
-  return record.identity.objectId;
-}
-
-export function createOriginalSeal({
+export async function createOriginalSeal({
   objectRecord,
   title = "The Original Seal",
   creator = "maTumbo",
   createdAt = new Date().toISOString(),
   cryptoProvider = globalThis.crypto,
 } = {}) {
-  const boundObjectId = assertObjectOne(objectRecord);
   if (!cryptoProvider?.getRandomValues || !cryptoProvider?.subtle?.digest) {
     throw new Error("Secure Web Crypto is required; Original Seal creation fails closed");
   }
+  await assertCanonicalUniversalEntity(objectRecord);
+  const boundObjectId = objectId(objectRecord.identity.objectId);
   const sealId = createObjectId({ cryptoProvider });
   const lineageId = createLineageId("matumbo.original-seal", sealId);
   const genesisAt = timestamp(createdAt);
