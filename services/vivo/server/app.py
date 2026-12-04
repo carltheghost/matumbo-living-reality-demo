@@ -224,12 +224,17 @@ class Hub:
         owner=anchor.get('ownerId')
         if not owner or principal!=owner: raise web.HTTPForbidden(text='Only the canonical owner may change this anchor')
         require(anchor.get('coordinateFrame')=='parent-local','Parent-relative anchor required')
+        require(anchor.get('provenance')=='owner-approved' and anchor.get('movePolicy')=='owner','Owner-approved anchor authority required')
         transform=anchor.get('localTransform') or {}
         for field in ('position','rotation','scale'):
             value=transform.get(field)
             require(isinstance(value,dict) and all(type(value.get(axis)) in (int,float) and math.isfinite(value[axis]) for axis in ('x','y','z')),'Invalid anchor transform')
         require(all(transform['scale'][axis]>0 for axis in ('x','y','z')),'Anchor scale must be positive')
-        require(type(anchor.get('revision')) is int and anchor['revision']>=0,'Invalid anchor revision')
+        tolerance=anchor.get('toleranceFraction')
+        require(type(tolerance) in (int,float) and math.isfinite(tolerance) and abs(tolerance-0.05)<1e-12,'Canonical anchor tolerance must be 0.05')
+        expected_dmax=0.05*max(transform['scale'].values())
+        require(type(anchor.get('dmax')) in (int,float) and math.isfinite(anchor['dmax']) and abs(anchor['dmax']-expected_dmax)<1e-9,'Scale-aware Dmax mismatch')
+        require(type(anchor.get('revision')) is int and anchor['revision']>=0 and anchor.get('placementRevision')==anchor['revision'],'Invalid anchor revision')
         expected=request.headers.get('If-Match')
         now=time.time()
         try:
