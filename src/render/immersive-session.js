@@ -319,6 +319,10 @@ export function createImmersiveSession({
 
       setReferenceSpace();
       await renderer.xr.setSession(nextSession);
+      if (destroyed || attempt !== startGeneration) {
+        try { await nextSession.end?.(); } catch {}
+        return false;
+      }
       controlsEnabledBeforeSession = controls?.enabled ?? null;
       if (controls) controls.enabled = false;
 
