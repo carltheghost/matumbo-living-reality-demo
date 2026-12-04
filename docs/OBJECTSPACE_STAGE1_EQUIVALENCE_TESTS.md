@@ -27,7 +27,7 @@ This is a test ownership map, not a claim that tests on an unmerged branch have 
 4. Inspect an actual source-addressed evidence item; assert source path and source revision are preserved.
 5. Enter a canonical nested child; assert breadcrumb path and movement interior depth increase.
 6. Return to parent; assert parent geometry/content is remounted and parent camera/target/controls pose is restored.
-7. Exit root; await the movement completion event before clearing active state.
+7. Exit root; subscribe to the movement completion event before requesting exit, then await completion before clearing active state. A synchronous/reduced-motion completion must not be missed.
 8. Assert exact exterior camera pose, target, near/far, controls and visibility restoration.
 9. Assert all mounted geometry/artifacts are disposed exactly once.
 10. Assert canonical object records and placement revisions are unchanged by observer movement.
@@ -37,8 +37,9 @@ Negative subcases:
 - geometry mount throws;
 - hierarchy selection throws after staged mount;
 - nested movement rejects;
-- exit transition is rejected;
-- event never arrives and timeout cleanup occurs;
+- exit transition is rejected and active context remains intact;
+- exit completes synchronously (including reduced-motion path) and the completion event is not missed;
+- event never arrives and timeout cleanup occurs; timeout is cleared on success and listener is removed on every outcome;
 - destroy/pagehide/XR-end during root or nested transition;
 - child disappears or changes revision while inside;
 - cyclic child/gate reference;
