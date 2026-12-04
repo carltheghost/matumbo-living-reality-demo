@@ -138,7 +138,7 @@ export function createCastSender({
   }
 
   async function publishInitialSnapshot() {
-    const snapshot = await worldProvider();
+    const snapshot = await worldProvider({ phase: "presentation", session: issued.session, receiverId });
     if (!snapshot || snapshot.worldId !== issued.session.worldId
         || snapshot.worldVersion !== issued.session.worldVersion) {
       throw new Error("CAST_WORLD_SNAPSHOT_BINDING_MISMATCH");
@@ -240,41 +240,55 @@ export function createCastSender({
     if (navigatorRoot.userActivation && !navigatorRoot.userActivation.isActive) {
       throw new Error("CAST_CONNECT_REQUIRES_USER_GESTURE");
     }
+    if ([SESSION_STATES.CONNECTING, SESSION_STATES.HANDSHAKING, SESSION_STATES.AUTHENTICATED].includes(state)) {
+      throw new Error("CAST_SESSION_ALREADY_ACTIVE");
+    }
     setState(SESSION_STATES.CONNECTING);
-    await castContext.requestSession();
-    castSession = castContext.getCurrentSession();
-    if (!castSession) throw new Error("CAST_SESSION_NOT_CREATED");
-    castSession.addMessageListener(CAST_NAMESPACE, handleMessage);
-    listenerInstalled = true;
-    const hello = new Promise((resolve, reject) => {
-      helloResolve = resolve;
-      helloTimer = setTimeout(() => reject(new Error("CAST_RECEIVER_HELLO_TIMEOUT")), 12000);
-    });
-    await send("HELLO_REQUEST", {});
-    const selectedReceiverId = await hello;
-    if (helloTimer) clearTimeout(helloTimer);
-    helloTimer = null;
-    helloResolve = null;
-    const world = await worldProvider();
-    requireId(world?.worldId, "worldId");
-    requireId(world?.worldVersion, "worldVersion");
-    contract = createSessionContract({
-      endpointRole: "owner", identity: ownerIdentity, cryptoProvider, now,
-    });
-    const grant = await contract.issueSession({
-      worldId: world.worldId,
-      worldVersion: world.worldVersion,
-      receiverId: selectedReceiverId,
-      endpoint: "google-cast",
-      role: "presenter",
-      permissions: { controlView: true, select: true, inspect: true },
-    });
-    issued = { session: grant.session };
-    setState(SESSION_STATES.HANDSHAKING);
-    let pairingSecret = grant.pairingSecret;
-    await send("SESSION_OFFER", { session: issued.session, pairingSecret });
-    pairingSecret = null;
-    return true;
+    try {
+      // requestSession is invoked directly from the owner's user gesture.
+      await castContext.requestSession();
+      castSession = castContext.getCurrentSession();
+      if (!castSession) throw new Error("CAST_SESSION_NOT_CREATED");
+      castSession.addMessageListener(CAST_NAMESPACE, handleMessage);
+      listenerInstalled = true;
+      const hello = new Promise((resolve, reject) => {
+        helloResolve = resolve;
+        helloTimer = setTimeout(() => reject(new Error("CAST_RECEIVER_HELLO_TIMEOUT")), 12000);
+      });
+      await send("HELLO_REQUEST", {});
+      const selectedReceiverId = await hello;
+      if (helloTimer) clearTimeout(helloTimer);
+      helloTimer = null;
+      helloResolve = null;
+      const world = await worldProvider({ phase: "session-issue", receiverId: selectedReceiverId });
+      requireId(world?.worldId, "worldId");
+      requireId(world?.worldVersion, "worldVersion");
+      contract = createSessionContract({
+        endpointRole: "owner", identity: ownerIdentity, cryptoProvider, now,
+      });
+      const grant = await contract.issueSession({
+        worldId: world.worldId,
+        worldVersion: world.worldVersion,
+        receiverId: selectedReceiverId,
+        endpoint: "google-cast",
+        role: "presenter",
+        permissions: { controlView: true, select: true, inspect: true },
+      });
+      issued = { session: grant.session };
+      setState(SESSION_STATES.HANDSHAKING);
+      let pairingSecret = grant.pairingSecret;
+      await send("SESSION_OFFER", { session: issued.session, pairingSecret });
+      pairingSecret = null;
+      return true;
+    } catch (error) {
+      const session = castSession;
+      clearEphemeral("cast-connect-failed");
+      castSession = null;
+      try { await session?.endSession?.(true); } catch { /* best-effort platform teardown */ }
+      setState(SESSION_STATES.ERROR, error?.message ?? "CAST_CONNECT_FAILED");
+      safeCall(onError, error);
+      throw error;
+    }
   }
 
   async function sendViewUpdate(update) {
