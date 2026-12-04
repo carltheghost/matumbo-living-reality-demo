@@ -45,7 +45,7 @@ PR owner: Elia. PR-only; Tumbo merges.
 - Google Cast sender adapter uses the Cast SDK session, one selected receiver, receiver application ID and custom message namespace.
 - `cast-receiver.html` + `cast-receiver-entry.js` are a separately hosted Web Receiver page that validates the complete snapshot and renders the actual source-addressed information independently of the phone.
 - Presentation API sender and receiver adapters provide the browser-to-browser display path for compatible TV/projector browsers.
-- XR adapter applies the same snapshot to the existing local immersive renderer; it does not create a second Three.js world.
+- XR adapter applies the same snapshot to the existing local immersive renderer when the bootstrap supplies its session and snapshot adapter; it does not create a second Three.js world.
 - A one-tap control attempts Cast, then Presentation API, then an injected QR relay client. If no endpoint connects, the phone remains the controller and no mirroring/casting success is claimed.
 
 ## Explicitly not complete / not verified
