@@ -9278,7 +9278,7 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
   reducedMotion,
   gateRegistry: interiorGateRegistry,
   getSessionContext: () => window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {
-    sessionId: worldMovement.getSnapshot()?.sessionId ?? null,
+    sessionId: worldMovement.getSessionContext()?.sessionId ?? worldMovement.getSnapshot()?.sessionId ?? null,
     principalId: null,
   },
   getDeviceCapabilities: () => {
@@ -9315,7 +9315,7 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
       objectId: record.id,
       objectRevision:record.revision?.aggregate??record.revision??record.contentRevision??0,
       worldVersion: String(record.worldVersion ?? objectSpaceWorldVersion),
-      sessionId:window.__MATUMBO_GET_SESSION_CONTEXT__?.()?.sessionId??worldMovement.getSnapshot()?.sessionId??null,
+      sessionId:window.__MATUMBO_GET_SESSION_CONTEXT__?.()?.sessionId??worldMovement.getSessionContext()?.sessionId??null,
       regions: manifest.nodes.filter(node => Array.isArray(node.content) && node.content.length).map(node => ({
         id: node.regionId ?? node.id,
         label: node.label ?? node.id,
