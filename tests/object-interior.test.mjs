@@ -64,3 +64,30 @@ test("smooth transition interpolates and completes with reduced-motion support",
   const reduced=createInteriorTransition({from:{x:0,y:0,z:3},to:{x:0,y:0,z:0},durationMs:900,reducedMotion:true});
   assert.equal(reduced.durationMs,160);
 });
+
+import { createInteriorContentIndex } from "../src/domains/object-interior.js";
+
+test("interior content index exposes information evidence history and nested objects",()=>{
+  const record={
+    id:"seal:history-one",
+    information:{title:"Original Seal",edition:"One original"},
+    evidence:[{id:"evidence:1",label:"Mint record"}],
+    history:[{id:"event:1",action:"created"}],
+    contents:[{id:"relic:inner",type:"relic"}],
+  };
+  const index=createInteriorContentIndex(record);
+  assert.deepEqual(index.regions.map((region)=>region.id),["information","evidence","history","nested"]);
+  assert.equal(index.totalEntries,4);
+  assert.equal(index.empty,false);
+  assert.equal(index.regions[1].entries[0].id,"evidence:1");
+  assert.equal(index.regions[2].entries[0].id,"event:1");
+  assert.equal(index.regions[3].entries[0].id,"relic:inner");
+  assert.equal(index.readOnly,true);
+});
+
+test("empty source records are reported honestly rather than filled with placeholder content",()=>{
+  const index=createInteriorContentIndex({id:"object:empty"});
+  assert.equal(index.empty,true);
+  assert.equal(index.totalEntries,0);
+  assert.ok(index.regions.every((region)=>region.count===0));
+});
