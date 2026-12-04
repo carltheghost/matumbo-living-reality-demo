@@ -1,0 +1,396 @@
+/**
+ * Canonical world movement adapter.
+ *
+ * Reuses the host's existing Three.js camera, OrbitControls, renderer and
+ * world object index. It does not create a second scene or avatar renderer.
+ * Camera movement is local presentation state; object transforms and domain
+ * state are never mutated by locomotion.
+ */
+export const WORLD_MOVEMENT_SOURCE = "world-movement";
+export const WORLD_MOVEMENT_MODES = Object.freeze(["orbit", "walk", "fly"]);
+
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const freeze = (value) => Object.freeze(value);
+
+function finite(value, fallback = 0) {
+  return Number.isFinite(value) ? value : fallback;
+}
+
+function point(value, field = "position") {
+  if (!value || !["x", "y", "z"].every((key) => Number.isFinite(value[key]))) {
+    throw new TypeError(`${field} must contain finite x/y/z coordinates`);
+  }
+  return { x: value.x, y: value.y, z: value.z };
+}
+
+function copyPoint(target, source) {
+  target.set(source.x, source.y, source.z);
+}
+
+function cameraSnapshot(camera, controls, avatarPosition, selectedObjectId, revision, mode) {
+  const q = camera.quaternion;
+  return freeze({
+    source: WORLD_MOVEMENT_SOURCE,
+    mode,
+    avatarPosition: freeze({ x: avatarPosition.x, y: avatarPosition.y, z: avatarPosition.z }),
+    camera: freeze({
+      position: freeze({ x: camera.position.x, y: camera.position.y, z: camera.position.z }),
+      quaternion: freeze({ x: q.x, y: q.y, z: q.z, w: q.w }),
+      target: freeze({ x: controls.target.x, y: controls.target.y, z: controls.target.z }),
+    }),
+    selectedObjectId: selectedObjectId ?? null,
+    viewRevision: revision,
+    localOnly: true,
+    simulation: true,
+    externalNetwork: false,
+    worldMutation: false,
+  });
+}
+
+/**
+ * @param {object} options
+ * @param {object} options.THREE Injected Three.js namespace.
+ * @param {object} options.camera Existing canonical camera.
+ * @param {object} options.controls Existing OrbitControls instance.
+ * @param {Element} options.domElement Existing renderer canvas.
+ * @param {object} options.documentRoot Document-like host.
+ * @param {Function} options.getColliders Returns meshes that are solid for movement.
+ * @param {Function} options.getSelectedObjectId Returns the currently selected canonical object ID.
+ * @param {Function} options.onViewContext Receives coalesced view-context changes.
+ * @param {number} options.floorY Walk-mode floor height.
+ * @param {number} options.collisionRadius Approximate avatar collision radius.
+ */
+export function createWorldMovement({
+  THREE,
+  camera,
+  controls,
+  domElement = camera?.element ?? null,
+  documentRoot = globalThis.document,
+  getColliders = () => [],
+  getSelectedObjectId = () => null,
+  onViewContext = null,
+  floorY = 0,
+  collisionRadius = 0.38,
+  worldId = "world:canonical",
+  worldVersion = "unversioned",
+  sessionId = "local:movement",
+  presenterId = "local:presenter",
+  speed = 5,
+  flySpeed = 7,
+} = {}) {
+  if (!THREE?.Vector3 || !camera?.position || !controls?.target) {
+    throw new TypeError("World movement requires the existing Three.js camera and OrbitControls");
+  }
+  const element = domElement ?? controls.domElement ?? null;
+  const avatarPosition = camera.position.clone();
+  const velocity = new THREE.Vector3();
+  const direction = new THREE.Vector3();
+  const right = new THREE.Vector3();
+  const forward = new THREE.Vector3();
+  const candidate = new THREE.Vector3();
+  const raycaster = new THREE.Raycaster();
+  const keys = new Set();
+  const listeners = new Map();
+  const lensListeners = new Map();
+  let mode = "orbit";
+  let revision = 0;
+  let selectedObjectId = getSelectedObjectId?.() ?? null;
+  let destroyed = false;
+  let lastSnapshot = null;
+  let lastPublishAt = 0;
+  let frameAccumulator = 0;
+  let onControlsChange = null;
+  let movePad = null;
+  let pointerLockRequested = false;
+
+  const options = {
+    floorY: finite(floorY),
+    collisionRadius: clamp(finite(collisionRadius, 0.38), 0.1, 2),
+    speed: clamp(finite(speed, 5), 0.25, 20),
+    flySpeed: clamp(finite(flySpeed, 7), 0.25, 30),
+    worldId: String(worldId),
+    worldVersion: String(worldVersion),
+    sessionId: String(sessionId),
+    presenterId: String(presenterId),
+  };
+
+  function emit(type, detail) {
+    const event = freeze({ type, detail, source: WORLD_MOVEMENT_SOURCE });
+    for (const callback of listeners.get(type) ?? []) callback(event);
+    for (const callback of listeners.get("*") ?? []) callback(event);
+  }
+
+  function makeSnapshot() {
+    selectedObjectId = getSelectedObjectId?.() ?? selectedObjectId ?? null;
+    return cameraSnapshot(camera, controls, avatarPosition, selectedObjectId, revision, mode);
+  }
+
+  function publish(reason) {
+    if (destroyed) return null;
+    revision += 1;
+    const view = makeSnapshot();
+    const context = freeze({
+      schema: "matumbo.movement-context/v1",
+      worldId: options.worldId,
+      worldVersion: options.worldVersion,
+      sessionId: options.sessionId,
+      presenterId: options.presenterId,
+      viewRevision: revision,
+      reason,
+      view,
+    });
+    lastSnapshot = context;
+    onViewContext?.(context);
+    emit("view", context);
+    for (const [lensId, callbacks] of lensListeners) {
+      const contribution = freeze({ lensId, context });
+      for (const callback of callbacks) callback(contribution);
+    }
+    return context;
+  }
+
+  function collides(from, to) {
+    const delta = to.clone().sub(from);
+    const distance = delta.length();
+    if (distance <= 1e-6) return false;
+    direction.copy(delta).normalize();
+    const colliders = getColliders?.() ?? [];
+    if (!Array.isArray(colliders) || colliders.length === 0) return false;
+    raycaster.set(from, direction);
+    raycaster.near = 0;
+    raycaster.far = distance + options.collisionRadius;
+    const hits = raycaster.intersectObjects(colliders.filter(Boolean), true);
+    return hits.some((hit) => hit.distance < distance + options.collisionRadius);
+  }
+
+  function applyTranslation(delta, reason = "locomotion") {
+    if (destroyed || mode === "orbit") return false;
+    const from = camera.position.clone();
+    candidate.copy(from).add(delta);
+    if (mode === "walk") candidate.y = options.floorY + options.collisionRadius;
+    if (collides(from, candidate)) {
+      emit("collision", freeze({ from: point(from), attempted: point(candidate), blocked: true }));
+      return false;
+    }
+    const applied = candidate.clone().sub(from);
+    camera.position.copy(candidate);
+    controls.target.add(applied);
+    avatarPosition.add(applied);
+    controls.update?.();
+    publish(reason);
+    return true;
+  }
+
+  function setMode(nextMode) {
+    if (!WORLD_MOVEMENT_MODES.includes(nextMode)) throw new TypeError("unsupported movement mode");
+    if (mode === nextMode) return getSnapshot();
+    mode = nextMode;
+    keys.clear();
+    if (mode === "walk") {
+      const adjustment = options.floorY + options.collisionRadius - avatarPosition.y;
+      if (Math.abs(adjustment) > 1e-6) {
+        const delta = new THREE.Vector3(0, adjustment, 0);
+        camera.position.add(delta);
+        controls.target.add(delta);
+        avatarPosition.add(delta);
+      }
+    }
+    controls.enabled = mode === "orbit";
+    publish("mode-change");
+    return getSnapshot();
+  }
+
+  function move(input = {}, dt = 1 / 60) {
+    if (destroyed || mode === "orbit") return false;
+    const safeDt = clamp(finite(dt, 1 / 60), 0, 0.05);
+    const x = clamp(finite(input.x), -1, 1);
+    const y = clamp(finite(input.y), -1, 1);
+    const z = clamp(finite(input.z), -1, 1);
+    camera.getWorldDirection(forward);
+    forward.y = mode === "walk" ? 0 : forward.y;
+    if (forward.lengthSq() < 1e-8) forward.set(0, 0, -1);
+    forward.normalize();
+    right.crossVectors(forward, camera.up).normalize();
+    direction.set(0, 0, 0)
+      .addScaledVector(right, x)
+      .addScaledVector(forward, -z)
+      .addScaledVector(camera.up, mode === "fly" ? y : 0);
+    if (mode === "walk") direction.y = 0;
+    if (direction.lengthSq() < 1e-8) return false;
+    direction.normalize();
+    const multiplier = mode === "fly" ? options.flySpeed : options.speed;
+    return applyTranslation(direction.multiplyScalar(multiplier * safeDt), "locomotion");
+  }
+
+  function teleport(destination, { target = null, mode: destinationMode = mode } = {}) {
+    if (destroyed) return false;
+    if (!WORLD_MOVEMENT_MODES.includes(destinationMode)) throw new TypeError("unsupported destination mode");
+    const next = point(destination, "destination");
+    const from = camera.position.clone();
+    candidate.set(next.x, destinationMode === "walk" ? options.floorY + options.collisionRadius : next.y, next.z);
+    if (collides(from, candidate)) {
+      emit("collision", freeze({ from: point(from), attempted: point(candidate), blocked: true, teleport: true }));
+      return false;
+    }
+    const delta = candidate.clone().sub(from);
+    camera.position.copy(candidate);
+    controls.target.add(delta);
+    if (target) controls.target.set(target.x, target.y, target.z);
+    avatarPosition.copy(candidate);
+    mode = destinationMode;
+    controls.enabled = mode === "orbit";
+    keys.clear();
+    controls.update?.();
+    publish("teleport");
+    return true;
+  }
+
+  function orbit({ azimuth = 0, elevation = 0, zoom = 0, panX = 0, panY = 0 } = {}) {
+    if (destroyed) return false;
+    const sphericalOffset = camera.position.clone().sub(controls.target);
+    const spherical = new THREE.Spherical().setFromVector3(sphericalOffset);
+    spherical.theta += finite(azimuth);
+    spherical.phi = clamp(spherical.phi + finite(elevation), 0.08, Math.PI - 0.08);
+    spherical.radius = clamp(spherical.radius + finite(zoom), controls.minDistance ?? 0.1, controls.maxDistance ?? 1000);
+    sphericalOffset.setFromSpherical(spherical);
+    camera.position.copy(controls.target).add(sphericalOffset);
+    if (panX || panY) {
+      const pan = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0).multiplyScalar(finite(panX))
+        .add(new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1).multiplyScalar(finite(panY)));
+      camera.position.add(pan);
+      controls.target.add(pan);
+    }
+    controls.update?.();
+    publish("orbit");
+    return true;
+  }
+
+  function setSelectedObjectId(id) {
+    selectedObjectId = id == null ? null : String(id);
+    publish("selection");
+  }
+
+  function subscribe(type, callback) {
+    if (typeof callback !== "function") throw new TypeError("subscriber must be a function");
+    const bucket = listeners.get(type) ?? new Set();
+    bucket.add(callback);
+    listeners.set(type, bucket);
+    return () => bucket.delete(callback);
+  }
+
+  /** Six-lens adapters subscribe independently; no lens owns camera/world state. */
+  function subscribeLens(lensId, callback) {
+    if (typeof callback !== "function") throw new TypeError("lens subscriber must be a function");
+    const id = String(lensId);
+    const bucket = lensListeners.get(id) ?? new Set();
+    bucket.add(callback);
+    lensListeners.set(id, bucket);
+    return () => {
+      bucket.delete(callback);
+      if (!bucket.size) lensListeners.delete(id);
+    };
+  }
+
+  function onKeyDown(event) {
+    if (destroyed || event.defaultPrevented || event.repeat) return;
+    const key = event.code;
+    if (["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key)) {
+      if (mode !== "orbit") {
+        keys.add(key);
+        if (documentRoot?.activeElement === documentRoot?.body || documentRoot?.activeElement === element) event.preventDefault?.();
+      }
+    }
+    if (key === "KeyV" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      setMode(mode === "walk" ? "fly" : mode === "fly" ? "orbit" : "walk");
+    }
+  }
+
+  function onKeyUp(event) { keys.delete(event.code); }
+  function onBlur() { keys.clear(); }
+
+  function onControlsChanged() {
+    if (destroyed || mode !== "orbit") return;
+    const now = globalThis.performance?.now?.() ?? Date.now();
+    if (now - lastPublishAt < 80) return;
+    lastPublishAt = now;
+    publish("orbit");
+  }
+
+  function addMovePad() {
+    if (!documentRoot?.createElement || !documentRoot?.body) return;
+    movePad = documentRoot.createElement("div");
+    movePad.id = "matumbo-world-movement-pad";
+    movePad.setAttribute("aria-label", "World movement controls");
+    movePad.style.cssText = "position:fixed;left:12px;bottom:84px;z-index:90;display:none;grid-template-columns:repeat(3,42px);gap:5px;padding:8px;border:1px solid #6b8b83;background:#071512dd;border-radius:12px;touch-action:none";
+    const actions = [
+      ["", ""], ["forward", "Forward"], ["" , ""],
+      ["left", "Left"], ["back", "Backward"], ["right", "Right"],
+      ["down", "Down"], ["up", "Up"], ["", ""],
+    ];
+    const vectorFor = { forward: [0, 0, 1], back: [0, 0, -1], left: [-1, 0, 0], right: [1, 0, 0], up: [0, 1, 0], down: [0, -1, 0] };
+    for (const [action, label] of actions) {
+      const button = documentRoot.createElement("button");
+      button.type = "button";
+      button.textContent = label ? label[0] : "";
+      button.setAttribute("aria-label", label || "Empty movement pad cell");
+      button.disabled = !action;
+      button.style.cssText = "min-height:38px;border-radius:8px;background:#152b27;color:#e9d7a0;border:1px solid #657e70";
+      if (action) {
+        const press = (event) => { event.preventDefault?.(); const v = vectorFor[action]; move({ x: v[0], y: v[1], z: v[2] }, 0.12); };
+        button.addEventListener("pointerdown", press);
+        button.addEventListener("click", press);
+      }
+      movePad.append(button);
+    }
+    documentRoot.body.append(movePad);
+  }
+
+  onControlsChange = () => onControlsChanged();
+  controls.addEventListener?.("change", onControlsChange);
+  documentRoot?.addEventListener?.("keydown", onKeyDown);
+  documentRoot?.addEventListener?.("keyup", onKeyUp);
+  globalThis.addEventListener?.("blur", onBlur);
+  addMovePad();
+
+  function update(dt) {
+    if (destroyed || mode === "orbit" || !keys.size) return false;
+    const x = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
+    const z = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
+    const y = (keys.has("KeyE") ? 1 : 0) - (keys.has("KeyQ") ? 1 : 0);
+    return move({ x, y, z }, dt);
+  }
+
+  function getSnapshot() {
+    return lastSnapshot ?? freeze({
+      schema: "matumbo.movement-context/v1",
+      worldId: options.worldId,
+      worldVersion: options.worldVersion,
+      sessionId: options.sessionId,
+      presenterId: options.presenterId,
+      viewRevision: revision,
+      reason: "initial",
+      view: makeSnapshot(),
+    });
+  }
+
+  function destroy() {
+    if (destroyed) return;
+    destroyed = true;
+    controls.removeEventListener?.("change", onControlsChange);
+    documentRoot?.removeEventListener?.("keydown", onKeyDown);
+    documentRoot?.removeEventListener?.("keyup", onKeyUp);
+    globalThis.removeEventListener?.("blur", onBlur);
+    movePad?.remove?.();
+    listeners.clear();
+    lensListeners.clear();
+    keys.clear();
+  }
+
+  return Object.freeze({
+    setMode, move, teleport, orbit, update, setSelectedObjectId,
+    subscribe, subscribeLens, getSnapshot, destroy,
+    get mode() { return mode; },
+  });
+}
+
+export default createWorldMovement;
