@@ -24,6 +24,12 @@ The phone discovers and selects receivers through the official Google Cast sende
 
 No shared long-lived secret is embedded in sender or receiver JavaScript. The receiver application ID is a public Cast identifier, not a credential.
 
+## Secondary Presentation API route
+
+The primary implementation in this wave is Google Cast SDK + CAF Web Receiver. The existing phone projection file `services/vivo/web/phone/projection.mjs` can invoke Android OS projection or call `PresentationRequest.start()`, but it does not implement this Cast protocol's receiver-bound handshake and synchronized ViewContext. It must not be described as a completed independent maTumbo presentation.
+
+The secondary adapter should use the same envelope, pinned world/version, one-time challenge, session expiry/revocation and ViewContext snapshot/update semantics over a genuine `PresentationConnection`. It must be capability-detected and user-initiated. It must not create a PC listener, custom LAN discovery service, or an unauthenticated TV-to-PC socket. That Presentation API adapter is not implemented by this Cast-focused change and remains a separate follow-up.
+
 ## Message lifecycle
 
 1. Sender SDK requests a Cast session from an explicit user gesture.
