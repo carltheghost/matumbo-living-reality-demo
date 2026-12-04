@@ -9339,7 +9339,8 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
       objectRevision:record.revision?.aggregate??record.revision??record.contentRevision??0,
       worldVersion: String(record.worldVersion ?? objectSpaceWorldVersion),
       sessionId:window.__MATUMBO_GET_SESSION_CONTEXT__?.()?.sessionId??worldMovement.getSessionContext()?.sessionId??null,
-      regions: manifest.nodes.filter(node => Array.isArray(node.content) && node.content.length).map(node => ({
+      regions: manifest.nodes.filter(node => Array.isArray(node.content) && node.content.length &&
+        !(node.id === "information" && manifest.nodes.some(child => child.parentId === "information"))).map(node => ({
         id: node.regionId ?? node.id,
         label: node.label ?? node.id,
         kind: node.content[0]?.kind ?? "information",
