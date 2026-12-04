@@ -253,8 +253,11 @@ export function createObjectSpaceRuntime({
    });
    if(regionId)hierarchy.selectRegion(selectedRegion.id);
    const entry={objectId:targetId,record:context.record,objectRevision:context.objectRevision,sessionId:context.sessionId,
+    previousSelectedObjectId:movement.getSnapshot()?.selectedObjectId??null,
     manifest:context.manifest,geometry:staged,hierarchy,scale:staged.scale??1,regionId:selectedRegion.id,artifactCount,viaGate};
-   stack.push(entry);mountedArtifacts+=artifactCount;touchResource(entry);committed=true;
+   stack.push(entry);mountedArtifacts+=artifactCount;touchResource(entry);
+   movement.setSelectedObjectId?.(targetId);
+   committed=true;
    return publish(parent?"nested-enter":"enter",{objectId:targetId,regionId:selectedRegion.id,objectRevision:context.objectRevision});
   } catch(error) {
    controller.abort();
@@ -366,6 +369,7 @@ export function createObjectSpaceRuntime({
    if(item.geometry){mountedArtifacts=Math.max(0,mountedArtifacts-item.artifactCount);resourceLru.delete(resourceKey(item));await item.geometry.dispose?.();}
    item.hierarchy.destroy();
    if(nested&&stack.length&& !stack.at(-1).geometry)await remountEntry(stack.at(-1));
+   movement.setSelectedObjectId?.(stack.at(-1)?.objectId??item.previousSelectedObjectId??null);
    return publish(nested?"nested-exit":"exit",{objectId:item.objectId});
   } catch(error) {
    movement.cancelInteriorTransition();
