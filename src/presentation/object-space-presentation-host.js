@@ -122,13 +122,24 @@ export function createObjectSpacePresentationHost({
     const objectSpace=projection.kind==="object"?projection.projection.objectSpace:{
       schema:"matumbo.object-space-content/1",objectId,
       items:regionData.items.flatMap(item=>{
-        if(item.kind==="history")return [{kind:"history",id:item.id,eventId:item.eventId??item.id,occurredAt:item.occurredAt??"timestamp-not-recorded",label:item.label??item.id}];
-        if(item.kind==="object")return [{kind:"object",id:item.id,objectRef:item.objectRef??item.value?.objectId??item.value?.objectRef,label:item.label??item.id}];
-        if(item.kind==="evidence")return [{kind:"evidence",id:item.id,sourceId:item.sourceId??item.id,label:item.label??item.id,summary:item.present===false?"MISSING_SOURCE_VALUE":String(item.value??item.summary??"")}];
-        if(item.metadata?.canonicalKind==="nested-object-index"&&Array.isArray(item.value))return item.value.flatMap((child,index)=>{
+        const sourceKind=item.metadata?.canonicalKind??item.kind;
+        if(sourceKind==="history"||sourceKind==="ownership-history")return [{kind:"history",id:item.id,eventId:item.eventId??item.id,occurredAt:item.occurredAt??"timestamp-not-recorded",label:item.label??item.id}];
+        if(sourceKind==="object"||sourceKind==="nested-object-reference") {
+          const objectRef=item.objectRef??item.value?.objectId??item.value?.objectRef;
+          return objectRef?[{kind:"object",id:item.id,objectRef,label:item.label??item.id}]:[];
+        }
+        if(sourceKind==="evidence")return [{kind:"evidence",id:item.id,sourceId:item.sourceId??item.id,label:item.label??item.id,summary:item.present===false?"MISSING_SOURCE_VALUE":String(item.value??item.summary??"")}];
+        if(sourceKind==="nested-object-index"&&Array.isArray(item.value))return item.value.flatMap((child,index)=>{
           const childId=child?.objectId??child?.objectRef;
           return typeof childId==="string"&&childId?[{kind:"object",id:"nested:"+childId+":"+index,objectRef:childId,label:String(child.label??childId)}]:[];
         });
+        if(sourceKind==="deed-index"&&Array.isArray(item.value))return item.value.flatMap((deed,index)=>{
+          const deedId=deed?.deedId??deed?.id;
+          if(typeof deedId!=="string"||!deedId)return [];
+          return [{kind:"history",id:"deed:"+deedId,eventId:deedId,occurredAt:String(deed?.occurredAt??deed?.at??"timestamp-not-recorded"),label:String(deed?.label??"Deed")}];
+        });
+        if(["deed","transformation-deed"].includes(sourceKind))return [{kind:"history",id:item.id,eventId:item.sourceId??item.id,occurredAt:String(item.value?.occurredAt??item.value?.at??"timestamp-not-recorded"),label:item.label??"Deed"}];
+        if(["integrity-commitment","immutable-genesis","settlement-commitment"].includes(sourceKind))return [{kind:"evidence",id:item.id,sourceId:item.sourceId??item.id,label:item.label??sourceKind,summary:item.present===false?"MISSING_SOURCE_VALUE":String(item.value??"")}];
         return [];
       }),
     };
