@@ -26,6 +26,8 @@ function makePair({ role = "presenter", permissions = { controlView: true, selec
       await owner.verifyHandshakeProof(issued.session.sessionId, challenge, receiverProof);
       const ownerProof = await owner.createHandshakeProof(issued.session.sessionId, challenge);
       await receiver.verifyHandshakeProof(issued.session.sessionId, challenge, ownerProof);
+      const acknowledgment = await receiver.createHandshakeAcknowledgment(issued.session.sessionId, challenge);
+      await owner.verifyHandshakeAcknowledgment(issued.session.sessionId, challenge, acknowledgment);
       return issued;
     },
   };
@@ -120,6 +122,20 @@ test("a receiver cannot render or authorize commands before both handshake proof
   }), /HANDSHAKE_REQUIRED/);
   const forged = { ...pendingProof, endpointRole: "owner" };
   await assert.rejects(owner.verifyHandshakeProof(issued.session.sessionId, challenge, forged), /HANDSHAKE_PEER_MISMATCH/);
+  const validReceiverProof = await receiver.createHandshakeProof(issued.session.sessionId, challenge);
+  await owner.verifyHandshakeProof(issued.session.sessionId, challenge, validReceiverProof);
+  const ownerProof = await owner.createHandshakeProof(issued.session.sessionId, challenge);
+  await assert.rejects(owner.createCommand(issued.session.sessionId, {
+    commandId: "owner-before-ack", action: "view.snapshot",
+  }), /HANDSHAKE_REQUIRED/);
+  await receiver.verifyHandshakeProof(issued.session.sessionId, challenge, ownerProof);
+  assert.equal(receiver.assertCanRender(issued.session.sessionId).worldId, "world-1");
+  await assert.rejects(owner.createCommand(issued.session.sessionId, {
+    commandId: "owner-before-ack-2", action: "view.snapshot",
+  }), /HANDSHAKE_REQUIRED/);
+  const acknowledgment = await receiver.createHandshakeAcknowledgment(issued.session.sessionId, challenge);
+  await owner.verifyHandshakeAcknowledgment(issued.session.sessionId, challenge, acknowledgment);
+  assert.equal(owner.getSession(issued.session.sessionId).handshakeComplete, true);
 });
 
 test("receiver binding and pinned world identity are checked during import and handshake", async () => {
@@ -207,6 +223,8 @@ test("sessions and replay fences are isolated per receiver", async () => {
     await owner.verifyHandshakeProof(issued.session.sessionId, challenge, peer);
     const local = await owner.createHandshakeProof(issued.session.sessionId, challenge);
     await receiver.verifyHandshakeProof(issued.session.sessionId, challenge, local);
+    const acknowledgment = await receiver.createHandshakeAcknowledgment(issued.session.sessionId, challenge);
+    await owner.verifyHandshakeAcknowledgment(issued.session.sessionId, challenge, acknowledgment);
   }
   const commandA = await owner.createCommand(a.session.sessionId, { commandId: "a-1", action: "view.snapshot" });
   const commandB = await owner.createCommand(b.session.sessionId, { commandId: "b-1", action: "view.snapshot" });
