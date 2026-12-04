@@ -59,6 +59,43 @@ The remote authority uses its existing owner/invitation capability policy. It
 does not accept arbitrary proxy URLs, anonymous paid requests, model tools,
 world mutations from model output, or a client-supplied authorization scope.
 
+## Durable ObjectSpace home anchors
+
+The same SQLite database on the private `/data` volume stores
+`matumbo.home-anchor/v1` records and append-only placement/recovery deeds.
+The API is exposed at `/api/v1/object-space/worlds/{worldId}/{worldVersion}/home-anchors/{objectId}`.
+It uses SQLite write transactions for registration and revision-checked owner
+relocation. A stale `If-Match` revision returns HTTP 409; no last-writer-wins
+overwrite is allowed.
+
+The browser must receive a short-lived JWT from the existing authenticated
+maTumbo session provider. The JWT must be signed with the server-configured
+`VIVA_OBJECTSPACE_JWT_SECRET`, use HS256, match the configured issuer and
+audience, and contain the canonical user ID in `sub`. Owner operations require
+the `objectspace:owner` scope. Recovery authorization requires the separate
+`objectspace:recovery` scope. The server does not trust a client-supplied
+principal ID. Do not put the JWT in localStorage, URLs, source code or logs.
+
+`VIVA_OBJECTSPACE_ALLOWED_ORIGINS` is a semicolon-separated exact origin
+allowlist for browser requests. Configure the deployed GitHub Pages origin
+there. Set the browser's `window.__MATUMBO_OBJECT_SPACE_API_BASE__` to the
+remote API base and provide `window.__MATUMBO_GET_ACCESS_TOKEN__` through the
+existing authenticated session integration. Without both, the browser stays
+read-only for home anchors and reports objects without authoritative anchors
+as unanchored. The localStorage copy is a cache only and is never used to
+authorize, register, relocate or recover an object.
+
+The system-recovery endpoint checks the same canonical anchor revision inside
+a database transaction and appends a recovery-authorization deed without
+changing the permanent home transform or its owner revision. The renderer may
+apply the returned revision-bound recovery permit; permanent relocation still
+requires owner CAS and its own movement deed.
+
+This API is part of the opt-in remote service. It is not available from static
+GitHub Pages alone. It becomes cross-device durable only after this remote
+service is configured, deployed and connected to the authenticated session
+provider. No public endpoint or device pairing is created by a source change.
+
 ## Validate and start
 
 From the repository root, after filling the untracked env file:
