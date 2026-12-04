@@ -120,6 +120,7 @@ test("receiver joins only the pinned room and delivers bounded monotonic snapsho
   const socket = FakeWebSocket.instances.at(-1);
   socket.open(); await pending;
   assert.equal(socket.sent[0].type, "room.join");
+  socket.receive({ protocol: "matumbo.cast.transport", protocolVersion: 1, type: "room.joined", roomId: "room-3", presenterId });
   socket.receive({
     protocol: "matumbo.cast.transport", protocolVersion: 1, type: "world.snapshot",
     roomId: "room-3", world, presenterId, cameraAuthority: "presenter",
