@@ -12,6 +12,7 @@ import { createHomeAnchorRegistry, createAuthenticatedHomeAnchorPersistence } fr
 import { createInteriorGateRegistry } from './domains/interior-gates.js?v=20261204-gates';
 import { createObjectSpaceRuntime } from './render/object-space-runtime.js?v=20261204-converged-objectspace';
 import { createMultiEndpointObjectSpacePublisher } from './presentation/object-space-presentation.js?v=20261204-presentation-envelope';
+import { createViewContextSnapshot } from './domains/view-context.js?v=20261204-view-context';
 import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
 import { mountTokenTicker } from './render/token-ticker.js?v=20260920-ticker1';
 // Hibernation vault console — mounts the vault glass-cube chip.
@@ -9107,6 +9108,7 @@ window.__TUMBO_OBJECT_SPACE_SMOKE_CANDIDATES__ = canonicalObjectRecords
       canonicalObjectRecords.some(child => (child.parentObjectId ?? child.identity?.parentObjectId) === record.id);
     return (isSeal ? sealAvailable : (hasObjectOne || hasGenericContent)) && resolveMovementObjectPosition(record.id);
   }).map(record => record.id);
+const initialMovementSession = window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
 const worldMovement = createWorldMovement({
   THREE, camera, controls, domElement: renderer.domElement, documentRoot: document,
   getColliders: () => [
@@ -9119,7 +9121,8 @@ const worldMovement = createWorldMovement({
   resolveObjectPosition: resolveMovementObjectPosition,
   onViewContext: context => { window.__TUMBO_MOVEMENT_CONTEXT__ = context; },
   worldId: "matumbo:living-reality", worldVersion: objectSpaceWorldVersion,
-  presenterId: "local:presenter",
+  sessionId: initialMovementSession.sessionId ?? window.__MATUMBO_SESSION_ID__ ?? "session:local",
+  presenterId: initialMovementSession.presenterId ?? initialMovementSession.principalId ?? window.__MATUMBO_PRESENTER_ID__ ?? "local:presenter",
 });
 window.__TUMBO_WORLD_MOVEMENT__ = worldMovement;
 
@@ -9362,7 +9365,7 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
   resolveSealSnapshot: async (record, context) => {
     // Every path, including an injected provider, passes the same four-region
     // authenticated inspect gate before canonical Seal content is returned.
-    const session = window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
+    const session = await window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
     const sessionId = context.sessionId ?? session.sessionId;
     const principalId = session.principalId ?? null;
     const authorize = window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__;
@@ -9385,11 +9388,28 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
   resolveContentItem: window.__MATUMBO_RESOLVE_OBJECT_SPACE_CONTENT__ ?? null,
   getPresentationPublisher: () => {
     if (window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__) return window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__;
-    if (typeof window.__MATUMBO_GET_VIEW_CONTEXT__ === "function" && Array.isArray(window.__MATUMBO_PRESENTATION_ENDPOINTS__) && window.__MATUMBO_PRESENTATION_ENDPOINTS__.length) {
-      window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__ = window.__TUMBO_CREATE_OBJECT_SPACE_PUBLISHER__(window.__MATUMBO_PRESENTATION_ENDPOINTS__);
-      return window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__;
-    }
-    return null;
+    const endpoints=window.__MATUMBO_PRESENTATION_ENDPOINTS__;
+    if (!Array.isArray(endpoints) || endpoints.length===0) return null;
+    const getViewContext=async()=>{
+      const supplied=await window.__MATUMBO_GET_VIEW_CONTEXT__?.();
+      if(supplied)return supplied;
+      const session=await window.__MATUMBO_GET_SESSION_CONTEXT__?.();
+      if(!session?.sessionId||!session?.principalId)throw new Error("AUTHENTICATED_PRESENTATION_SESSION_REQUIRED");
+      const movement=worldMovement.getSnapshot();
+      const view=movement.view??movement;
+      const presenterId=session.presenterId??session.principalId;
+      return createViewContextSnapshot({
+        worldId:"matumbo:living-reality",worldVersion:objectSpaceWorldVersion,
+        sessionId:session.sessionId,presenterId,receiverId:null,cameraAuthority:presenterId,
+        cameraMode:"presenter",viewRevision:movement.viewRevision??0,camera:view.camera,
+        selectedObjectId:view.selectedObjectId??window.__TUMBO_SELECTED_OBJECT_ID__??null,
+      },{worldVersion:objectSpaceWorldVersion,objectIds:new Set(canonicalObjectRecords.map(record=>record.id))});
+    };
+    window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__=createMultiEndpointObjectSpacePublisher({
+      getViewContext,getObjectIndex:()=>({worldVersion:objectSpaceWorldVersion,
+        objectIds:new Set(canonicalObjectRecords.map(record=>record.id))}),endpoints,
+    });
+    return window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__;
   },
   mountInterior(record, manifest, {regionId,staged = true,onContentTarget} = {}) {
     const worldPosition = resolveMovementObjectPosition(record.id);
