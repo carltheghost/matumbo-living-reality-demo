@@ -102,6 +102,7 @@ export function parseQrRelayPairingFragment(hash = globalThis.location?.hash ?? 
   let roomId = null;
   let senderCapability = null;
   let receiverCapability = null;
+  let pairedPresenterId = null;
   let expiresAt = 0;
   let lastRevision = -1;
   let latestView = null;
@@ -121,7 +122,7 @@ export function parseQrRelayPairingFragment(hash = globalThis.location?.hash ?? 
   const clear = (reason) => {
     if (expiryTimer !== null) globalThis.clearTimeout?.(expiryTimer);
     expiryTimer = null;
-    roomId = null; senderCapability = null; receiverCapability = null; expiresAt = 0; lastRevision = -1;
+    roomId = null; senderCapability = null; receiverCapability = null; pairedPresenterId = null; expiresAt = 0; lastRevision = -1;
     emitState("disconnected", { reason });
   };
   const openSocket = () => new Promise((resolve, reject) => {
@@ -174,14 +175,18 @@ export function parseQrRelayPairingFragment(hash = globalThis.location?.hash ?? 
       if (message.roomId !== roomId) throw new Error("Receiver joined a different relay room.");
       emitState("paired");
       if (latestView) publishView(latestView).catch(fail);
+    } else if (message.type === "room.joined" && role === "receiver") {
+      if (message.roomId !== roomId || !bounded(message.presenterId)) throw new Error("Relay receiver binding is invalid.");
+      pairedPresenterId = message.presenterId;
+      emitState("paired");
     } else if (message.type === "world.snapshot" || message.type === "world.update") {
-      if (role !== "receiver" || message.roomId !== roomId || message.world?.worldId !== pinnedWorld.worldId
+      if (role !== "receiver" || !pairedPresenterId || message.presenterId !== pairedPresenterId || message.roomId !== roomId || message.world?.worldId !== pinnedWorld.worldId
         || message.world?.worldVersion !== pinnedWorld.worldVersion || message.expiresAt <= now()) {
         throw new Error("Relay update is outside the receiver's bound room/world.");
       }
       if (message.type === "world.snapshot" && lastRevision !== -1) throw new Error("Duplicate relay snapshot.");
       if (message.type === "world.update" && lastRevision < 0) throw new Error("Relay update arrived before snapshot.");
-      const view = validateView(message, pinnedWorld, message.presenterId);
+      const view = validateView(message, pinnedWorld, pairedPresenterId);
       if (view.viewRevision <= lastRevision) throw new Error("Stale or replayed relay view revision.");
       lastRevision = view.viewRevision;
       try { onView(freeze({ ...view, messageType: message.type })); } catch {}
