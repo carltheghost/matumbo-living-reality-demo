@@ -4,10 +4,10 @@ import { createObjectInteriorDescriptor, createInteriorContentIndex, SEAL_INTERI
  * Builds disposable interior presentation geometry around an existing
  * canonical object. Geometry is never written back to the world record.
  */
-export function createObjectInteriorScene({ THREE, scene, record, position, accent = 0xd7b46a, onContentTarget = null } = {}) {
+export function createObjectInteriorScene({ THREE, scene, record, position, accent = 0xd7b46a, onContentTarget = null, contentIndex:contentIndexOverride = null, autoMount = true } = {}) {
   if (!THREE?.Group || !THREE?.Mesh || !scene?.add) throw new TypeError("Three.js scene and geometry constructors are required");
   const descriptor = createObjectInteriorDescriptor(record);
-  const contentIndex = createInteriorContentIndex(record);
+  const contentIndex = contentIndexOverride ?? createInteriorContentIndex(record);
   if (!position || ![position.x, position.y, position.z].every(Number.isFinite)) {
     throw new TypeError("canonical object world position is required");
   }
@@ -123,6 +123,7 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
   const contentRegions = [];
   const contentTargets = [];
   const contentTargetDisposers = [];
+  const pendingContentTargets = [];
   let activeRegion = "information";
   const regionRadius = descriptor.archetype === "seal" || descriptor.archetype === "seal-coin"
     ? Math.max(0.55, g.chamberRadius * 0.72)
@@ -200,8 +201,7 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
           textures.push(texture); materials.push(labelMaterial);
         }
       }
-      const disposeTarget = onContentTarget?.(artifact);
-      if (typeof disposeTarget === "function") contentTargetDisposers.push(disposeTarget);
+      pendingContentTargets.push(artifact);
     });
     contentRegions.push(Object.freeze({
       id: region.id, label: region.label, kind: region.kind, count: region.count,
@@ -218,11 +218,25 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
     return region;
   }
   selectRegion(activeRegion);
-  scene.add(group);
   let disposed = false;
+  let mounted = false;
+  function commit() {
+    if (disposed) throw new Error("OBJECT_INTERIOR_RESOURCE_DISPOSED");
+    if (mounted) return true;
+    scene.add(group); mounted = true;
+    for (const target of pendingContentTargets) {
+      const disposeTarget = onContentTarget?.(target);
+      if (typeof disposeTarget === "function") contentTargetDisposers.push(disposeTarget);
+    }
+    return true;
+  }
+  if (autoMount) commit();
   return Object.freeze({
     descriptor,
     contentIndex,
+    commit,
+    get mounted() { return mounted; },
+    artifactCount:contentIndex.regions.reduce((total,region)=>total+(region.entries?.length??0),0),
     contentRegions: Object.freeze(contentRegions),
     selectRegion,
     get activeRegion() { return activeRegion; },
@@ -232,6 +246,7 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
       if (disposed) return;
       disposed = true;
       group.parent?.remove(group);
+      mounted = false;
       contentTargetDisposers.forEach(dispose => dispose());
       contentTargets.forEach(target => target.parent?.remove(target));
       geometries.forEach((geometry) => geometry.dispose?.());
