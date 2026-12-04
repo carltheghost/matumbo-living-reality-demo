@@ -25,6 +25,10 @@ function safeId(value, fallback) {
 }
 
 function normalizeEvidence(evidence = []) {
+  if (!Array.isArray(evidence) && evidence && typeof evidence === "object") {
+    const source = evidence.sixLenses && typeof evidence.sixLenses === "object" ? evidence.sixLenses : evidence;
+    evidence = Object.entries(source).map(([id,value]) => ({ id, label:id, value, source:"canonical-six-lens-record" }));
+  }
   if (!Array.isArray(evidence)) return [];
   return evidence.slice(0, 128).map((item, index) => {
     const record = item && typeof item === "object" ? item : { value: item };
