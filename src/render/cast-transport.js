@@ -15,6 +15,7 @@ export const CAST_PROTOCOL = "matumbo.cast.transport";
 export const CAST_PROTOCOL_VERSION = 1;
 export const CAST_DEFAULT_TTL_MS = 5 * 60 * 1000;
 export const CAST_MAX_MESSAGE_BYTES = 64 * 1024;
+export const CAST_MAX_SENDERS = 4;
 
 let senderSdkLoad = null;
 
@@ -330,6 +331,7 @@ export function createCastReceiver({
         const expiresAt = new Date(now() + Math.min(ttlMs, 60_000)).toISOString();
         const key = senderId;
         const previous = sessions.get(key);
+        if (!previous && sessions.size >= CAST_MAX_SENDERS) throw new Error("Receiver sender capacity is full.");
         if (previous) revoke(key, "replaced-by-fresh-handshake");
         sessions.set(key, { phase: "challenge", challengeId, nonce, world, presenterId: message.presenterId, expiresAt: Date.parse(expiresAt) });
         send(senderId, envelope("receiver.challenge", { receiverId, challengeId, nonce, issuedAt: new Date(now()).toISOString(), expiresAt }));
