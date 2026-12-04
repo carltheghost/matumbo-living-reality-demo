@@ -3,9 +3,20 @@
  * ViewContext; receivers are read-only observers with isolated sessions.
  */
 import {validateObjectSpaceContent} from "../domains/object-space.js";
-import {validateViewContextSnapshot} from "../domains/view-context.js";
 
 export const OBJECT_SPACE_PRESENTATION_SCHEMA="matumbo.object-space-presentation/2";
+
+function validatePinnedViewContext(snapshot,objectIndex) {
+  if(!snapshot||snapshot.schema!=="matumbo.view-context/v1"
+    ||typeof snapshot.worldId!=="string"||typeof snapshot.worldVersion!=="string"
+    ||typeof snapshot.sessionId!=="string"||typeof snapshot.presenterId!=="string"
+    ||!Number.isSafeInteger(snapshot.viewRevision)||snapshot.viewRevision<0
+    ||!snapshot.camera||typeof snapshot.camera!=="object") throw new TypeError("VIEW_CONTEXT_V1_INVALID");
+  if(!objectIndex||objectIndex.worldVersion!==snapshot.worldVersion)throw new Error("VIEW_CONTEXT_WORLD_VERSION_MISMATCH");
+  const ids=objectIndex.objectIds instanceof Set?objectIndex.objectIds:new Set(objectIndex.objectIds??[]);
+  if(snapshot.selectedObjectId!==null&&snapshot.selectedObjectId!==undefined&&!ids.has(snapshot.selectedObjectId))throw new Error("VIEW_CONTEXT_SELECTED_OBJECT_NOT_PINNED");
+  return freeze(snapshot);
+}
 const freeze=v=>Array.isArray(v)?Object.freeze(v.map(freeze)):v&&typeof v==="object"?Object.freeze(Object.fromEntries(Object.entries(v).map(([k,x])=>[k,freeze(x)]))):v;
 function canonical(value){
   if(Array.isArray(value))return "["+value.map(canonical).join(",")+"]";
@@ -27,8 +38,8 @@ function assertInterior(interior,objectId){
       ||typeof item.present!=="boolean"||item.ownerObjectId!==objectId)throw new Error("OBJECT_SPACE_PRESENTATION_SOURCE_BINDING_INVALID");
   }
 }
-export async function createObjectSpacePresentationSnapshot({viewContext,objectSpace,interior,objectIndex}={}){
-  const view=validateViewContextSnapshot(viewContext,objectIndex);
+export async function createObjectSpacePresentationSnapshot({viewContext,objectSpace,interior,objectIndex,validateViewContext=validatePinnedViewContext}={}){
+  const view=validateViewContext(viewContext,objectIndex);
   const content=validateObjectSpaceContent(objectSpace);
   if(view.selectedObjectId!==content.objectId)throw new Error("OBJECT_SPACE_PRESENTATION_SELECTION_MISMATCH");
   if(objectSpace.worldId&&objectSpace.worldId!==view.worldId)throw new Error("OBJECT_SPACE_PRESENTATION_WORLD_MISMATCH");
@@ -39,9 +50,9 @@ export async function createObjectSpacePresentationSnapshot({viewContext,objectS
     viewContext:view,objectSpace:content,interior:freeze(interior),readOnly:true,canonicalMutation:false};
   return freeze({...payload,contentDigest:await digest({objectSpace:content,interior})});
 }
-export async function validateObjectSpacePresentationSnapshot(snapshot,{objectIndex,expectedSessionId,expectedReceiverId}={}){
+export async function validateObjectSpacePresentationSnapshot(snapshot,{objectIndex,expectedSessionId,expectedReceiverId,validateViewContext=validatePinnedViewContext}={}){
   if(!snapshot||snapshot.schema!==OBJECT_SPACE_PRESENTATION_SCHEMA)throw new TypeError("OBJECT_SPACE_PRESENTATION_SCHEMA_REQUIRED");
-  const view=validateViewContextSnapshot(snapshot.viewContext,objectIndex);
+  const view=validateViewContext(snapshot.viewContext,objectIndex);
   if(snapshot.worldId!==view.worldId||snapshot.worldVersion!==view.worldVersion||snapshot.sessionId!==view.sessionId||snapshot.viewRevision!==view.viewRevision)throw new Error("OBJECT_SPACE_PRESENTATION_VIEW_BINDING_MISMATCH");
   if(expectedSessionId&&snapshot.sessionId!==expectedSessionId)throw new Error("OBJECT_SPACE_PRESENTATION_SESSION_MISMATCH");
   if(expectedReceiverId&&snapshot.receiverId!==expectedReceiverId)throw new Error("OBJECT_SPACE_PRESENTATION_RECEIVER_MISMATCH");
@@ -71,7 +82,7 @@ export function createMultiEndpointObjectSpacePublisher({getViewContext,getObjec
   async function bindAndVerify(endpoint,snapshot){
     const bound=await endpoint.bindSnapshot(snapshot);
     if(!bound||bound.receiverId!==endpoint.id||typeof bound.sessionId!=="string"||!bound.sessionId)throw new Error("ENDPOINT_AUTHENTICATED_BINDING_REQUIRED");
-    const verified=await validateObjectSpacePresentationSnapshot(bound,{objectIndex:await getObjectIndex(),expectedSessionId:bound.sessionId,expectedReceiverId:endpoint.id});
+    const verified=await validateObjectSpacePresentationSnapshot(bound,{objectIndex:await getObjectIndex(),expectedSessionId:bound.sessionId,expectedReceiverId:endpoint.id,validateViewContext});
     if(verified.worldId!==snapshot.worldId||verified.worldVersion!==snapshot.worldVersion
       ||verified.viewRevision!==snapshot.viewRevision||verified.objectSpace.objectId!==snapshot.objectSpace.objectId
       ||verified.interior.regionId!==snapshot.interior.regionId||verified.contentDigest!==snapshot.contentDigest
@@ -80,7 +91,7 @@ export function createMultiEndpointObjectSpacePublisher({getViewContext,getObjec
     return verified;
   }
   async function publish(interior,objectSpace){
-    const snapshot=await createObjectSpacePresentationSnapshot({viewContext:await getViewContext(),objectSpace,interior,objectIndex:await getObjectIndex()});
+    const snapshot=await createObjectSpacePresentationSnapshot({viewContext:await getViewContext(),objectSpace,interior,objectIndex:await getObjectIndex(),validateViewContext});
     if(snapshot.viewRevision<=lastRevision)throw new Error("OBJECT_SPACE_PRESENTATION_STALE_REVISION");
     lastRevision=snapshot.viewRevision;lastSnapshot=snapshot;
     const entries=[...active.entries()];
@@ -99,7 +110,7 @@ export function createMultiEndpointObjectSpacePublisher({getViewContext,getObjec
     if(!lastSnapshot)throw new Error("PRESENTATION_SNAPSHOT_REQUIRED_BEFORE_UPDATE");
     if(!update||!Number.isSafeInteger(update.viewRevision)||update.viewRevision!==lastRevision+1
       ||!update.snapshot)throw new Error("FULL_CANONICAL_PRESENTATION_UPDATE_REQUIRED");
-    const candidate=await validateObjectSpacePresentationSnapshot(update.snapshot,{objectIndex:await getObjectIndex()});
+    const candidate=await validateObjectSpacePresentationSnapshot(update.snapshot,{objectIndex:await getObjectIndex(),validateViewContext});
     if(candidate.viewRevision!==update.viewRevision||candidate.worldId!==lastSnapshot.worldId
       ||candidate.worldVersion!==lastSnapshot.worldVersion||candidate.objectSpace.objectId!==lastSnapshot.objectSpace.objectId)throw new Error("PRESENTATION_UPDATE_CONTEXT_MISMATCH");
     lastRevision=candidate.viewRevision;lastSnapshot=candidate;
