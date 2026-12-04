@@ -9789,6 +9789,8 @@ addEventListener('pagehide',()=>{
   delete window.__TUMBO_BLOCK_WORLD__;
   delete window.__TUMBO_IMMERSIVE_SESSION__;
   delete window.__TUMBO_HOME_ANCHORS__;
+  delete window.__TUMBO_HOME_ANCHOR_STATUS__;
+  delete window.__TUMBO_REFRESH_HOME_ANCHORS__;
   delete window.__TUMBO_PLACEMENT_REPORT__;
   window.__TUMBO_FREEZE_GUARD__?.dispose?.();
   cameraInput?.destroy();
