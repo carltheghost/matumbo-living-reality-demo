@@ -9167,13 +9167,13 @@ const homeAnchorRegistry = createHomeAnchorRegistry({
 });
 homeAnchorRegistry.seed(canonicalPlacementRecords);
 window.__TUMBO_HOME_ANCHORS__ = homeAnchorRegistry;
-window.__TUMBO_REGISTER_HOME_ANCHOR__ = async objectId => {
+window.__TUMBO_REGISTER_HOME_ANCHOR__ = async (objectId, {recoveryPolicy="manual"}={}) => {
   const record=canonicalObjectRecords.find(item=>item.id===objectId);
   if(!record)throw new Error("CANONICAL_OBJECT_NOT_FOUND");
   const session=window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
   const observed=observedLocalPlacement(resolveCanonicalSceneObject(objectId));
   if(!observed)throw new Error("HOME_ANCHOR_RENDERER_OBJECT_MISSING");
-  return homeAnchorRegistry.registerOwnerAnchor({...record,ownerId:record.ownerId??session.principalId},observed.localTransform,{principalId:session.principalId});
+  return homeAnchorRegistry.registerOwnerAnchor({...record,ownerId:record.ownerId??session.principalId},observed.localTransform,{principalId:session.principalId,recoveryPolicy});
 };
 window.__TUMBO_RELOCATE_HOME_ANCHOR__ = async (objectId,localTransform,expectedRevision) => {
   const session=window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
