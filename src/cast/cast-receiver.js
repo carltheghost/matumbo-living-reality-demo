@@ -41,8 +41,16 @@ export function createCastReceiver({
   let started = false;
   let closed = false;
 
+  function presentationReady() {
+    return typeof rendererAdapter?.attach === "function"
+      && typeof rendererAdapter?.acceptSnapshot === "function";
+  }
+
   function setState(state, detail = null) {
-    safeCall(onState, Object.freeze({ state, detail, receiverId, sessionId: session?.sessionId ?? null }));
+    safeCall(onState, Object.freeze({
+      state, detail, receiverId, sessionId: session?.sessionId ?? null,
+      presentationReady: presentationReady(),
+    }));
     try { context.setApplicationState?.("maTumbo Lens · " + state); } catch { /* state label is non-authoritative */ }
   }
 
@@ -172,7 +180,12 @@ export function createCastReceiver({
         } else if (command.action === "view.inspect") {
           await rendererAdapter?.inspectObject?.(command.payload, receipt);
         }
-        send("COMMAND_RESULT", { ...receipt, applied: Boolean(rendererAdapter), presentationReady: Boolean(rendererAdapter), reason: rendererAdapter ? null : "lens-stage-not-mounted-m3" });
+        send("COMMAND_RESULT", {
+          ...receipt,
+          applied: presentationReady(),
+          presentationReady: presentationReady(),
+          reason: presentationReady() ? null : "lens-stage-not-mounted-m3",
+        });
         });
         commandQueue = task.catch(() => {});
         await task;
@@ -223,7 +236,7 @@ export function createCastReceiver({
     start, destroy,
     getSnapshot: () => Object.freeze({
       receiverId, sessionId: session?.sessionId ?? null,
-      authenticated, started, closed,
+      authenticated, started, closed, presentationReady: presentationReady(),
     }),
   });
 }
