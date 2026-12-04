@@ -104,7 +104,11 @@
           "parentRegionId",
           "depth",
           "navigationTarget",
-          "description"
+          "description",
+          "ownerObjectId",
+          "content",
+          "contentCount",
+          "empty"
         ],
         "properties": {
           "regionId": {
@@ -135,6 +139,60 @@
           },
           "description": {
             "type": "string"
+          },
+          "ownerObjectId": {
+            "type": "string",
+            "pattern": "^obj_[0-9a-f]{32}$"
+          },
+          "content": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "contentId",
+                "kind",
+                "label",
+                "value",
+                "sourcePath",
+                "ownerObjectId",
+                "present"
+              ],
+              "properties": {
+                "contentId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {},
+                "sourcePath": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "ownerObjectId": {
+                  "type": "string",
+                  "pattern": "^obj_[0-9a-f]{32}$"
+                },
+                "present": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "contentCount": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "empty": {
+            "const": false
           }
         }
       }
