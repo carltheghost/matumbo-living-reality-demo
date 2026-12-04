@@ -108,8 +108,9 @@ test("a receiver cannot render or authorize commands before both handshake proof
   await receiver.acceptSession({ session: issued.session, pairingSecret: issued.pairingSecret });
   const challenge = owner.createHandshakeChallenge(issued.session.sessionId);
   const pendingProof = await receiver.createHandshakeProof(issued.session.sessionId, challenge);
+  await assert.rejects(receiver.assertCanRender(issued.session.sessionId), /HANDSHAKE_REQUIRED/);
   await assert.rejects(receiver.authorizeCommand({
-    sessionId: issued.session.sessionId, receiverId: "receiver-1", worldId: "world-1",
+    sessionId: issued.session.sessionId, receiverId: "receiver-1",
     worldVersion: "v1", commandId: "pre-auth", sequence: 1, action: "view.snapshot", payload: null,
     proof: pendingProof.proof,
   }), /HANDSHAKE_REQUIRED/);
@@ -165,6 +166,8 @@ test("owner revocation is authenticated, receiver-enforced and replay-protected"
   const notice = await pair.owner.createRevocationNotice(issued.session.sessionId, "owner-revoked");
   const tampered = { ...notice, receiverId: "attacker" };
   await assert.rejects(pair.receiver.applyRevocationNotice(tampered), /REVOCATION_BINDING_INVALID/);
+  const forgedProof = { ...notice, proof: (notice.proof.startsWith("A") ? "B" : "A") + notice.proof.slice(1) };
+  await assert.rejects(pair.receiver.applyRevocationNotice(forgedProof), /REVOCATION_AUTHENTICATION_FAILED/);
   assert.equal(await pair.receiver.applyRevocationNotice(notice), true);
   assert.equal(pair.receiver.getSession(issued.session.sessionId).state, "revoked");
   await assert.rejects(pair.receiver.applyRevocationNotice(notice), /SESSION_REVOKED/);
