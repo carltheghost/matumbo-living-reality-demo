@@ -8998,7 +8998,7 @@ addEventListener('pointerdown',event=>{
   // selection re-attaches (additive, 2026-09-18).
   if(blockWorld?.getManipulateMode?.())blockWorld?.detachManipulator?.('empty-space');
 });
-const immersiveSession = createImmersiveSession({THREE,renderer,scene,camera,controls,targets:raycastTargets,onSelect:(object)=>{
+const immersiveSession = createImmersiveSession({THREE,allowedModes:['immersive-vr'],renderer,scene,camera,controls,targets:raycastTargets,onSelect:(object)=>{
   if(realityAssembly?.active && realityAssembly.selectObject(object))return;
   if(personStudio?.active && personStudio.selectObject(object))return;
   const content=blockWorld?.resolveContentTarget?.(object);
