@@ -16,6 +16,36 @@ export const CAST_PROTOCOL_VERSION = 1;
 export const CAST_DEFAULT_TTL_MS = 5 * 60 * 1000;
 export const CAST_MAX_MESSAGE_BYTES = 64 * 1024;
 
+let senderSdkLoad = null;
+
+/** Load the official Google Cast sender SDK on explicit user request. */
+export function loadGoogleCastSenderSdk({
+  documentRoot = globalThis.document,
+  scope = globalThis,
+} = {}) {
+  if (scope.cast?.framework?.CastContext) return Promise.resolve(scope.cast);
+  if (senderSdkLoad) return senderSdkLoad;
+  if (!documentRoot?.createElement || !documentRoot?.head) {
+    return Promise.reject(new Error("A browser document is required to load Google Cast."));
+  }
+  senderSdkLoad = new Promise((resolve, reject) => {
+    const script = documentRoot.createElement("script");
+    script.async = true;
+    script.src = "https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1";
+    script.dataset.matumboCastSdk = "true";
+    script.onload = () => {
+      if (scope.cast?.framework?.CastContext) resolve(scope.cast);
+      else reject(new Error("Google Cast sender SDK loaded without its framework API."));
+    };
+    script.onerror = () => {
+      senderSdkLoad = null;
+      reject(new Error("Google Cast sender SDK could not be loaded."));
+    };
+    documentRoot.head.append(script);
+  });
+  return senderSdkLoad;
+}
+
 const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value, max = 256) => typeof value === "string" && value.length > 0 && value.length <= max;
 const nowDefault = () => Date.now();
@@ -161,6 +191,9 @@ export function createCastSender({
           throw new Error("Receiver acceptance does not match the pinned session.");
         }
         if (Date.parse(message.expiresAt) <= now()) throw new Error("Accepted session is already expired.");
+        if (!Array.isArray(message.permissions) || message.permissions.length !== 1 || message.permissions[0] !== "world.read") {
+          throw new Error("Receiver acceptance did not preserve read-only permissions.");
+        }
         expiry = Math.min(expiry, Date.parse(message.expiresAt));
         setState("ready", { permissions: message.permissions });
         if (latestView) await publishView(latestView, { force: true });
