@@ -118,6 +118,25 @@ function decodeBytes(value) {
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
+function normalizeBinding(binding, endpoint) {
+  record(binding, "binding");
+  if (binding.method === "cast-platform") {
+    if (binding.assurance !== "platform-session" || "relayAudience" in binding) {
+      throw new TypeError("Cast binding must use platform-session assurance without a relay audience");
+    }
+    if (endpoint !== "google-cast") throw new TypeError("Cast binding requires google-cast endpoint");
+    return freeze({ method: "cast-platform", assurance: "platform-session" });
+  }
+  if (binding.method === "qr-relay") {
+    if (binding.assurance !== "ephemeral-key-possession" || endpoint !== "projector" && endpoint !== "presentation-api") {
+      throw new TypeError("QR relay binding requires an eligible browser endpoint and ephemeral-key-possession assurance");
+    }
+    identifier(binding.relayAudience, "binding.relayAudience");
+    return freeze({ method: "qr-relay", assurance: "ephemeral-key-possession", relayAudience: binding.relayAudience });
+  }
+  throw new TypeError("Unsupported session binding method");
+}
+
 function normalizePermissions(role, requested = {}) {
   if (!ROLES.has(role)) throw new TypeError("Unsupported session role");
   record(requested, "permissions");
@@ -148,6 +167,7 @@ function publicSession(input) {
     ownerId: input.ownerId,
     receiverId: input.receiverId,
     endpoint: input.endpoint,
+    binding: input.binding,
     role: input.role,
     permissions: input.permissions,
     issuedAt: input.issuedAt,
@@ -165,6 +185,7 @@ function challengePayload(challenge) {
     ownerId: challenge.ownerId,
     receiverId: challenge.receiverId,
     endpoint: challenge.endpoint,
+    binding: challenge.binding,
     role: challenge.role,
     permissions: challenge.permissions,
     sessionIssuedAt: challenge.sessionIssuedAt,
@@ -385,6 +406,7 @@ export function createSessionContract({
     identifier(receiverId, "receiverId");
     if (receiverId === identity) throw new TypeError("Receiver identity must differ from owner identity");
     if (!ENDPOINTS.has(endpoint)) throw new TypeError("Unsupported presentation endpoint");
+    const normalizedBinding = normalizeBinding(binding, endpoint);
     if (!ROLES.has(role) || role === "owner") throw new TypeError("A receiver cannot be issued the owner role");
     if (!Number.isSafeInteger(ttlMs) || ttlMs < 1000 || ttlMs > maxTtlMs) throw new TypeError("ttlMs is outside the configured bound");
     const issuedAt = timestamp(now(), "now()");
@@ -394,6 +416,7 @@ export function createSessionContract({
     const pairingSecret = encodeBytes(secretBytes);
     const session = publicSession({
       sessionId, worldId, worldVersion, ownerId: identity, receiverId, endpoint,
+      binding: normalizedBinding,
       role, permissions: normalizePermissions(role, permissions),
       issuedAt, expiresAt, protocolVersion: SESSION_CONTRACT_VERSION,
     });
@@ -424,13 +447,14 @@ export function createSessionContract({
     if (!ENDPOINTS.has(session.endpoint) || !ROLES.has(session.role) || session.role === "owner") {
       throw new Error("SESSION_METADATA_INVALID");
     }
+    const normalizedBinding = normalizeBinding(session.binding, session.endpoint);
     timestamp(session.issuedAt, "session.issuedAt");
     timestamp(session.expiresAt, "session.expiresAt");
     if (session.issuedAt > now() || session.expiresAt <= now()
         || session.expiresAt <= session.issuedAt
         || session.expiresAt - session.issuedAt > maxTtlMs) throw new Error("SESSION_EXPIRED_OR_INVALID");
     const permissions = normalizePermissions(session.role, session.permissions);
-    const normalized = publicSession({ ...session, permissions });
+    const normalized = publicSession({ ...session, binding: normalizedBinding, permissions });
     const key = await importHmacKey(pairingSecret);
     if (sessions.has(session.sessionId)) throw new Error("SESSION_ALREADY_IMPORTED");
     sessions.set(session.sessionId, {
@@ -458,6 +482,7 @@ export function createSessionContract({
       ownerId: state.publicSession.ownerId,
       receiverId: state.publicSession.receiverId,
       endpoint: state.publicSession.endpoint,
+      binding: state.publicSession.binding,
       role: state.publicSession.role,
       permissions: state.publicSession.permissions,
       sessionIssuedAt: state.publicSession.issuedAt,
