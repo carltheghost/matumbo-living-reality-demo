@@ -215,7 +215,8 @@ test("handshake proofs and acknowledgements cannot be replayed", async () => {
   const pair = makePair();
   const issued = await pair.owner.issueSession({
     worldId: "world-1", worldVersion: "version-7", receiverId: "receiver-1",
-    endpoint: "google-cast", role: "presenter", permissions: { controlView: true },
+    endpoint: "google-cast", binding: { method: "cast-platform", assurance: "platform-session" },
+    role: "presenter", permissions: { controlView: true },
   });
   await pair.receiver.acceptSession({ session: issued.session, pairingSecret: issued.pairingSecret });
   const challenge = pair.owner.createHandshakeChallenge(issued.session.sessionId);
