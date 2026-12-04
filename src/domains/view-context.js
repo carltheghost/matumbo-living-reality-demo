@@ -104,8 +104,8 @@ export function createViewContextSnapshot(input, options = {}) {
   if (cameraMode === "presenter" && cameraAuthority !== presenterId) {
     throw new TypeError("presenter camera mode requires presenterId to own cameraAuthority");
   }
-  if (cameraMode === "independent" && cameraAuthority === presenterId) {
-    throw new TypeError("independent camera mode requires a non-presenter cameraAuthority");
+  if (cameraMode === "independent" && (!receiverId || cameraAuthority !== receiverId)) {
+    throw new TypeError("independent camera mode requires the bound receiverId to own cameraAuthority");
   }
   const viewRevision = input.viewRevision;
   if (!Number.isSafeInteger(viewRevision) || viewRevision < 0) {
