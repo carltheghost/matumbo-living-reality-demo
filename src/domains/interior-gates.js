@@ -56,6 +56,16 @@ export function createInteriorGateRegistry({ resolveObject, authorizeDestination
     if(!relation || relation.targetObjectId!==gate.destinationObjectId || relation.type!==gate.relationType) throw new Error("INTERIOR_GATE_RELATION_UNVERIFIED");
     const allowed=await authorizeDestination({sessionId,principalId,objectId:gate.destinationObjectId,regionId:gate.destinationRegionId,action:"view.inspect"});
     if(allowed!==true) throw new Error("INTERIOR_GATE_DESTINATION_DENIED");
+    // Revalidate after the asynchronous authorization boundary: a relationship
+    // revoked while authorization was pending must not become a live portal.
+    const latestSource=resolveObject(gate.sourceObjectId);
+    const latestDestination=resolveObject(gate.destinationObjectId);
+    const latestRelation=latestSource?.resolveRelation(gate.relationId);
+    if(!latestSource||!latestSource.hasRegion(gate.sourceRegionId)||!latestDestination||
+       !latestDestination.hasRegion(gate.destinationRegionId)||!latestRelation||
+       latestRelation.targetObjectId!==gate.destinationObjectId||latestRelation.type!==gate.relationType) {
+      throw new Error("INTERIOR_GATE_RELATION_CHANGED_DURING_AUTH");
+    }
     const frame=freeze({
       objectId:gate.destinationObjectId,
       regionId:gate.destinationRegionId,
