@@ -170,13 +170,20 @@ export function createAuthenticatedHomeAnchorPersistence({
         expectedRevision:correction.expectedRevision,
       });
     },
+    async completeSystemRecovery(correction,permit,{principalId}) {
+      if (!permit?.leaseId || !principalId) throw new Error("HOME_ANCHOR_RECOVERY_LEASE_REQUIRED");
+      return request("/worlds/"+encodeURIComponent(correction.worldId)+"/"+encodeURIComponent(correction.worldVersion)+"/home-anchors/"+encodeURIComponent(correction.objectId)+"/recovery/complete",{
+        method:"POST",body:{leaseId:permit.leaseId,expectedRevision:correction.expectedRevision,principalId},
+        expectedRevision:correction.expectedRevision,
+      });
+    },
   });
 }
 
 /** Revision-bound renderer restoration; system recovery never changes home anchor. */
 export async function restoreHomeAnchors(report,{persistence,applyTransform,recoveryPolicy,principalId}={}) {
   if (report?.schema!==PLACEMENT_REPORT_SCHEMA||!persistence||typeof persistence.readAnchor!=="function"||
-      typeof persistence.authorizeSystemRecovery!=="function"||typeof applyTransform!=="function") {
+      typeof persistence.authorizeSystemRecovery!=="function"||typeof persistence.completeSystemRecovery!=="function"||typeof applyTransform!=="function") {
     throw new TypeError("revision-bound persistence, recovery policy and renderer adapter are required");
   }
   if (recoveryPolicy!=="system-recovery") throw new Error("HOME_ANCHOR_SYSTEM_RECOVERY_POLICY_REQUIRED");
@@ -190,9 +197,21 @@ export async function restoreHomeAnchors(report,{persistence,applyTransform,reco
         stale.push(correction.objectId);continue;
       }
       const permit=await persistence.authorizeSystemRecovery(correction,{policy:recoveryPolicy,principalId});
-      if (permit?.authorized!==true || permit.expectedRevision!==correction.expectedRevision) {failed.push(correction.objectId);continue;}
+      if (permit?.authorized!==true || permit.expectedRevision!==correction.expectedRevision ||
+          typeof permit.leaseId!=="string" || !Number.isFinite(permit.expiresAt) || permit.expiresAt<=Date.now()) {
+        failed.push(correction.objectId);continue;
+      }
       await applyTransform(correction.objectId,current);
-      restored.push(correction.objectId);
+      try {
+        await persistence.completeSystemRecovery(correction,permit,{principalId});
+        restored.push(correction.objectId);
+      } catch (error) {
+        const latest=await persistence.readAnchor({worldId:correction.worldId,worldVersion:correction.worldVersion,objectId:correction.objectId});
+        if(latest.revision!==correction.expectedRevision) {
+          await applyTransform(correction.objectId,latest);
+          stale.push(correction.objectId);
+        } else failed.push({objectId:correction.objectId,reason:error.message});
+      }
     } catch (error) {
       if (error.message==="HOME_ANCHOR_REVISION_CONFLICT") stale.push(correction.objectId);
       else failed.push({objectId:correction.objectId,reason:error.message});
