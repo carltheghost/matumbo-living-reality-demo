@@ -302,7 +302,7 @@ export function createWorldMovement({
     return true;
   }
 
-  function enterInterior({ objectId, entry, inside, exit = null, solids = [], clearanceRadius = 0.18, durationMs = 900, reducedMotion = false } = {}) {
+  function enterInterior({ objectId, entry, inside, target = null, exit = null, solids = [], clearanceRadius = 0.18, durationMs = 900, reducedMotion = false } = {}) {
     if (destroyed || interiorFlight || activeInteriorId) return false;
     const id = requiredInteriorId(objectId);
     const index = getObjectIndex?.() ?? { worldVersion: options.worldVersion, objectIds: [] };
@@ -313,6 +313,7 @@ export function createWorldMovement({
     const from = point(camera.position, "exterior camera position");
     const destination = point(entry, "interior entry");
     const chamber = point(inside, "interior camera position");
+    const chamberTarget = target ? point(target, "interior camera target") : chamber;
     const collisionSpheres = Array.isArray(solids) ? solids : [];
     if (!isInteriorPathClear(from, destination, collisionSpheres, clearanceRadius) ||
         !isInteriorPathClear(destination, chamber, collisionSpheres, clearanceRadius)) {
@@ -335,7 +336,7 @@ export function createWorldMovement({
     keys.clear();
     controls.enabled = false;
     const path = createInteriorTransition({ from, to: chamber, durationMs, reducedMotion });
-    interiorFlight = { kind: "enter", path, elapsed: 0, entry: destination, insideTarget: chamber, exit: exit ? point(exit, "interior exit") : from, objectId: id };
+    interiorFlight = { kind: "enter", path, elapsed: 0, entry: destination, insideTarget: chamberTarget, exit: exit ? point(exit, "interior exit") : from, objectId: id };
     emit("interior-enter-start", freeze({ objectId: id }));
     publish("interior-enter-start", true);
     return true;
