@@ -226,7 +226,8 @@ export function createObjectInteriorNavigation({ seal, sessionContract, sessionI
   async function enter({ command, regionId } = {}) {
     const region = seal.getRegion(regionId);
     if (!region) throw new Error("INTERIOR_REGION_NOT_FOUND");
-    if (command?.action !== "view.inspect" || command?.payload?.objectId !== (await seal.getSnapshot()).objectId
+    if (command?.sessionId !== sessionId || command?.action !== "view.inspect"
+        || command?.payload?.objectId !== (await seal.getSnapshot()).objectId
         || command?.payload?.regionId !== regionId) {
       throw new Error("INTERIOR_INSPECTION_COMMAND_REQUIRED");
     }
