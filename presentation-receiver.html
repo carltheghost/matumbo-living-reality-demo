@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>maTumbo Projector Receiver</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#03080d;color:#e5f5fa}
+*{box-sizing:border-box}body{margin:0;padding:clamp(18px,4vw,48px);min-height:100vh;background:radial-gradient(circle at 50% 0,#15313b,#03080d 68%)}
+header{border-bottom:1px solid #31505b;padding-bottom:18px}small,.meta{color:#8daab4}h1{font-size:clamp(26px,5vw,52px);margin:8px 0}
+#status{color:#83c8d3}.region{border:1px solid #31505b;background:#0a1820cc;border-radius:16px;padding:20px;margin:14px 0}
+.item{border-left:3px solid #65d6c7;padding:10px 14px;margin:10px 0;background:#10232c;border-radius:4px}
+.meta{font-size:12px;overflow-wrap:anywhere}.value{white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header><small>maTumbo · Independent projector receiver</small><h1 id="title">Waiting for presentation</h1><div id="status" role="status">Waiting for authenticated Presentation API connection</div></header>
+<main id="world" aria-live="polite"><p>Connect from the phone's Present control to receive canonical ObjectSpace information.</p></main>
+<script type="module" src="./src/presentation/presentation-receiver-entry.js"></script>
+</body></html>
