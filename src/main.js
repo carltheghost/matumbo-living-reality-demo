@@ -8867,11 +8867,13 @@ renderer.domElement.addEventListener('pointerdown',event=>{
   const hitObject = raycastVisibleTargets()?.object;
   if (worldMovement.isInsideObject && hitObject?.userData?.interiorRegion) {
     window.__TUMBO_LAST_INTERIOR_REGION__ = objectSpaceRuntime.selectRegion(hitObject.userData.interiorRegion);
+    window.dispatchEvent(new CustomEvent("matumbo:object-space-region-selected", { detail:window.__TUMBO_LAST_INTERIOR_REGION__ }));
     event.preventDefault?.(); event.stopPropagation?.(); return;
   }
   if (worldMovement.isInsideObject && hitObject?.userData?.interiorContentItem === true) {
     const item = hitObject.userData;
     window.__TUMBO_LAST_INTERIOR_CONTENT__ = objectSpaceRuntime.openContent(item.contentId);
+    window.dispatchEvent(new CustomEvent("matumbo:object-space-content-selected", { detail:window.__TUMBO_LAST_INTERIOR_CONTENT__ }));
     event.preventDefault?.(); event.stopPropagation?.(); return;
   }
   const sportsEvidence = sportsEvidenceLayer?.visible ? resolveSportsEvidenceTarget(hitObject) : null;
