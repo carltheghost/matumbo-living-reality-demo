@@ -132,14 +132,23 @@ export function createObjectSpaceRuntime({
  }
  async function remountEntry(item){
   if(item.geometry)return;
-  const staged=await mountInterior(item.record,item.manifest,{regionId:item.regionId,staged:true,
-   sessionId:item.sessionId,objectRevision:item.objectRevision});
-  if(!staged||typeof staged.commit!=="function"||typeof staged.dispose!=="function")throw new Error("OBJECT_INTERIOR_RESTORE_STAGING_INVALID");
-  await staged.commit();
-  item.geometry=staged;
-  item.artifactCount=staged.artifactCount??item.artifactCount;
-  mountedArtifacts+=item.artifactCount;
-  touchResource(item);
+  const controller=makeController();
+  let staged=null;
+  try {
+   staged=await mountInterior(item.record,item.manifest,{signal:controller.signal,regionId:item.regionId,staged:true,
+    sessionId:item.sessionId,objectRevision:item.objectRevision});
+   if(controller.signal.aborted||destroyed)throw new Error("OBJECT_SPACE_RESOURCE_RESTORE_CANCELLED");
+   if(!staged||typeof staged.commit!=="function"||typeof staged.dispose!=="function")throw new Error("OBJECT_INTERIOR_RESTORE_STAGING_INVALID");
+   await staged.commit();
+   if(controller.signal.aborted||destroyed)throw new Error("OBJECT_SPACE_RESOURCE_RESTORE_CANCELLED");
+   item.geometry=staged;
+   item.artifactCount=staged.artifactCount??item.artifactCount;
+   mountedArtifacts+=item.artifactCount;
+   touchResource(item);
+  } catch(error) {
+   try{await staged?.dispose?.();}catch{}
+   throw error;
+  } finally {releaseController(controller);}
  }
  function recordFor(objectId,record){
   if(!record||objectIdOf(record)!==objectId)throw new Error("CANONICAL_OBJECT_NOT_FOUND");
