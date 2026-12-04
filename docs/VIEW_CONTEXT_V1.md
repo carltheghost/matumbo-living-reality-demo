@@ -61,3 +61,30 @@ The adapter publishes an initial ViewContext snapshot to subscribers, then order
 ## Separation from the sports prediction engine
 
 The TumboAgent sports-prediction six-lens pipeline is a separate analytical system. ViewContext does not feed camera coordinates into sports-model features or change predictions. This movement adapter supplies independent read-only presentation subscriptions; domain-specific adapters must explicitly decide which existing evidence belongs in the current view. The six presentation subscriptions are not a claim that the six sports-model consumers have already been wired.
+
+## Transport-neutral endpoint contract: QR relay and Google Cast
+
+Both approved delivery paths use the same ViewContext v1 schema and the same snapshot/update semantics. Transport is deliberately not a ViewContext field. A QR/browser receiver and a Cast receiver differ in how they are discovered, paired, authenticated, and delivered messages; they do not describe a different world or camera.
+
+### Shared view state
+
+Both endpoints receive the same logical fields: pinned `worldId`/`worldVersion`, `sessionId`, presenter and receiver identities, `cameraAuthority`, `cameraMode`, `viewRevision`, camera pose, and selected object. The phone remains the presenter and camera authority in presenter mode. Both receiver types default to `view:read`; neither gains control or world-mutation permission by appearing on a display.
+
+A receiver must obtain an authenticated SessionContract binding before accepting the snapshot. It validates the pinned world version and initial snapshot, then accepts only ordered updates with matching session/world identity and the exact next revision. The same validation runs regardless of whether bytes arrived over the Cast channel or the hosted relay. Do not fork the schema, reset revisions on transport reconnect, or let transport arrival order replace `baseRevision` checks.
+
+### What changes by transport
+
+- **QR / hosted relay:** the QR code bootstraps a short-lived pairing attempt and identifies the hosted Lens Stage rendezvous. The TV browser opens its own Lens Stage page and establishes its own outbound TLS connection to the relay. The phone also connects outbound. The relay routes session-scoped messages; it is not a world database or authority. The QR payload must not contain a long-lived credential. Pairing codes are short-lived, single-use and rate-limited; the authenticated handshake binds the receiver to the session. Reconnect resumes only after re-authentication and a fresh snapshot or an explicitly validated revision checkpoint.
+- **Google Cast:** the phone discovers/selects a platform-managed Cast receiver and starts its receiver application. The Cast channel is a different transport adapter, but it presents the same SessionContract and ViewContext interface to the Lens Stage. Receiver identity is bound during the authenticated session handshake, not trusted solely from a Cast device label.
+
+The relay may need transport envelope metadata (message ID, delivery attempt, transport kind, expiry, acknowledgement cursor). Keep that metadata outside ViewContext in the SessionContract/transport envelope. It must not change camera authority, world identity, selection semantics or the meaning of `viewRevision`.
+
+### Dual-path operation
+
+Each paired endpoint gets its own authenticated `sessionId` and `receiverId`, while sharing the same pinned world identity and presenter. If the phone actively drives two endpoints, it publishes the same logical camera/selection state into each session's ordered stream; revisions are monotonic within each session, not a single global counter shared across unrelated sessions. A reconnect never reuses an expired session or trusts an old QR code.
+
+### Architecture decision
+
+Implement both. **Google Cast is the primary one-tap TV path** where a supported receiver is available. **QR + hosted relay is the universal browser path and the projector path**, including TVs without Cast support. The browser path is not a fallback with reduced view semantics: it renders the same canonical world through the same Lens Stage.
+
+Security boundaries remain unchanged: no PC listener, no custom PC discovery daemon, no exposed Docker, no unauthenticated TV-to-PC WebSocket, no persistent credentials in receiver JavaScript, and no Cast traffic routed into Tailscale. The relay is hosted and both clients connect out; relay deployment, access controls, message confidentiality/integrity, abuse controls and retention need their own reviewed implementation and acceptance tests before claiming it is secure or production-ready.
