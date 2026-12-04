@@ -13,7 +13,8 @@ const SIX=Object.freeze([
 ]);
 const objectIdOf=record=>record?.identity?.objectId;
 function item(contentId,kind,label,value,sourcePath,ownerObjectId){
- return freeze({contentId,kind,label,value:value??null,sourcePath,ownerObjectId,present:value!==undefined&&value!==null});
+ const present=value!==undefined&&value!==null&&value?.status!=="missing"&&value?.present!==false;
+ return freeze({contentId,kind,label,value:present?value:null,sourcePath,ownerObjectId,present});
 }
 export const OBJECT_INTERIOR_CONTENT_SCHEMA="matumbo.object-interior-content/1";
 
@@ -35,8 +36,9 @@ export function buildCanonicalObjectInterior(objectRecord,{resolveChild=()=>null
   ...(Array.isArray(info.provenance)?info.provenance:[]),
  ].map((value,index)=>item(String(value.id??value.receiptId??"history:"+index),"history",String(value.label??value.kind??value.type??"History record"),value,"information.history["+index+"]",objectId));
  const deeds=(Array.isArray(info.transformations)?info.transformations:[]).map((value,index)=>item(String(value.transformationId??"deed:"+index),"deed","Transformation deed",value,"information.transformations["+index+"]",objectId));
- const children=(Array.isArray(resolveChild(objectId))?resolveChild(objectId):[]).map(child=>{
-  if(!child||child.identity?.parentObjectId!==objectId)throw new Error("NESTED_OBJECT_PARENT_BINDING_INVALID");
+ const resolvedChildren=resolveChild(objectId);
+ const children=(Array.isArray(resolvedChildren)?resolvedChildren:[]).map(child=>{
+  if(!child||(child.parentObjectId??child.identity?.parentObjectId)!==objectId)throw new Error("NESTED_OBJECT_PARENT_BINDING_INVALID");
   return item(child.identity.objectId,"nested-object",String(child.information?.event?.title??child.identity.kind),{objectId:child.identity.objectId,lineageId:child.identity.lineageId}, "child-record:"+child.identity.objectId,objectId);
  });
  const nonEmpty=(items,regionId)=>items.length?items:[item(regionId+":unavailable","unavailable","No source records available",null,"missing-source:"+regionId,objectId)];
