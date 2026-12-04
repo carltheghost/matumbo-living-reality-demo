@@ -57,19 +57,23 @@ function normalizeCamera(value) {
   return { position, quaternion, target };
 }
 
-function hasObject(options, objectId) {
-  const resolver = options?.hasObjectId;
+function hasObject(options, objectId, worldVersion) {
+  const index = options?.objectIndex ?? options;
+  if (index?.worldVersion !== worldVersion) {
+    throw new TypeError("object index worldVersion does not match the pinned world version");
+  }
+  const resolver = index?.hasObjectId;
   if (typeof resolver === "function") return resolver(objectId) === true;
-  const ids = options?.objectIds;
+  const ids = index?.objectIds;
   if (ids instanceof Set) return ids.has(objectId);
   if (Array.isArray(ids)) return ids.includes(objectId);
   throw new TypeError("objectIds or hasObjectId is required to validate selectedObjectId");
 }
 
-function validateSelection(selectedObjectId, options) {
+function validateSelection(selectedObjectId, options, worldVersion) {
   if (selectedObjectId === null) return null;
   const id = requiredId(selectedObjectId, "selectedObjectId");
-  if (!hasObject(options, id)) {
+  if (!hasObject(options, id, worldVersion)) {
     throw new TypeError("selectedObjectId is not present in the pinned world version");
   }
   return id;
@@ -108,7 +112,7 @@ export function createViewContextSnapshot(input, options = {}) {
     throw new TypeError("viewRevision must be a non-negative safe integer");
   }
   const camera = normalizeCamera(input.camera);
-  const selectedObjectId = validateSelection(input.selectedObjectId ?? null, options);
+  const selectedObjectId = validateSelection(input.selectedObjectId ?? null, options, worldVersion);
   return freeze({
     schema: VIEW_CONTEXT_SCHEMA,
     worldId,
@@ -153,7 +157,7 @@ export function createViewContextUpdate(currentSnapshot, patch, options = {}) {
   }
   const camera = hasCamera ? normalizeCamera(patch.camera) : current.camera;
   const selectedObjectId = hasSelection
-    ? validateSelection(patch.selectedObjectId, options)
+    ? validateSelection(patch.selectedObjectId, options, current.worldVersion)
     : current.selectedObjectId;
   return freeze({
     schema: VIEW_CONTEXT_UPDATE_SCHEMA,
@@ -199,7 +203,7 @@ export function applyViewContextUpdate(currentSnapshot, update, options = {}) {
   }
   const camera = hasCamera ? normalizeCamera(update.camera) : current.camera;
   const selectedObjectId = hasSelection
-    ? validateSelection(update.selectedObjectId, options)
+    ? validateSelection(update.selectedObjectId, options, current.worldVersion)
     : current.selectedObjectId;
   return createViewContextSnapshot({
     ...current,
