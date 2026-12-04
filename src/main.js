@@ -9075,6 +9075,7 @@ function animate(){
   window.__TUMBO_FREEZE_GUARD__?.notifyFrame(rawDt*1000);
   if(realityAssembly?.active){
     realityAssembly.update(dt,t);
+    worldMovement.update(dt);
     if(!renderer.xr.isPresenting)controls.update();
     if(isMobile || renderer.xr.isPresenting || scene.userData?.__mf_postDisabled)renderer.render(scene,camera);else composer.render();
     return;
@@ -9216,6 +9217,7 @@ function animate(){
       magnitude:THREE.MathUtils.damp(cameraMotion.magnitude,0,5,dt),
     };
   }
+  worldMovement.update(dt);
   if(!renderer.xr.isPresenting)controls.update();
   if(isMobile || renderer.xr.isPresenting || scene.userData?.__mf_postDisabled) renderer.render(scene,camera); else composer.render();
 }
@@ -9326,6 +9328,7 @@ addEventListener('pagehide',()=>{
   gestureInput?.destroy();
   mediaPreview.destroy();
   immersiveSession.destroy();
+  worldMovement.destroy();
   personStudio.destroy();
   realityAssembly.destroy();
   cityJourney.destroy();
