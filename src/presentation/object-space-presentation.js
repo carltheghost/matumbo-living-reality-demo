@@ -96,15 +96,22 @@ export function createMultiEndpointObjectSpacePublisher({getViewContext,getObjec
     const bound=await endpoint.bindSnapshot(snapshot);
     if(!bound||bound.receiverId!==endpoint.id||typeof bound.sessionId!=="string"||!bound.sessionId)throw new Error("ENDPOINT_AUTHENTICATED_BINDING_REQUIRED");
     const verified=await validateObjectSpacePresentationSnapshot(bound,{objectIndex:await getObjectIndex(),expectedSessionId:bound.sessionId,expectedReceiverId:endpoint.id,validateViewContext});
-    const normalizeView=value=>({...value,sessionId:"<endpoint-session>",receiverId:"<endpoint>"});
     const authenticated=await endpoint.verifyBinding(snapshot,verified);
     if(authenticated!==true)throw new Error("ENDPOINT_AUTHENTICATED_HANDSHAKE_FAILED");
+    const baseView=snapshot.viewContext,boundView=verified.viewContext;
+    const sameViewIdentity=["worldId","worldVersion","presenterId","viewRevision","selectedObjectId"]
+      .every(key=>boundView[key]===baseView[key]);
+    const presenterViewPreserved=boundView.cameraMode==="presenter"
+      &&boundView.cameraAuthority===baseView.cameraAuthority
+      &&canonical(boundView.camera)===canonical(baseView.camera);
+    const independentViewAuthorized=boundView.cameraMode==="independent"
+      &&boundView.receiverId===endpoint.id&&boundView.cameraAuthority===endpoint.id;
     if(verified.worldId!==snapshot.worldId||verified.worldVersion!==snapshot.worldVersion
       ||verified.viewRevision!==snapshot.viewRevision||verified.objectSpace.objectId!==snapshot.objectSpace.objectId
       ||verified.interior.regionId!==snapshot.interior.regionId||verified.contentDigest!==snapshot.contentDigest
       ||canonical(verified.objectSpace)!==canonical(snapshot.objectSpace)
       ||canonical(verified.interior)!==canonical(snapshot.interior)
-      ||canonical(normalizeView(verified.viewContext))!==canonical(normalizeView(snapshot.viewContext)))throw new Error("ENDPOINT_CANONICAL_CONTENT_OR_VIEW_SUBSTITUTION");
+      ||!sameViewIdentity||(!presenterViewPreserved&&!independentViewAuthorized))throw new Error("ENDPOINT_CANONICAL_CONTENT_OR_VIEW_SUBSTITUTION");
     return verified;
   }
   async function publish(interior,objectSpace){
