@@ -52,7 +52,7 @@ export function createHomeAnchor(record={},defaults={}) {
   if (typeof ownerId!=="string" || !ownerId.trim()) throw new TypeError("canonical home anchor requires ownerId");
   const movePolicyRaw = declared.movePolicy ?? record.movePolicy ?? "owner";
   const movePolicy = typeof movePolicyRaw==="string" ? movePolicyRaw : movePolicyRaw?.mode;
-  if (!["fixed","owner","system-recovery","delegated"].includes(movePolicy)) throw new TypeError("unsupported home-anchor move policy");
+  if (!["fixed","owner","system","delegated"].includes(movePolicy)) throw new TypeError("unsupported home-anchor move policy");
   const recoveryPolicy=declared.recoveryPolicy??"manual";
   if(!["manual","system-recovery"].includes(recoveryPolicy))throw new TypeError("unsupported home-anchor recovery policy");
   return freeze({
