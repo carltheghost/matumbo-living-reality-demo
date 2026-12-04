@@ -9431,12 +9431,31 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
     const entry = {x:entryWorld.x,y:entryWorld.y,z:entryWorld.z};
     const inside = {x:insideWorld.x,y:insideWorld.y,z:insideWorld.z};
     const scaleMagnitude = Math.max(worldScale.x,worldScale.y,worldScale.z);
-    const solids = interior.colliders.map(solid => {
+    let localColliders = interior.colliders;
+    if ((!Array.isArray(localColliders) || localColliders.length===0) &&
+        (descriptor.archetype==="seal-coin" || descriptor.archetype==="seal")) {
+      const outer=geometry.outerRadius??3,inner=geometry.innerRadius??2.1,chamber=geometry.chamberRadius??1.2;
+      const ringSeeds=[];
+      for(const [radius,width,z] of [[(outer+inner)/2,(outer-inner)/2,0],[(inner+chamber)/2,(inner-chamber)/2,geometry.chamberDepth?geometry.chamberDepth*.12:0]]) {
+        for(let index=0;index<24;index++){
+          const angle=index*Math.PI*2/24;
+          ringSeeds.push({x:Math.cos(angle)*radius,y:Math.sin(angle)*radius,z,radius:Math.max(.06,width*.55)});
+        }
+      }
+      localColliders=ringSeeds;
+    }
+    const solids = localColliders.map(solid => {
       const center = interior.group.localToWorld(new THREE.Vector3(solid.x,solid.y,solid.z));
       return {x:center.x,y:center.y,z:center.z,radius:solid.radius*scaleMagnitude};
     });
+    const requestedClearance=descriptor.navigation.clearanceRadius??0.18;
+    const chamberRadius=geometry.chamberRadius;
+    const clearanceRadius=Number.isFinite(chamberRadius)
+      ? Math.max(.035,Math.min(requestedClearance,chamberRadius*.22))
+      : requestedClearance;
+    if(Number.isFinite(chamberRadius)&&chamberRadius<.12)throw new Error("INTERIOR_TOO_SMALL_FOR_SAFE_TRAVERSAL");
     return {
-      entry,inside,target:worldPosition,solids,occluders:object?[object]:[],clearanceRadius:descriptor.navigation.clearanceRadius??0.18,
+      entry,inside,target:worldPosition,solids,occluders:object?[object]:[],clearanceRadius,
       durationMs:descriptor.navigation.transitionMs??900,scale:scaleMagnitude,artifactCount:interior.artifactCount,
       commit:interior.commit,dispose:interior.dispose,
     };
