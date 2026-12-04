@@ -55,8 +55,8 @@ The receiver is a rendering endpoint, not an interactive principal. It does not 
 3. The owner creates a short-lived challenge bound to session ID, world ID/version, owner, receiver and endpoint.
 4. The receiver proves possession of the shared ephemeral key using HMAC-SHA-256.
 5. The owner verifies the receiver proof and returns its own endpoint proof.
-6. The receiver verifies the owner proof.
-7. Each endpoint reports handshake completion only after it has created its own proof and verified the peer proof.
+6. The receiver verifies the owner proof and creates an authenticated acknowledgement.
+7. The owner verifies that acknowledgement. The receiver may render after step 6; the owner may issue commands only after step 7. This prevents the owner from treating an unacknowledged owner proof as a completed two-way handshake.
 
 The challenge lifetime is at most 30 seconds. Its authenticated transcript binds the role, complete permission set, session issue/expiry timestamps and protocol version as well as the receiver/world identity, preventing a transit edit from escalating a viewer into a presenter. The session lifetime is bounded to 15 minutes by default. Web Crypto is mandatory; missing cryptography fails closed. The imported HMAC key is non-extractable and remains in the endpoint-local contract instance. Pairing secrets must never enter URLs, logs, persistent browser storage, receiver source, or public assets.
 
