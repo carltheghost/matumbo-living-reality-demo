@@ -9802,6 +9802,7 @@ import("./render/persistent-user-blocks.js?v=20260922-cache2")
   .catch(() => {});
 
 addEventListener('pagehide',()=>{
+  window.__TUMBO_PAGE_TEARDOWN__ = (async()=>{
   objectSpaceRuntime.destroy();
   worldMovement.destroy();
   blockWorld?.destroy?.();
