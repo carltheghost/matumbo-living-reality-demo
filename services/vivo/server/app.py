@@ -168,7 +168,8 @@ class Hub:
         expected=base64.urlsafe_b64encode(hmac.new(secret.encode(),signing_input,hashlib.sha256).digest()).rstrip(b'=').decode()
         require(hmac.compare_digest(parts[2],expected),'ObjectSpace capability signature invalid')
         try:
-            header_data=json.loads(base64.urlsafe_b64decode(parts[0]+'==='));claims=json.loads(base64.urlsafe_b64decode(parts[1]+'==='))
+            decode=lambda value:base64.urlsafe_b64decode(value+'='*((-len(value))%4))
+            header_data=json.loads(decode(parts[0]));claims=json.loads(decode(parts[1]))
         except Exception as exc:raise ValueError('ObjectSpace capability malformed') from exc
         require(header_data.get('alg')=='HS256' and header_data.get('typ','JWT')=='JWT','ObjectSpace capability algorithm invalid')
         now=time.time()
