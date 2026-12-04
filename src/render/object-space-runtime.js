@@ -121,7 +121,7 @@ export function createObjectSpaceRuntime({
   const key=[worldId,worldVersion,objectIdOf(record),objectRevision].join("|");
   const cached=cacheGet(key);if(cached)return cached;
   let manifest;
-  const seal=record.originalSeal===true||record.seal?.enabled===true||record.type==="original-seal";
+  const seal=record.originalSeal===true||record.originalSeal?.enabled===true||record.seal?.enabled===true||record.type==="original-seal";
   if(seal){
    if(typeof resolveSealSnapshot!=="function")throw new Error("ORIGINAL_SEAL_AUTHENTICATED_SNAPSHOT_PROVIDER_REQUIRED");
    const snapshot=await resolveSealSnapshot(record,{signal,worldId,worldVersion,sessionId});
