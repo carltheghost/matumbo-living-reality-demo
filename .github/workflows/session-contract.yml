@@ -1,0 +1,32 @@
+name: SessionContract v1
+
+on:
+  pull_request:
+    paths:
+      - "src/contracts/session-contract.js"
+      - "tests/session-contract.test.mjs"
+      - "docs/SESSION_CONTRACT_V1.md"
+      - ".github/workflows/session-contract.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  session-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Syntax checks
+        run: |
+          node --check src/contracts/session-contract.js
+          node --check tests/session-contract.test.mjs
+      - name: Focused SessionContract security tests
+        run: node --test tests/session-contract.test.mjs
+      - name: Full repository regression suite
+        run: npm test
+      - name: Scope boundary
+        run: echo "SessionContract tests do not establish physical Cast, projector, Quest, WebXR, or hosted deployment acceptance."
