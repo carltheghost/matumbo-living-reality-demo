@@ -180,9 +180,9 @@ export function createObjectSpaceRuntime({
    const eventType=parent?"nested-interior-entered":"interior-entered";
    const transition=waitFor(eventType,controller.signal);
    const started=parent?movement.enterNestedInterior({objectId:targetId,entry:staged.entry,inside:staged.inside,target:staged.target??staged.inside,
-      solids:staged.solids??[],clearanceRadius:staged.clearanceRadius??.18,durationMs,reducedMotion}):
+      solids:staged.solids??[],occluders:staged.occluders??[],clearanceRadius:staged.clearanceRadius??.18,durationMs,reducedMotion}):
     movement.enterInterior({objectId:targetId,entry:staged.entry,inside:staged.inside,target:staged.target??staged.inside,
-      solids:staged.solids??[],clearanceRadius:staged.clearanceRadius??.18,durationMs,reducedMotion});
+      solids:staged.solids??[],occluders:staged.occluders??[],clearanceRadius:staged.clearanceRadius??.18,durationMs,reducedMotion});
    if(!started)throw new Error("WORLD_MOVEMENT_REJECTED_INTERIOR_ENTRY");
    movementStarted=true;
    await transition;
