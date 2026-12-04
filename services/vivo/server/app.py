@@ -42,7 +42,11 @@ class Store:
         CREATE TABLE IF NOT EXISTS home_anchor_deeds(
           world_id TEXT NOT NULL, world_version TEXT NOT NULL, object_id TEXT NOT NULL,
           sequence INTEGER NOT NULL, kind TEXT NOT NULL, actor TEXT NOT NULL, payload TEXT NOT NULL,
-          created REAL NOT NULL, PRIMARY KEY(world_id,world_version,object_id,sequence));''')
+          created REAL NOT NULL, PRIMARY KEY(world_id,world_version,object_id,sequence));
+        CREATE TABLE IF NOT EXISTS home_anchor_recovery_leases(
+          world_id TEXT NOT NULL, world_version TEXT NOT NULL, object_id TEXT NOT NULL,
+          lease_id TEXT NOT NULL, revision INTEGER NOT NULL, expires REAL NOT NULL,
+          PRIMARY KEY(world_id,world_version,object_id));''')
         self.db.commit()
     def grant(self,room,role,lifetime=86400):
         value=token();self.db.execute('INSERT INTO tokens VALUES(?,?,?,?)',(digest(value),room,role,time.time()+lifetime));self.db.commit();return value
@@ -239,6 +243,9 @@ class Hub:
                 elif operation=='owner-relocate':
                     if row is None or expected is None or not expected.isdigit() or int(expected)!=row[1] or row[0]!=owner:
                         raise web.HTTPConflict(text='Home anchor revision conflict')
+                    lease=self.store.db.execute('SELECT expires FROM home_anchor_recovery_leases WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
+                    if lease and lease[0]>now: raise web.HTTPConflict(text='System recovery is in progress')
+                    if lease: self.store.db.execute('DELETE FROM home_anchor_recovery_leases WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id))
                     if anchor['revision']!=row[1]+1: raise web.HTTPConflict(text='Next anchor revision required')
                     previous=json.loads(self.store.db.execute('SELECT record FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()[0])
                     self.store.db.execute('UPDATE home_anchors SET revision=?,record=?,updated=? WHERE world_id=? AND world_version=? AND object_id=? AND revision=?',
@@ -260,16 +267,39 @@ class Hub:
         expected=request.headers.get('If-Match','')
         if not expected.isdigit(): raise web.HTTPConflict(text='Expected anchor revision required')
         now=time.time()
+        lease_id=secrets.token_urlsafe(24);expires=now+30
         with self.store.db:
             row=self.store.db.execute('SELECT revision,record FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
             if row is None or row[0]!=int(expected): raise web.HTTPConflict(text='Stale home-anchor recovery report')
             anchor=json.loads(row[1])
             if data.get('parentObjectId')!=(anchor.get('parentObjectId')): raise web.HTTPConflict(text='Anchor parent changed')
+            active=self.store.db.execute('SELECT expires FROM home_anchor_recovery_leases WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
+            if active and active[0]>now: raise web.HTTPConflict(text='Another recovery is in progress')
+            self.store.db.execute('INSERT OR REPLACE INTO home_anchor_recovery_leases VALUES(?,?,?,?,?,?)',(world,version,object_id,lease_id,row[0],expires))
             sequence=self.store.db.execute('SELECT COALESCE(MAX(sequence),-1)+1 FROM home_anchor_deeds WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()[0]
-            deed={'kind':'home-anchor-system-recovery-authorized','expectedRevision':row[0],'policy':'system-recovery'}
+            deed={'kind':'home-anchor-system-recovery-authorized','expectedRevision':row[0],'policy':'system-recovery','leaseId':lease_id}
             self.store.db.execute('INSERT INTO home_anchor_deeds VALUES(?,?,?,?,?,?,?,?)',(world,version,object_id,sequence,'home-anchor-system-recovery-authorized',principal,dumps(deed),now))
-        # This authorization is revision-bound and audited; permanent home data is unchanged.
-        return self.objectspace_cors(request,web.json_response({'authorized':True,'expectedRevision':int(expected),'canonicalAnchorChanged':False}))
+        return self.objectspace_cors(request,web.json_response({'authorized':True,'expectedRevision':int(expected),
+          'leaseId':lease_id,'expiresAt':expires,'canonicalAnchorChanged':False}))
+    async def objectspace_anchor_recovery_complete(self,request):
+        require(self.objectspace_origin(request),'Origin not allowed')
+        principal=self.objectspace_auth(request,True)
+        world,version,object_id=self.objectspace_path(request)
+        data=await request.json()
+        expected=request.headers.get('If-Match','')
+        lease_id=data.get('leaseId')
+        if not expected.isdigit() or not isinstance(lease_id,str): raise web.HTTPConflict(text='Recovery lease and revision required')
+        now=time.time()
+        with self.store.db:
+            lease=self.store.db.execute('SELECT lease_id,revision,expires FROM home_anchor_recovery_leases WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
+            anchor=self.store.db.execute('SELECT revision FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
+            if not lease or lease[0]!=lease_id or lease[1]!=int(expected) or lease[2]<=now or not anchor or anchor[0]!=int(expected):
+                raise web.HTTPConflict(text='Recovery lease expired or anchor revision changed')
+            self.store.db.execute('DELETE FROM home_anchor_recovery_leases WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id))
+            sequence=self.store.db.execute('SELECT COALESCE(MAX(sequence),-1)+1 FROM home_anchor_deeds WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()[0]
+            deed={'kind':'home-anchor-system-recovery-applied','expectedRevision':int(expected),'leaseId':lease_id}
+            self.store.db.execute('INSERT INTO home_anchor_deeds VALUES(?,?,?,?,?,?,?,?)',(world,version,object_id,sequence,'home-anchor-system-recovery-applied',principal,dumps(deed),now))
+        return self.objectspace_cors(request,web.json_response({'completed':True,'expectedRevision':int(expected),'canonicalAnchorChanged':False}))
 
     async def create(self,request):
         self.check_rate('create:'+(request.remote or '?'),10,60)
@@ -452,6 +482,8 @@ def make_app(db=None,origin=None,create_key=None):
     app.router.add_route('PUT','/api/v1/object-space/worlds/{world_id}/{world_version}/home-anchors/{object_id}',hub.objectspace_anchor_put)
     app.router.add_route('OPTIONS','/api/v1/object-space/worlds/{world_id}/{world_version}/home-anchors/{object_id}/recovery',hub.objectspace_options)
     app.router.add_route('POST','/api/v1/object-space/worlds/{world_id}/{world_version}/home-anchors/{object_id}/recovery',hub.objectspace_anchor_recovery)
+    app.router.add_route('OPTIONS','/api/v1/object-space/worlds/{world_id}/{world_version}/home-anchors/{object_id}/recovery/complete',hub.objectspace_options)
+    app.router.add_route('POST','/api/v1/object-space/worlds/{world_id}/{world_version}/home-anchors/{object_id}/recovery/complete',hub.objectspace_anchor_recovery_complete)
     app.router.add_get('/api/rooms/{room}/history',hub.history);app.router.add_get('/api/rooms/{room}/export',hub.export)
     app.router.add_post('/api/rooms/{room}/invite',hub.invite);app.router.add_post('/api/rooms/{room}/revoke',hub.revoke)
     app.router.add_get('/ws',hub.socket)
