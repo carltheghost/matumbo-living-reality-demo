@@ -34,7 +34,15 @@ class Store:
         self.db.executescript('''CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,state TEXT NOT NULL,updated REAL);
         CREATE TABLE IF NOT EXISTS tokens(hash TEXT PRIMARY KEY,room TEXT,role TEXT,expires REAL);
         CREATE TABLE IF NOT EXISTS events(room TEXT,seq INTEGER,kind TEXT,actor TEXT,payload TEXT,state TEXT,created REAL,PRIMARY KEY(room,seq));
-        CREATE TABLE IF NOT EXISTS receipts(room TEXT,credential TEXT,id TEXT,bodyhash TEXT,response TEXT,PRIMARY KEY(room,credential,id));''')
+        CREATE TABLE IF NOT EXISTS receipts(room TEXT,credential TEXT,id TEXT,bodyhash TEXT,response TEXT,PRIMARY KEY(room,credential,id));
+        CREATE TABLE IF NOT EXISTS home_anchors(
+          world_id TEXT NOT NULL, world_version TEXT NOT NULL, object_id TEXT NOT NULL,
+          owner_id TEXT NOT NULL, revision INTEGER NOT NULL, record TEXT NOT NULL, updated REAL NOT NULL,
+          PRIMARY KEY(world_id,world_version,object_id));
+        CREATE TABLE IF NOT EXISTS home_anchor_deeds(
+          world_id TEXT NOT NULL, world_version TEXT NOT NULL, object_id TEXT NOT NULL,
+          sequence INTEGER NOT NULL, kind TEXT NOT NULL, actor TEXT NOT NULL, payload TEXT NOT NULL,
+          created REAL NOT NULL, PRIMARY KEY(world_id,world_version,object_id,sequence));''')
         self.db.commit()
     def grant(self,room,role,lifetime=86400):
         value=token();self.db.execute('INSERT INTO tokens VALUES(?,?,?,?)',(digest(value),room,role,time.time()+lifetime));self.db.commit();return value
@@ -134,6 +142,109 @@ class Hub:
                     r.updated=False
                 # Slow presence heartbeat remains; no endless dense idle-field broadcasts.
                 if changed or lost or checkpoint%16==0:await self.broadcast(r)
+
+    def objectspace_origin(self,request):
+        origin=request.headers.get('Origin')
+        allowed={x.strip() for x in os.getenv('VIVA_OBJECTSPACE_ALLOWED_ORIGINS','').split(';') if x.strip()}
+        return bool(origin and origin in allowed)
+    def objectspace_cors(self,request,response):
+        origin=request.headers.get('Origin')
+        if origin and self.objectspace_origin(request):
+            response.headers['Access-Control-Allow-Origin']=origin
+            response.headers['Access-Control-Allow-Credentials']='true'
+            response.headers['Access-Control-Allow-Methods']='GET, PUT, POST, OPTIONS'
+            response.headers['Access-Control-Allow-Headers']='Authorization, Content-Type, If-Match'
+            response.headers['Vary']='Origin'
+        response.headers['Cache-Control']='no-store'
+        return response
+    def objectspace_auth(self,request,system=False):
+        header=request.headers.get('Authorization','')
+        require(header.startswith('Bearer '),'ObjectSpace capability required')
+        supplied=header[7:]
+        secret=os.getenv('VIVA_OBJECTSPACE_RECOVERY_TOKEN' if system else 'VIVA_OBJECTSPACE_OWNER_TOKEN','')
+        require(len(secret)>=32 and hmac.compare_digest(supplied,secret),'ObjectSpace capability denied')
+        principal=os.getenv('VIVA_OBJECTSPACE_RECOVERY_ID' if system else 'VIVA_OBJECTSPACE_OWNER_ID','')
+        require(bool(principal),'ObjectSpace principal is not configured')
+        return principal
+    def objectspace_path(self,request):
+        world=request.match_info['world_id'];version=request.match_info['world_version'];object_id=request.match_info['object_id']
+        require(all(isinstance(x,str) and 1<=len(x)<=256 for x in (world,version,object_id)),'Invalid ObjectSpace identity')
+        return world,version,object_id
+    async def objectspace_options(self,request):
+        require(self.objectspace_origin(request),'Origin not allowed')
+        return self.objectspace_cors(request,web.Response(status=204))
+    async def objectspace_anchor_get(self,request):
+        require(self.objectspace_origin(request),'Origin not allowed')
+        self.check_rate('objectspace-read:'+(request.remote or '?'),120,60)
+        self.objectspace_auth(request,False)
+        world,version,object_id=self.objectspace_path(request)
+        row=self.store.db.execute('SELECT record FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
+        if row is None: raise web.HTTPNotFound(text='Home anchor not found')
+        return self.objectspace_cors(request,web.json_response({'anchor':json.loads(row[0])}))
+    async def objectspace_anchor_put(self,request):
+        require(self.objectspace_origin(request),'Origin not allowed')
+        self.check_rate('objectspace-write:'+(request.remote or '?'),30,60)
+        principal=self.objectspace_auth(request,False)
+        world,version,object_id=self.objectspace_path(request)
+        data=await request.json(loads=lambda raw:json.loads(raw,parse_constant=lambda x:(_ for _ in ()).throw(ValueError('Nonfinite JSON'))))
+        require(isinstance(data,dict) and isinstance(data.get('anchor'),dict),'Anchor record required')
+        anchor=data['anchor'];operation=data.get('operation')
+        require(anchor.get('schema')=='matumbo.home-anchor/v1' and anchor.get('worldId')==world and
+                anchor.get('worldVersion')==version and anchor.get('objectId')==object_id,'Anchor identity mismatch')
+        owner=os.getenv('VIVA_OBJECTSPACE_OWNER_ID','')
+        require(bool(owner) and principal==owner and anchor.get('ownerId')==owner,'Only the canonical owner may change this anchor')
+        require(anchor.get('coordinateFrame')=='parent-local','Parent-relative anchor required')
+        transform=anchor.get('localTransform') or {}
+        for field in ('position','rotation','scale'):
+            value=transform.get(field)
+            require(isinstance(value,dict) and all(type(value.get(axis)) in (int,float) and math.isfinite(value[axis]) for axis in ('x','y','z')),'Invalid anchor transform')
+        require(all(transform['scale'][axis]>0 for axis in ('x','y','z')),'Anchor scale must be positive')
+        require(type(anchor.get('revision')) is int and anchor['revision']>=0,'Invalid anchor revision')
+        expected=request.headers.get('If-Match')
+        now=time.time()
+        try:
+            with self.store.db:
+                row=self.store.db.execute('SELECT owner_id,revision FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
+                if operation=='owner-register':
+                    if expected!='absent' or row is not None or anchor['revision']!=0: raise web.HTTPConflict(text='Anchor already exists or initial revision invalid')
+                    self.store.db.execute('INSERT INTO home_anchors VALUES(?,?,?,?,?,?,?)',(world,version,object_id,owner,0,dumps(anchor),now))
+                    deed={'kind':'home-anchor-registered','revision':0,'parentObjectId':anchor.get('parentObjectId')}
+                    self.store.db.execute('INSERT INTO home_anchor_deeds VALUES(?,?,?,?,?,?,?,?)',(world,version,object_id,0,'home-anchor-registered',owner,dumps(deed),now))
+                elif operation=='owner-relocate':
+                    if row is None or expected is None or not expected.isdigit() or int(expected)!=row[1] or row[0]!=owner:
+                        raise web.HTTPConflict(text='Home anchor revision conflict')
+                    if anchor['revision']!=row[1]+1: raise web.HTTPConflict(text='Next anchor revision required')
+                    previous=json.loads(self.store.db.execute('SELECT record FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()[0])
+                    self.store.db.execute('UPDATE home_anchors SET revision=?,record=?,updated=? WHERE world_id=? AND world_version=? AND object_id=? AND revision=?',
+                      (anchor['revision'],dumps(anchor),now,world,version,object_id,row[1]))
+                    deed={'kind':'home-anchor-relocated','previousRevision':row[1],'nextRevision':anchor['revision'],
+                      'from':previous.get('localTransform'),'to':anchor.get('localTransform'),'parentObjectId':anchor.get('parentObjectId')}
+                    self.store.db.execute('INSERT INTO home_anchor_deeds VALUES(?,?,?,?,?,?,?,?)',(world,version,object_id,anchor['revision'],'home-anchor-relocated',owner,dumps(deed),now))
+                else: raise web.HTTPBadRequest(text='Unsupported home-anchor operation')
+        except sqlite3.IntegrityError:
+            raise web.HTTPConflict(text='Home anchor already registered')
+        return self.objectspace_cors(request,web.json_response({'anchor':anchor},status=201 if operation=='owner-register' else 200))
+    async def objectspace_anchor_recovery(self,request):
+        require(self.objectspace_origin(request),'Origin not allowed')
+        self.check_rate('objectspace-recovery:'+(request.remote or '?'),60,60)
+        principal=self.objectspace_auth(request,True)
+        world,version,object_id=self.objectspace_path(request)
+        data=await request.json()
+        require(data.get('policy')=='system-recovery','Explicit system-recovery policy required')
+        expected=request.headers.get('If-Match','')
+        if not expected.isdigit(): raise web.HTTPConflict(text='Expected anchor revision required')
+        now=time.time()
+        with self.store.db:
+            row=self.store.db.execute('SELECT revision,record FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
+            if row is None or row[0]!=int(expected): raise web.HTTPConflict(text='Stale home-anchor recovery report')
+            anchor=json.loads(row[1])
+            if data.get('parentObjectId')!=(anchor.get('parentObjectId')): raise web.HTTPConflict(text='Anchor parent changed')
+            sequence=self.store.db.execute('SELECT COALESCE(MAX(sequence),-1)+1 FROM home_anchor_deeds WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()[0]
+            deed={'kind':'home-anchor-system-recovery-authorized','expectedRevision':row[0],'policy':'system-recovery'}
+            self.store.db.execute('INSERT INTO home_anchor_deeds VALUES(?,?,?,?,?,?,?,?)',(world,version,object_id,sequence,'home-anchor-system-recovery-authorized',principal,dumps(deed),now))
+        # This authorization is revision-bound and audited; permanent home data is unchanged.
+        return self.objectspace_cors(request,web.json_response({'authorized':True,'expectedRevision':int(expected),'canonicalAnchorChanged':False}))
+
     async def create(self,request):
         self.check_rate('create:'+(request.remote or '?'),10,60)
         require(self.origin_ok(request),'Origin not allowed')
@@ -310,6 +421,11 @@ def make_app(db=None,origin=None,create_key=None):
         return web.json_response(data,status=200 if data['ok'] else 503)
     app.router.add_get('/readyz',ready)
     app.router.add_get('/health',health);app.router.add_post('/api/rooms',hub.create)
+    app.router.add_route('OPTIONS','/api/v1/object-space/worlds/{world_id}/{world_version}/home-anchors/{object_id}',hub.objectspace_options)
+    app.router.add_route('GET','/api/v1/object-space/worlds/{world_id}/{world_version}/home-anchors/{object_id}',hub.objectspace_anchor_get)
+    app.router.add_route('PUT','/api/v1/object-space/worlds/{world_id}/{world_version}/home-anchors/{object_id}',hub.objectspace_anchor_put)
+    app.router.add_route('OPTIONS','/api/v1/object-space/worlds/{world_id}/{world_version}/home-anchors/{object_id}/recovery',hub.objectspace_options)
+    app.router.add_route('POST','/api/v1/object-space/worlds/{world_id}/{world_version}/home-anchors/{object_id}/recovery',hub.objectspace_anchor_recovery)
     app.router.add_get('/api/rooms/{room}/history',hub.history);app.router.add_get('/api/rooms/{room}/export',hub.export)
     app.router.add_post('/api/rooms/{room}/invite',hub.invite);app.router.add_post('/api/rooms/{room}/revoke',hub.revoke)
     app.router.add_get('/ws',hub.socket)
