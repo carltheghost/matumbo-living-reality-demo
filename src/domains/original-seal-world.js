@@ -59,6 +59,38 @@ function projectionSummary(snapshot) {
   });
 }
 
+function stableIdBytes(id) {
+  const suffix = id.slice(id.indexOf("_") + 1);
+  const bytes = new Uint8Array(suffix.length / 2);
+  for (let index = 0; index < bytes.length; index += 1) {
+    bytes[index] = Number.parseInt(suffix.slice(index * 2, index * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+function createStableSealIdCryptoProvider(cryptoProvider) {
+  // These IDs are public canonical identifiers, not secrets. The real
+  // WebCrypto provider remains in use for digests and session key material.
+  const stableIds = [
+    stableIdBytes(ORIGINAL_SEAL_OBJECT_ID),
+    stableIdBytes(ORIGINAL_SEAL_LINEAGE_ID),
+  ];
+  let nextStableId = 0;
+  return Object.freeze({
+    subtle: cryptoProvider.subtle,
+    getRandomValues(array) {
+      if (nextStableId < stableIds.length && array instanceof Uint8Array) {
+        const source = stableIds[nextStableId++];
+        for (let index = 0; index < array.length; index += 1) {
+          array[index] = source[index % source.length];
+        }
+        return array;
+      }
+      return cryptoProvider.getRandomValues(array);
+    },
+  });
+}
+
 function assertRegionSnapshot(regions, objectId) {
   if (!Array.isArray(regions) || regions.length !== ORIGINAL_SEAL_REGION_IDS.length) {
     throw new Error("ORIGINAL_SEAL_REGION_COUNT_MISMATCH");
@@ -208,7 +240,7 @@ export async function createOriginalSealWorld({
     title: "The Original Seal",
     creator: "maTumbo",
     createdAt,
-    cryptoProvider,
+    cryptoProvider: createStableSealIdCryptoProvider(cryptoProvider),
     registry: sealRegistry,
   });
   const sealSnapshot = await seal.getSnapshot();
