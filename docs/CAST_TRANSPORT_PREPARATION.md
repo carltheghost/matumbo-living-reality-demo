@@ -1,35 +1,60 @@
-# Cast transport preparation (Wave 1)
+# Cast transport implementation — Wave 2
 
-Status: architecture and test fixtures only. No sender runtime, receiver application, discovery implementation, or production UI is included. The message fixture is explicitly provisional until M1 SessionContract v1 and ViewContext schemas are frozen.
+Base: `553163f62f09c1750b24da94bb35526958cf4712`.
 
-## Proposed topology
+Status: M2B transport and receiver shell implemented on `elias/cast-transport-prep-2026-12-04`. This is not the first genuine phone-to-TV demonstration; that remains M3 after Lens Stage integration. The receiver shell renders an explicit connected-session status, not the canonical 3D world.
 
-1. The phone uses the official Google Cast sender SDK to discover platform-managed Cast receivers.
-2. The owner explicitly selects one receiver. Discovery is limited to that phone-to-selected-receiver platform path.
-3. The platform launches the hosted maTumbo Web Receiver. The receiver renders its own presentation surface; it does not receive a mirrored phone framebuffer.
-4. Sender and receiver establish a receiver-bound, authenticated, short-lived session using a one-time challenge. The challenge is single-use; a replay, receiver substitution, expired session, revoked capability, or cross-session message fails closed.
-5. The sender pins the canonical world identity and version, then sends a read-only snapshot followed by bounded incremental view updates.
-6. The receiver applies only messages for its bound receiver/session/world. It never becomes a second canonical world authority.
+## Runtime components
 
-Presentation API is a secondary adapter only when the browser and target display actually support a Presentation connection and receiver-side messaging. Calling `PresentationRequest.start()` alone is not an accepted casting milestone.
+- `src/render/cast-transport.js`
+  - `loadGoogleCastSenderSdk()`: on-demand loader for the official Google Cast sender SDK. Call from an explicit user action.
+  - `createCastSender()`: CastContext session lifecycle, sender hello, receiver challenge, receiver-bound handshake, read-only session acceptance, snapshot/update publication, expiry, disconnect and fresh reconnect.
+  - `createCastReceiver()`: CAF receiver message bus, senderId binding, per-sender challenge/session isolation, handshake validation, world snapshot/update validation, monotonic view revisions, expiry and revocation.
+- `services/vivo/web/cast-receiver/index.html`: standalone CAF Web Receiver shell using the official receiver SDK.
+- `services/vivo/web/cast-receiver/receiver.js`: boots the receiver transport and renders a read-only connection receipt. It deliberately does not create a duplicate canonical world.
+- `tests/cast-transport.test.mjs`: sender/receiver protocol, session lifecycle and security tests.
+- `tests/cast-transport-preparation.test.mjs`: provisional contract and architecture tests.
+- `tests/fixtures/cast-transport/messages.v1.json`: synthetic fixture vectors.
 
-## View synchronization
+## Platform and trust model
 
-Every snapshot/update carries the M1 minimum view fields:
+The phone discovers and selects receivers through the official Google Cast sender SDK. The registered receiver application is launched by the Cast platform. The receiver receives messages from the CAF namespace bus with a platform-supplied `senderId`; it binds a one-time nonce challenge and a short-lived application session to that sender identity and its own ephemeral receiver instance ID.
+
+**Trust qualification:** this is a Cast-platform-session-bound authenticated handshake, not independent end-to-end cryptographic authentication. The Cast platform establishes the sender/receiver transport context. The application protocol binds messages to that context and rejects replay, receiver substitution, session substitution, expiry and revocation. It does not claim protection against a compromised Cast platform or a malicious receiver application controlled by the same platform session.
+
+No shared long-lived secret is embedded in sender or receiver JavaScript. The receiver application ID is a public Cast identifier, not a credential.
+
+## Message lifecycle
+
+1. Sender SDK requests a Cast session from an explicit user gesture.
+2. Sender attaches to the selected Cast session and sends `sender.hello` with the pinned world identity/version and presenter identity.
+3. Receiver creates a fresh receiver-bound challenge and one-time nonce for the platform senderId.
+4. Sender replies with `sender.handshake`, including the challenge, fresh session ID, pinned world/version, presenter and `world.read` only.
+5. Receiver validates the challenge, receiver instance, sender-bound state, pinned world, presenter, permission set and expiry, then sends `session.accepted`.
+6. Sender sends one `world.snapshot`, followed by strictly increasing `world.update` messages.
+7. Receiver validates receiver/session/world/presenter binding and monotonically increasing `viewRevision` before notifying the presentation consumer.
+8. Disconnect, sender departure, receiver stop, expiry or explicit revocation removes the session capability.
+9. Reconnect requires a new Cast session, challenge, nonce and session ID. Previous capabilities are not resurrected.
+
+## View update shape
+
+Each snapshot/update contains the minimum shared ViewContext fields:
 
 - `world.worldId` and `world.worldVersion`
 - `presenterId`
-- `cameraAuthority` and `cameraMode`
-- monotonic `viewRevision`
+- `cameraAuthority`
+- `cameraMode`
+- `viewRevision`
 - `selectedObjectId`
+- optional finite camera position/target/FOV
 
-The initial receiver mode is presenter-following and read-only. Independent-view mode owns its own camera authority and must not silently overwrite the presenter's camera. Object mutation is a separate permission and is absent from the preparation fixture's default grant.
+The initial grant is exactly `world.read`. No object mutation, arbitrary command, provider access or private-PC operation is accepted.
 
-The receiver rejects stale revisions, mismatched world identity/version, wrong receiver/session IDs, unrecognized message types and expired/revoked sessions. A reconnect obtains a fresh challenge and new session ID; it does not resurrect the prior capability.
+The sender retains the latest view while disconnected and sends a fresh snapshot after a new receiver handshake. Revisions must increase; stale or duplicate updates are rejected.
 
 ## Security boundary
 
-- No new PC listening port.
+- No new PC listening port or PC-hosted Cast relay.
 - No custom SSDP/mDNS discovery daemon on the PC.
 - No exposed Docker daemon or management interface.
 - No unauthenticated TV-to-PC WebSocket.
@@ -39,20 +64,35 @@ The receiver rejects stale revisions, mismatched world identity/version, wrong r
 - No receiver-originated arbitrary commands.
 - Discovery is platform-managed from the phone to the explicitly selected receiver only.
 
-A receiver may load a public HTTPS application bundle, but it must not gain a network path into Tumbo's PC. If a design requires a PC listener, reject and redesign it.
+The transport source contains no socket/server implementation. Tests scan the sender and receiver source for PC listener, custom discovery and PC WebSocket server primitives. If deployment requires a PC listener, reject and redesign.
 
-## Preparation fixtures and tests
+## Receiver registration and deployment requirements
 
-`tests/fixtures/cast-transport/messages.v1.json` is synthetic and test-only. The proof string is a placeholder, not a cryptographic implementation or credential. Its schema is not frozen and must be reconciled with M1 before any production adapter is written.
+The receiver application is not automatically registered by this repository change. Before a genuine Cast session can launch:
 
-`tests/cast-transport-preparation.test.mjs` checks:
+1. Register a custom Web Receiver application in the Google Cast developer console.
+2. Configure its receiver URL to the HTTPS-hosted `services/vivo/web/cast-receiver/index.html`.
+3. Supply the resulting public receiver application ID to `createCastSender({ receiverApplicationId, ... })`.
+4. Load the official sender SDK through `loadGoogleCastSenderSdk()` from the explicit Cast button action.
+5. Integrate sender publication with the canonical Reality Lens ViewContext during M3.
 
-- receiver binding and one-time challenge association;
-- pinned canonical world identity/version and read-only default;
-- camera authority/mode, selected-object identity and monotonic view revisions;
-- disconnect revocation and fresh reconnect;
-- rejection fixtures for replay, receiver substitution, cross-session messages, expiry and revocation;
-- absence of persistent credential fields and Tailscale routing in fixtures;
-- a source guard for future Cast adapter directories against PC listener primitives, custom discovery daemons and PC WebSocket servers.
+No receiver application ID, Google account setting, hosted deployment or physical television was changed by this PR. Do not hardcode a guessed application ID.
 
-These are architecture/fixture tests. They do not prove that a Cast sender, receiver, physical television or projector works. That first genuine demonstration remains M3 after Lens Stage integration.
+## Verification status
+
+Automated coverage is present for:
+- message envelope and size validation;
+- sender session and handshake lifecycle;
+- receiver challenge and sender binding;
+- pinned world identity and read-only permissions;
+- initial snapshot and monotonic updates;
+- stale update rejection;
+- replay and receiver substitution rejection;
+- cross-sender/session isolation;
+- idle session expiry and revocation;
+- disconnect and fresh reconnect;
+- official SDK script URL;
+- no-PC-listener / no-custom-discovery / no-PC-WebSocket source boundary;
+- receiver shell secret absence.
+
+CI status must be taken from completed GitHub Actions runs for the PR head. No physical TV, projector, or headset claim follows from unit tests. The M3 acceptance gate is still the first genuine phone-to-TV demonstration with the canonical Lens Stage rendering independently on the receiver.
