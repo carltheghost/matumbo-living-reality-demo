@@ -181,3 +181,15 @@ test("self-referential nested entry is rejected while ancestor links unwind safe
  assert.equal(f.runtime.depth,1);
  assert.equal(f.runtime.getInsideSnapshot().current.objectId,"root");
 });
+
+test("the #218 ObjectSpace adapter contract validates an existing canonical connection before movement",async()=>{
+ const f=fixture();
+ const record=f.records.find(item=>item.id==="root");
+ record.objectSpace={connection:{
+  schema:"matumbo.object-space/1",anchorId:"home:root",anchorPosition:[0,0,0],position:[0,0,0],
+  allowedDrift:[-1,0,0],movePolicy:{mode:"owner"},returnDestination:{kind:"world"},coordinateFrame:"parent-local",
+ }};
+ await assert.rejects(f.runtime.enterInside("root"),/allowedDrift cannot be negative/);
+ assert.equal(f.calls.length,0,"invalid connection must fail before camera movement");
+ assert.equal(f.runtime.depth,0);
+});
