@@ -47,7 +47,9 @@ function normalizeManifest(manifest, objectId) {
     const parentId = node.parentId == null ? null : id(node.parentId, "parentId");
     const label = String(node.label ?? nodeId).trim().slice(0, 80);
     const contentRef = node.contentRef == null ? null : id(node.contentRef, "contentRef");
-    return freeze({ id: nodeId, parentId, label, contentRef, index });
+    const objectRef = node.objectRef == null ? null : id(node.objectRef, "objectRef");
+    const content = node.content == null ? null : freeze(node.content);
+    return freeze({ id: nodeId, parentId, label, contentRef, objectRef, content, index });
   });
   for (const node of nodes) {
     if (node.parentId !== null && !seen.has(node.parentId)) throw new TypeError("OBJECT_INTERIOR_PARENT_MISSING");
@@ -108,6 +110,8 @@ export function createObjectInteriorNavigator({
       mode,
       currentNodeId,
       currentNode: nodeById.get(currentNodeId),
+      content: nodeById.get(currentNodeId)?.content ?? null,
+      objectRef: nodeById.get(currentNodeId)?.objectRef ?? null,
       parentNodeId: nodeById.get(currentNodeId)?.parentId ?? null,
       childCount: children.get(currentNodeId)?.length ?? 0,
       reverse,
