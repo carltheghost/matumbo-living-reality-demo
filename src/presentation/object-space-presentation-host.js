@@ -108,7 +108,7 @@ export function createObjectSpacePresentationHost({
       depth:navigation?.navigationDepth??snapshot.depth,navigationTarget:navigation?.currentNode?.navigationTarget??null,content,
     },objectSpace);
   }
-  async function rollbackFailedEntry(depthBefore,nested=false) {
+  async function rollbackFailedEntry(depthBefore,nested=false,targetObjectId=null) {
     const current=runtime.getInsideSnapshot();
     if((current?.depth??0)>depthBefore) {
       const event=nested?"nested-interior-exited":(depthBefore>0?"nested-interior-exited":"interior-exited");
@@ -118,7 +118,7 @@ export function createObjectSpacePresentationHost({
       return;
     }
     // #219 may have started a camera transition before a later adapter throws.
-    if(movement.isInsideObject) {
+    if(movement.isInsideObject&&movement.interiorObjectId===targetObjectId) {
       const event=nested?"nested-interior-exited":(depthBefore>0?"nested-interior-exited":"interior-exited");
       const completed=waitForMovement(movement,event).catch(()=>null);
       if(nested||depthBefore>0) movement.exitNestedInterior?.();
@@ -138,11 +138,11 @@ export function createObjectSpacePresentationHost({
     const artifacts=createInformationArtifacts({THREE,contentItems:initialRegion.items.map(item=>({
       ...item,id:item.id,kind:typedVisualKind(item.kind),
     })),objectId,regionId:initialRegion.region.regionId,onInspect});
-    let mounted=false,entered=false;
+    let mountAttempted=false,mounted=false,entered=false;
     const depthBefore=runtime.getInsideSnapshot()?.depth??0;
     try {
       const group=artifacts.group;
-      sceneAdapter.mount(group);mounted=true;
+      mountAttempted=true;sceneAdapter.mount(group);mounted=true;
       artifactMount={group,artifacts,objectId,regionId:initialRegion.region.regionId,projection,seal};
       // #219 performs canonical object geometry mount and owns camera transitions.
       const result=runtime.enterInside(objectId,regionId??undefined);
@@ -157,8 +157,9 @@ export function createObjectSpacePresentationHost({
       return runtime.getInsideSnapshot();
     } catch(error) {
       // Roll back both scene resources and any movement already started by #219.
-      if(entered||(movement.isInsideObject&&movement.interiorObjectId===objectId)) await rollbackFailedEntry(depthBefore,depthBefore>0);
-      if(mounted)cleanupArtifacts();else artifacts.dispose();
+      if(entered||(movement.isInsideObject&&movement.interiorObjectId===objectId)) await rollbackFailedEntry(depthBefore,depthBefore>0,objectId);
+      if(mounted)cleanupArtifacts();
+      else {if(mountAttempted)try{sceneAdapter.unmount(artifacts.group)}catch{} artifacts.dispose();}
       activeProjection=null;
       throw error;
     }
@@ -187,8 +188,8 @@ export function createObjectSpacePresentationHost({
       onState?.({state:"nested-entered",objectId,snapshot:runtime.getInsideSnapshot()});
       return runtime.getInsideSnapshot();
     } catch(error) {
-      await rollbackFailedEntry(depthBefore,true);
-      sceneAdapter.unmount(childGroup);nextArtifacts.dispose();
+      await rollbackFailedEntry(depthBefore,true,objectId);
+      try{sceneAdapter.unmount(childGroup)}finally{nextArtifacts.dispose();}
       throw error;
     }
   }
