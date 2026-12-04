@@ -6,7 +6,6 @@ on:
       - 'src/domains/view-context.js'
       - 'src/render/world-movement.js'
       - 'src/render/object-interior.js'
-      - 'src/main.js'
       - 'src/domains/object-interior.js'
       - 'src/domains/home-anchor.js'
       - 'src/main.js'
