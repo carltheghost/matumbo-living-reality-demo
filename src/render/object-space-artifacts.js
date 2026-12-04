@@ -30,7 +30,8 @@ export function createInformationArtifacts({
       sourceId:item.sourceId??item.eventId??item.objectRef??item.contentId,sourcePath:item.sourcePath??null,
       sourceRevision:item.sourceRevision??null,present:item.present??true,mediaType:item.mediaType??null,
       uri:item.uri??null,objectRef:item.objectRef??null,metadata:item.metadata??null,
-      value:item.value??item.summary??null,inspectable:true,presentationOnly:true};
+      value:item.value??item.summary??null,inspectable:true,presentationOnly:true,
+      interiorContentItem:true,objectSpaceArtifact:true};
     mesh.userData.onInspect=()=>onInspect?.(Object.freeze({...item}),Object.freeze({...mesh.userData}));
     root.add(mesh);meshes.push(mesh);
   });
