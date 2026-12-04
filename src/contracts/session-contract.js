@@ -291,6 +291,7 @@ export function createSessionContract({
 
   async function createHandshakeProof(sessionId, challenge) {
     const state = requireLocalSession(sessionId);
+    if (state.localProofCreated) throw new Error("HANDSHAKE_LOCAL_PROOF_REPLAY_REJECTED");
     const bound = validateChallenge(state, challenge);
     const signature = await crypto.subtle.sign("HMAC", state.key, new TextEncoder().encode(proofPayload(bound, endpointRole)));
     state.localProofCreated = true;
@@ -305,6 +306,7 @@ export function createSessionContract({
 
   async function verifyHandshakeProof(sessionId, challenge, proof) {
     const state = requireLocalSession(sessionId);
+    if (state.peerProofVerified) throw new Error("HANDSHAKE_PEER_PROOF_REPLAY_REJECTED");
     const bound = validateChallenge(state, challenge);
     record(proof, "proof");
     const peerRole = endpointRole === "owner" ? "receiver" : "owner";
@@ -331,11 +333,13 @@ export function createSessionContract({
   async function createHandshakeAcknowledgment(sessionId, challenge) {
     if (endpointRole !== "receiver") throw new Error("Only the receiver endpoint acknowledges the owner proof");
     const state = requireLocalSession(sessionId);
+    if (state.handshakeComplete || state.peerAcknowledgmentCreated) throw new Error("HANDSHAKE_ACK_REPLAY_REJECTED");
     const bound = validateChallenge(state, challenge);
     if (!state.localProofCreated || !state.peerProofVerified) throw new Error("HANDSHAKE_PROOFS_REQUIRED");
     const signature = await crypto.subtle.sign(
       "HMAC", state.key, new TextEncoder().encode(proofPayload(bound, "receiver-ack")),
     );
+    state.peerAcknowledgmentCreated = true;
     state.handshakeComplete = true;
     return freeze({
       schema: "matumbo.session-ack/1",
@@ -349,6 +353,7 @@ export function createSessionContract({
   async function verifyHandshakeAcknowledgment(sessionId, challenge, acknowledgment) {
     if (endpointRole !== "owner") throw new Error("Only the owner endpoint verifies the receiver acknowledgement");
     const state = requireLocalSession(sessionId);
+    if (state.handshakeComplete || state.peerAcknowledgmentVerified) throw new Error("HANDSHAKE_ACK_REPLAY_REJECTED");
     const bound = validateChallenge(state, challenge);
     if (!state.localProofCreated || !state.peerProofVerified) throw new Error("HANDSHAKE_PROOFS_REQUIRED");
     record(acknowledgment, "acknowledgment");
@@ -438,6 +443,9 @@ export function createSessionContract({
   function createHandshakeChallenge(sessionId) {
     if (endpointRole !== "owner") throw new Error("Only the owner endpoint creates the handshake challenge");
     const state = requireLocalSession(sessionId);
+    if (state.handshakeComplete || state.localProofCreated || state.peerProofVerified) {
+      throw new Error("HANDSHAKE_ALREADY_STARTED_OR_COMPLETED");
+    }
     const issuedAt = timestamp(now(), "now()");
     const expiresAt = Math.min(state.publicSession.expiresAt, issuedAt + SESSION_HANDSHAKE_TTL_MS);
     const challenge = freeze({
@@ -560,8 +568,10 @@ export function createSessionContract({
     if (notice.schema !== "matumbo.session-revocation/1"
         || notice.receiverId !== identity || notice.receiverId !== session.receiverId
         || notice.worldId !== session.worldId || notice.worldVersion !== session.worldVersion
-        || !Number.isSafeInteger(notice.issuedAt) || notice.issuedAt > now()
-        || now() - notice.issuedAt > SESSION_HANDSHAKE_TTL_MS) {
+        || !Number.isSafeInteger(notice.issuedAt)
+        || notice.issuedAt < session.issuedAt
+        || notice.issuedAt > now()
+        || notice.issuedAt >= session.expiresAt) {
       throw new Error("REVOCATION_BINDING_INVALID");
     }
     opaqueIdentifier(notice.noticeId, "noticeId");
