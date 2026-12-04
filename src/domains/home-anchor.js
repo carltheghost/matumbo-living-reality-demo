@@ -143,7 +143,19 @@ export function createAuthenticatedHomeAnchorPersistence({
   }
   return Object.freeze({
     async readAnchor({worldId,worldVersion,objectId}) {
-      const remote=await request("/worlds/"+encodeURIComponent(worldId)+"/"+encodeURIComponent(worldVersion)+"/home-anchors/"+encodeURIComponent(objectId));
+      const path="/worlds/"+encodeURIComponent(worldId)+"/"+encodeURIComponent(worldVersion)+"/home-anchors/"+encodeURIComponent(objectId);
+      const token=await getAccessToken();
+      if(typeof token!=="string"||!token.trim())throw new Error("HOME_ANCHOR_AUTH_REQUIRED");
+      const response=await fetchImpl(new URL(path.replace(/^\\/+/, ""),base),{method:"GET",credentials:"include",
+        headers:{Authorization:"Bearer "+token,Accept:"application/json"}});
+      if(response.status===401||response.status===403)throw new Error("HOME_ANCHOR_AUTH_DENIED");
+      if(response.status===404){
+        let body=null;try{body=await response.json();}catch{}
+        if(body?.error==="HOME_ANCHOR_NOT_FOUND")return null;
+        throw new Error("HOME_ANCHOR_ENDPOINT_UNAVAILABLE");
+      }
+      if(!response.ok)throw new Error("HOME_ANCHOR_REMOTE_"+response.status);
+      const remote=await response.json();
       if (!remote?.anchor || remote.anchor.schema!==HOME_ANCHOR_SCHEMA ||
           remote.anchor.worldId!==worldId || remote.anchor.worldVersion!==worldVersion || remote.anchor.objectId!==objectId)
         throw new Error("HOME_ANCHOR_REMOTE_RECORD_INVALID");
@@ -247,6 +259,7 @@ export function createHomeAnchorRegistry({
   async function load(objectId) {
     if (!persistence) throw new Error("HOME_ANCHOR_DURABLE_PERSISTENCE_UNAVAILABLE");
     const anchor=await persistence.readAnchor({worldId,worldVersion,objectId});
+    if(!anchor){if(!anchors.has(objectId))unanchored.add(objectId);return anchors.get(objectId)??null;}
     if(anchor.revision >= (anchors.get(objectId)?.revision ?? -1)) anchors.set(objectId,anchor);
     unanchored.delete(objectId);return anchors.get(objectId);
   }
