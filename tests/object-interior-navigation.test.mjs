@@ -2,16 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createObjectInteriorNavigator } from "../src/render/object-interior-navigation.js";
 import { createOriginalSealViewer, ORIGINAL_SEAL_PRESENTATION } from "../src/render/original-seal-viewer.js";
+import { buildObjectInformationInterior, buildOriginalSealInterior } from "../src/render/object-interior-content.js";
 
 const manifest = {
   schema: "matumbo.object-interior/v1",
   objectId: "original-seal",
   nodes: [
-    { id: "obverse", parentId: null, label: "Obverse face" },
-    { id: "rim", parentId: "obverse", label: "Outer rim" },
-    { id: "inner-ring", parentId: "rim", label: "Inner ring" },
-    { id: "core", parentId: "inner-ring", label: "Core inscription" },
-    { id: "reverse", parentId: "obverse", label: "Reverse face" },
+    { id: "obverse", parentId: null, label: "Obverse face", content: { contentType: "evidence", items: [{ id: "mint-mark", label: "Mint mark", value: "Original die mark", source: "seal-record" }] } },
+    { id: "rim", parentId: "obverse", label: "Outer rim", content: { contentType: "seal-region", items: [{ id: "edge", label: "Rim inscription", value: "First issue", source: "frozen-core" }] } },
+    { id: "inner-ring", parentId: "rim", label: "Inner ring", content: { contentType: "seal-region", items: [{ id: "term", label: "Original term", value: "Unawarded", source: "frozen-core" }] } },
+    { id: "core", parentId: "inner-ring", label: "Core inscription", content: { contentType: "integrity", items: [{ id: "hash", label: "Genesis hash", value: "sha256:abc", source: "frozen-core" }] } },
+    { id: "reverse", parentId: "obverse", label: "Reverse face", content: { contentType: "history", items: [{ id: "reverse-proof", label: "Reverse evidence", value: "Recorded die evidence", source: "seal-history" }] } },
   ],
 };
 
@@ -29,12 +30,15 @@ test("object viewer enters actual interior state and walks nested depth", () => 
   assert.equal(viewer.getSnapshot().mode, "exterior");
   assert.equal(viewer.enter().mode, "interior");
   assert.equal(viewer.getSnapshot().currentNodeId, "obverse");
+  assert.equal(viewer.getSnapshot().content.items[0].value, "Original die mark");
   viewer.next();
   assert.equal(viewer.getSnapshot().currentNodeId, "rim");
+  assert.equal(viewer.getSnapshot().content.items[0].value, "First issue");
   viewer.next();
   assert.equal(viewer.getSnapshot().currentNodeId, "inner-ring");
   viewer.next();
   assert.equal(viewer.getSnapshot().currentNodeId, "core");
+  assert.equal(viewer.getSnapshot().content.items[0].value, "sha256:abc");
   viewer.previous();
   assert.equal(viewer.getSnapshot().currentNodeId, "inner-ring");
   assert.ok(target.applied.length >= 5);
@@ -107,4 +111,53 @@ test("viewer exit and destroy preserve canonical object data and close adapter",
   viewer.destroy();
   assert.deepEqual(target.applied.at(-1), { detached: true });
   assert.throws(() => viewer.enter(), /CLOSED/);
+});
+
+
+test("generic object interiors reveal actual evidence, history and nested child records", () => {
+  const manifest = buildObjectInformationInterior({
+    id: "obj-parent", worldId: "world-1", worldVersion: "v7",
+    label: "Evidence Vault", kind: "container",
+    evidence: [{ id: "ev-1", label: "Signed receipt", value: "receipt:sha256:123", source: "ledger", verification: "verified" }],
+    history: [{ seq: 1, kind: "created", detail: "Vault assembled", at: "2026-12-01T00:00:00Z" }],
+    provenance: { source: "genesis-record", reference: "origin-1" },
+  }, {
+    children: [{ id: "obj-child", label: "Nested Relic", kind: "relic", identity: { objectId: "obj-child", lineageRole: "contained" } }],
+  });
+  const evidence = manifest.nodes.find((node) => node.id === "evidence");
+  const history = manifest.nodes.find((node) => node.id === "history");
+  const children = manifest.nodes.find((node) => node.id === "nested-objects");
+  assert.equal(evidence.content.items[0].value, "receipt:sha256:123");
+  assert.equal(history.content.items[0].value, "Vault assembled");
+  assert.equal(children.content.items[0].childObjectId, "obj-child");
+  assert.equal(manifest.summary.evidenceCount, 1);
+  assert.equal(manifest.summary.historyCount, 1);
+});
+
+test("Original Seal four regions are populated from actual Frozen Relic data", () => {
+  const relic = {
+    id: "relic:seal:0001", name: "Original Seal", collection: "Frozen Relics", form: "glass-cube",
+    frozenCore: {
+      origin: "atelier:genesis", creator: "Tumbo", mintedAt: "2026-12-04T00:00:00Z",
+      genesisHash: "abc123",
+      terms: { edition: "one original", status: "unawarded" },
+    },
+    life: {
+      holder: "atelier", stage: "sealed", patina: "gold-veined", claimed: false,
+      history: [{ seq: 1, kind: "sealed", detail: "Frozen core sealed", at: "2026-12-04T00:00:00Z" }],
+      annotations: [{ seq: 1, note: "Awaiting first holder", at: "2026-12-04T00:01:00Z" }],
+    },
+    boundary: "Local simulated collectible",
+  };
+  const manifest = buildOriginalSealInterior(relic);
+  assert.deepEqual(manifest.regions.map((region) => region.id), ["outer-ring", "inner-ring", "chamber", "core"]);
+  assert.ok(manifest.regions.every((region) => region.items.length > 0));
+  assert.equal(manifest.regions[0].items.find((item) => item.id === "seal-name").value, "Original Seal");
+  assert.equal(manifest.regions[1].items.find((item) => item.id === "creator").value, "Tumbo");
+  assert.equal(manifest.regions[2].items.find((item) => item.id === "history-0").value, "Frozen core sealed");
+  assert.equal(manifest.regions[3].items.find((item) => item.id === "genesis-hash").value, "abc123");
+});
+
+test("Original Seal builder rejects absent source data rather than inventing interior contents", () => {
+  assert.throws(() => buildOriginalSealInterior({ id: "original-seal" }), /actual Frozen Relic/);
 });
