@@ -137,9 +137,11 @@ export async function createOriginalSealWorld({
   ensureUniversalFamilyGenerators();
   const artifactStore = new GeometryArtifactStore({ backend: new MemoryGeometryArtifactBackend() });
   const geometryArtifact = await artifactStore.createGeometryArtifact({
+    geometryId: "geometry:matumbo-original-seal-coin-v1",
     generatorId: ORIGINAL_SEAL_GEOMETRY_GENERATOR,
     generatorVersion: 1,
     parameters: { sourceRevision: { value: 1, unit: "count" } },
+    coordinateUnit: "meter",
     worldUnitsPerMeter: 1,
   });
   if (geometryArtifact.family !== "token-coin"
