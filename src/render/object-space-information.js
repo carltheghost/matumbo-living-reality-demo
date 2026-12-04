@@ -37,14 +37,22 @@ function evidenceItems(record) {
   ];
   const result = [];
   for (const [regionId, key] of canonicalIds) {
-    const value = six[key] ?? semanticById.get(regionId) ?? null;
-    if (value === null) continue;
+    const hasSixLensContract = Object.keys(six).length > 0;
+    const sixValue = six[key] ?? null;
+    const semanticValue = semanticById.get(regionId) ?? null;
+    const value = sixValue ?? semanticValue;
+    if (value === null && !hasSixLensContract) continue;
+    const sourcePath = sixValue !== null
+      ? "information.evidence.sixLenses." + key
+      : semanticValue !== null ? "semanticSurface.regions." + regionId : "information.evidence.sixLenses." + key;
     result.push(freeze({
       kind: "evidence",
       id: regionId,
-      sourceId: regionId,
+      sourceId: sourcePath,
+      sourcePath,
+      present: value !== null,
       label: semanticById.get(regionId)?.label ?? regionId,
-      summary: typeof value === "string" ? value : JSON.stringify(value),
+      summary: value === null ? "Canonical source unavailable" : (typeof value === "string" ? value : JSON.stringify(value)),
     }));
   }
   for (const item of evidence?.items ?? record.evidence ?? []) {
