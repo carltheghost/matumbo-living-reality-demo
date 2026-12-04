@@ -109,15 +109,15 @@ export function createCastReceiver({
         if (!session || !lastChallenge || ownerProofVerified) throw new Error("CAST_OWNER_PROOF_REPLAY_REJECTED");
         await contract.verifyHandshakeProof(session.sessionId, payload.challenge ?? lastChallenge, payload.proof);
         const renderGrant = contract.assertCanRender(session.sessionId);
-        authenticated = true;
+        ownerProofVerified = true;
+        const acknowledgment = await contract.createHandshakeAcknowledgment(session.sessionId, lastChallenge);
         await rendererAdapter?.attach?.({
           session: renderGrant,
           receiverId,
           mode: "presenter",
           readOnly: true,
         });
-        ownerProofVerified = true;
-        const acknowledgment = await contract.createHandshakeAcknowledgment(session.sessionId, lastChallenge);
+        authenticated = true;
         send("RECEIVER_ACKNOWLEDGMENT", { sessionId: session.sessionId, acknowledgment });
         acknowledgmentSent = true;
         setState("receiver-proof-verified-awaiting-owner-ack");
@@ -181,7 +181,8 @@ export function createCastReceiver({
     } catch (error) {
       safeCall(onError, error);
       try { send("ERROR", { code: String(error?.message ?? "CAST_RECEIVER_ERROR").slice(0, 96) }); } catch { /* no bound sender */ }
-      if (/SESSION_EXPIRED|SESSION_REVOKED|HANDSHAKE|BINDING|MISMATCH|AUTHENTICATION/.test(String(error?.message))) {
+      if (session && !authenticated
+          || /SESSION_EXPIRED|SESSION_REVOKED|HANDSHAKE|BINDING|MISMATCH|AUTHENTICATION|REPLAY_REJECTED/.test(String(error?.message))) {
         await detach(error.message);
       }
     }
