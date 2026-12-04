@@ -40,6 +40,7 @@ test("SessionContract v1 completes a two-endpoint authenticated handshake withou
   assert.equal(schema.properties.version.const, SESSION_CONTRACT_VERSION);
   assert.equal(schema.additionalProperties, false);
   assert.deepEqual(Object.keys(issued.session).sort(), [...schema.required].sort());
+  assert.equal(schema.properties.binding.properties.method.enum.includes("qr-relay"), true);
   assert.equal(schema.allOf[0].then.properties.permissions.properties.controlView.const, false);
   assert.equal(issued.session.version, SESSION_CONTRACT_VERSION);
   assert.equal(issued.session.worldId, "world-1");
