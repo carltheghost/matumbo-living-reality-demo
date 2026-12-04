@@ -163,7 +163,7 @@ export function createXrObserverAdapter({immersiveSession,applySnapshot,id="loca
 
 /** One visible tap: try Cast first, then browser Presentation, then hosted QR relay. */
 export function mountOneTapPresentationControl({
-  container,castAdapter,presentationAdapter,qrAdapter=null,onStatus=()=>{},
+  container,castAdapter,presentationAdapter,qrAdapter=null,onStatus=()=>{},onConnected=async()=>{},
 }={}) {
   if(!container?.ownerDocument||!castAdapter?.connect||!presentationAdapter?.connect)throw new TypeError("Cast and Presentation API adapters required");
   const button=container.ownerDocument.createElement("button");
@@ -179,6 +179,7 @@ export function mountOneTapPresentationControl({
     for(const [name,adapter] of attempts){
       try{
         await adapter.connect();
+        await onConnected(name);
         onStatus({state:"connected",path:name});
         button.textContent=name==="cast"?"Connected to Cast":name==="presentation"?"Connected to display":"QR receiver connected";
         return;
