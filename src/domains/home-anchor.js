@@ -215,6 +215,7 @@ export async function restoreHomeAnchors(report,{persistence,applyTransform,reco
         stale.push(correction.objectId);continue;
       }
       const permit=await persistence.authorizeSystemRecovery(correction,{policy:recoveryPolicy,principalId});
+      if (correction.anchor.recoveryPolicy!=="system-recovery") {failed.push({objectId:correction.objectId,reason:"SYSTEM_RECOVERY_NOT_AUTHORIZED_BY_ANCHOR"});continue;}
       if (permit?.authorized!==true || permit.expectedRevision!==correction.expectedRevision ||
           typeof permit.leaseId!=="string" || !Number.isFinite(permit.expiresAt) || permit.expiresAt<=Date.now()/1000) {
         failed.push(correction.objectId);continue;
