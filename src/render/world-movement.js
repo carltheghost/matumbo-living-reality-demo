@@ -327,6 +327,7 @@ export function createWorldMovement({
       camera.position.add(pan);
       controls.target.add(pan);
     }
+    avatarPosition.copy(camera.position);
     controls.update?.();
     publish("orbit");
     return true;
