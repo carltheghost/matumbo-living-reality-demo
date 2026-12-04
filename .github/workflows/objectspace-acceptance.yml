@@ -1,0 +1,40 @@
+name: ObjectSpace acceptance
+
+on:
+  pull_request:
+    paths:
+      - "src/domains/object-space.js"
+      - "src/domains/object-space-placement.js"
+      - "tests/object-space.test.mjs"
+      - "tests/object-space-placement.test.mjs"
+      - "docs/OBJECTSPACE_STAGE0_STAGE6_ACCEPTANCE.md"
+      - ".github/workflows/objectspace-acceptance.yml"
+  push:
+    branches:
+      - "eliana/objectspace-acceptance-migration-2026-12-04"
+    paths:
+      - "src/domains/object-space.js"
+      - "src/domains/object-space-placement.js"
+      - "tests/object-space.test.mjs"
+      - "tests/object-space-placement.test.mjs"
+      - "docs/OBJECTSPACE_STAGE0_STAGE6_ACCEPTANCE.md"
+      - ".github/workflows/objectspace-acceptance.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  objectspace-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run focused canonical ObjectSpace and placement tests
+        run: node --test tests/object-space.test.mjs tests/object-space-placement.test.mjs
+      - name: Check production entry syntax
+        run: npm run check
+      - name: Run complete repository regression suite
+        run: npm test
