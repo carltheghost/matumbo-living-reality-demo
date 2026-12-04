@@ -199,11 +199,12 @@ export function createCastSender({
           || message.world?.worldId !== pinnedWorld.worldId || message.world?.worldVersion !== pinnedWorld.worldVersion) {
           throw new Error("Receiver acceptance does not match the pinned session.");
         }
-        if (Date.parse(message.expiresAt) <= now()) throw new Error("Accepted session is already expired.");
+        const acceptedExpiry = Date.parse(message.expiresAt);
+        if (!Number.isFinite(acceptedExpiry) || acceptedExpiry <= now()) throw new Error("Accepted session is already expired.");
         if (!Array.isArray(message.permissions) || message.permissions.length !== 1 || message.permissions[0] !== "world.read") {
           throw new Error("Receiver acceptance did not preserve read-only permissions.");
         }
-        expiry = Math.min(expiry, Date.parse(message.expiresAt));
+        expiry = Math.min(expiry, acceptedExpiry);
         if (expiryTimer !== null) globalThis.clearTimeout?.(expiryTimer);
         expiryTimer = globalThis.setTimeout?.(() => { if (state === "ready" && now() >= expiry) cleanupSession("session-expired"); }, Math.max(0, expiry - now()));
         setState("ready", { permissions: message.permissions });
@@ -216,6 +217,8 @@ export function createCastSender({
   const attachSession = (nextSession) => {
     if (session && messageListener) session.removeMessageListener?.(CAST_NAMESPACE, messageListener);
     session = nextSession;
+    if (expiryTimer !== null) globalThis.clearTimeout?.(expiryTimer);
+    expiryTimer = null;
     sessionId = null; receiverId = null; challenge = null; lastSentRevision = -1; expiry = 0;
     if (!session) { cleanupSession("cast-session-ended"); return; }
     messageListener = handleMessage;
@@ -277,6 +280,8 @@ export function createCastSender({
     destroyed = true;
     if (stateListener) context.removeEventListener?.(framework.CastContextEventType?.SESSION_STATE_CHANGED || "sessionstatechanged", stateListener);
     if (session && messageListener) session.removeMessageListener?.(CAST_NAMESPACE, messageListener);
+    if (expiryTimer !== null) globalThis.clearTimeout?.(expiryTimer);
+    expiryTimer = null;
     session = null; messageListener = null; stateListener = null;
     setState("destroyed");
   }
