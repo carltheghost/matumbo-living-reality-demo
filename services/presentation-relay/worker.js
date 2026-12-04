@@ -28,9 +28,13 @@ export default {
     if (request.method === "POST" && url.pathname === "/v1/rooms") {
       const identity = await env.AUTH?.verify?.(request);
       if (!identity?.ownerId) return json({ error: "OWNER_AUTH_REQUIRED" }, 401);
-      const room = randomToken(18);
-      const presenterCredential = randomToken(32);
-      const receiverCredential = randomToken(32);
+      const input = await request.json().catch(() => null);
+      if (!input || !/^[A-Za-z0-9_-]{20,64}$/.test(input.room ?? "")
+          || !/^[a-f0-9]{64}$/.test(input.presenterHash ?? "")
+          || !/^[a-f0-9]{64}$/.test(input.receiverHash ?? "")) {
+        return json({ error: "ROOM_REQUEST_INVALID" }, 400);
+      }
+      const room = input.room;
       const id = env.ROOMS.idFromName(room);
       const stub = env.ROOMS.get(id);
       const expiresAt = Date.now() + 10 * 60 * 1000;
@@ -38,8 +42,8 @@ export default {
         method: "POST",
         body: JSON.stringify({
           room,
-          presenterHash: await digest(presenterCredential),
-          receiverHash: await digest(receiverCredential),
+          presenterHash: input.presenterHash,
+          receiverHash: input.receiverHash,
           ownerId: identity.ownerId,
           expiresAt,
         }),
@@ -47,17 +51,15 @@ export default {
       if (!init.ok) return json({ error: "ROOM_CREATE_FAILED" }, 503);
       return json({
         room,
-        presenterCredential,
-        receiverCredential,
         expiresAt,
-        tvUrl: env.TV_ORIGIN + "/lens/receive#room=" + encodeURIComponent(room)
-          + "&join=" + encodeURIComponent(receiverCredential),
+        tvOrigin: env.TV_ORIGIN,
       }, 201);
     }
     const match = url.pathname.match(/^\/v1\/rooms\/([A-Za-z0-9_-]{20,64})\/socket$/);
     if (request.method === "GET" && match && request.headers.get("Upgrade") === "websocket") {
       const id = env.ROOMS.idFromName(match[1]);
-      return env.ROOMS.get(id).fetch(request);
+      const relayRequest = new Request("https://relay.internal/socket", request);
+      return env.ROOMS.get(id).fetch(relayRequest);
     }
     return json({ error: "NOT_FOUND" }, 404);
   },
