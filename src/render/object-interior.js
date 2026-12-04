@@ -107,6 +107,8 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
     wall.position.y = height / 2;
     for (let i = 0; i < 24; i++) {
       const a = (Math.PI * 2 * i) / 24;
+      // Keep the +X doorway open in both visible shell and collision proxy.
+      if (a < Math.PI / 4 || a > Math.PI * 7 / 4) continue;
       colliders.push(Object.freeze({ x: Math.cos(a) * radius, y: height / 2, z: Math.sin(a) * radius, radius: 0.16 }));
     }
   }
