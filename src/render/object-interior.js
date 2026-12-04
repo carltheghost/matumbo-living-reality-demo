@@ -202,7 +202,6 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
       if (disposed) return;
       disposed = true;
       group.parent?.remove(group);
-      contentPanel?.remove?.();
       contentTargetDisposers.forEach(dispose => dispose());
       contentTargets.forEach(target => target.parent?.remove(target));
       geometries.forEach((geometry) => geometry.dispose?.());
