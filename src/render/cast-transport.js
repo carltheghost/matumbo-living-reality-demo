@@ -340,11 +340,13 @@ export function createCastReceiver({
         const challengeId = randomId(cryptoRoot);
         const nonce = randomId(cryptoRoot);
         const expiresAt = new Date(now() + Math.min(ttlMs, 60_000)).toISOString();
+        const challengeExpiry = Date.parse(expiresAt);
         const key = senderId;
         const previous = sessions.get(key);
         if (!previous && sessions.size >= CAST_MAX_SENDERS) throw new Error("Receiver sender capacity is full.");
         if (previous) revoke(key, "replaced-by-fresh-handshake");
-        sessions.set(key, { phase: "challenge", challengeId, nonce, world, presenterId: message.presenterId, expiresAt: Date.parse(expiresAt) });
+        sessions.set(key, { phase: "challenge", challengeId, nonce, world, presenterId: message.presenterId, expiresAt: challengeExpiry });
+        timers.set(key, globalThis.setTimeout?.(() => revoke(key, "challenge-expired"), Math.max(0, challengeExpiry - now())));
         send(senderId, envelope("receiver.challenge", { receiverId, challengeId, nonce, issuedAt: new Date(now()).toISOString(), expiresAt }));
       } else if (message.type === "sender.handshake") {
         const pending = sessions.get(senderId);
