@@ -80,3 +80,15 @@ test("localStorage cache is never loaded as an authoritative home anchor",()=>{
  assert.equal(registry.getCachedAnchors().length,1);
  assert.deepEqual(registry.unanchored,[]);
 });
+
+test("manual anchor policy never requests an automatic recovery lease",async()=>{
+ const manual=record();manual.homeAnchor.recoveryPolicy="manual";
+ const anchor=createHomeAnchor(manual);
+ const report=reconcileHomeAnchors([manual],[pose("coin",{x:5,y:2,z:3})]);
+ let leaseRequests=0;
+ const persistence={readAnchor:async()=>anchor,authorizeSystemRecovery:async()=>{leaseRequests++;return {authorized:true};},
+  completeSystemRecovery:async()=>({completed:true})};
+ const result=await restoreHomeAnchors(report,{persistence,applyTransform:async()=>{},recoveryPolicy:"system-recovery",principalId:"system:recovery"});
+ assert.equal(leaseRequests,0);
+ assert.deepEqual(result.failed,[{objectId:"coin",reason:"SYSTEM_RECOVERY_NOT_AUTHORIZED_BY_ANCHOR"}]);
+});
