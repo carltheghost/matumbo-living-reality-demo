@@ -77,6 +77,13 @@ function identifier(value, label) {
   return value;
 }
 
+function opaqueIdentifier(value, label) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{20,128}$/.test(value)) {
+    throw new TypeError(label + " must be a bounded opaque identifier");
+  }
+  return value;
+}
+
 function timestamp(value, label) {
   if (!Number.isSafeInteger(value) || value < 0) throw new TypeError(label + " must be a non-negative safe integer");
   return value;
@@ -237,7 +244,7 @@ export function createSessionContract({
   }
 
   function requireLocalSession(sessionId) {
-    identifier(sessionId, "sessionId");
+    opaqueIdentifier(sessionId, "sessionId");
     const state = sessions.get(sessionId);
     if (!state) throw new Error("SESSION_UNKNOWN");
     if (state.revoked) throw new Error("SESSION_REVOKED");
@@ -267,8 +274,8 @@ export function createSessionContract({
         || challenge.protocolVersion !== session.protocolVersion) {
       throw new Error("HANDSHAKE_BINDING_MISMATCH");
     }
-    identifier(challenge.challengeId, "challengeId");
-    identifier(challenge.nonce, "nonce");
+    opaqueIdentifier(challenge.challengeId, "challengeId");
+    opaqueIdentifier(challenge.nonce, "nonce");
     timestamp(challenge.issuedAt, "challenge.issuedAt");
     timestamp(challenge.expiresAt, "challenge.expiresAt");
     if (challenge.expiresAt <= now() || challenge.expiresAt > session.expiresAt
@@ -358,7 +365,7 @@ export function createSessionContract({
     if (session.schema !== SESSION_CONTRACT_SOURCE + "/" + SESSION_CONTRACT_VERSION
         || session.version !== SESSION_CONTRACT_VERSION
         || session.protocolVersion !== SESSION_CONTRACT_VERSION) throw new Error("SESSION_VERSION_UNSUPPORTED");
-    identifier(session.sessionId, "session.sessionId");
+    opaqueIdentifier(session.sessionId, "session.sessionId");
     identifier(session.worldId, "session.worldId");
     identifier(session.worldVersion, "session.worldVersion");
     identifier(session.ownerId, "session.ownerId");
@@ -513,7 +520,7 @@ export function createSessionContract({
         || now() - notice.issuedAt > SESSION_HANDSHAKE_TTL_MS) {
       throw new Error("REVOCATION_BINDING_INVALID");
     }
-    identifier(notice.noticeId, "noticeId");
+    opaqueIdentifier(notice.noticeId, "noticeId");
     if (state.revocationIds.has(notice.noticeId)) throw new Error("REVOCATION_REPLAY_REJECTED");
     let signature;
     try { signature = decodeBytes(notice.proof); } catch { throw new Error("REVOCATION_AUTHENTICATION_FAILED"); }
@@ -531,7 +538,7 @@ export function createSessionContract({
 
   function revokeSession(sessionId, reason = "owner-revoked") {
     if (endpointRole !== "owner") throw new Error("Only the owner endpoint can revoke a session");
-    const state = sessions.get(identifier(sessionId, "sessionId"));
+    const state = sessions.get(opaqueIdentifier(sessionId, "sessionId"));
     if (!state) return false;
     if (typeof reason !== "string" || reason.length > 80) throw new TypeError("reason must be a short string");
     state.revoked = true;
