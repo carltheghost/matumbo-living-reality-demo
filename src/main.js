@@ -9268,7 +9268,7 @@ function auditAndRestoreHomeAnchors(dt) {
     homeAnchorRefreshInFlight = true;
     homeAnchorRegistry.refresh(canonicalObjectRecords.map(record => record.id))
       .then(result => { window.__TUMBO_HOME_ANCHOR_STATUS__ = {
-        persistent:true,unanchored:result.unanchored,crossDeviceReady:true,
+        persistent:true,unanchored:result.unanchored,crossDeviceReady:result.refreshed>0 && result.unavailable.length===0,
         lastRefreshAt:Date.now(),unavailable:result.unavailable,
       }; })
       .catch(error => { window.__TUMBO_HOME_ANCHOR_REFRESH_ERROR__ = String(error?.message ?? error); })
