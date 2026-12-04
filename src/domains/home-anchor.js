@@ -215,12 +215,15 @@ export async function restoreHomeAnchors(report,{persistence,applyTransform,reco
   for (const correction of corrections) {
     try {
       const current=await persistence.readAnchor({worldId:correction.worldId,worldVersion:correction.worldVersion,objectId:correction.objectId});
-      if (current.revision!==correction.expectedRevision || current.worldId!==correction.worldId ||
-          current.worldVersion!==correction.worldVersion || (current.parentObjectId??null)!==(correction.parentObjectId??null)) {
+      if (!current || current.revision!==correction.expectedRevision || current.worldId!==correction.worldId ||
+          current.worldVersion!==correction.worldVersion || (current.parentObjectId??null)!==(correction.parentObjectId??null) ||
+          current.ownerId!==correction.anchor.ownerId || current.recoveryPolicy!==correction.anchor.recoveryPolicy) {
         stale.push(correction.objectId);continue;
       }
+      if (correction.anchor.recoveryPolicy!=="system-recovery") {
+        failed.push({objectId:correction.objectId,reason:"SYSTEM_RECOVERY_NOT_AUTHORIZED_BY_ANCHOR"});continue;
+      }
       const permit=await persistence.authorizeSystemRecovery(correction,{policy:recoveryPolicy,principalId});
-      if (correction.anchor.recoveryPolicy!=="system-recovery") {failed.push({objectId:correction.objectId,reason:"SYSTEM_RECOVERY_NOT_AUTHORIZED_BY_ANCHOR"});continue;}
       if (permit?.authorized!==true || permit.expectedRevision!==correction.expectedRevision ||
           typeof permit.leaseId!=="string" || !Number.isFinite(permit.expiresAt) || permit.expiresAt<=Date.now()/1000) {
         failed.push(correction.objectId);continue;
