@@ -306,3 +306,46 @@ test("ViewContext rejects inconsistent camera authority and malformed coordinate
   );
   h.sender.destroy();
 });
+
+test("sender expires its local capability and refuses further world publication", async () => {
+  let clock = 1_000;
+  const h = senderHarness(() => clock);
+  await h.sender.start();
+  const session = h.context.current;
+  session.listener(CAST_NAMESPACE, {
+    protocol: CAST_PROTOCOL, protocolVersion: 1, type: "receiver.challenge",
+    receiverId: "tv-expiry", challengeId: "challenge-expiry", nonce: "nonce-expiry",
+    expiresAt: new Date(20_000).toISOString(),
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  const handshake = h.sent.find((message) => message.type === "sender.handshake");
+  session.listener(CAST_NAMESPACE, {
+    protocol: CAST_PROTOCOL, protocolVersion: 1, type: "session.accepted",
+    sessionId: handshake.sessionId, receiverId: "tv-expiry", world,
+    permissions: ["world.read"], expiresAt: new Date(15_000).toISOString(),
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(h.sender.getSnapshot().state, "ready");
+  clock = 16_000;
+  assert.equal(await h.sender.publishView(validView(1)), false);
+  assert.equal(h.sender.getSnapshot().state, "disconnected");
+  h.sender.destroy();
+});
+
+test("receiver revokes a sender when the Cast platform reports departure", () => {
+  const h = receiverHarness();
+  h.receiver.start();
+  const receiverId = h.receiver.getSnapshot().receiverId;
+  const senderId = "platform-sender-leaving";
+  h.bus.onMessage({ senderId, data: { protocol: CAST_PROTOCOL, protocolVersion: 1, type: "sender.hello", world, presenterId } });
+  const challenge = h.sent.at(-1).message;
+  h.bus.onMessage({ senderId, data: {
+    protocol: CAST_PROTOCOL, protocolVersion: 1, type: "sender.handshake",
+    sessionId: "session-leaving", receiverId, challengeId: challenge.challengeId, nonce: challenge.nonce,
+    world, presenterId, permissions: ["world.read"], expiresAt: new Date(20_000).toISOString(),
+  }});
+  h.listeners.get("sender-disconnected")({ senderId });
+  assert.equal(h.receiver.getSnapshot().activeSessions, 0);
+  assert.ok(h.states.some((state) => state.state === "revoked" && state.reason === "sender-disconnected"));
+  h.receiver.stop();
+});
