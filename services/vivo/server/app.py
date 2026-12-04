@@ -264,6 +264,7 @@ class Hub:
                     if lease: self.store.db.execute('DELETE FROM home_anchor_recovery_leases WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id))
                     if anchor['revision']!=row[1]+1: raise web.HTTPConflict(text='Next anchor revision required')
                     previous=json.loads(self.store.db.execute('SELECT record FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()[0])
+                    if previous.get('anchorId')!=anchor_id: raise web.HTTPConflict(text='Canonical anchor identity cannot be replaced')
                     updated=self.store.db.execute('UPDATE home_anchors SET revision=?,record=?,updated=? WHERE world_id=? AND world_version=? AND object_id=? AND revision=?',
                       (anchor['revision'],dumps(anchor),now,world,version,object_id,row[1]))
                     if updated.rowcount!=1: raise web.HTTPConflict(text='Home anchor compare-and-swap lost')
