@@ -21,7 +21,7 @@ export function createHomeAnchor(record={},defaults={}) {
     scale:declared.scale??record.localTransform?.scale??record.scale??defaults.scale,
   };
   const localTransform=transform(local);
-  if([localTransform.scale.x,localTransform.scale.y,localTransform.scale.z].some(v=>v<=0))throw new TypeError("home anchor scale must be positive");
+  if([localTransform.scale.x,localTransform.scale.y,localTransform.scale.z].some(v=>v<=0))throw new TypeError("home anchor scale positive values required");
   const toleranceFraction=declared.toleranceFraction??defaults.tolerance??0.05;
   if(!Number.isFinite(toleranceFraction)||toleranceFraction<0)throw new TypeError("anchor tolerance must be finite and non-negative");
   const dmax=toleranceFraction*scaleMagnitude(localTransform.scale);
