@@ -145,6 +145,7 @@ function createHarness() {
     controls: { enabled: true },
     target,
     navigatorRoot,
+    async endSession() { ended = true; endHandler?.(); },
     get ended() { return ended; },
   };
 }
@@ -282,7 +283,7 @@ test("XR session end restores desktop controls and observer presentation",async(
  const background={id:"desktop-background"};harness.scene.background=background;harness.renderer.setClearAlpha(.6);
  assert.equal(await session.start("immersive-ar"),true);
  assert.equal(session.active,true);assert.equal(harness.controls.enabled,false);
- await session.session.end();
+ await harness.endSession();
  assert.equal(session.active,false);assert.equal(session.mode,null);
  assert.equal(harness.controls.enabled,true);
  assert.equal(harness.scene.background,background);assert.equal(harness.renderer.getClearAlpha(),.6);
