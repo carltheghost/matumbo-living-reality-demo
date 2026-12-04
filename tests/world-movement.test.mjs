@@ -197,3 +197,16 @@ test("external canonical camera motion is coalesced into the shared view context
   assert.equal(movement.getSnapshot().reason,"camera-tween");
   movement.destroy();
 });
+
+test("coalesces rapid locomotion into bounded lens updates",async()=>{
+  const {movement}=harness();
+  const revisions=[];
+  const stop=movement.subscribeLens("bounded-lens",event=>revisions.push(event.context.viewRevision));
+  movement.setMode("fly");
+  for(let i=0;i<8;i++) movement.move({x:1,y:0,z:0},0.01);
+  await new Promise((resolve)=>setTimeout(resolve,90));
+  movement.update(1/60);
+  assert.deepEqual(revisions,[1,2,3]);
+  stop();
+  movement.destroy();
+});
