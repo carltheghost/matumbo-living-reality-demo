@@ -34,7 +34,7 @@ async function boot() {
         : null,
       rendererAdapter,
       onState: (snapshot) => {
-        const ready = snapshot.state === "authenticated" && Boolean(rendererAdapter);
+        const ready = snapshot.state === "authenticated" && snapshot.presentationReady === true;
         setStatus(snapshot.state, ready
           ? "Authenticated · Lens Stage adapter mounted"
           : snapshot.state === "authenticated"
