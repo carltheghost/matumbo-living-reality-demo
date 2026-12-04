@@ -8,6 +8,11 @@
 import { validateObjectSpaceContent } from "../domains/object-space.js";
 import { validateViewContextSnapshot } from "../domains/view-context.js";
 
+const stableStringify = value => {
+  if (Array.isArray(value)) return "["+value.map(stableStringify).join(",")+"]";
+  if (value && typeof value === "object") return "{"+Object.keys(value).sort().map(key=>JSON.stringify(key)+":"+stableStringify(value[key])).join(",")+"}";
+  return JSON.stringify(value);
+};
 const freeze = (value) => {
   if (Array.isArray(value)) return Object.freeze(value.map(freeze));
   if (value && typeof value === "object") return Object.freeze(Object.fromEntries(
@@ -107,6 +112,7 @@ export function createMultiEndpointObjectSpacePublisher({
     throw new TypeError("Canonical ViewContext and pinned object index providers required");
   }
   const active = new Map();
+  const endpointBindings = new Map();
   for (const endpoint of endpoints) {
     if (!endpoint || typeof endpoint.id !== "string"
         || typeof endpoint.publishSnapshot !== "function"
@@ -131,6 +137,9 @@ export function createMultiEndpointObjectSpacePublisher({
       // Each endpoint gets its own authenticated session/receiver binding while
       // preserving the same world, interior content and viewRevision.
       const endpointSnapshot = await endpoint.bindSnapshot(snapshot);
+      validateObjectSpacePresentationSnapshot(endpointSnapshot,{
+        objectIndex:await getObjectIndex(),expectedSessionId:endpointSnapshot.sessionId,expectedReceiverId:endpointSnapshot.receiverId,
+      });
       if (endpointSnapshot.worldId !== snapshot.worldId
           || endpointSnapshot.worldVersion !== snapshot.worldVersion
           || endpointSnapshot.viewRevision !== snapshot.viewRevision
@@ -149,6 +158,7 @@ export function createMultiEndpointObjectSpacePublisher({
         expectedSessionId: endpointSnapshot.sessionId,
         expectedReceiverId: endpointSnapshot.receiverId,
       });
+      endpointBindings.set(endpoint.id,{sessionId:endpointSnapshot.sessionId,receiverId:endpointSnapshot.receiverId});
       return endpoint.publishSnapshot(endpointSnapshot);
     }));
     results.forEach((result, index) => {
