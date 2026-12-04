@@ -32,7 +32,7 @@ Supported endpoint labels are `google-cast`, `presentation-api`, `webxr`, `proje
 
 ## 3. Roles and permissions
 
-V1 role defaults:
+V1 role defaults (the table shows defaults, not the full owner-grantable ceiling):
 
 | Permission | Owner | Presenter | Viewer |
 |---|---:|---:|---:|
@@ -44,7 +44,7 @@ V1 role defaults:
 | `editWorld` | no | no | no |
 | `executeMission` | no | no | no |
 
-The owner may grant only capabilities within the selected role's ceiling. A viewer cannot be promoted into a presenter by setting an arbitrary permission bit; issue a presenter session instead. Canonical edits and mission execution are always denied by SessionContract v1 and require separate authorization systems.
+The owner may grant only capabilities within the selected role's ceiling. A viewer may receive narrowly scoped selection or inspection, but cannot receive shared-camera control; use a presenter session for that. A presenter may receive shared-camera control, selection, or inspection explicitly. Canonical edits and mission execution are always denied by SessionContract v1 and require separate authorization systems.
 
 The receiver is a rendering endpoint, not an interactive principal. It does not gain owner, presenter or world-edit authority by receiving a stream.
 
