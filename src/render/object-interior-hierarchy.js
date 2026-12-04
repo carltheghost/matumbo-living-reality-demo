@@ -292,11 +292,10 @@ export function createObjectInteriorHierarchy({
     return false;
   }
   function gates() {
-    const current = nodeById.get(navigator.getSnapshot().currentNodeId);
-    const candidates = [
-      ...(Array.isArray(current?.content?.gates) ? current.content.gates : []),
-      ...(Array.isArray(current?.content?.relationships) ? current.content.relationships : []),
-    ];
+    const candidates = [...nodeById.values()].flatMap(node => [
+      ...(Array.isArray(node?.content?.gates) ? node.content.gates : []),
+      ...(Array.isArray(node?.content?.relationships) ? node.content.relationships : []),
+    ]);
     return Object.freeze(candidates.filter(g => g && typeof g.targetObjectId === "string" && g.targetObjectId.trim())
       .map(g => Object.freeze({
         gateId: String(g.id ?? g.gateId ?? ""),
