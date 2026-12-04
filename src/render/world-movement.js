@@ -35,6 +35,7 @@ function cameraSnapshot(camera, controls, avatarPosition, selectedObjectId, revi
     source: WORLD_MOVEMENT_SOURCE,
     mode,
     avatarPosition: freeze({ x: avatarPosition.x, y: avatarPosition.y, z: avatarPosition.z }),
+    avatarOrientation: freeze({ x: q.x, y: q.y, z: q.z, w: q.w }),
     camera: freeze({
       position: freeze({ x: camera.position.x, y: camera.position.y, z: camera.position.z }),
       quaternion: freeze({ x: q.x, y: q.y, z: q.z, w: q.w }),
