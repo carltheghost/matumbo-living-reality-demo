@@ -79,7 +79,7 @@ function createStableSealIdCryptoProvider(cryptoProvider) {
   return Object.freeze({
     subtle: cryptoProvider.subtle,
     getRandomValues(array) {
-      if (nextStableId < stableIds.length && array instanceof Uint8Array) {
+      if (nextStableId < stableIds.length && array instanceof Uint8Array && array.length === 16) {
         const source = stableIds[nextStableId++];
         for (let index = 0; index < array.length; index += 1) {
           array[index] = source[index % source.length];
