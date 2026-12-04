@@ -435,7 +435,9 @@ export function createWorldMovement({
 
   return Object.freeze({
     setMode, move, teleport, orbit, update, setSelectedObjectId,
-    subscribe, subscribeLens, getSnapshot, destroy,
+    subscribe, subscribeLens, getSnapshot,
+    getLivePose: () => cameraSnapshot(camera, controls, avatarPosition, selectedObjectId, revision, mode),
+    destroy,
     get mode() { return mode; },
   });
 }
