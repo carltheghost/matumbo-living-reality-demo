@@ -271,6 +271,7 @@ export function createCastSender({
         worldVersion: world.worldVersion,
         receiverId: selectedReceiverId,
         endpoint: "google-cast",
+        binding: { method: "cast-platform", assurance: "platform-session" },
         role: "presenter",
         permissions: { controlView: true, select: true, inspect: true },
       });
