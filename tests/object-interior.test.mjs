@@ -90,4 +90,5 @@ test("empty source records are reported honestly rather than filled with placeho
   assert.equal(index.empty,true);
   assert.equal(index.totalEntries,0);
   assert.ok(index.regions.every((region)=>region.count===0));
+  assert.equal(createInteriorContentIndex({id:"object:empty",metadata:{}}).empty,true);
 });
