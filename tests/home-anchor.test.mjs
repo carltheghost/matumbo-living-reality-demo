@@ -59,3 +59,24 @@ test("system recovery requires explicit policy and a server-issued revision perm
  const result=await restoreHomeAnchors(report,{persistence,applyTransform:async(id,anchor)=>{applied={id,anchor};},recoveryPolicy:"system-recovery",principalId:"system:recovery"});
  assert.equal(result.restored,1);assert.equal(applied.id,"coin");assert.equal(result.canonicalAnchorChanged,false);
 });
+
+test("seed never promotes an observed renderer pose into a permanent home anchor",()=>{
+ const registry=createHomeAnchorRegistry({worldId:"w",worldVersion:"v",ownerId:"tumbo",storage:null});
+ const record={id:"unanchored",ownerId:"tumbo"};
+ registry.seed([record],()=>({position:{x:4,y:5,z:6},rotation:{x:0,y:0,z:0},scale:{x:1,y:1,z:1}}));
+ assert.equal(registry.size,0);
+ assert.deepEqual(registry.unanchored,["unanchored"]);
+ const report=registry.reconcile([record],()=>({position:{x:4,y:5,z:6},rotation:{x:0,y:0,z:0},scale:{x:1,y:1,z:1}}));
+ assert.equal(report.unanchored[0],"unanchored");
+ assert.equal(report.temporaryObservedFallback[0].permanent,false);
+});
+test("localStorage cache is never loaded as an authoritative home anchor",()=>{
+ const stored=JSON.stringify([{schema:"matumbo.home-anchor/v1",objectId:"cached",worldId:"w",worldVersion:"v",
+  ownerId:"tumbo",coordinateFrame:"parent-local",localTransform:{position:{x:1,y:2,z:3},rotation:{x:0,y:0,z:0},scale:{x:1,y:1,z:1}},
+  toleranceFraction:.05,dmax:.05,revision:0,placementRevision:0,provenance:"owner-approved",movePolicy:"owner"}]);
+ const storage={getItem:()=>stored,setItem:()=>{}};
+ const registry=createHomeAnchorRegistry({worldId:"w",worldVersion:"v",ownerId:"tumbo",storage});
+ assert.equal(registry.size,0);
+ assert.equal(registry.getCachedAnchors().length,1);
+ assert.deepEqual(registry.unanchored,[]);
+});
