@@ -65,7 +65,8 @@ export function createObjectSpacePresentationHost({
       provenance:resources.filter(item=>item.kind==="provenance"),
       operations:resources.filter(item=>["deed","integrity-commitment","document","media","link","record"].includes(item.kind)&&item.kind!=="record"),
     };
-    const all=regionId&&groups[regionId]?groups[regionId]:[...evidence,...history,...children,...resources];
+    const groupKey=({identity:"information","nested-objects":"nested"})[regionId]??regionId;
+    const all=regionId&&groups[groupKey]?groups[groupKey]:[...evidence,...history,...children,...resources];
     const region={regionId:regionId??"object:information",label:regionId??"Object information",depth:1,content:all};
     return {region,items:all};
   }
