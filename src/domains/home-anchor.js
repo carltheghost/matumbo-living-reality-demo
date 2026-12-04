@@ -49,11 +49,13 @@ export function createHomeAnchor(record={},defaults={}) {
   const movePolicyRaw = declared.movePolicy ?? record.movePolicy ?? "owner";
   const movePolicy = typeof movePolicyRaw==="string" ? movePolicyRaw : movePolicyRaw?.mode;
   if (!["fixed","owner","system-recovery","delegated"].includes(movePolicy)) throw new TypeError("unsupported home-anchor move policy");
+  const recoveryPolicy=declared.recoveryPolicy??"manual";
+  if(!["manual","system-recovery"].includes(recoveryPolicy))throw new TypeError("unsupported home-anchor recovery policy");
   return freeze({
     schema:HOME_ANCHOR_SCHEMA,objectId:record.id,worldId:String(record.worldId??defaults.worldId??"world:canonical"),
     worldVersion:String(record.worldVersion??defaults.worldVersion??""),parentObjectId:declared.parentObjectId??record.parentObjectId??null,
     coordinateFrame:"parent-local",localTransform,position:localTransform.position,rotation:localTransform.rotation,scale:localTransform.scale,
-    toleranceFraction,dmax:toleranceFraction*scaleMagnitude(localTransform.scale),ownerId,movePolicy,
+    toleranceFraction,dmax:toleranceFraction*scaleMagnitude(localTransform.scale),ownerId,movePolicy,recoveryPolicy,
     returnDestination:declared.returnDestination??{kind:"parent-home",id:declared.parentObjectId??record.parentObjectId??null},
     revision,placementRevision:revision,provenance,source:provenance,
   });
@@ -107,7 +109,9 @@ export function compareAndSwapHomeAnchor(current,proposed,{expectedRevision,prin
   const nextTransform=normalizeTransform(proposed.localTransform??proposed);
   if ([nextTransform.scale.x,nextTransform.scale.y,nextTransform.scale.z].some(value=>value<=0)) throw new TypeError("home anchor scale must be positive");
   const nextRevision=current.revision+1;
-  return freeze({...current,parentObjectId:proposed.parentObjectId??current.parentObjectId,localTransform:nextTransform,
+  const recoveryPolicy=proposed.recoveryPolicy??current.recoveryPolicy??"manual";
+  if(!["manual","system-recovery"].includes(recoveryPolicy))throw new TypeError("unsupported home-anchor recovery policy");
+  return freeze({...current,parentObjectId:proposed.parentObjectId??current.parentObjectId,recoveryPolicy,localTransform:nextTransform,
     position:nextTransform.position,rotation:nextTransform.rotation,scale:nextTransform.scale,
     dmax:current.toleranceFraction*scaleMagnitude(nextTransform.scale),revision:nextRevision,placementRevision:nextRevision,
     provenance:ANCHOR_PROVENANCE.OWNER_APPROVED,source:ANCHOR_PROVENANCE.OWNER_APPROVED});
@@ -167,7 +171,8 @@ export function createAuthenticatedHomeAnchorPersistence({
         method:"PUT",body:{anchor,operation:"owner-register",principalId},expectedRevision:"absent",
       });
       if (!result?.anchor || result.anchor.worldId!==anchor.worldId || result.anchor.worldVersion!==anchor.worldVersion ||
-          result.anchor.objectId!==anchor.objectId || result.anchor.ownerId!==anchor.ownerId || result.anchor.revision!==0)
+          result.anchor.objectId!==anchor.objectId || result.anchor.ownerId!==anchor.ownerId || result.anchor.revision!==0 ||
+          (result.anchor.recoveryPolicy??"manual")!==anchor.recoveryPolicy)
         throw new Error("HOME_ANCHOR_REMOTE_RECORD_INVALID");
       cacheWrite(result.anchor);return freeze(result.anchor);
     },
@@ -178,7 +183,7 @@ export function createAuthenticatedHomeAnchorPersistence({
       });
       if (!result?.anchor || result.anchor.worldId!==current.worldId || result.anchor.worldVersion!==current.worldVersion ||
           result.anchor.objectId!==current.objectId || result.anchor.ownerId!==current.ownerId ||
-          result.anchor.revision!==expectedRevision+1) throw new Error("HOME_ANCHOR_REMOTE_CAS_INVALID");
+          (result.anchor.recoveryPolicy??"manual")!==next.recoveryPolicy || result.anchor.revision!==expectedRevision+1) throw new Error("HOME_ANCHOR_REMOTE_CAS_INVALID");
       cacheWrite(result.anchor);return freeze(result.anchor);
     },
     async authorizeSystemRecovery(correction,{policy,principalId}) {
@@ -276,6 +281,7 @@ export function createHomeAnchorRegistry({
     const expectedOwner=canonical?.homeAnchor?.ownerId??canonical?.anchor?.ownerId??canonical?.ownerId??ownerId;
     if(expectedOwner&&anchor.ownerId!==expectedOwner)throw new Error("HOME_ANCHOR_REMOTE_OWNER_MISMATCH");
     if(anchor.provenance!==ANCHOR_PROVENANCE.OWNER_APPROVED)throw new Error("HOME_ANCHOR_REMOTE_PROVENANCE_INVALID");
+    if(!["manual","system-recovery"].includes(anchor.recoveryPolicy??"manual"))throw new Error("HOME_ANCHOR_REMOTE_RECOVERY_POLICY_INVALID");
     if(anchor.revision >= (anchors.get(objectId)?.revision ?? -1)) anchors.set(objectId,anchor);
     unanchored.delete(objectId);return anchors.get(objectId);
   }
@@ -287,11 +293,11 @@ export function createHomeAnchorRegistry({
       unavailable:results.map((item,index)=>item.status==="rejected"?ids[index]:null).filter(Boolean),
       anchors:getAnchors(),unanchored:freeze([...unanchored])});
   }
-  async function registerOwnerAnchor(record,proposedTransform,{principalId}={}) {
+  async function registerOwnerAnchor(record,proposedTransform,{principalId,recoveryPolicy="manual"}={}) {
     if (!persistence) throw new Error("HOME_ANCHOR_DURABLE_PERSISTENCE_UNAVAILABLE");
     const source={...record,worldId,worldVersion,homeAnchor:{
       localTransform:proposedTransform,parentObjectId:record.parentObjectId??null,toleranceFraction:tolerance,
-      ownerId:record.ownerId??ownerId,movePolicy:"owner",revision:0,provenance:ANCHOR_PROVENANCE.OWNER_APPROVED,
+      ownerId:record.ownerId??ownerId,movePolicy:"owner",recoveryPolicy,revision:0,provenance:ANCHOR_PROVENANCE.OWNER_APPROVED,
     }};
     const anchor=createHomeAnchor(source,{worldId,worldVersion,tolerance,ownerId});
     if (principalId!==anchor.ownerId) throw new Error("HOME_ANCHOR_OWNER_REQUIRED");
