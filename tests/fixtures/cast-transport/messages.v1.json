@@ -122,6 +122,18 @@
       "receiverId": "receiver-fixture-tv-01",
       "expected": "reject",
       "reason": "session-isolation"
+    },
+    {
+      "type": "expired-session",
+      "sessionId": "session-fixture-0001",
+      "expected": "reject",
+      "reason": "session-expired"
+    },
+    {
+      "type": "revoked-session",
+      "sessionId": "session-fixture-0001",
+      "expected": "reject",
+      "reason": "capability-revoked"
     }
   ]
 }
