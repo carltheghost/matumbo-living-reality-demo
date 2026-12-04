@@ -45,6 +45,7 @@ jobs:
           node --check src/main.js
           node --check src/domains/object-space.js
           node --check src/domains/home-anchor.js
+          node -e "const s=JSON.parse(require('node:fs').readFileSync('schemas/matumbo.home-anchor.v1.schema.json','utf8')); if(s.properties.schema.const!=='matumbo.home-anchor/v1'||s.properties.coordinateFrame.const!=='parent-local'||s.properties.recoveryPolicy.enum.join(',')!=='manual,system-recovery') process.exit(1)"
           node --check src/domains/object-interior.js
           node --check src/domains/view-context.js
           node --check src/domains/original-seal.js
