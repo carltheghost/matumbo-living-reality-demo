@@ -277,6 +277,20 @@ export function createObjectInteriorHierarchy({
     onChange,
   });
   const nodeById = new Map((manifest?.nodes ?? []).map(node => [node.id, node]));
+  function selectRegion(regionId) {
+    const aliases = { information:"identity", nested:"nested-objects" };
+    const targetId = aliases[regionId] ?? regionId;
+    if (!nodeById.has(targetId)) return false;
+    for (let attempt=0; attempt<=nodeById.size; attempt++) {
+      const snapshot = navigator.getSnapshot();
+      if (snapshot.currentNodeId === targetId) {
+        breadcrumbs[breadcrumbs.length-1] = Object.freeze({ objectId, regionId, label:nodeById.get(targetId)?.label ?? regionId });
+        return snapshot;
+      }
+      navigator.next();
+    }
+    return false;
+  }
   function gates() {
     const current = nodeById.get(navigator.getSnapshot().currentNodeId);
     const candidates = [
@@ -294,6 +308,7 @@ export function createObjectInteriorHierarchy({
   }
   return Object.freeze({
     enter: navigator.enter,
+    selectRegion,
     exit() {
       const result = navigator.exit();
       breadcrumbs.splice(1);
