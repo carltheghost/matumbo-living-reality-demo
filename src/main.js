@@ -9106,7 +9106,7 @@ function resolveCanonicalSceneObject(id) {
     while (cursor) {
       const data = cursor.userData ?? {};
       if ([data.blockWorldId, data.roomId, data.worldEvidenceRecordId,
-        data.sportsEvidenceRecordId, data.organ?.id, data.semantic?.id].includes(id)) return candidate;
+        data.sportsEvidenceRecordId, data.organ?.id, data.semantic?.id].includes(id)) return cursor;
       cursor = cursor.parent;
     }
     return false;
@@ -9121,7 +9121,22 @@ const canonicalPlacementRecords = [
   ...livingRealityWorld.entities,
   ...livingRealityWorld.evidence,
   ...livingRealityWorld.capabilities,
-].filter((record) => record?.id);
+].filter((record) => record?.id).map((record) => {
+  const object = resolveCanonicalSceneObject(record.id);
+  if (!object) return record;
+  const position = new THREE.Vector3();
+  object.getWorldPosition(position);
+  return {
+    ...record,
+    homeAnchor: record.homeAnchor ?? {
+      position: {x:position.x,y:position.y,z:position.z},
+      rotation: {x:object.rotation.x,y:object.rotation.y,z:object.rotation.z},
+      scale: {x:object.scale.x,y:object.scale.y,z:object.scale.z},
+      tolerance: 0.08,
+      source: "runtime-initial-projection",
+    },
+  };
+});
 homeAnchorRegistry.seed(canonicalPlacementRecords, (record) => {
   const object = resolveCanonicalSceneObject(record.id);
   if (!object) return null;
@@ -9148,7 +9163,9 @@ function auditAndRestoreHomeAnchors(dt) {
     homeAnchorRegistry.restore(report, (id, anchor) => {
       const object = resolveCanonicalSceneObject(id);
       if (!object) return;
-      object.position.set(anchor.position.x, anchor.position.y, anchor.position.z);
+      const localPosition = new THREE.Vector3(anchor.position.x, anchor.position.y, anchor.position.z);
+      if (object.parent?.worldToLocal) object.parent.worldToLocal(localPosition);
+      object.position.copy(localPosition);
       object.rotation.set(anchor.rotation.x, anchor.rotation.y, anchor.rotation.z);
       object.scale.set(anchor.scale.x, anchor.scale.y, anchor.scale.z);
       object.updateMatrixWorld?.(true);
