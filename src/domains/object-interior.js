@@ -170,11 +170,16 @@ export function createInteriorContentIndex(record = {}) {
     { id: "nested", label: "Nested objects", kind: "nested", entries: nested },
     { id: "provenance", label: "Provenance", kind: "provenance", entries: provenance ? [provenance] : [] },
     { id: "operations", label: "Operations", kind: "operations", entries: operations },
-  ].map((region) => Object.freeze({
-    ...region,
-    entries: Object.freeze(region.entries.filter((entry) => entry !== null && entry !== undefined)),
-    count: region.entries.filter((entry) => entry !== null && entry !== undefined).length,
-  }));
+  ].map((region) => {
+    const entries = region.entries.filter((entry) => entry !== null && entry !== undefined).map((entry,index) => {
+      if (entry && typeof entry === "object" && !Array.isArray(entry) && (entry.id || entry.evidenceId || entry.eventId)) {
+        return Object.freeze({ ...entry, id:String(entry.id ?? entry.evidenceId ?? entry.eventId) });
+      }
+      if (region.id === "nested" && entry && typeof entry === "object" && entry.id) return Object.freeze({ ...entry, id:String(entry.id) });
+      return Object.freeze({ id:`${region.id}:${index}`, value:entry });
+    });
+    return Object.freeze({ ...region, entries:Object.freeze(entries), count:entries.length });
+  });
   return Object.freeze({
     schema: INTERIOR_CONTENT_SCHEMA,
     objectId: record.id,
