@@ -10,6 +10,28 @@ export function installObjectSpacePresentationBootstrap({
 }={}) {
   if(!globalRoot?.addEventListener||!scene||!THREE)throw new TypeError("Browser world bootstrap dependencies required");
   let host=null,disposed=false;
+  const priorDescriptor=Object.getOwnPropertyDescriptor(globalRoot,"__TUMBO_OBJECT_SPACE__");
+  let runtimeValue=globalRoot.__TUMBO_OBJECT_SPACE__??null;
+  const dispatchRuntimeReady=runtime=>{
+    const projection=globalRoot.__SIMFABRIC_PROJECTION__??{};
+    const records=globalRoot.__TUMBO_CANONICAL_OBJECT_RECORDS__??[
+      ...(projection.entities??[]),...(projection.evidence??[]),...(projection.capabilities??[]),
+    ].filter(record=>typeof record?.id==="string");
+    const recordMap=new Map(records.map(record=>[record.id,record]));
+    queueMicrotask(()=>globalRoot.dispatchEvent(new CustomEvent("matumbo:object-space-runtime-ready",{detail:{
+      runtime,movement:globalRoot.__TUMBO_WORLD_MOVEMENT__,
+      resolveRecord:id=>recordMap.get(id)??null,
+      resolveChildren:parentId=>records.filter(record=>record.parentObjectId===parentId),
+      resolveSealSnapshot:globalRoot.__TUMBO_ORIGINAL_SEAL_SNAPSHOT__??null,
+    }})));
+  };
+  // #219 assigns this global only after constructing its canonical runtime.
+  // Intercept that exact bootstrap publication and attach the Stage 3 host.
+  Object.defineProperty(globalRoot,"__TUMBO_OBJECT_SPACE__",{
+    configurable:true,enumerable:true,get:()=>runtimeValue,
+    set:value=>{runtimeValue=value;if(value)dispatchRuntimeReady(value);},
+  });
+  if(runtimeValue)dispatchRuntimeReady(runtimeValue);
   const mountEvent=async event=>{
     if(disposed)return;
     const detail=event?.detail??{};
@@ -45,6 +67,8 @@ export function installObjectSpacePresentationBootstrap({
       globalRoot.removeEventListener("matumbo:object-space-runtime-ready",mountEvent);
       await host?.destroy?.();host=null;
       globalRoot.__TUMBO_OBJECT_SPACE_PRESENTATION__=null;
+      if(priorDescriptor)Object.defineProperty(globalRoot,"__TUMBO_OBJECT_SPACE__",priorDescriptor);
+      else delete globalRoot.__TUMBO_OBJECT_SPACE__;
     },
     get host(){return host;},
   });
