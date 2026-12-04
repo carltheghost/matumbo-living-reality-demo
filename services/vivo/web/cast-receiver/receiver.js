@@ -1,4 +1,4 @@
-import { createCastReceiver } from "../../../src/render/cast-transport.js";
+import { createCastReceiver } from "../../../../src/render/cast-transport.js";
 
 const status = document.getElementById("status");
 const root = document.getElementById("world");
