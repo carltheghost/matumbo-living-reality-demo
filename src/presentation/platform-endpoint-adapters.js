@@ -155,3 +155,35 @@ export function createXrObserverAdapter({immersiveSession,applySnapshot,id="loca
     getSnapshot:()=>freeze({active:Boolean(immersiveSession.active),viewRevision:lastSnapshot?.viewRevision??null,localOnly:true}),
   });
 }
+
+
+/** One visible tap: try Cast first, then browser Presentation, then hosted QR relay. */
+export function mountOneTapPresentationControl({
+  container,castAdapter,presentationAdapter,qrAdapter=null,onStatus=()=>{},
+}={}) {
+  if(!container?.ownerDocument||!castAdapter?.connect||!presentationAdapter?.connect)throw new TypeError("Cast and Presentation API adapters required");
+  const button=container.ownerDocument.createElement("button");
+  button.type="button";button.textContent="Present world";button.setAttribute("aria-label","Present world on TV or projector");
+  button.addEventListener("click",async()=>{
+    button.disabled=true;button.textContent="Connecting…";
+    const attempts=[
+      ["cast",castAdapter],
+      ["presentation",presentationAdapter],
+      ...(qrAdapter?[["qr-relay",qrAdapter]]:[]),
+    ];
+    const failures=[];
+    for(const [name,adapter] of attempts){
+      try{
+        await adapter.connect();
+        onStatus({state:"connected",path:name});
+        button.textContent=name==="cast"?"Connected to Cast":name==="presentation"?"Connected to display":"QR receiver connected";
+        return;
+      }catch(error){failures.push({path:name,error:String(error?.message??error)});}
+    }
+    onStatus({state:"fallback-unavailable",failures});
+    button.textContent="Present on this device";
+    // The canonical phone world remains active; no mirroring or false cast claim.
+  });
+  container.append(button);
+  return Object.freeze({element:button,destroy(){button.remove();}});
+}
