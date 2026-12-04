@@ -250,9 +250,10 @@ class Hub:
                     previous=json.loads(self.store.db.execute('SELECT record FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()[0])
                     self.store.db.execute('UPDATE home_anchors SET revision=?,record=?,updated=? WHERE world_id=? AND world_version=? AND object_id=? AND revision=?',
                       (anchor['revision'],dumps(anchor),now,world,version,object_id,row[1]))
+                    sequence=self.store.db.execute('SELECT COALESCE(MAX(sequence),-1)+1 FROM home_anchor_deeds WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()[0]
                     deed={'kind':'home-anchor-relocated','previousRevision':row[1],'nextRevision':anchor['revision'],
                       'from':previous.get('localTransform'),'to':anchor.get('localTransform'),'parentObjectId':anchor.get('parentObjectId')}
-                    self.store.db.execute('INSERT INTO home_anchor_deeds VALUES(?,?,?,?,?,?,?,?)',(world,version,object_id,anchor['revision'],'home-anchor-relocated',owner,dumps(deed),now))
+                    self.store.db.execute('INSERT INTO home_anchor_deeds VALUES(?,?,?,?,?,?,?,?)',(world,version,object_id,sequence,'home-anchor-relocated',owner,dumps(deed),now))
                 else: raise web.HTTPBadRequest(text='Unsupported home-anchor operation')
         except sqlite3.IntegrityError:
             raise web.HTTPConflict(text='Home anchor already registered')
