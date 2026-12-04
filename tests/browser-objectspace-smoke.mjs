@@ -78,10 +78,13 @@ try {
   const teardown=await page.evaluate(async()=>{
     window.dispatchEvent(new Event("pagehide"));
     await Promise.resolve();
-    return {worldMovement:!!window.__TUMBO_WORLD_MOVEMENT__,objectSpace:!!window.__TUMBO_OBJECT_SPACE__};
+    return {worldMovement:!!window.__TUMBO_WORLD_MOVEMENT__,objectSpace:!!window.__TUMBO_OBJECT_SPACE__,
+      blockWorld:!!window.__TUMBO_BLOCK_WORLD__,immersive:!!window.__TUMBO_IMMERSIVE_SESSION__};
   });
   assert.equal(teardown.worldMovement,false,"page teardown did not release canonical movement");
   assert.equal(teardown.objectSpace,false,"page teardown did not release ObjectSpace");
+  assert.equal(teardown.blockWorld,false,"page teardown did not dispose TransformControls");
+  assert.equal(teardown.immersive,false,"page teardown did not release the XR session controller");
   await context.close();
   assert.deepEqual(pageErrors,[],device.name+" page errors");
   results.push({device:device.name,boot,orbit,entered,exit:"passed",pageErrors});
