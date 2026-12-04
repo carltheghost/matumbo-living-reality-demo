@@ -47,6 +47,7 @@ function harness({collision=false}={}){
   const movement=createWorldMovement({
     THREE,camera,controls,documentRoot,
     getColliders:()=>collision?[{solid:true}]:[],
+    getObjectIndex:()=>({worldVersion:"test-v1",objectIds:new Set(["object:verified"])}),
     worldId:"world:test",worldVersion:"test-v1",sessionId:"session:test",presenterId:"phone:test",
   });
   return {camera,controls,movement};
@@ -81,6 +82,7 @@ test("teleport moves the same camera and target without constructing another wor
   assert.deepEqual([camera.position.x,camera.position.y,camera.position.z],[8,4,-6]);
   assert.deepEqual([controls.target.x,controls.target.y,controls.target.z],[8,4,-7]);
   assert.equal(movement.getSnapshot().reason,"teleport");
+  assert.equal(movement.getSnapshot().viewContext.schema,"matumbo.view-context/v1");
   movement.destroy();
 });
 
@@ -134,6 +136,8 @@ test("selected-object context is synchronized without mutating world objects",()
   movement.setSelectedObjectId("object:verified");
   assert.equal(events.at(-1),"object:verified");
   assert.equal(movement.getSnapshot().view.worldMutation,false);
+  assert.equal(movement.getSnapshot().viewContext.schema,"matumbo.view-context/v1");
+  assert.equal(movement.getSnapshot().viewContext.selectedObjectId,"object:verified");
   movement.destroy();
 });
 
