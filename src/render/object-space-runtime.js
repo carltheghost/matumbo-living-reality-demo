@@ -181,7 +181,7 @@ export function createObjectSpaceRuntime({
    const parent=stack.at(-1)??null;
    const durationMs=scaleAwareDiveDuration({baseMs:staged.durationMs??850,fromScale:parent?.scale??1,toScale:staged.scale??1,reducedMotion});
    const eventType=parent?"nested-interior-entered":"interior-entered";
-   const transition=waitFor(eventType,controller.signal);
+   const transition=waitFor(eventType,controller.signal);transition.catch(()=>{});
    const started=parent?movement.enterNestedInterior({objectId:targetId,entry:staged.entry,inside:staged.inside,target:staged.target??staged.inside,
       solids:staged.solids??[],occluders:staged.occluders??[],clearanceRadius:staged.clearanceRadius??.18,durationMs,reducedMotion}):
     movement.enterInterior({objectId:targetId,entry:staged.entry,inside:staged.inside,target:staged.target??staged.inside,
@@ -279,7 +279,7 @@ export function createObjectSpaceRuntime({
   const controller=makeController(),requestId=++generation;
   try{
    const type=nested?"nested-interior-exited":"interior-exited";
-   const transition=waitFor(type,controller.signal);
+   const transition=waitFor(type,controller.signal);transition.catch(()=>{});
    const started=nested?movement.exitNestedInterior({reducedMotion}):movement.exitInterior({solids:item.geometry.solids??[],reducedMotion});
    if(!started){controller.abort();return false;}
    await transition;
