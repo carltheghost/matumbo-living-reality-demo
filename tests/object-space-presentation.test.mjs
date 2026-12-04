@@ -307,7 +307,7 @@ test("host selects a canonical object, opens its real information and publishes 
   const inspected=host.openContent("doc-1");
   assert.equal(inspected.kind,"document");
   assert.equal(inspected.sourcePath,"information.content[0]");
-  assert.equal(received[0].interior.content.find(item=>item.contentId==="doc-1").value.body,"Canonical document body");
+  assert.equal(received[0].interior.content.find(item=>item.contentId==="doc-1").value,"Canonical document body");
   await host.destroy();
   assert.equal(mounted.size,0);
 });
