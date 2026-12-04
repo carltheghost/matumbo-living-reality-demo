@@ -9065,7 +9065,7 @@ const resolveMovementObjectPosition = (id) => {
       return position;
     }
     return null;
-  },
+  };
 const worldMovement = createWorldMovement({
   THREE,
   camera,
