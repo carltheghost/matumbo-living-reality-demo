@@ -161,7 +161,13 @@ export function createInteriorContentIndex(record = {}) {
   const information = { ...identity, ...(record.information && typeof record.information === "object" ? record.information : {}),
     ...(record.description ? { description:record.description } : {}),
     ...(record.metadata ? { metadata:record.metadata } : {}) };
-  const hasInformation = Object.entries(information).some(([key,value]) => key !== "objectId" && value !== null && value !== undefined && value !== "");
+  const hasValue = value => {
+    if (value === null || value === undefined || value === "") return false;
+    if (Array.isArray(value)) return value.length > 0;
+    if (typeof value === "object") return Object.values(value).some(hasValue);
+    return true;
+  };
+  const hasInformation = Object.entries(information).some(([key,value]) => key !== "objectId" && hasValue(value));
   const provenance = record.provenance ?? record.information?.provenance ?? null;
   const operations = asArray(record.operations ?? record.actions);
   const regions = [
