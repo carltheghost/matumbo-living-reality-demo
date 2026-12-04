@@ -1,0 +1,129 @@
+name: 6.2 Verification Green Push
+
+on:
+  push:
+    branches:
+      - "6.2/verification-green-push-2026-12-04"
+
+permissions:
+  contents: read
+
+jobs:
+  full-revision-verification:
+    name: "PR #${{ matrix.pr }} — syntax + full npm test"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 219
+            sha: eb0ab09ec6bf8b128fcbbf57dfbd5f3edb0373aa
+            touched_files: >-
+              src/domains/canonical-home-anchor-operations.js
+              src/domains/home-anchor.js
+              src/domains/interior-content-status.js
+              src/domains/interior-gates.js
+              src/domains/object-interior-content-contract.js
+              src/domains/object-interior.js
+              src/domains/object-space.js
+              src/domains/original-seal.js
+              src/domains/view-context.js
+              src/main.js
+              src/presentation/object-space-presentation.js
+              src/render/interior-navigation-safety.js
+              src/render/object-interior-hierarchy.js
+              src/render/object-interior.js
+              src/render/object-space-artifacts.js
+              src/render/object-space-gate-handler.js
+              src/render/object-space-information.js
+              src/render/object-space-runtime.js
+              src/render/world-movement.js
+              tests/browser-objectspace-smoke.mjs
+              tests/home-anchor-persistence.test.mjs
+              tests/home-anchor.test.mjs
+              tests/immersive-session.test.mjs
+              tests/interior-gates-home-anchor-revision.test.mjs
+              tests/interior-gates.test.mjs
+              tests/interior-navigation-safety.test.mjs
+              tests/object-interior-content-contract.test.mjs
+              tests/object-interior-content-status.test.mjs
+              tests/object-interior-hierarchy.test.mjs
+              tests/object-interior.test.mjs
+              tests/object-space-convergence.test.mjs
+              tests/object-space-presentation.test.mjs
+              tests/object-space-runtime.test.mjs
+              tests/original-seal.test.mjs
+              tests/view-context.test.mjs
+              tests/world-movement.test.mjs
+          - pr: 215
+            sha: efb69cb7931558f2ed8631c23cb6872cbdaa240d
+            touched_files: >-
+              src/main.js
+              src/presentation/cast-receiver-entry.js
+              src/presentation/object-space-presentation-bootstrap.js
+              src/presentation/object-space-presentation-host.js
+              src/presentation/object-space-presentation.js
+              src/presentation/platform-endpoint-adapters.js
+              src/presentation/presentation-receiver-entry.js
+              src/render/object-space-artifacts.js
+              src/render/object-space-information.js
+              tests/object-space-presentation.test.mjs
+          - pr: 217
+            sha: 08ff81480dedfa71960e641d89533fdad803a341
+            touched_files: >-
+              src/domains/canonical-home-anchor-operations.js
+              src/domains/interior-content-status.js
+              src/domains/interior-gates.js
+              src/render/object-space-gate-handler.js
+              tests/interior-gates-home-anchor-revision.test.mjs
+              tests/object-interior-content-status.test.mjs
+          - pr: 220
+            sha: 5e4ece73c8a078082964fbc7d8e0b92a6635e56f
+            touched_files: >-
+              src/domains/object-space-placement.js
+              tests/object-space-placement.test.mjs
+
+    steps:
+      - name: Checkout exact PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Confirm checked-out revision
+        env:
+          EXPECTED_SHA: ${{ matrix.sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          echo "Expected: $EXPECTED_SHA"
+          echo "Actual:   $actual"
+          test "$actual" = "$EXPECTED_SHA"
+
+      - name: node --check every touched JavaScript file
+        env:
+          TOUCHED_FILES: ${{ matrix.touched_files }}
+          PR_NUMBER: ${{ matrix.pr }}
+        run: |
+          set -euo pipefail
+          count=0
+          for path in $TOUCHED_FILES; do
+            if [ ! -f "$path" ]; then
+              echo "::error::PR #$PR_NUMBER changed JavaScript file missing at its head: $path"
+              exit 1
+            fi
+            echo "::group::node --check $path"
+            node --check "$path"
+            echo "::endgroup::"
+            count=$((count + 1))
+          done
+          echo "PASS: node --check completed for $count touched JavaScript files in PR #$PR_NUMBER"
+
+      - name: Full repository Node regression suite
+        run: npm test
