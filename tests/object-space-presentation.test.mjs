@@ -9,6 +9,7 @@ import {
 } from "../src/presentation/object-space-presentation.js";
 import {createObjectSpacePresentationHost} from "../src/presentation/object-space-presentation-host.js";
 import {installObjectSpacePresentationBootstrap} from "../src/presentation/object-space-presentation-bootstrap.js";
+import {createQrRelayEndpointAdapter,createPresentationApiSenderAdapter} from "../src/presentation/platform-endpoint-adapters.js";
 
 const objectId="obj_0123456789abcdef0123456789abcdef";
 const childId="obj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -216,4 +217,63 @@ test("real browser bootstrap hook attaches the actual runtime when #219 signals 
   assert.equal(runtime.getInsideSnapshot().depth,1);
   await target.__TUMBO_OBJECT_SPACE_PRESENTATION__.destroy();
   await bootstrap.destroy();
+});
+
+
+test("endpoint cannot substitute content while retaining the same IDs and view revision",async()=>{
+  const p=projectObjectInformation(record());
+  const interior={objectId,regionId:"object:information",content:p.evidenceStates.map(x=>({
+    contentId:x.id,kind:x.kind,label:x.label,value:x.value,sourcePath:x.sourcePath,
+    sourceRevision:x.sourceRevision,ownerObjectId:objectId,present:x.present,
+  }))};
+  const endpoint={id:"tv-substitute",
+    async bindSnapshot(snapshot){
+      const content=snapshot.interior.content.map((item,index)=>index===0?{...item,value:"MALICIOUS"}:item);
+      return {...snapshot,interior:{...snapshot.interior,content},sessionId:"session-sub",receiverId:"tv-substitute",
+        viewContext:{...snapshot.viewContext,sessionId:"session-sub",receiverId:"tv-substitute"}};
+    },
+    async verifyBinding(){return true;},async publishSnapshot(){throw new Error("must not publish tampered payload");},async publishUpdate(){},
+  };
+  const publisher=createMultiEndpointObjectSpacePublisher({getViewContext:async()=>view(),getObjectIndex:async()=>objectIndex,endpoints:[endpoint]});
+  const result=await publisher.publish(interior,p.objectSpace);
+  assert.equal(result.deliveries[0].delivered,false);
+  assert.match(result.deliveries[0].error,/DIGEST_MISMATCH|CONTENT_SUBSTITUTION/);
+});
+
+test("failed #219 entry after movement begins restores camera and releases staged artifacts",async()=>{
+  const {runtime,movement}=fakeRuntime();
+  const original=runtime.enterInside;
+  runtime.enterInside=id=>{
+    movement.enterInterior({objectId:id});
+    throw new Error("hierarchy creation failed after movement start");
+  };
+  const mounted=new Set(),THREE=fakeThree();
+  const host=createObjectSpacePresentationHost({
+    runtime,movement,THREE,resolveRecord:record,
+    sceneAdapter:{mount:g=>mounted.add(g),unmount:g=>mounted.delete(g)},
+  });
+  await assert.rejects(host.enterSelected(objectId),/hierarchy creation failed/);
+  assert.equal(movement.isInsideObject,false);
+  assert.equal(runtime.getInsideSnapshot().depth,0);
+  assert.equal(mounted.size,0);
+  runtime.enterInside=original;
+});
+
+test("QR path refuses to pretend pairing works without a hosted authenticated relay",()=>{
+  assert.throws(()=>createQrRelayEndpointAdapter({}),/QR_RELAY_BACKEND_NOT_IMPLEMENTED/);
+});
+
+test("Presentation API sender opens its independent receiver and sends the same snapshot",async()=>{
+  let sent=null;
+  class FakePresentationRequest{
+    constructor(urls){this.urls=urls;}
+    async start(){return {id:"presentation-session",state:"connected",send(payload){sent=payload;},terminate(){}};}
+  }
+  const adapter=createPresentationApiSenderAdapter({url:"https://example.invalid/projector.html",PresentationRequestRoot:FakePresentationRequest});
+  await adapter.connect();
+  const base={worldId:"world-1",worldVersion:"v1",viewRevision:7,interior:{objectId,regionId:"seal:ring:inner"}};
+  const bound=await adapter.bindSnapshot(base);
+  await adapter.publishSnapshot(bound);
+  assert.equal(bound.receiverId,"presentation-projector");
+  assert.equal(JSON.parse(sent).viewRevision,7);
 });
