@@ -29,7 +29,8 @@ export function createHomeAnchor(record={},defaults={}) {
   if(!Number.isSafeInteger(revision)||revision<0)throw new TypeError("placement revision must be a non-negative safe integer");
   const ownerId=declared.ownerId??record.ownerId??defaults.ownerId??null;
   if(ownerId!==null&&(typeof ownerId!=="string"||!ownerId.trim()))throw new TypeError("anchor ownerId must be a non-empty string");
-  const movePolicy=declared.movePolicy??record.movePolicy??"owner";
+  const rawMovePolicy=declared.movePolicy??record.movePolicy??"owner";
+  const movePolicy=typeof rawMovePolicy==="string"?rawMovePolicy:rawMovePolicy?.mode;
   if(!["fixed","owner","delegated","system"].includes(movePolicy))throw new TypeError("unsupported home-anchor move policy");
   return freeze({
     schema:HOME_ANCHOR_SCHEMA,objectId:record.id,worldId:String(record.worldId??defaults.worldId??"world:canonical"),
