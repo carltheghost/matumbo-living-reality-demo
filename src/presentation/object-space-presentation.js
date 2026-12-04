@@ -74,7 +74,8 @@ export function createMultiEndpointObjectSpacePublisher({getViewContext,getObjec
   const active=new Map(),endpointState=new Map();let lastRevision=-1,lastSnapshot=null;
   for(const endpoint of endpoints){
     if(!endpoint||typeof endpoint.id!=="string"||!endpoint.id||typeof endpoint.bindSnapshot!=="function"
-      ||typeof endpoint.publishSnapshot!=="function"||typeof endpoint.publishUpdate!=="function")throw new TypeError("Authenticated endpoint adapter contract required");
+      ||typeof endpoint.publishSnapshot!=="function"||typeof endpoint.publishUpdate!=="function"
+      ||typeof endpoint.verifyBinding!=="function")throw new TypeError("Authenticated endpoint adapter contract required");
     if(active.has(endpoint.id))throw new Error("DUPLICATE_PRESENTATION_ENDPOINT");
     active.set(endpoint.id,endpoint);endpointState.set(endpoint.id,{connected:true,sessionId:null,receiverId:endpoint.id,lastDigest:null});
   }
@@ -83,11 +84,15 @@ export function createMultiEndpointObjectSpacePublisher({getViewContext,getObjec
     const bound=await endpoint.bindSnapshot(snapshot);
     if(!bound||bound.receiverId!==endpoint.id||typeof bound.sessionId!=="string"||!bound.sessionId)throw new Error("ENDPOINT_AUTHENTICATED_BINDING_REQUIRED");
     const verified=await validateObjectSpacePresentationSnapshot(bound,{objectIndex:await getObjectIndex(),expectedSessionId:bound.sessionId,expectedReceiverId:endpoint.id,validateViewContext});
+    const normalizeView=value=>({...value,sessionId:"<endpoint-session>",receiverId:"<endpoint>"});
+    const authenticated=await endpoint.verifyBinding(snapshot,verified);
+    if(authenticated!==true)throw new Error("ENDPOINT_AUTHENTICATED_HANDSHAKE_FAILED");
     if(verified.worldId!==snapshot.worldId||verified.worldVersion!==snapshot.worldVersion
       ||verified.viewRevision!==snapshot.viewRevision||verified.objectSpace.objectId!==snapshot.objectSpace.objectId
       ||verified.interior.regionId!==snapshot.interior.regionId||verified.contentDigest!==snapshot.contentDigest
       ||canonical(verified.objectSpace)!==canonical(snapshot.objectSpace)
-      ||canonical(verified.interior)!==canonical(snapshot.interior))throw new Error("ENDPOINT_CANONICAL_CONTENT_SUBSTITUTION");
+      ||canonical(verified.interior)!==canonical(snapshot.interior)
+      ||canonical(normalizeView(verified.viewContext))!==canonical(normalizeView(snapshot.viewContext)))throw new Error("ENDPOINT_CANONICAL_CONTENT_OR_VIEW_SUBSTITUTION");
     return verified;
   }
   async function publish(interior,objectSpace){
