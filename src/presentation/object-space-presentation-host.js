@@ -329,7 +329,12 @@ export function createObjectSpacePresentationHost({
   }
   function snapshot(){return Object.freeze({runtime:runtime.getInsideSnapshot(),mountedObjectId:artifactMount?.objectId??null,regionId:artifactMount?.regionId??null,endpointIds:Object.freeze(endpoints.map(x=>x.id))});}
   const unsubscribeMovement=movement.subscribe("view",()=> {
-    if(artifactMount&&publisherRef)publishCurrent().catch(error=>onState?.({state:"endpoint-update-failed",error:String(error?.message??error)}));
+    // Defer until #219 has committed its matching hierarchy/stack transition.
+    // This prevents a start-event snapshot from publishing the parent while a
+    // nested entry is still synchronously constructing the child frame.
+    queueMicrotask(()=>{
+      if(artifactMount&&publisherRef)publishCurrent().catch(error=>onState?.({state:"endpoint-update-failed",error:String(error?.message??error)}));
+    });
   });
   async function destroy(){
     if(disposed)return;
