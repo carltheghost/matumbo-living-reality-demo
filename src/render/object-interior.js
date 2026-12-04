@@ -4,7 +4,7 @@ import { createObjectInteriorDescriptor, createInteriorContentIndex, SEAL_INTERI
  * Builds disposable interior presentation geometry around an existing
  * canonical object. Geometry is never written back to the world record.
  */
-export function createObjectInteriorScene({ THREE, scene, record, position, accent = 0xd7b46a } = {}) {
+export function createObjectInteriorScene({ THREE, scene, record, position, accent = 0xd7b46a, documentRoot = globalThis.document } = {}) {
   if (!THREE?.Group || !THREE?.Mesh || !scene?.add) throw new TypeError("Three.js scene and geometry constructors are required");
   const descriptor = createObjectInteriorDescriptor(record);
   const contentIndex = createInteriorContentIndex(record);
@@ -120,6 +120,9 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
   contentRoot.name = `interior-content:${record.id}`;
   contentRoot.userData = { interiorContent: true, canonicalObjectId: record.id, schema: contentIndex.schema };
   const contentRegions = [];
+  let contentPanel = null;
+  let contentBody = null;
+  let activeRegion = "information";
   const regionRadius = descriptor.archetype === "seal" || descriptor.archetype === "seal-coin"
     ? Math.max(0.55, g.chamberRadius * 0.72)
     : Math.max(0.8, (g.radius ?? 2.5) * 0.62);
@@ -161,18 +164,55 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
     contentRoot.add(anchor);
   });
   group.add(contentRoot);
+  if (documentRoot?.createElement && documentRoot?.body) {
+    contentPanel = documentRoot.createElement("aside");
+    contentPanel.id = `object-interior-content-${record.id.replace(/[^a-zA-Z0-9_-]/g,"-")}`;
+    contentPanel.setAttribute("aria-label", `Contents of ${record.name ?? record.title ?? record.id}`);
+    contentPanel.style.cssText = "position:fixed;right:16px;top:16px;z-index:1250;max-width:min(380px,calc(100vw - 32px));max-height:55vh;overflow:auto;padding:14px;border:1px solid #a88b55;border-radius:12px;background:#101a1eee;color:#f3e8c9;font:13px system-ui;box-shadow:0 8px 30px #0008";
+    const heading = documentRoot.createElement("strong");
+    heading.textContent = record.name ?? record.title ?? record.id;
+    const nav = documentRoot.createElement("nav");
+    nav.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin:10px 0";
+    contentBody = documentRoot.createElement("pre");
+    contentBody.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:12px/1.5 system-ui";
+    for (const region of contentIndex.regions) {
+      const button = documentRoot.createElement("button");
+      button.type = "button";
+      button.textContent = `${region.label} (${region.count})`;
+      button.setAttribute("aria-label", `Show ${region.label}, ${region.count} entries`);
+      button.addEventListener("click", () => selectRegion(region.id));
+      nav.append(button);
+    }
+    contentPanel.append(heading,nav,contentBody);
+    documentRoot.body.append(contentPanel);
+  }
+  function selectRegion(regionId) {
+    const region = contentIndex.regions.find((item)=>item.id===regionId);
+    if (!region) return null;
+    activeRegion = region.id;
+    if (contentBody) {
+      contentBody.textContent = region.count
+        ? region.entries.map((entry,index)=>`${index+1}. ${typeof entry==="string" ? entry : JSON.stringify(entry,null,2)}`).join("\\n\\n")
+        : `No canonical ${region.label.toLowerCase()} records are attached to this object yet.`;
+    }
+    return region;
+  }
+  selectRegion(activeRegion);
   scene.add(group);
   let disposed = false;
   return Object.freeze({
     descriptor,
     contentIndex,
     contentRegions: Object.freeze(contentRegions),
+    selectRegion,
+    get activeRegion() { return activeRegion; },
     group,
     colliders: Object.freeze(colliders),
     dispose() {
       if (disposed) return;
       disposed = true;
       group.parent?.remove(group);
+      contentPanel?.remove?.();
       geometries.forEach((geometry) => geometry.dispose?.());
       materials.forEach((material) => material.dispose?.());
     },
