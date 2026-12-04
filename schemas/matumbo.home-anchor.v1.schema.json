@@ -55,7 +55,7 @@
     "revision": { "type": "integer", "minimum": 0 },
     "placementRevision": { "type": "integer", "minimum": 0 },
     "provenance": { "enum": ["authored-canonical", "owner-approved"] },
-    "movePolicy": { "enum": ["fixed", "owner", "system-recovery", "delegated"] },
+    "movePolicy": { "enum": ["fixed", "owner", "system", "delegated"] },
     "recoveryPolicy": { "enum": ["manual", "system-recovery"] },
     "returnDestination": {
       "type": "object",
