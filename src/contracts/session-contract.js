@@ -2,12 +2,13 @@
  * Narrow local SessionContract for authenticated Original Seal inspection.
  *
  * Pairing secrets are generated per runtime and held only in memory. This
- * contract authorizes view.inspect and authenticates returned view snapshots;
- * it does not create remote identity, wallet, custody, or signing authority.
+ * contract authorizes view.inspect and view.snapshot commands, authenticates
+ * returned view snapshots, and supports authenticated revocation. It does not
+ * create remote identity, wallet, custody, or signing authority.
  */
 const SCHEMA = "matumbo.session-contract";
 const VERSION = 1;
-const SESSION_TTL_MS = 15 * 60 * 1000;
+const DEFAULT_SESSION_TTL_MS = 15 * 60 * 1000;
 const COMMAND_TTL_MS = 60 * 1000;
 const encoder = new TextEncoder();
 
@@ -31,7 +32,7 @@ function canonicalJson(value) {
       && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)) {
     return "{" + Object.keys(value).sort().map(key => JSON.stringify(key) + ":" + canonicalJson(value[key])).join(",") + "}";
   }
-  throw new TypeError("SessionContract accepts only RFC 8785-compatible JSON values");
+  throw new TypeError("SessionContract accepts only canonical JSON values");
 }
 
 function requiredText(value, label, max = 160) {
@@ -63,7 +64,9 @@ function randomHex(cryptoProvider, byteLength) {
 }
 
 async function digest(cryptoProvider, value) {
-  const bytes = value instanceof Uint8Array ? value : encoder.encode(typeof value === "string" ? value : canonicalJson(value));
+  const bytes = value instanceof Uint8Array
+    ? value
+    : encoder.encode(typeof value === "string" ? value : canonicalJson(value));
   const result = await cryptoProvider.subtle.digest("SHA-256", bytes);
   return "sha256:" + hex(new Uint8Array(result));
 }
@@ -111,16 +114,24 @@ function sameChallenge(left, right) {
 function sessionState(sessions, sessionId) {
   const state = sessions.get(sessionId);
   if (!state) throw new Error("SESSION_NOT_FOUND");
-  if (state.session.expiresAt <= state.now()) {
+  if (state.status === "revoked") throw new Error("SESSION_REVOKED");
+  if (state.session.expiresAt <= Number(state.now())) {
     state.status = "expired";
     throw new Error("SESSION_EXPIRED");
   }
   return state;
 }
 
+function permissionFor(action, permissions) {
+  if (action === "view.inspect" && permissions.inspect === true) return "inspect";
+  if (action === "view.snapshot" && permissions.view === true) return "view";
+  return null;
+}
+
 /**
- * Create one endpoint of a paired in-memory session.
- * Supported authority is deliberately restricted to inspect-only commands.
+ * Create one endpoint of a paired in-memory session. The owner and receiver
+ * must complete mutual HMAC challenge/proof/acknowledgment before commands
+ * or view snapshots are accepted.
  */
 export function createSessionContract({
   endpointRole,
@@ -149,10 +160,14 @@ export function createSessionContract({
     binding,
     role = "viewer",
     permissions = {},
+    ttlMs = DEFAULT_SESSION_TTL_MS,
   } = {}) {
     if (endpointRole !== "owner") throw new Error("ONLY_OWNER_CAN_ISSUE_SESSION");
     const issuedAt = Number(now());
-    if (!Number.isFinite(issuedAt)) throw new TypeError("clock must return a finite timestamp");
+    ttlMs = Number(ttlMs);
+    if (!Number.isFinite(issuedAt) || !Number.isSafeInteger(ttlMs) || ttlMs < 1 || ttlMs > 24 * 60 * 60 * 1000) {
+      throw new TypeError("A finite clock and session TTL between 1ms and 24h are required");
+    }
     const pairingSecret = randomHex(cryptoProvider, 32);
     const sessionId = "sess_" + randomHex(cryptoProvider, 16);
     const session = freeze({
@@ -166,12 +181,14 @@ export function createSessionContract({
       endpoint: requiredText(endpoint, "endpoint"),
       binding: cloneJson(binding ?? {}),
       role: requiredText(role, "role", 64),
-      permissions: { inspect: permissions?.inspect === true },
+      permissions: {
+        view: permissions?.view !== false,
+        inspect: permissions?.inspect === true,
+      },
       issuedAt,
-      expiresAt: issuedAt + SESSION_TTL_MS,
+      expiresAt: issuedAt + ttlMs,
       pairingSecretHash: await digest(cryptoProvider, fromHex(pairingSecret)),
     });
-    if (!session.permissions.inspect) throw new Error("INSPECT_PERMISSION_REQUIRED");
     const key = await importKey(cryptoProvider, pairingSecret);
     sessions.set(sessionId, {
       session,
@@ -179,6 +196,8 @@ export function createSessionContract({
       status: "issued",
       challenge: null,
       peerVerified: false,
+      nextCommandSequence: 1,
+      lastAuthorizedSequence: 0,
       issuedCommandIds: new Set(),
       usedCommandIds: new Set(),
       now,
@@ -192,7 +211,6 @@ export function createSessionContract({
         || session.receiverId !== identity || session.expiresAt <= Number(now())) {
       throw new Error("SESSION_BINDING_INVALID");
     }
-    if (session.permissions?.inspect !== true) throw new Error("INSPECT_PERMISSION_REQUIRED");
     const secret = requiredText(pairingSecret, "pairingSecret", 128);
     if (await digest(cryptoProvider, fromHex(secret)) !== session.pairingSecretHash) {
       throw new Error("SESSION_PAIRING_SECRET_INVALID");
@@ -205,6 +223,8 @@ export function createSessionContract({
       status: "accepted",
       challenge: null,
       peerVerified: false,
+      nextCommandSequence: 1,
+      lastAuthorizedSequence: 0,
       issuedCommandIds: new Set(),
       usedCommandIds: new Set(),
       now,
@@ -333,68 +353,104 @@ export function createSessionContract({
     const state = sessionState(sessions, sessionId);
     if (state.status !== "active") throw new Error("SESSION_NOT_AUTHENTICATED");
     commandId = requiredText(commandId, "commandId", 128);
-    if (action !== "view.inspect" || state.session.permissions.inspect !== true) {
-      throw new Error("COMMAND_PERMISSION_DENIED");
-    }
+    const permission = permissionFor(action, state.session.permissions);
+    if (!permission) throw new Error("COMMAND_PERMISSION_DENIED");
     if (!payload || !/^obj_[0-9a-f]{32}$/.test(payload.objectId ?? "")
         || typeof payload.regionId !== "string" || !payload.regionId.trim()) {
-      throw new TypeError("view.inspect requires a canonical objectId and regionId");
+      throw new TypeError("A view command requires a canonical objectId and regionId");
     }
-    if (state.issuedCommandIds.has(commandId)) throw new Error("COMMAND_ID_REPLAY");
+    if (state.issuedCommandIds.has(commandId)) throw new Error("COMMAND_SEQUENCE_INVALID");
     const issuedAt = Number(now());
-    const command = {
+    const unsigned = {
       schema: "matumbo.session-command",
       version: 1,
       sessionId,
+      worldId: state.session.worldId,
+      worldVersion: state.session.worldVersion,
+      receiverId: state.session.receiverId,
       commandId,
+      sequence: state.nextCommandSequence,
       action,
       payload: cloneJson(payload),
       issuedAt,
       expiresAt: Math.min(state.session.expiresAt, issuedAt + COMMAND_TTL_MS),
     };
-    const signature = await sign(cryptoProvider, state.key, command);
+    const proof = await sign(cryptoProvider, state.key, unsigned);
     state.issuedCommandIds.add(commandId);
-    return freeze({ ...command, signature });
+    state.nextCommandSequence += 1;
+    return freeze({ ...unsigned, proof });
   }
 
   async function authorizeCommand(command) {
     if (endpointRole !== "receiver") throw new Error("ONLY_RECEIVER_CAN_AUTHORIZE_COMMAND");
     if (!command || typeof command !== "object") throw new TypeError("signed command required");
     const state = sessionState(sessions, command.sessionId);
-    if (state.status !== "active" || command.schema !== "matumbo.session-command"
-        || command.version !== 1 || command.action !== "view.inspect"
-        || state.session.permissions.inspect !== true
-        || !/^obj_[0-9a-f]{32}$/.test(command.payload?.objectId ?? "")
-        || typeof command.payload?.regionId !== "string"
-        || command.expiresAt <= Number(now())
-        || command.issuedAt > Number(now()) + 5_000
-        || command.issuedAt < state.session.issuedAt
-        || state.usedCommandIds.has(command.commandId)) {
+    if (state.status !== "active" || command.schema !== "matumbo.session-command" || command.version !== 1) {
       throw new Error("SESSION_COMMAND_NOT_AUTHORIZED");
     }
-    const unsigned = {
-      schema: command.schema,
-      version: command.version,
-      sessionId: command.sessionId,
-      commandId: command.commandId,
-      action: command.action,
-      payload: cloneJson(command.payload),
-      issuedAt: command.issuedAt,
-      expiresAt: command.expiresAt,
-    };
-    if (!await verify(cryptoProvider, state.key, unsigned, command.signature)) {
-      throw new Error("SESSION_COMMAND_SIGNATURE_INVALID");
+    if (command.worldId !== state.session.worldId || command.worldVersion !== state.session.worldVersion) {
+      throw new Error("COMMAND_WORLD_MISMATCH");
     }
+    if (command.receiverId !== identity || command.receiverId !== state.session.receiverId) {
+      throw new Error("COMMAND_RECEIVER_MISMATCH");
+    }
+    const permission = permissionFor(command.action, state.session.permissions);
+    if (!permission) throw new Error("COMMAND_PERMISSION_DENIED");
+    if (!Number.isSafeInteger(command.sequence) || command.sequence !== state.lastAuthorizedSequence + 1
+        || state.usedCommandIds.has(command.commandId)) {
+      throw new Error("COMMAND_SEQUENCE_INVALID");
+    }
+    if (command.expiresAt <= Number(now()) || command.issuedAt > Number(now()) + 5_000
+        || command.issuedAt < state.session.issuedAt) {
+      throw new Error("SESSION_EXPIRED");
+    }
+    const unsigned = Object.fromEntries(Object.entries(command).filter(([key]) => key !== "proof"));
+    if (!await verify(cryptoProvider, state.key, unsigned, command.proof)) {
+      throw new Error("COMMAND_AUTHENTICATION_FAILED");
+    }
+    state.lastAuthorizedSequence = command.sequence;
     state.usedCommandIds.add(command.commandId);
     return freeze({
       authorized: true,
-      permission: "inspect",
+      permission,
       sessionId: command.sessionId,
       commandId: command.commandId,
+      sequence: command.sequence,
       action: command.action,
       payload: cloneJson(command.payload),
       verifiedAt: Number(now()),
     });
+  }
+
+  async function createRevocationNotice(sessionId, reason = "owner-revoked") {
+    if (endpointRole !== "owner") throw new Error("ONLY_OWNER_CAN_REVOKE_SESSION");
+    const state = sessionState(sessions, sessionId);
+    const unsigned = {
+      protocol: SCHEMA,
+      purpose: "session-revocation",
+      sessionId,
+      worldId: state.session.worldId,
+      worldVersion: state.session.worldVersion,
+      receiverId: state.session.receiverId,
+      reason: requiredText(reason, "reason", 128),
+      issuedAt: Number(now()),
+    };
+    return freeze({ ...unsigned, proof: await sign(cryptoProvider, state.key, unsigned) });
+  }
+
+  async function applyRevocationNotice(notice) {
+    if (endpointRole !== "receiver") throw new Error("ONLY_RECEIVER_CAN_APPLY_REVOCATION");
+    const state = sessionState(sessions, notice?.sessionId);
+    if (notice.worldId !== state.session.worldId || notice.worldVersion !== state.session.worldVersion
+        || notice.receiverId !== identity || notice.purpose !== "session-revocation") {
+      throw new Error("SESSION_REVOCATION_BINDING_INVALID");
+    }
+    const unsigned = Object.fromEntries(Object.entries(notice).filter(([key]) => key !== "proof"));
+    if (!await verify(cryptoProvider, state.key, unsigned, notice.proof)) {
+      throw new Error("SESSION_REVOCATION_AUTHENTICATION_FAILED");
+    }
+    state.status = "revoked";
+    return freeze({ revoked: true, sessionId: notice.sessionId, reason: notice.reason });
   }
 
   async function signSnapshot(sessionId, snapshot) {
@@ -456,6 +512,7 @@ export function createSessionContract({
         expiresAt: state.session.expiresAt,
         status: state.status,
         peerVerified: state.peerVerified,
+        lastAuthorizedSequence: state.lastAuthorizedSequence,
         usedCommandCount: state.usedCommandIds.size,
       })),
     });
@@ -476,6 +533,8 @@ export function createSessionContract({
     verifyHandshakeAcknowledgment,
     createCommand,
     authorizeCommand,
+    createRevocationNotice,
+    applyRevocationNotice,
     signSnapshot,
     verifySnapshotProof,
     getSnapshot,
