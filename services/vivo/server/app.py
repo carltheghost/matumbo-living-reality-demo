@@ -228,6 +228,8 @@ class Hub:
         anchor=data['anchor'];operation=data.get('operation')
         require(anchor.get('schema')=='matumbo.home-anchor/v1' and anchor.get('worldId')==world and
                 anchor.get('worldVersion')==version and anchor.get('objectId')==object_id,'Anchor identity mismatch')
+        anchor_id=anchor.get('anchorId')
+        require(isinstance(anchor_id,str) and 1<=len(anchor_id)<=512,'Stable home-anchor ID required')
         owner=anchor.get('ownerId')
         if not owner or principal!=owner: raise web.HTTPForbidden(text='Only the canonical owner may change this anchor')
         require(anchor.get('coordinateFrame')=='parent-local','Parent-relative anchor required')
