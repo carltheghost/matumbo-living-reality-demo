@@ -17,11 +17,11 @@ Neither has been established as the screenshot's Lens card. Do not edit either a
 
 ### Production bootstrap and call graph
 
-- `index.html` is the document shell; its application bootstrap loads `src/main.js`.
+- `index.html` is the document shell; line 4001 loads `./src/main.js?v=20260924-aspectus1` as a module. Lines 4002–4004 separately load the universal Reality bridge, Reality Command Deck, and mobile chrome.
 - `src/main.js` imports `createImmersiveSession` from `src/render/immersive-session.js` (line 8).
 - `src/main.js` instantiates it against the canonical `THREE` renderer, `scene`, `camera`, `controls`, and `raycastTargets` at line 9001.
 - The callback routes XR selection into the existing Reality Assembly, Person Studio, Block World, Sports and Rooms owners.
-- `src/main.js` connects the `person-studio:enter-vr` event to `immersiveSession.start('immersive-vr')` after Reality Assembly is mounted (around line 9239).
+- `src/main.js` connects the `person-studio:enter-vr` event to `immersiveSession.start('immersive-vr')` after Reality Assembly is mounted (line 9239).
 - `src/main.js` creates the canonical Reality Assembly with the same renderer, scene, camera, controls and raycast targets (around line 9207).
 - `src/render/reality-assembly.js` owns the existing Lens camera/orbit and object-manipulation interactions. It is not the source of the screenshot's HTML card.
 
