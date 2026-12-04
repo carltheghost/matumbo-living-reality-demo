@@ -63,7 +63,7 @@ test("requires object index evidence when a selected object is supplied", () => 
     viewRevision: 0,
     camera: { position: { x: 0, y: 0, z: 0 }, quaternion: { x: 0, y: 0, z: 0, w: 1 }, target: { x: 0, y: 0, z: 0 } },
     selectedObjectId: "lens",
-  }), /objectIds or hasObjectId is required/);
+  }, { worldVersion: "v1" }), /objectIds or hasObjectId is required/);
 });
 
 test("presenter camera authority must match presenter identity", () => {
