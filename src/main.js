@@ -9226,11 +9226,25 @@ if (!window.__MATUMBO_INTERIOR_GATE_REGISTRY__) {
 window.__MATUMBO_INTERIOR_GATE_REGISTRY__ = interiorGateRegistry;
 
 let homeAnchorAuditElapsed = 0;
+let homeAnchorRefreshElapsed = 0;
 let homeAnchorRecoveryInFlight = false;
+let homeAnchorRefreshInFlight = false;
 function auditAndRestoreHomeAnchors(dt) {
   homeAnchorAuditElapsed += Math.max(0, Math.min(0.1, dt || 0));
   if (homeAnchorAuditElapsed < 1) return;
   homeAnchorAuditElapsed = 0;
+  homeAnchorRefreshElapsed += 1;
+  if (homeAnchorRegistry.persistent && homeAnchorRefreshElapsed >= 5 && !homeAnchorRefreshInFlight) {
+    homeAnchorRefreshElapsed = 0;
+    homeAnchorRefreshInFlight = true;
+    homeAnchorRegistry.refresh(canonicalObjectRecords.map(record => record.id))
+      .then(result => { window.__TUMBO_HOME_ANCHOR_STATUS__ = {
+        persistent:true,unanchored:result.unanchored,crossDeviceReady:true,
+        lastRefreshAt:Date.now(),unavailable:result.unavailable,
+      }; })
+      .catch(error => { window.__TUMBO_HOME_ANCHOR_REFRESH_ERROR__ = String(error?.message ?? error); })
+      .finally(() => { homeAnchorRefreshInFlight = false; });
+  }
   const report = homeAnchorRegistry.reconcile(canonicalPlacementRecords, id =>
     observedLocalPlacement(resolveCanonicalSceneObject(id)));
   window.__TUMBO_PLACEMENT_REPORT__ = report;
