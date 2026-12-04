@@ -69,3 +69,8 @@ test("ObjectSpace exposes actual region entries without inventing missing conten
  assert.ok(region.count>=1);
  assert.equal(region.readOnly,true);
 });
+
+test("enterInside can begin at a named canonical information region",()=>{
+ const f=makeFixture();f.runtime.enterInside("root","evidence");
+ assert.equal(f.runtime.getInsideSnapshot().current.navigation.currentNodeId,"evidence");
+});
