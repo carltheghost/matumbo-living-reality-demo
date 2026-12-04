@@ -191,6 +191,7 @@ test("Cast sender uses the selected Cast session and completes the authenticated
   await waitFor(() => sender.state === "authenticated");
   assert.equal(sender.getSnapshot().authenticated, true);
   assert.equal(receiver.getSnapshot().authenticated, true);
+  assert.equal(receiver.getSnapshot().presentationReady, false, "authenticated transport without Lens Stage is not a genuine presentation");
   assert.equal(receiver.getSnapshot().sessionId, sender.getSnapshot().sessionId);
   await sender.destroy();
   await receiver.destroy();
