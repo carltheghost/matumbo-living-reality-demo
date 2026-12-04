@@ -1,0 +1,41 @@
+name: Original Seal and inside navigation
+
+on:
+  push:
+    branches:
+      - "elisa/original-seal-inside-navigation-2026-12-04"
+    paths:
+      - "src/domains/original-seal.js"
+      - "tests/original-seal.test.mjs"
+      - "schemas/matumbo.object-seal.v1.schema.json"
+      - ".github/workflows/original-seal.yml"
+  pull_request:
+    paths:
+      - "src/domains/original-seal.js"
+      - "tests/original-seal.test.mjs"
+      - "schemas/matumbo.object-seal.v1.schema.json"
+      - ".github/workflows/original-seal.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  original-seal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Syntax and schema checks
+        run: |
+          node --check src/domains/original-seal.js
+          node --check tests/original-seal.test.mjs
+          node -e "const s=JSON.parse(require('node:fs').readFileSync('schemas/matumbo.object-seal.v1.schema.json','utf8')); if(s.properties.edition.const!=='one-original'||s.properties.editionCount.const!==1) process.exit(1)"
+      - name: Original Seal and interior authorization tests
+        run: node --test tests/original-seal.test.mjs
+      - name: Full repository regression suite
+        run: npm test
+      - name: Scope boundary
+        run: echo "This is a local simulated title/inside-navigation extension. It does not establish legal title, wallet custody, real-world transfer, physical coin geometry, or a production 3D renderer integration."
