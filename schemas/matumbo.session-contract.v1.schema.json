@@ -108,5 +108,30 @@
       "type": "integer",
       "minimum": 1
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "role": {
+            "const": "viewer"
+          }
+        },
+        "required": [
+          "role"
+        ]
+      },
+      "then": {
+        "properties": {
+          "permissions": {
+            "properties": {
+              "controlView": {
+                "const": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }
