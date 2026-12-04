@@ -106,3 +106,15 @@ passes and queued runs do not establish hosted CI success. Integration
 consumers must include this canonical SessionContract dependency alongside
 the Seal implementation and its authoritative test suite. Tumbo retains
 merge authority.
+
+## Main-world registration and coin viewer
+
+The main Reality Assembly exposes one feature, \`original-seal\`, backed by one registered canonical Object-One record. The stable object identity is \`obj_6d6174756d626f2d6f726967696e616c\`; the runtime Original Seal instance has its own genesis ID and hash. The world registry is read-only after registration and rejects a second object.
+
+The viewer is a new implementation in \`src/render/original-seal-viewer.js\`. It does not reuse the interior TorusGeometry/CylinderGeometry decorations as a coin. It asks the existing geometry generator registry for the exact generator ID, version, and parameters carried by \`objectRecord.geometry\`, verifies the generated topology hash against the canonical record, and uses that generated mesh as the coin. The declared source is \`matumbo.geometry.universal.token-coin@1\`; its existing generator is the 48-segment cylinder token-coin family with 0.38-unit thickness. The viewer-only parent transform changes presentation orientation/scale; the canonical mesh transform remains on the mesh.
+
+The viewer mounts its region panel through the existing \`RealityAssembly.mountFeatureSurface\` adapter. The coin mesh carries the existing assembly feature identity in \`userData.assemblyId\` and is added to the existing raycast target array, so it remains selectable through the existing Reality Assembly interaction path. The four regions are entered in parent order: Outer Ring → Inner Ring → Chamber → Core.
+
+The main-world bootstrap hashes the current SIMFABRIC projection and binds the local inspection session's world version to that hash. Owner and viewer endpoints complete an HMAC-SHA-256 challenge/proof/acknowledgment handshake. Each \`view.inspect\` command is signed, sequence-checked, permission-checked, and scoped to the canonical object and region. The receiver signs the resulting region snapshot; the owner verifies the snapshot proof before the viewer displays it. Pairing material is generated at runtime and held in memory only; it is not written to the repository or browser storage.
+
+This is a local authenticated demo session, not a remote identity provider or cross-device trust service. The record is a simulated maTumbo object, not legal title, a wallet balance, a chain asset, a custody claim, a sale, or real-world value. The viewer does not claim remote persistence or cross-device registration.
