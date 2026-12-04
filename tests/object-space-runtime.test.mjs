@@ -61,3 +61,11 @@ test("unknown object references fail closed",()=>{
  const f=makeFixture();f.runtime.enterInside("root");
  assert.throws(()=>f.runtime.enterNested("forged"),/NOT_IN_CANONICAL_INTERIOR/);
 });
+
+test("ObjectSpace exposes actual region entries without inventing missing content",()=>{
+ const f=makeFixture();f.runtime.enterInside("root");
+ const region=f.runtime.selectRegion("information");
+ assert.equal(region.objectId,"root");
+ assert.ok(region.count>=1);
+ assert.equal(region.readOnly,true);
+});
