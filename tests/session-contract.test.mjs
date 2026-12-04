@@ -34,6 +34,10 @@ function makePair({ role = "presenter", permissions = { controlView: true, selec
 test("SessionContract v1 completes a two-endpoint authenticated handshake without exposing pairing material in the session", async () => {
   const pair = makePair();
   const issued = await pair.establish();
+  const schema = JSON.parse(await readFile(new URL("../schemas/matumbo.session-contract.v1.schema.json", import.meta.url), "utf8"));
+  assert.equal(schema.properties.version.const, SESSION_CONTRACT_VERSION);
+  assert.equal(schema.additionalProperties, false);
+  assert.deepEqual(Object.keys(issued.session).sort(), [...schema.required].sort());
   assert.equal(issued.session.version, SESSION_CONTRACT_VERSION);
   assert.equal(issued.session.worldId, "world-1");
   assert.equal(issued.session.worldVersion, "version-7");
