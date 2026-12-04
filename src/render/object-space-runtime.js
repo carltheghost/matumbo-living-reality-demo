@@ -126,12 +126,8 @@ export function createObjectSpaceRuntime({
    mountedArtifacts=Math.max(0,mountedArtifacts-candidate.artifactCount);
    resourceLru.delete(resourceKey(candidate));evicted.push(candidate);
   }
-  if(mountedArtifacts+requiredCount>maxMountedArtifacts){
-   for(const item of evicted.reverse()){
-    try{await remountEntry(item);}catch{}
-   }
-   throw new Error("OBJECT_SPACE_MOUNTED_ARTIFACT_LIMIT");
-  }
+  // Caller owns rollback of this eviction list if the requested mount still
+  // cannot fit. This keeps eviction and navigation entry in one transaction.
   return evicted;
  }
  async function remountEntry(item){
@@ -231,6 +227,7 @@ export function createObjectSpaceRuntime({
    if(!Array.isArray(selectedRegion.content)||selectedRegion.content.length===0)throw new Error("EMPTY_OBJECT_INTERIOR_REGION");
    const predictedArtifacts=countArtifacts(context.manifest);
    evictedResources.push(...await evictResourcesFor(predictedArtifacts));
+   if(mountedArtifacts+predictedArtifacts>maxMountedArtifacts)throw new Error("OBJECT_SPACE_MOUNTED_ARTIFACT_LIMIT");
    staged=await mountInterior(context.record,context.manifest,{signal:controller.signal,regionId:selectedRegion.id,staged:true,sessionId:context.sessionId,objectRevision:context.objectRevision});
    if(controller.signal.aborted||requestId!==generation)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
    if(!staged||!staged.entry||!staged.inside||typeof staged.dispose!=="function"||typeof staged.commit!=="function")throw new Error("OBJECT_INTERIOR_STAGING_INVALID");
