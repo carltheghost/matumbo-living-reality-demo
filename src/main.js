@@ -9299,7 +9299,9 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
     const contentIndex = {
       schema: "matumbo.interior-content/v1",
       objectId: record.id,
+      objectRevision:record.revision?.aggregate??record.revision??record.contentRevision??0,
       worldVersion: String(record.worldVersion ?? objectSpaceWorldVersion),
+      sessionId:window.__MATUMBO_GET_SESSION_CONTEXT__?.()?.sessionId??worldMovement.getSnapshot()?.sessionId??null,
       regions: manifest.nodes.filter(node => Array.isArray(node.content) && node.content.length).map(node => ({
         id: node.regionId ?? node.id,
         label: node.label ?? node.id,
@@ -9345,9 +9347,9 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
       return {x:center.x,y:center.y,z:center.z,radius:solid.radius*scaleMagnitude};
     });
     return {
-      entry,inside,target:worldPosition,solids,clearanceRadius:descriptor.navigation.clearanceRadius??0.18,
+      entry,inside,target:worldPosition,solids,occluders:object?[object]:[],clearanceRadius:descriptor.navigation.clearanceRadius??0.18,
       durationMs:descriptor.navigation.transitionMs??900,scale:scaleMagnitude,artifactCount:interior.artifactCount,
-      commit:interior.commit,dispose:interior.dispose,solids:interior.colliders,
+      commit:interior.commit,dispose:interior.dispose,
     };
   },
   onSnapshot: ({reason,snapshot}) => { window.__TUMBO_OBJECT_SPACE_SNAPSHOT__ = {reason,...snapshot}; },
