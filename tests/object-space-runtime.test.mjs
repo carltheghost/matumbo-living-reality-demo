@@ -21,7 +21,8 @@ function fixture(options={}) {
   rollbackInteriorEntry(){calls.push(["rollback"]);return true;},
   cancelInteriorTransition(){calls.push(["cancel"]);return true;},
   subscribe(type,fn){const list=listeners.get(type)??new Set();list.add(fn);listeners.set(type,list);return()=>list.delete(fn);},
-  getSnapshot(){return {worldVersion:"v1",sessionId:"session-1"};},
+  getSnapshot(){return {worldVersion:"v1",sessionId:"session-1",selectedObjectId:selectedObjectId};},
+  setSelectedObjectId(id){selectedObjectId=id;},
   getSessionContext(){return {worldId:"w",worldVersion:"v1",sessionId:"session-1"};},
  };
  const runtime=createObjectSpaceRuntime({
@@ -159,4 +160,15 @@ test("mounted artifact LRU evicts an inactive ancestor and remounts it on parent
  assert.equal(f.runtime.depth,1);
  assert.equal(f.runtime.getInsideSnapshot().mountedArtifactCount,3);
  assert.equal(f.committed.filter(id=>id==="root").length,2,"parent resources remount after child exit");
+});
+
+test("ViewContext selection follows the active nested object and restores its parent on return",async()=>{
+ const f=fixture();await f.runtime.enterInside("root");
+ assert.equal(f.selectedObjectId,"root");
+ await f.runtime.enterNested("child");
+ assert.equal(f.selectedObjectId,"child");
+ await f.runtime.exitInside();
+ assert.equal(f.selectedObjectId,"root");
+ await f.runtime.exitInside();
+ assert.equal(f.selectedObjectId,null);
 });
