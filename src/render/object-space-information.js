@@ -17,6 +17,7 @@ const freeze = (value) => {
   ));
   return value;
 };
+const isRecordValue = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const id = (value, label) => {
   if (typeof value !== "string" || !value.trim()) throw new TypeError(label + " must be a canonical ID");
   return value.trim();
@@ -40,19 +41,23 @@ function evidenceItems(record) {
     const hasSixLensContract = Object.keys(six).length > 0;
     const sixValue = six[key] ?? null;
     const semanticValue = semanticById.get(regionId) ?? null;
-    const value = sixValue ?? semanticValue;
+    const hasCanonicalValue = value => value !== null && value !== undefined &&
+      value?.status !== "missing" && value?.present !== false &&
+      !(isRecordValue(value) && value.value === null && value.summary == null && value.result == null);
+    const value = hasCanonicalValue(sixValue) ? sixValue : semanticValue;
+    const present = hasCanonicalValue(value);
     if (value === null && !hasSixLensContract) continue;
-    const sourcePath = sixValue !== null
+    const sourcePath = present && value === sixValue
       ? "information.evidence.sixLenses." + key
-      : semanticValue !== null ? "semanticSurface.regions." + regionId : "information.evidence.sixLenses." + key;
+      : present ? "semanticSurface.regions." + regionId : "information.evidence.sixLenses." + key;
     result.push(freeze({
       kind: "evidence",
       id: regionId,
       sourceId: sourcePath,
       sourcePath,
-      present: value !== null,
+      present,
       label: semanticById.get(regionId)?.label ?? regionId,
-      summary: value === null ? "Canonical source unavailable" : (typeof value === "string" ? value : JSON.stringify(value)),
+      summary: !present ? "Canonical source unavailable" : (typeof value === "string" ? value : JSON.stringify(value)),
     }));
   }
   for (const item of evidence?.items ?? record.evidence ?? []) {
