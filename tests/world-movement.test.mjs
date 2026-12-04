@@ -62,7 +62,7 @@ test("walk mode translates the existing camera and controls target together",()=
   assert.ok(camera.position.z<0,"forward movement follows the camera's forward vector");
   assert.equal(camera.position.y,0.38);
   assert.equal(controls.target.z-beforeTarget.z,camera.position.z);
-  assert.equal(movement.getSnapshot().view.avatarPosition.z,camera.position.z);
+  assert.equal(movement.getLivePose().avatarPosition.z,camera.position.z);
   movement.destroy();
 });
 
