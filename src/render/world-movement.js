@@ -194,7 +194,7 @@ export function createWorldMovement({
     return cameraSnapshot(camera, controls, avatarPosition, selectedObjectId, revision, mode);
   }
 
-  function publish(reason, force = false) {
+  function publish(reason, force = false, silent = false) {
     if (destroyed) return null;
     const now = globalThis.performance?.now?.() ?? Date.now();
     // Camera motion is sampled at <=12.5 Hz for lens subscribers. Mode,
@@ -239,11 +239,13 @@ export function createWorldMovement({
       viewUpdate,
     });
     lastSnapshot = context;
-    onViewContext?.(context);
-    emit("view", context);
-    for (const [lensId, callbacks] of lensListeners) {
-      const contribution = freeze({ lensId, context });
-      for (const callback of callbacks) callback(contribution);
+    if(!silent){
+      onViewContext?.(context);
+      emit("view", context);
+      for (const [lensId, callbacks] of lensListeners) {
+        const contribution = freeze({ lensId, context });
+        for (const callback of callbacks) callback(contribution);
+      }
     }
     return context;
   }
@@ -503,7 +505,7 @@ export function createWorldMovement({
 
   function setSelectedObjectId(id,{publishChange=true}={}) {
     selectedObjectId = id == null ? null : String(id);
-    if(publishChange)publish("selection", true);
+    publish("selection", true, !publishChange);
   }
 
   function subscribe(type, callback) {
