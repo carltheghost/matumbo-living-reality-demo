@@ -9,7 +9,7 @@ import {
 } from "../src/presentation/object-space-presentation.js";
 import {createObjectSpacePresentationHost} from "../src/presentation/object-space-presentation-host.js";
 import {installObjectSpacePresentationBootstrap} from "../src/presentation/object-space-presentation-bootstrap.js";
-import {createQrRelayEndpointAdapter,createPresentationApiSenderAdapter} from "../src/presentation/platform-endpoint-adapters.js";
+import {createQrRelayEndpointAdapter,createPresentationApiSenderAdapter,createGoogleCastSenderAdapter,createGoogleCastReceiverAdapter} from "../src/presentation/platform-endpoint-adapters.js";
 
 const objectId="obj_0123456789abcdef0123456789abcdef";
 const childId="obj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -310,4 +310,30 @@ test("host selects a canonical object, opens its real information and publishes 
   assert.equal(received[0].interior.content.find(item=>item.contentId==="doc-1").value,"Canonical document body");
   await host.destroy();
   assert.equal(mounted.size,0);
+});
+
+
+test("Google Cast sender performs one selected receiver session and publishes its independent snapshot",async()=>{
+  const sent=[],session={getSessionId:()=>"cast-session-7",async sendMessage(namespace,payload){sent.push({namespace,payload});}};
+  const context={setOptions(options){this.options=options;},async requestSession(){},getCurrentSession:()=>session,async endCurrentSession(){}};
+  const castRoot={framework:{CastContext:{getInstance:()=>context},AutoJoinPolicy:{ORIGIN_SCOPED:"origin-scoped"}}};
+  const adapter=createGoogleCastSenderAdapter({applicationId:"registered-app-id",castRoot});
+  await adapter.connect();
+  const bound=await adapter.bindSnapshot({worldId:"world-1",worldVersion:"v1",viewRevision:7,interior:{objectId,regionId:"seal:ring:inner"}});
+  assert.equal(await adapter.verifyBinding({sessionId:"phone"},{...bound,receiverId:"cast-receiver"}),true);
+  await adapter.publishSnapshot(bound);
+  assert.equal(sent[0].payload.type,"snapshot");
+  assert.equal(sent[0].payload.snapshot.interior.regionId,"seal:ring:inner");
+});
+
+test("Google Cast receiver validates source-bound content before rendering it",async()=>{
+  let listener=null,started=false,accepted=null;
+  const receiverContext={addCustomMessageListener(namespace,fn){listener=fn;},start(){started=true;},removeCustomMessageListener(){}};
+  const adapter=createGoogleCastReceiverAdapter({receiverContext,validateSnapshot:async value=>value,onSnapshot:async value=>{accepted=value;}});
+  adapter.start();
+  const snapshot={viewRevision:7,worldId:"world-1",interior:{regionId:"seal:ring:inner"}};
+  await listener({data:{type:"snapshot",snapshot},senderId:"sender-1"});
+  assert.equal(started,true);
+  assert.equal(accepted.viewRevision,7);
+  adapter.destroy();
 });
