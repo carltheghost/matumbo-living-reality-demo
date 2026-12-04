@@ -8865,6 +8865,10 @@ renderer.domElement.addEventListener('pointerdown',event=>{
   updateMouseFromPointer(event);
   raycaster.setFromCamera(mouse,camera);
   const hitObject = raycastVisibleTargets()?.object;
+  if (worldMovement.isInsideObject && hitObject?.userData?.interiorRegion) {
+    window.__TUMBO_LAST_INTERIOR_REGION__ = objectSpaceRuntime.selectRegion(hitObject.userData.interiorRegion);
+    event.preventDefault?.(); event.stopPropagation?.(); return;
+  }
   if (worldMovement.isInsideObject && hitObject?.userData?.interiorContentItem === true) {
     const item = hitObject.userData;
     window.__TUMBO_LAST_INTERIOR_CONTENT__ = objectSpaceRuntime.openContent(item.contentId);
