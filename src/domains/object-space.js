@@ -87,7 +87,12 @@ export function validateObjectSpaceContent(content) {
     if (item.kind === "evidence") {
       const sourceId = id(item.sourceId, `items[${index}].sourceId`);
       const label = id(item.label, `items[${index}].label`);
-      return Object.freeze({ kind:item.kind, id:itemId, sourceId, label, ...(item.summary?{summary:String(item.summary)}:{}) });
+      if (item.present !== undefined && typeof item.present !== "boolean") throw new TypeError(`items[${index}].present must be boolean.`);
+      if (item.sourcePath !== undefined && (typeof item.sourcePath !== "string" || !item.sourcePath.trim())) throw new TypeError(`items[${index}].sourcePath must be a non-empty source path.`);
+      return Object.freeze({ kind:item.kind, id:itemId, sourceId, label,
+        ...(item.summary?{summary:String(item.summary)}:{}),
+        ...(item.present!==undefined?{present:item.present}:{}),
+        ...(item.sourcePath?{sourcePath:item.sourcePath}:{}) });
     }
     if (item.kind === "history") {
       const eventId = id(item.eventId, `items[${index}].eventId`);
