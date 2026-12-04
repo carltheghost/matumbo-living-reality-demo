@@ -409,6 +409,8 @@ const roomSpaces = createRoomSpaces({
   isMobile,
   reducedMotion,
   onSelect: (room) => {
+    window.__TUMBO_SELECTED_OBJECT_ID__ = room.roomId;
+    window.__TUMBO_WORLD_MOVEMENT__?.setSelectedObjectId?.(room.roomId);
     const target = roomSpaces.getFocusTarget(room.roomId);
     if (target) {
       desiredTarget.copy(target);
@@ -477,6 +479,8 @@ blockWorld = createBlockWorldLayer({
   onDiveRequest: (request) => startCubeDive(request),
   onContentDoubleTap: (tap) => diveDeeperIntoContent(tap),
   onSelect: (block, method) => {
+    window.__TUMBO_SELECTED_OBJECT_ID__ = block?.id ?? null;
+    window.__TUMBO_WORLD_MOVEMENT__?.setSelectedObjectId?.(block?.id ?? null);
     const target = blockWorld.getFocusTarget(block);
     if (target) {
       desiredTarget.copy(target);
@@ -9023,9 +9027,17 @@ const worldMovement = createWorldMovement({
     ...raycastTargets.filter((object) => object?.userData?.movementSolid === true),
   ],
   getSelectedObjectId: () => window.__TUMBO_SELECTED_OBJECT_ID__ ?? null,
+  getObjectIndex: () => ({
+    worldVersion: `projection:${livingRealityEnvelope.projectedAt}:schema-${livingRealityWorld.schemaVersion}`,
+    objectIds: new Set([
+      ...livingRealityWorld.entities,
+      ...livingRealityWorld.evidence,
+      ...livingRealityWorld.capabilities,
+    ].map((record) => record?.id).filter(Boolean)),
+  }),
   onViewContext: (context) => { window.__TUMBO_MOVEMENT_CONTEXT__ = context; },
   worldId: "matumbo:living-reality",
-  worldVersion: "unversioned",
+  worldVersion: `projection:${livingRealityEnvelope.projectedAt}:schema-${livingRealityWorld.schemaVersion}`,
   sessionId: "local:movement",
   presenterId: "local:presenter",
 });
