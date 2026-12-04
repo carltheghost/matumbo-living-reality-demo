@@ -72,7 +72,7 @@ function makeEnvelope(type, payload = {}) {
  * Creates an outbound-only WSS client. It expects a separately deployed relay
  * implementing docs/QR_RELAY_SERVICE_CONTRACT.md. No relay server is included.
  */
-export function createQrRelayTransport({
+export function parseQrRelayPairingFragment(hash = globalThis.location?.hash ?? "") {\n  const raw = String(hash).replace(/^#/, "");\n  const params = new URLSearchParams(raw);\n  const pairing = { relayUrl: params.get("relay"), room: params.get("room"), capability: params.get("cap"), worldId: params.get("world"), worldVersion: params.get("version") };\n  if (!pairing.relayUrl || !pairing.room || !pairing.capability || !pairing.worldId || !pairing.worldVersion) {\n    throw new TypeError("QR relay pairing fragment is incomplete.");\n  }\n  return freeze(pairing);\n}\n\nexport function createQrRelayTransport({
   relayUrl,
   WebSocketRoot = globalThis.WebSocket,
   cryptoRoot = globalThis.crypto,
@@ -163,11 +163,8 @@ export function createQrRelayTransport({
       expiresAt = Math.min(Date.parse(message.expiresAt), now() + ttlMs);
       if (expiresAt <= now()) throw new Error("Relay room grant has expired.");
       const joinUrl = new URL(receiverUrl.href);
-      joinUrl.searchParams.set("relay", relay.href);
-      joinUrl.searchParams.set("room", roomId);
-      joinUrl.searchParams.set("cap", receiverCapability);
-      joinUrl.searchParams.set("world", pinnedWorld.worldId);
-      joinUrl.searchParams.set("version", pinnedWorld.worldVersion);
+      const pairingFragment = new URLSearchParams({ relay: relay.href, room: roomId, cap: receiverCapability, world: pinnedWorld.worldId, version: pinnedWorld.worldVersion });
+      joinUrl.hash = pairingFragment.toString();
       const pairing = freeze({ roomId, joinUrl: joinUrl.href, expiresAt: new Date(expiresAt).toISOString() });
       emitState("pairing-ready");
       try { onPairing(pairing); } catch {}
