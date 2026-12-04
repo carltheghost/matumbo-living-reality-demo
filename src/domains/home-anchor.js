@@ -40,10 +40,17 @@ export function createHomeAnchor(record={},defaults={}) {
   });
 }
 
-function normalizeObserved(value) {
+function normalizeObserved(value, anchor = null) {
   if(!value)return null;
-  if(value.localTransform)return {parentObjectId:value.parentObjectId??null,localTransform:transform(value.localTransform)};
-  return {parentObjectId:value.parentObjectId??null,localTransform:transform(value)};
+  if(value.localTransform)return {parentObjectId:value.parentObjectId??anchor?.parentObjectId??null,localTransform:transform(value.localTransform)};
+  if(value.position)return {parentObjectId:value.parentObjectId??anchor?.parentObjectId??null,localTransform:transform(value)};
+  if(["x","y","z"].every(key=>Number.isFinite(value[key]))) {
+    return {parentObjectId:anchor?.parentObjectId??null,localTransform:transform({
+      position:value,rotation:anchor?.localTransform?.rotation??{x:0,y:0,z:0},
+      scale:anchor?.localTransform?.scale??{x:1,y:1,z:1},
+    })};
+  }
+  return {parentObjectId:value.parentObjectId??anchor?.parentObjectId??null,localTransform:transform(value)};
 }
 function validAnchor(a) {
   return isRecord(a)&&a.schema===HOME_ANCHOR_SCHEMA&&typeof a.objectId==="string"&&
@@ -69,7 +76,7 @@ export function reconcileHomeAnchors(records=[],observed=[],options={}) {
     try{anchor=options.resolveAnchor?.(record)??createHomeAnchor(record,options.defaults);}
     catch{unanchored.push(record.id);continue;}
     anchors.push(anchor);
-    const pose=normalizeObserved(byId.get(record.id));
+    const pose=normalizeObserved(byId.get(record.id),anchor);
     if(!pose){missing.push(anchor);continue;}
     if(differs(anchor,pose))drifted.push(freeze({objectId:record.id,anchor,observed:pose,distance:distance(anchor.localTransform.position,pose.localTransform.position)}));
   }
