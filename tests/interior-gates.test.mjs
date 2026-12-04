@@ -43,6 +43,12 @@ test("prepared gate does not advance navigation until camera transaction commits
  assert.equal(f.historyState.sequence,1);
  assert.equal(f.historyState.current.objectId,B);
 });
+test("legacy one-call gate entry cannot commit authorization or history",async()=>{
+ const f=fixture();await f.registry.register(gate);
+ await assert.rejects(f.registry.enter({gateId:"g1",sessionId:"s1",principalId:"viewer"}),/COORDINATED_TRANSITION_REQUIRED/);
+ assert.equal(f.historyState.sequence,0);
+ assert.equal(f.historyState.current.objectId,A);
+});
 test("gate commit revalidates relationship after preparation",async()=>{
  const f=fixture();await f.registry.register(gate);
  const prepared=await f.registry.prepareEntry({gateId:"g1",sessionId:"s1",principalId:"viewer"});
