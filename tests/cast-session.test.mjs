@@ -21,6 +21,7 @@ function createContractFactory(now = () => Date.now()) {
           ownerId: identity,
           receiverId: input.receiverId,
           endpoint: input.endpoint,
+          binding: input.binding,
           role: input.role,
           permissions: input.permissions,
           expiresAt: now() + 60000,
