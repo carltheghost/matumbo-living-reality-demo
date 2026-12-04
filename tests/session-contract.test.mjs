@@ -18,7 +18,7 @@ function makePair({ role = "presenter", permissions = { controlView: true, selec
     async establish() {
       const issued = await owner.issueSession({
         worldId: "world-1", worldVersion: "version-7", receiverId: "receiver-1",
-        endpoint: "google-cast", role, permissions, ttlMs,
+        endpoint: "google-cast", binding: { method: "cast-platform", assurance: "platform-session" }, role, permissions, ttlMs,
       });
       await receiver.acceptSession({ session: issued.session, pairingSecret: issued.pairingSecret });
       const challenge = owner.createHandshakeChallenge(issued.session.sessionId);
@@ -45,6 +45,7 @@ test("SessionContract v1 completes a two-endpoint authenticated handshake withou
   assert.equal(issued.session.worldId, "world-1");
   assert.equal(issued.session.worldVersion, "version-7");
   assert.equal(issued.session.receiverId, "receiver-1");
+  assert.deepEqual(issued.session.binding, { method: "cast-platform", assurance: "platform-session" });
   assert.equal(issued.session.role, "presenter");
   assert.equal(issued.session.permissions.editWorld, false);
   assert.equal(issued.session.permissions.executeMission, false);
@@ -99,7 +100,7 @@ test("viewer defaults are read-only and cannot create presenter commands", async
     commandId: "select-object", action: "view.select",
   }), /COMMAND_PERMISSION_DENIED/);
   assert.throws(() => pair.owner.issueSession({
-    worldId: "world-1", worldVersion: "version-7", receiverId: "receiver-1",
+    worldId: "world-1", worldVersion: "version-7", receiverId: "receiver-1", binding: { method: "cast-platform", assurance: "platform-session" },
     role: "viewer", permissions: { editWorld: true },
   }), /Unknown or invalid permission|Role cannot be granted permission/);
 });
@@ -123,7 +124,7 @@ test("a receiver cannot render or authorize commands before both handshake proof
   let clock = 1_800_000_000_000;
   const owner = createSessionContract({ endpointRole: "owner", identity: "owner-1", cryptoProvider: webcrypto, now: () => clock });
   const receiver = createSessionContract({ endpointRole: "receiver", identity: "receiver-1", cryptoProvider: webcrypto, now: () => clock });
-  const issued = await owner.issueSession({ worldId: "world-1", worldVersion: "v1", receiverId: "receiver-1" });
+  const issued = await owner.issueSession({ worldId: "world-1", worldVersion: "v1", receiverId: "receiver-1", binding: { method: "cast-platform", assurance: "platform-session" } });
   await receiver.acceptSession({ session: issued.session, pairingSecret: issued.pairingSecret });
   const challenge = owner.createHandshakeChallenge(issued.session.sessionId);
   const pendingProof = await receiver.createHandshakeProof(issued.session.sessionId, challenge);
@@ -154,7 +155,7 @@ test("a receiver cannot render or authorize commands before both handshake proof
 test("receiver binding and pinned world identity are checked during import and handshake", async () => {
   const owner = createSessionContract({ endpointRole: "owner", identity: "owner-1", cryptoProvider: webcrypto });
   const wrongReceiver = createSessionContract({ endpointRole: "receiver", identity: "receiver-2", cryptoProvider: webcrypto });
-  const issued = await owner.issueSession({ worldId: "world-1", worldVersion: "v1", receiverId: "receiver-1" });
+  const issued = await owner.issueSession({ worldId: "world-1", worldVersion: "v1", receiverId: "receiver-1", binding: { method: "cast-platform", assurance: "platform-session" } });
   await assert.rejects(wrongReceiver.acceptSession({ session: issued.session, pairingSecret: issued.pairingSecret }), /SESSION_RECEIVER_MISMATCH/);
   const receiver = createSessionContract({ endpointRole: "receiver", identity: "receiver-1", cryptoProvider: webcrypto });
   await receiver.acceptSession({ session: issued.session, pairingSecret: issued.pairingSecret });
@@ -166,7 +167,7 @@ test("handshake cryptographically binds role and permissions against transit tam
   const owner = createSessionContract({ endpointRole: "owner", identity: "owner-1", cryptoProvider: webcrypto });
   const receiver = createSessionContract({ endpointRole: "receiver", identity: "receiver-1", cryptoProvider: webcrypto });
   const issued = await owner.issueSession({
-    worldId: "world-1", worldVersion: "v1", receiverId: "receiver-1",
+    worldId: "world-1", worldVersion: "v1", receiverId: "receiver-1", binding: { method: "cast-platform", assurance: "platform-session" },
     role: "viewer", permissions: {},
   });
   const escalated = {
@@ -183,7 +184,7 @@ test("tampered handshake proofs fail and challenges expire", async () => {
   let clock = 1_800_000_000_000;
   const owner = createSessionContract({ endpointRole: "owner", identity: "owner-1", cryptoProvider: webcrypto, now: () => clock });
   const receiver = createSessionContract({ endpointRole: "receiver", identity: "receiver-1", cryptoProvider: webcrypto, now: () => clock });
-  const issued = await owner.issueSession({ worldId: "world-1", worldVersion: "v1", receiverId: "receiver-1" });
+  const issued = await owner.issueSession({ worldId: "world-1", worldVersion: "v1", receiverId: "receiver-1", binding: { method: "cast-platform", assurance: "platform-session" } });
   await receiver.acceptSession({ session: issued.session, pairingSecret: issued.pairingSecret });
   const challenge = owner.createHandshakeChallenge(issued.session.sessionId);
   const proof = await receiver.createHandshakeProof(issued.session.sessionId, challenge);
@@ -255,8 +256,8 @@ test("sessions and replay fences are isolated per receiver", async () => {
   const owner = createSessionContract({ endpointRole: "owner", identity: "owner-1", cryptoProvider: webcrypto, now: () => clock });
   const receiverA = createSessionContract({ endpointRole: "receiver", identity: "receiver-a", cryptoProvider: webcrypto, now: () => clock });
   const receiverB = createSessionContract({ endpointRole: "receiver", identity: "receiver-b", cryptoProvider: webcrypto, now: () => clock });
-  const a = await owner.issueSession({ worldId: "world-1", worldVersion: "v1", receiverId: "receiver-a" });
-  const b = await owner.issueSession({ worldId: "world-1", worldVersion: "v1", receiverId: "receiver-b" });
+  const a = await owner.issueSession({ worldId: "world-1", worldVersion: "v1", receiverId: "receiver-a", binding: { method: "cast-platform", assurance: "platform-session" } });
+  const b = await owner.issueSession({ worldId: "world-1", worldVersion: "v1", receiverId: "receiver-b", binding: { method: "cast-platform", assurance: "platform-session" } });
   await receiverA.acceptSession({ session: a.session, pairingSecret: a.pairingSecret });
   await receiverB.acceptSession({ session: b.session, pairingSecret: b.pairingSecret });
   for (const [issued, receiver] of [[a, receiverA], [b, receiverB]]) {
@@ -273,6 +274,47 @@ test("sessions and replay fences are isolated per receiver", async () => {
   assert.equal((await receiverA.authorizeCommand(commandA)).sequence, 1);
   assert.equal((await receiverB.authorizeCommand(commandB)).sequence, 1);
   await assert.rejects(receiverB.authorizeCommand(commandA), /SESSION_UNKNOWN/);
+});
+
+test("one SessionContract supports QR relay using ephemeral key possession without platform attestation", async () => {
+  let clock = 1_800_000_000_000;
+  const now = () => clock;
+  const owner = createSessionContract({ endpointRole: "owner", identity: "owner-1", cryptoProvider: webcrypto, now });
+  const receiver = createSessionContract({ endpointRole: "receiver", identity: "tv-browser-ephemeral-1", cryptoProvider: webcrypto, now });
+  const issued = await owner.issueSession({
+    worldId: "world-1", worldVersion: "v1", receiverId: "tv-browser-ephemeral-1",
+    endpoint: "projector",
+    binding: { method: "qr-relay", assurance: "ephemeral-key-possession", relayAudience: "relay-prod" },
+    role: "presenter", permissions: { controlView: true },
+  });
+  await receiver.acceptSession({ session: issued.session, pairingSecret: issued.pairingSecret });
+  const challenge = owner.createHandshakeChallenge(issued.session.sessionId);
+  const receiverProof = await receiver.createHandshakeProof(issued.session.sessionId, challenge);
+  await owner.verifyHandshakeProof(issued.session.sessionId, challenge, receiverProof);
+  const ownerProof = await owner.createHandshakeProof(issued.session.sessionId, challenge);
+  await receiver.verifyHandshakeProof(issued.session.sessionId, challenge, ownerProof);
+  const ack = await receiver.createHandshakeAcknowledgment(issued.session.sessionId, challenge);
+  await owner.verifyHandshakeAcknowledgment(issued.session.sessionId, challenge, ack);
+  assert.equal(receiver.assertCanRender(issued.session.sessionId).binding.method, "qr-relay");
+  const command = await owner.createCommand(issued.session.sessionId, { commandId: "qr-view-1", action: "view.update", payload: { viewRevision: 1 } });
+  assert.equal((await receiver.authorizeCommand(command)).authorized, true);
+});
+
+test("binding method, assurance and relay audience cannot be substituted", async () => {
+  const owner = createSessionContract({ endpointRole: "owner", identity: "owner-1", cryptoProvider: webcrypto });
+  const receiver = createSessionContract({ endpointRole: "receiver", identity: "receiver-1", cryptoProvider: webcrypto });
+  const issued = await owner.issueSession({
+    worldId: "world-1", worldVersion: "v1", receiverId: "receiver-1",
+    binding: { method: "cast-platform", assurance: "platform-session" },
+  });
+  await assert.rejects(receiver.acceptSession({
+    session: { ...issued.session, binding: { method: "qr-relay", assurance: "ephemeral-key-possession", relayAudience: "relay-prod" } },
+    pairingSecret: issued.pairingSecret,
+  }), /SESSION_METADATA_INVALID|SESSION_BINDING/);
+  assert.throws(() => owner.issueSession({
+    worldId: "world-1", worldVersion: "v1", receiverId: "receiver-1",
+    binding: { method: "qr-relay", assurance: "platform-session", relayAudience: "relay-prod" },
+  }), /QR relay binding/);
 });
 
 test("SessionContract source has no persistence, network listener, or discovery implementation", async () => {
