@@ -288,6 +288,7 @@ export function createSessionContract({
         || challenge.ownerId !== session.ownerId
         || challenge.receiverId !== session.receiverId
         || challenge.endpoint !== session.endpoint
+        || canonical(challenge.binding) !== canonical(session.binding)
         || challenge.role !== session.role
         || canonical(challenge.permissions) !== canonical(session.permissions)
         || challenge.sessionIssuedAt !== session.issuedAt
