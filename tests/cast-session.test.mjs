@@ -133,7 +133,7 @@ function makeCastHarness() {
   const castContext = {
     setOptions(options) {
       assert.equal(options.receiverApplicationId, "A1B2C3D4");
-      assert.equal(options.autoJoinPolicy, "page-scoped");
+      assert.equal(options.autoJoinPolicy, "origin-scoped");
     },
     addEventListener() {},
     async requestSession() {},
@@ -147,7 +147,7 @@ function makeCastHarness() {
         SessionState: { SESSION_ENDED: "ended" },
       },
     },
-    chrome: { cast: { AutoJoinPolicy: { ORIGIN_SCOPED: "origin-scoped", PAGE_SCOPED: "page-scoped" } } },
+    chrome: { cast: { AutoJoinPolicy: { ORIGIN_SCOPED: "origin-scoped" } } },
   };
   const navigatorRoot = {};
   const documentRoot = {
