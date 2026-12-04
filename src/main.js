@@ -9420,11 +9420,12 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
     });
     return window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__;
   },
-  mountInterior(record, manifest, {regionId,staged = true,onContentTarget} = {}) {
-    const worldPosition = resolveMovementObjectPosition(record.id);
+  mountInterior(record, manifest, {regionId,staged = true,onContentTarget,sessionId,objectRevision,sourceRevision} = {}) {
+    const objectId=canonicalObjectIdOf(record);
+    const worldPosition = resolveMovementObjectPosition(objectId);
     if (!worldPosition) throw new Error("CANONICAL_OBJECT_POSITION_UNAVAILABLE");
     const interiorRecord = {
-      ...record,
+      ...record,id:objectId,objectId,
       type: record.originalSeal === true || record.originalSeal?.enabled === true || record.seal?.enabled === true || record.type === "original-seal" ? "seal" : record.type,
       interior: {
         ...(record.interior ?? {}),
@@ -9432,14 +9433,15 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
           ? "seal-coin" : record.interior?.archetype ?? record.type ?? "object",
       },
       children: canonicalObjectRecords.filter(item =>
-        (item.parentObjectId ?? item.identity?.parentObjectId) === record.id),
+        (item.parentObjectId ?? item.identity?.parentObjectId) === objectId),
     };
     const contentIndex = {
       schema: "matumbo.interior-content/v1",
-      objectId: record.id,
-      objectRevision:record.revision?.aggregate??record.revision??record.contentRevision??0,
+      objectId,
+      objectRevision:objectRevision??record.revision?.aggregate??record.revision??record.contentRevision??0,
+      sourceRevision:sourceRevision??manifest.sourceRevision??objectRevision??record.revision?.aggregate??record.revision??0,
       worldVersion: String(record.worldVersion ?? objectSpaceWorldVersion),
-      sessionId:window.__MATUMBO_GET_SESSION_CONTEXT__?.()?.sessionId??worldMovement.getSessionContext()?.sessionId??null,
+      sessionId:sessionId??worldMovement.getSessionContext()?.sessionId??null,
       regions: manifest.nodes.filter(node => Array.isArray(node.content) && node.content.length &&
         !(node.id === "information" && manifest.nodes.some(child => child.parentId === "information"))).map(node => ({
         id: node.regionId ?? node.id,
@@ -9469,7 +9471,7 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
     });
     const descriptor = interior.descriptor;
     const geometry = descriptor.geometry;
-    const object = resolveCanonicalSceneObject(record.id);
+    const object = resolveCanonicalSceneObject(objectId);
     const worldScale = object?.getWorldScale ? object.getWorldScale(new THREE.Vector3()) : new THREE.Vector3(1,1,1);
     const worldQuaternion = object?.getWorldQuaternion ? object.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
     interior.group.quaternion.copy(worldQuaternion);
