@@ -76,7 +76,7 @@ test("interior content index exposes information evidence history and nested obj
     contents:[{id:"relic:inner",type:"relic"}],
   };
   const index=createInteriorContentIndex(record);
-  assert.deepEqual(index.regions.map((region)=>region.id),["information","evidence","history","nested"]);
+  assert.deepEqual(index.regions.map((region)=>region.id),["information","evidence","history","nested","provenance","operations"]);
   assert.equal(index.totalEntries,4);
   assert.equal(index.empty,false);
   assert.equal(index.regions[1].entries[0].id,"evidence:1");
