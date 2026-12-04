@@ -208,7 +208,7 @@ class Hub:
         principal=self.objectspace_auth(request,False)
         world,version,object_id=self.objectspace_path(request)
         row=self.store.db.execute('SELECT owner_id,record FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
-        if row is None: raise web.HTTPNotFound(text='Home anchor not found')
+        if row is None: return self.objectspace_cors(request,web.json_response({'error':'HOME_ANCHOR_NOT_FOUND'},status=404))
         if row[0]!=principal: raise web.HTTPForbidden(text='Home anchor owner mismatch')
         return self.objectspace_cors(request,web.json_response({'anchor':json.loads(row[1])}))
     async def objectspace_anchor_put(self,request):
