@@ -9040,7 +9040,7 @@ const worldMovement = createWorldMovement({
     ].map((record) => record?.id).filter(Boolean)),
   }),
   resolveObjectPosition: (id) => {
-    const blockContribution = livingRealityWorld.contributions.find((contribution) =>
+    const blockContribution = (livingRealityWorld.contributions ?? []).find((contribution) =>
       Array.isArray(contribution?.blocks) && contribution.blocks.some((block) => block?.id === id));
     if (blockContribution) {
       const blockTarget = blockWorld?.getFocusTarget?.(id);
