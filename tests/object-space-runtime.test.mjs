@@ -106,11 +106,12 @@ test("unregistered relationship cannot become an unrestricted portal",async()=>{
 });
 test("stale asynchronous content request is cancelled when the user changes region",async()=>{
  let resolveContent;
- const f=fixture({resolveContentItem:()=>new Promise(resolve=>{resolveContent=resolve;})});
+ const f=fixture({resolveContentItem:context=>new Promise(resolve=>{resolveContent=resolve;})});
  await f.runtime.enterInside("root");
  const pending=f.runtime.loadContent("lens:writers",{regionId:"information",objectRevision:4,sessionId:"session-1"});
  f.runtime.selectRegion("lens:writers");
- resolveContent({id:"lens:writers",value:"late data"});
+ resolveContent({objectId:"root",objectRevision:4,regionId:"information",worldVersion:"v1",sessionId:"session-1",
+  contentId:"lens:writers",id:"lens:writers",value:"late data"});
  await assert.rejects(pending,/STALE_INTERIOR_CONTENT_REQUEST/);
 });
 test("manifest LRU is bounded and content cache is isolated by session",async()=>{
