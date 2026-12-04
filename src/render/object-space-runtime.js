@@ -67,11 +67,12 @@ function buildGenericManifest(record,{children,worldId,worldVersion,objectRevisi
  const evidence=objectSpace.items.filter(item=>item.kind==="evidence");
  const history=objectSpace.items.filter(item=>item.kind==="history");
  const nested=objectSpace.items.filter(item=>item.kind==="object");
+ const first=objectSpace.items[0];
+ const rest=objectSpace.items.slice(1);
  const nodes=[
-  {id:"information",parentId:null,label:"Object information",regionId:"information",depth:1,content:objectSpace.items,contentCount:objectSpace.items.length},
-  ...evidence.map(item=>({id:item.id,parentId:"information",label:item.label,regionId:item.id,depth:2,content:[item],contentCount:1})),
-  ...(history.length?[{id:"history",parentId:"information",label:"History",regionId:"history",depth:2,content:history,contentCount:history.length}]:[]),
-  ...(nested.map(item=>({id:item.id,parentId:"information",label:item.label,regionId:item.id,depth:2,objectRef:item.objectRef,content:[item],contentCount:1}))),
+  {id:"information",parentId:null,label:first.label??"Object information",regionId:"information",depth:1,content:[first],contentCount:1},
+  ...rest.map(item=>({id:item.id,parentId:"information",label:item.label,regionId:item.id,depth:2,
+    objectRef:item.kind==="object"?item.objectRef:null,content:[item],contentCount:1})),
  ];
  return freeze({schema:"matumbo.object-interior/v1",objectId:objectSpace.objectId,worldId,worldVersion,objectRevision,sessionId,
   source:"canonical-objectspace-projection",nodes,objectSpace});
@@ -91,7 +92,7 @@ export function createObjectSpaceRuntime({
   throw new TypeError("ObjectSpace requires the canonical #205 movement runtime with rollback support");
  }
  if(typeof resolveRecord!=="function"||typeof mountInterior!=="function")throw new TypeError("canonical record resolver and staged interior resource factory required");
- const stack=[],aborters=new Set(),manifestCache=new Map();
+ const stack=[],aborters=new Set(),contentAborters=new Set(),manifestCache=new Map();
  let destroyed=false,generation=0,mountedArtifacts=0;
  const capabilities=getDeviceCapabilities?.()??{};
  const maxDepth=Math.max(1,Math.min(32,capabilities.maxObjectSpaceDepth??8));
@@ -225,7 +226,29 @@ export function createObjectSpaceRuntime({
   publish("open-content",{objectId:item.objectId,regionId:region.id,contentId,objectRevision:item.objectRevision});
   return result;
  }
- async function enterNested(objectId) {
+ async async function loadContent(contentId,{regionId=current().regionId,objectRevision=current().objectRevision,worldVersion:requestedWorldVersion=worldVersion,sessionId:requestedSessionId=current().sessionId}={}) {
+  const item=current();
+  if(typeof resolveContentItem!=="function")return openContent(contentId,{regionId,objectRevision,worldVersion:requestedWorldVersion,sessionId:requestedSessionId});
+  for(const pending of contentAborters)pending.abort();
+  contentAborters.clear();
+  const controller=new AbortController();contentAborters.add(controller);
+  const expected={objectId:item.objectId,objectRevision:item.objectRevision,regionId:item.regionId,worldVersion,sessionId:item.sessionId};
+  if(objectRevision!==expected.objectRevision||regionId!==expected.regionId||requestedWorldVersion!==expected.worldVersion||requestedSessionId!==expected.sessionId)
+    throw new Error("STALE_INTERIOR_CONTENT_CONTEXT");
+  try{
+   const resolved=await resolveContentItem({objectId:expected.objectId,objectRevision:expected.objectRevision,regionId:expected.regionId,
+    contentId,worldVersion:expected.worldVersion,sessionId:expected.sessionId,signal:controller.signal});
+   const active=stack.at(-1);
+   if(controller.signal.aborted||active!==item||active.objectRevision!==expected.objectRevision||active.regionId!==expected.regionId||
+      active.sessionId!==expected.sessionId||worldVersion!==expected.worldVersion)throw new Error("STALE_INTERIOR_CONTENT_REQUEST");
+   if(!resolved||(resolved.contentId??resolved.id)!==contentId)throw new Error("OBJECT_INTERIOR_CONTENT_NOT_FOUND");
+   const result=freeze({objectId:expected.objectId,objectRevision:expected.objectRevision,worldId,worldVersion,sessionId:expected.sessionId,
+    regionId:expected.regionId,contentId,content:resolved,readOnly:true});
+   publish("open-content",{objectId:expected.objectId,regionId:expected.regionId,contentId,objectRevision:expected.objectRevision});
+   return result;
+  } finally {contentAborters.delete(controller);}
+ }
+ function enterNested(objectId) {
   const existing=stack.findIndex(item=>item.objectId===objectId);
   if(existing>=0){
    while(stack.length-1>existing){const ok=await exitInside();if(!ok)throw new Error("OBJECT_SPACE_ANCESTOR_RETURN_REJECTED");}
@@ -251,7 +274,7 @@ export function createObjectSpaceRuntime({
    const type=nested?"nested-interior-exited":"interior-exited";
    const transition=waitFor(type,controller.signal);
    const started=nested?movement.exitNestedInterior({reducedMotion}):movement.exitInterior({solids:item.geometry.solids??[],reducedMotion});
-   if(!started)return false;
+   if(!started){controller.abort();return false;}
    await transition;
    if(requestId!==generation||destroyed)throw new Error("OBJECT_SPACE_EXIT_INTERRUPTED");
    stack.pop();mountedArtifacts=Math.max(0,mountedArtifacts-item.artifactCount);
@@ -272,10 +295,11 @@ export function createObjectSpaceRuntime({
  function destroy(){
   if(destroyed)return;destroyed=true;generation++;
   for(const controller of aborters)controller.abort();
-  aborters.clear();
+  for(const controller of contentAborters)controller.abort();
+  aborters.clear();contentAborters.clear();
   for(const item of stack.splice(0)){item.hierarchy.destroy();item.geometry.dispose?.();}
   mountedArtifacts=0;manifestCache.clear();
  }
- return Object.freeze({enterInside,moveInside,selectRegion,openContent,enterNested,enterGate,exitInside,getInsideSnapshot,destroy,
+ return Object.freeze({enterInside,moveInside,selectRegion,openContent,loadContent,enterNested,enterGate,exitInside,getInsideSnapshot,destroy,
   get depth(){return stack.length;},get mountedArtifactCount(){return mountedArtifacts;}});
 }
