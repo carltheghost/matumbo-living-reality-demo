@@ -70,6 +70,11 @@ export function createObjectSpaceRuntime({
   function enterInside(objectId, regionId = null) {
     if (destroyed) throw new Error("OBJECT_SPACE_CLOSED");
     const record = recordFor(objectId);
+    const manifest = manifestFor(record);
+    const regionAlias = { information:"identity", nested:"nested-objects" };
+    if (regionId && !manifest.nodes.some(node => node.id === (regionAlias[regionId] ?? regionId))) {
+      throw new Error("OBJECT_INTERIOR_REGION_NOT_FOUND");
+    }
     const geometry = mountInterior(record);
     if (!geometry || !geometry.entry || !geometry.inside) throw new Error("OBJECT_INTERIOR_GEOMETRY_UNAVAILABLE");
     const parent = stack.at(-1) ?? null;
@@ -92,7 +97,7 @@ export function createObjectSpaceRuntime({
       return false;
     }
     const hierarchy = createObjectInteriorHierarchy({
-      movement, objectId, worldId, worldVersion, manifest: manifestFor(record),
+      movement, objectId, worldId, worldVersion, manifest,
       enterRoot: () => {},
       exitRoot: () => {},
       onChange: () => publish("hierarchy-change"),
