@@ -16,7 +16,8 @@ function remoteBackend(){
   const current=rows.get(key);
   const response=(status,body)=>({ok:status>=200&&status<300,status,json:async()=>body});
   if(options.method==="GET")return current?response(200,{anchor:current}):response(404,{});
-  if(path[8]==="recovery"){if(!current||String(current.revision)!==options.headers["If-Match"])return response(412,{});return response(200,{authorized:true,expectedRevision:current.revision});}
+  if(path[8]==="recovery"){if(!current||String(current.revision)!==options.headers["If-Match"])return response(412,{});return response(200,{authorized:true,expectedRevision:current.revision,leaseId:"lease-test",expiresAt:Date.now()+10000});}
+  if(path[8]==="recovery"&&path[9]==="complete"){return response(200,{completed:true,expectedRevision:current?.revision});}
   const body=JSON.parse(options.body);
   if(options.headers["If-Match"]==="absent"){if(current)return response(409,{});rows.set(key,body.anchor);return response(201,{anchor:body.anchor});}
   if(!current||String(current.revision)!==options.headers["If-Match"])return response(412,{});
