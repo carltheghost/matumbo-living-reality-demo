@@ -93,8 +93,8 @@ export function createObjectSpaceRuntime({
   throw new TypeError("ObjectSpace requires the canonical #205 movement runtime with rollback support");
  }
  if(typeof resolveRecord!=="function"||typeof mountInterior!=="function")throw new TypeError("canonical record resolver and staged interior resource factory required");
- const stack=[],aborters=new Set(),contentAborters=new Set(),manifestCache=new Map();
- let destroyed=false,generation=0,mountedArtifacts=0,transitionBusy=false;
+ const stack=[],aborters=new Set(),contentAborters=new Set(),manifestCache=new Map(),resourceLru=new Map();
+ let destroyed=false,generation=0,mountedArtifacts=0,transitionBusy=false,resourceClock=0;
  const capabilities=getDeviceCapabilities?.()??{};
  const maxDepth=Math.max(1,Math.min(32,capabilities.maxObjectSpaceDepth??8));
  const maxMountedArtifacts=Math.max(8,Math.min(2048,capabilities.maxMountedArtifacts??256));
@@ -113,6 +113,36 @@ export function createObjectSpaceRuntime({
  };
  function cacheGet(key){if(!manifestCache.has(key))return null;const value=manifestCache.get(key);manifestCache.delete(key);manifestCache.set(key,value);return value;}
  function cachePut(key,value){manifestCache.delete(key);manifestCache.set(key,value);while(manifestCache.size>cacheLimit)manifestCache.delete(manifestCache.keys().next().value);}
+ function resourceKey(item){return [item.objectId,item.objectRevision,item.regionId,item.sessionId].join("|");}
+ function touchResource(item){resourceLru.delete(resourceKey(item));resourceLru.set(resourceKey(item),++resourceClock);}
+ function evictResourcesFor(requiredCount){
+  if(requiredCount>maxMountedArtifacts)throw new Error("OBJECT_SPACE_SINGLE_INTERIOR_EXCEEDS_DEVICE_BUDGET");
+  const evicted=[];
+  while(mountedArtifacts+requiredCount>maxMountedArtifacts){
+   const candidate=[...resourceLru.keys()].map(key=>stack.find(item=>resourceKey(item)===key))
+    .find(item=>item&&item.geometry&&item!==stack.at(-1));
+   if(!candidate)break;
+   candidate.geometry.dispose?.();candidate.geometry=null;
+   mountedArtifacts=Math.max(0,mountedArtifacts-candidate.artifactCount);
+   resourceLru.delete(resourceKey(candidate));evicted.push(candidate);
+  }
+  if(mountedArtifacts+requiredCount>maxMountedArtifacts){
+   for(const item of evicted)resourceLru.set(resourceKey(item),++resourceClock);
+   throw new Error("OBJECT_SPACE_MOUNTED_ARTIFACT_LIMIT");
+  }
+  return evicted;
+ }
+ async function remountEntry(item){
+  if(item.geometry)return;
+  const staged=await mountInterior(item.record,item.manifest,{regionId:item.regionId,staged:true,
+   sessionId:item.sessionId,objectRevision:item.objectRevision});
+  if(!staged||typeof staged.commit!=="function"||typeof staged.dispose!=="function")throw new Error("OBJECT_INTERIOR_RESTORE_STAGING_INVALID");
+  await staged.commit();
+  item.geometry=staged;
+  item.artifactCount=staged.artifactCount??item.artifactCount;
+  mountedArtifacts+=item.artifactCount;
+  touchResource(item);
+ }
  function recordFor(objectId,record){
   if(!record||objectIdOf(record)!==objectId)throw new Error("CANONICAL_OBJECT_NOT_FOUND");
   if(record.worldVersion!=null&&String(record.worldVersion)!==String(worldVersion))throw new Error("CANONICAL_OBJECT_WORLD_VERSION_MISMATCH");
@@ -175,6 +205,7 @@ export function createObjectSpaceRuntime({
   if(transitionBusy)throw new Error("OBJECT_SPACE_TRANSITION_BUSY");
   transitionBusy=true;cancelContentRequests();
   const controller=makeController(),requestId=++generation;
+  const evictedResources=[];
   const onAbort=()=>controller.abort(externalSignal?.reason);
   externalSignal?.addEventListener?.("abort",onAbort,{once:true});
   let staged=null,movementStarted=false,committed=false;
@@ -186,11 +217,13 @@ export function createObjectSpaceRuntime({
    const selectedRegion=regionId?findRegion(context.manifest,regionId):context.manifest.nodes[0];
    if(!selectedRegion)throw new Error("OBJECT_INTERIOR_REGION_NOT_FOUND");
    if(!Array.isArray(selectedRegion.content)||selectedRegion.content.length===0)throw new Error("EMPTY_OBJECT_INTERIOR_REGION");
+   const predictedArtifacts=countArtifacts(context.manifest);
+   evictedResources.push(...evictResourcesFor(predictedArtifacts));
    staged=await mountInterior(context.record,context.manifest,{signal:controller.signal,regionId:selectedRegion.id,staged:true,sessionId:context.sessionId,objectRevision:context.objectRevision});
    if(controller.signal.aborted||requestId!==generation)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
    if(!staged||!staged.entry||!staged.inside||typeof staged.dispose!=="function"||typeof staged.commit!=="function")throw new Error("OBJECT_INTERIOR_STAGING_INVALID");
-   const artifactCount=staged.artifactCount??countArtifacts(context.manifest);
-   if(mountedArtifacts+artifactCount>maxMountedArtifacts)throw new Error("OBJECT_SPACE_MOUNTED_ARTIFACT_LIMIT");
+   const artifactCount=staged.artifactCount??predictedArtifacts;
+   if(artifactCount>predictedArtifacts||mountedArtifacts+artifactCount>maxMountedArtifacts)throw new Error("OBJECT_SPACE_MOUNTED_ARTIFACT_LIMIT");
    const parent=stack.at(-1)??null;
    const durationMs=scaleAwareDiveDuration({baseMs:staged.durationMs??850,fromScale:parent?.scale??1,toScale:staged.scale??1,reducedMotion});
    const eventType=parent?"nested-interior-entered":"interior-entered";
@@ -212,23 +245,28 @@ export function createObjectSpaceRuntime({
    if(regionId)hierarchy.selectRegion(selectedRegion.id);
    const entry={objectId:targetId,record:context.record,objectRevision:context.objectRevision,sessionId:context.sessionId,
     manifest:context.manifest,geometry:staged,hierarchy,scale:staged.scale??1,regionId:selectedRegion.id,artifactCount,viaGate};
-   stack.push(entry);mountedArtifacts+=artifactCount;committed=true;
+   stack.push(entry);mountedArtifacts+=artifactCount;touchResource(entry);committed=true;
    return publish(parent?"nested-enter":"enter",{objectId:targetId,regionId:selectedRegion.id,objectRevision:context.objectRevision});
   } catch(error) {
    controller.abort();
    if(movementStarted&&!committed)movement.rollbackInteriorEntry();
    try{await staged?.dispose?.();}catch{}
+   if(!committed){
+    for(const item of evictedResources.reverse()){
+     try{await remountEntry(item);}catch(restoreError){onSnapshot?.(freeze({reason:"resource-remount-error",objectId:item.objectId,error:String(restoreError?.message??restoreError)}));}
+    }
+   }
    throw error;
   } finally {
    releaseController(controller);externalSignal?.removeEventListener?.("abort",onAbort);transitionBusy=false;
   }
  }
- function moveInside(delta){const item=current();const moved=movement.moveInside(delta);if(moved)publish("move",{objectId:item.objectId});return moved;}
+ function moveInside(delta){const item=current();const moved=movement.moveInside(delta);if(moved){touchResource(item);publish("move",{objectId:item.objectId});}return moved;}
  function selectRegion(regionId){
   const item=current(),region=findRegion(item.manifest,regionId);
   if(!region)throw new Error("OBJECT_INTERIOR_REGION_NOT_FOUND");
   cancelContentRequests();
-  item.hierarchy.selectRegion(region.id);item.regionId=region.id;
+  item.hierarchy.selectRegion(region.id);item.regionId=region.id;touchResource(item);
   return publish("select-region",{objectId:item.objectId,regionId:region.id,objectRevision:item.objectRevision});
  }
  function openContent(contentId,{regionId=current().regionId,objectRevision=current().objectRevision,worldVersion:requestedWorldVersion=worldVersion,sessionId:requestedSessionId=current().sessionId}={}) {
@@ -310,8 +348,10 @@ export function createObjectSpaceRuntime({
    if(!started){controller.abort();return false;}
    await transition;
    if(requestId!==generation||destroyed)throw new Error("OBJECT_SPACE_EXIT_INTERRUPTED");
-   stack.pop();mountedArtifacts=Math.max(0,mountedArtifacts-item.artifactCount);
-   item.hierarchy.destroy();await item.geometry.dispose?.();
+   stack.pop();
+   if(item.geometry){mountedArtifacts=Math.max(0,mountedArtifacts-item.artifactCount);resourceLru.delete(resourceKey(item));await item.geometry.dispose?.();}
+   item.hierarchy.destroy();
+   if(nested&&stack.length&& !stack.at(-1).geometry)await remountEntry(stack.at(-1));
    return publish(nested?"nested-exit":"exit",{objectId:item.objectId});
   } catch(error) {
    movement.cancelInteriorTransition();
@@ -333,9 +373,9 @@ export function createObjectSpaceRuntime({
   movement.cancelInteriorTransition?.();
   while(stack.length){
    movement.rollbackInteriorEntry?.();
-   const item=stack.pop();item.hierarchy.destroy();item.geometry.dispose?.();
+   const item=stack.pop();item.hierarchy.destroy();item.geometry?.dispose?.();
   }
-  mountedArtifacts=0;manifestCache.clear();destroyed=true;
+  mountedArtifacts=0;manifestCache.clear();resourceLru.clear();destroyed=true;
  }
  return Object.freeze({enterInside,moveInside,selectRegion,openContent,loadContent,enterNested,enterGate,exitInside,getInsideSnapshot,destroy,
   get depth(){return stack.length;},get mountedArtifactCount(){return mountedArtifacts;}});
