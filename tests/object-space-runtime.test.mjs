@@ -14,7 +14,7 @@ function fixture(options={}) {
  const emit=type=>(listeners.get(type)??[]).forEach(fn=>fn({type,detail:{}}));
  const movement={
   enterInterior(args){calls.push(["enter",args]);if(options.rejectEnter)return false;if(!options.delayEnter)emit("interior-entered");return true;},
-  enterNestedInterior(args){calls.push(["nested-enter",args]);if(!options.delayEnter)emit("nested-interior-entered");return true;},
+  enterNestedInterior(args){calls.push(["nested-enter",args]);options.events?.push("camera-move");if(!options.delayEnter)emit("nested-interior-entered");return true;},
   moveInside(delta){calls.push(["move",delta]);return true;},
   exitInterior(args){calls.push(["exit",args]);if(!options.delayExit)emit("interior-exited");return true;},
   exitNestedInterior(args){calls.push(["nested-exit",args]);if(!options.delayExit)emit("nested-interior-exited");return true;},
@@ -31,14 +31,14 @@ function fixture(options={}) {
   mountInterior:async(record,manifest,context)=>({
    entry:{x:1,y:0,z:0},inside:{x:0,y:0,z:0},target:{x:0,y:0,z:0},solids:[],occluders:[],
    scale:record.id==="root"?2:1,artifactCount:options.artifactCount??1,durationMs:800,
-   async commit(){committed.push(record.id);if(options.failCommit)throw new Error("STAGE_COMMIT_FAILED");},
+   async commit(){committed.push(record.id);options.events?.push("resource-commit");if(options.failCommit)throw new Error("STAGE_COMMIT_FAILED");},
    async dispose(){disposed.push(record.id);},
   }),
   worldId:"w",worldVersion:"v1",getSessionContext:()=>({sessionId:"session-1",principalId:"tumbo"}),
   getDeviceCapabilities:()=>options.capabilities??({maxObjectSpaceDepth:4,maxMountedArtifacts:16}),
   maxCacheEntries:options.maxCacheEntries??8,
   resolveContentItem:options.resolveContentItem,
-  gateRegistry:options.gateRegistry,
+  gateRegistry:options.gateRegistry,onEnterGate:options.onEnterGate,getPresentationPublisher:options.getPresentationPublisher,
  });
  return {runtime,movement,calls,disposed,committed,records,emit};
 }
@@ -206,4 +206,41 @@ test("region-only gate routes fail closed before authorization commit without a 
  assert.equal(history.commits,0);assert.equal(history.aborts,1);assert.equal(f.runtime.depth,1);
  assert.equal(f.runtime.getInsideSnapshot().objectPath.at(-1).objectId,"root");
  assert.ok(!order.includes("gate-commit"));assert.ok(order.includes("gate-abort"));
+});
+
+test("gate entry orders prepare, geometry, camera, resources, durable history, then presentation",async()=>{
+ const events=[];
+ const publisher={async publish(){events.push("presentation");return {delivered:true};}};
+ const onEnterGate=async(_gate,{enterDestination})=>{
+  events.push("prepare-authorize");
+  const transition={destination:{objectId:"child",regionId:"information"}};
+  const geometry={objectId:"child",regionId:"information",worldVersion:"v1",target:{x:0,y:0,z:0}};
+  events.push("geometry-resolved");
+  return {result:await enterDestination({transition,geometry,
+   commit:async()=>{events.push("history-commit");return {historySequence:1};},
+   abort:async()=>{events.push("history-abort");return true;}})};
+ };
+ const f=fixture({events,onEnterGate,getPresentationPublisher:()=>publisher});
+ await f.runtime.enterInside("root");events.length=0;
+ await f.runtime.enterGate("gate-child");
+ assert.deepEqual(events,["prepare-authorize","geometry-resolved","camera-move","resource-commit","history-commit","presentation"]);
+ assert.equal(f.runtime.depth,2);
+});
+test("failed gate resource commit aborts prepared authorization and restores prior navigation",async()=>{
+ const events=[];
+ const onEnterGate=async(_gate,{enterDestination})=>{
+  events.push("prepare-authorize");
+  return {result:await enterDestination({
+   transition:{destination:{objectId:"child",regionId:"information"}},
+   geometry:{objectId:"child",regionId:"information",worldVersion:"v1",target:{x:0,y:0,z:0}},
+   commit:async()=>{events.push("history-commit");},abort:async()=>{events.push("history-abort");return true;}
+  })};
+ };
+ const f=fixture({events,onEnterGate,failCommit:true});
+ await f.runtime.enterInside("root");events.length=0;
+ await assert.rejects(f.runtime.enterGate("gate-child"),/STAGE_COMMIT_FAILED/);
+ assert.equal(f.runtime.depth,1);
+ assert.equal(f.runtime.getInsideSnapshot().objectPath[0].objectId,"root");
+ assert.deepEqual(events,["prepare-authorize","camera-move","resource-commit","history-abort"]);
+ assert.ok(f.calls.some(call=>call[0]==="rollback"));
 });
