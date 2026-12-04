@@ -176,13 +176,6 @@ export async function createOriginalSealWorld({
     coordinateUnit: "meter",
     worldUnitsPerMeter: 1,
   });
-  if (geometryArtifact.family !== "token-coin"
-      || geometryArtifact.generator.id !== ORIGINAL_SEAL_GEOMETRY_GENERATOR
-      || geometryArtifact.generator.version !== 1
-      || geometryArtifact.artifact?.format !== "glb") {
-    throw new Error("ORIGINAL_SEAL_CANONICAL_GEOMETRY_DESCRIPTOR_INVALID");
-  }
-
   const objectRecord = await createCanonicalUniversalEntity({
     entityKey: "matumbo:original-seal:canonical-object-one",
     kind: "artifact",
@@ -224,6 +217,14 @@ export async function createOriginalSealWorld({
     },
     createdAt,
   });
+
+  if (objectRecord.geometry.family !== "token-coin"
+      || objectRecord.geometry.generator.id !== ORIGINAL_SEAL_GEOMETRY_GENERATOR
+      || objectRecord.geometry.generator.version !== 1
+      || !objectRecord.geometry.artifact?.contentHash
+      || !objectRecord.geometry.artifact?.uri) {
+    throw new Error("ORIGINAL_SEAL_CANONICAL_GEOMETRY_DESCRIPTOR_INVALID");
+  }
 
   const identityRegistry = new ObjectIdentityRegistry();
   identityRegistry.claim(objectRecord.identity);
