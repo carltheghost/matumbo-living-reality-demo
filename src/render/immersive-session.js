@@ -25,11 +25,13 @@ function modeLabel(mode) {
   return mode === "immersive-ar" ? "AR" : "VR";
 }
 
-function capabilityMessage(capabilities) {
+function capabilityMessage(capabilities, permittedModes = ["immersive-vr", "immersive-ar"]) {
   if (!capabilities?.webxr) return "XR unavailable · desktop field retained";
-  const available = capabilities.availableModes ?? [];
+  const available = (capabilities.availableModes ?? []).filter(mode => permittedModes.includes(mode));
+  const deferred = ["immersive-vr", "immersive-ar"].filter(mode => !permittedModes.includes(mode));
   if (!available.length) return "XR unavailable on this browser/device · desktop field retained";
-  return `${available.map(modeLabel).join(" + ")} ready · desktop field retained`;
+  const ready = `${available.map(modeLabel).join(" + ")} ready`;
+  return `${ready}${deferred.length ? " · " + deferred.map(modeLabel).join(" + ") + " deferred" : ""} · desktop field retained`;
 }
 
 /**
@@ -151,7 +153,7 @@ export function createImmersiveSession({
     });
     controlsGroup.leave.hidden = !active;
     controlsGroup.leave.setAttribute("aria-disabled", String(!active));
-    toolbar.setAttribute("data-xr-state", active ? "active" : capabilities ? (capabilities.availableModes?.length ? "ready" : "unsupported") : "checking");
+    toolbar.setAttribute("data-xr-state", active ? "active" : capabilities ? (capabilities.availableModes?.some(mode => permittedModes.includes(mode)) ? "ready" : "unsupported") : "checking");
   }
 
   function visibleTarget(object) {
@@ -240,14 +242,14 @@ export function createImmersiveSession({
         capabilities = result;
         setButtonState(Boolean(session));
         if (!session && !starting) {
-          emitStatus(result.availableModes?.length ? "ready" : "unsupported", capabilityMessage(result));
+          emitStatus(result.availableModes?.some(mode => permittedModes.includes(mode)) ? "ready" : "unsupported", capabilityMessage(result, permittedModes));
         }
         return result;
       })
       .catch(() => {
         capabilities = Object.freeze({ webxr: false, availableModes: [], modes: {} });
         setButtonState(Boolean(session));
-        if (!session && !starting) emitStatus("unsupported", capabilityMessage(capabilities));
+        if (!session && !starting) emitStatus("unsupported", capabilityMessage(capabilities, permittedModes));
         return capabilities;
       });
     return capabilityPromise;
