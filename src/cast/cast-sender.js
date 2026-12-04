@@ -227,6 +227,7 @@ export function createCastSender({
     } catch (error) {
       safeCall(onError, error);
       setState(SESSION_STATES.ERROR, error?.message ?? "CAST_MESSAGE_FAILED");
+      if (issued && castSession) await disconnect();
     }
   }
 
