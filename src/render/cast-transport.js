@@ -153,6 +153,7 @@ export function createCastSender({
   let latestView = null;
   let lastSentRevision = -1;
   let expiry = 0;
+  let expiryTimer = null;
   let destroyed = false;
   let messageListener = null;
   let stateListener = null;
@@ -169,6 +170,8 @@ export function createCastSender({
   const cleanupSession = (reason) => {
     if (session && messageListener) session.removeMessageListener?.(CAST_NAMESPACE, messageListener);
     session = null; messageListener = null; sessionId = null; receiverId = null;
+    if (expiryTimer !== null) globalThis.clearTimeout?.(expiryTimer);
+    expiryTimer = null;
     challenge = null; lastSentRevision = -1; expiry = 0;
     setState("disconnected", { reason });
   };
@@ -201,6 +204,8 @@ export function createCastSender({
           throw new Error("Receiver acceptance did not preserve read-only permissions.");
         }
         expiry = Math.min(expiry, Date.parse(message.expiresAt));
+        if (expiryTimer !== null) globalThis.clearTimeout?.(expiryTimer);
+        expiryTimer = globalThis.setTimeout?.(() => { if (state === "ready" && now() >= expiry) cleanupSession("session-expired"); }, Math.max(0, expiry - now()));
         setState("ready", { permissions: message.permissions });
         if (latestView) await publishView(latestView, { force: true });
       } else if (message.type === "session.rejected") {
@@ -302,6 +307,7 @@ export function createCastReceiver({
   const sessions = new Map();
   let started = false;
   const timers = new Map();
+  const senderDisconnectedEvent = receiverFramework.system?.EventType?.SENDER_DISCONNECTED || "senderdisconnected";
 
   const send = (senderId, message) => {
     validateCastEnvelope(message);
@@ -398,7 +404,7 @@ export function createCastReceiver({
   function start() {
     if (started) return snapshot();
     bus.onMessage = onMessage;
-    context.addEventListener?.(receiverFramework.system?.EventType?.SENDER_DISCONNECTED || "senderdisconnected", onSenderDisconnected);
+    context.addEventListener?.(senderDisconnectedEvent, onSenderDisconnected);
     context.start();
     started = true;
     safeCall(onState, Object.freeze({ state: "receiver-ready", receiverId }));
@@ -407,6 +413,7 @@ export function createCastReceiver({
   function stop() {
     if (!started) return;
     bus.onMessage = null;
+    context.removeEventListener?.(senderDisconnectedEvent, onSenderDisconnected);
     context.stop?.();
     for (const senderId of [...sessions.keys()]) revoke(senderId, "receiver-stopped");
     sessions.clear();
