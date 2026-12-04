@@ -9036,30 +9036,7 @@ const immersiveSession = createImmersiveSession({THREE,renderer,scene,camera,con
   if(sports){sportsEventsConsole?.selectRecord?.(sports.id,'xr');return;}
   const room=roomSpaces.resolveTarget(object);if(room)roomSpaces.selectRoom(room.id,'xr');
 }});
-const worldMovement = createWorldMovement({
-  THREE,
-  camera,
-  controls,
-  domElement: renderer.domElement,
-  documentRoot: document,
-  // Only canonical spatial organs and explicitly tagged solid meshes block locomotion.
-  // Evidence/semantic presentation meshes are not silently promoted to collision bodies.
-  getColliders: () => [
-    ...organs.map((organ) => organ.root).filter(Boolean),
-    ...raycastTargets.filter((object) => object?.userData?.movementSolid === true),
-  ],
-  getSelectedObjectId: () => window.__TUMBO_SELECTED_OBJECT_ID__ ?? null,
-  getObjectIndex: () => ({
-    worldVersion: `projection:${livingRealityEnvelope.projectedAt}:schema-${livingRealityWorld.schemaVersion}`,
-    // Only IDs in the immutable projection snapshot are eligible. Newly
-    // added local draft meshes cannot silently enter this pinned world version.
-    objectIds: new Set([
-      ...livingRealityWorld.entities,
-      ...livingRealityWorld.evidence,
-      ...livingRealityWorld.capabilities,
-    ].map((record) => record?.id).filter(Boolean)),
-  }),
-  resolveObjectPosition: (id) => {
+const resolveMovementObjectPosition = (id) => {
     const blockContribution = (livingRealityWorld.contributions ?? []).find((contribution) =>
       Array.isArray(contribution?.blocks) && contribution.blocks.some((block) => block?.id === id));
     if (blockContribution) {
@@ -9089,6 +9066,31 @@ const worldMovement = createWorldMovement({
     }
     return null;
   },
+const worldMovement = createWorldMovement({
+  THREE,
+  camera,
+  controls,
+  domElement: renderer.domElement,
+  documentRoot: document,
+  // Only canonical spatial organs and explicitly tagged solid meshes block locomotion.
+  // Evidence/semantic presentation meshes are not silently promoted to collision bodies.
+  getColliders: () => [
+    ...organs.map((organ) => organ.root).filter(Boolean),
+    ...raycastTargets.filter((object) => object?.userData?.movementSolid === true),
+  ],
+  getSelectedObjectId: () => window.__TUMBO_SELECTED_OBJECT_ID__ ?? null,
+  getObjectIndex: () => ({
+    worldVersion: `projection:${livingRealityEnvelope.projectedAt}:schema-${livingRealityWorld.schemaVersion}`,
+    // Only IDs in the immutable projection snapshot are eligible. Newly
+    // added local draft meshes cannot silently enter this pinned world version.
+    objectIds: new Set([
+      ...livingRealityWorld.entities,
+      ...livingRealityWorld.evidence,
+      ...livingRealityWorld.capabilities,
+    ].map((record) => record?.id).filter(Boolean)),
+  }),
+  resolveObjectPosition: resolveMovementObjectPosition,
+
   onViewContext: (context) => { window.__TUMBO_MOVEMENT_CONTEXT__ = context; },
   worldId: "matumbo:living-reality",
   worldVersion: `projection:${livingRealityEnvelope.projectedAt}:schema-${livingRealityWorld.schemaVersion}`,
@@ -9098,7 +9100,7 @@ window.__TUMBO_WORLD_MOVEMENT__ = worldMovement;
 const activeObjectInteriors = new Map();
 window.__TUMBO_ENTER_OBJECT_INTERIOR__ = (record) => {
   if (!record?.id) throw new TypeError("A canonical object record is required");
-  const worldPosition = worldMovementOptions.resolveObjectPosition?.(record.id);
+  const worldPosition = resolveMovementObjectPosition(record.id);
   if (!worldPosition) throw new Error("Canonical object position is unavailable");
   const interior = createObjectInteriorScene({
     THREE, scene, record, position: worldPosition,
@@ -9119,15 +9121,20 @@ window.__TUMBO_ENTER_OBJECT_INTERIOR__ = (record) => {
     durationMs: descriptor.navigation.transitionMs ?? 900,
   });
   if (!entered) { interior.dispose(); return false; }
-  activeObjectInteriors.set(record.id, interior);
+  activeObjectInteriors.set(record.id, { interior, solids });
   return descriptor;
 };
 window.__TUMBO_EXIT_OBJECT_INTERIOR__ = () => {
   const id = worldMovement.interiorObjectId;
-  const interior = id ? activeObjectInteriors.get(id) : null;
-  if (!worldMovement.exitInterior({ solids: interior?.colliders ?? [] })) return false;
+  const active = id ? activeObjectInteriors.get(id) : null;
+  if (!worldMovement.exitInterior({ solids: active?.solids ?? [] })) return false;
   return true;
 };
+worldMovement.subscribe("interior-exited", ({ detail }) => {
+  const active = activeObjectInteriors.get(detail?.objectId);
+  active?.interior?.dispose?.();
+  if (detail?.objectId) activeObjectInteriors.delete(detail.objectId);
+});
 const mediaPreview = createMediaPreview();
 // Narrow viewports: one floating panel at a time; collapses the camera/audio
 // preview and city dropdown when a console opens, and hides the bottom hint
@@ -9433,7 +9440,7 @@ addEventListener('pagehide',()=>{
   mediaPreview.destroy();
   immersiveSession.destroy();
   worldMovement.destroy();
-  for (const interior of activeObjectInteriors.values()) interior.dispose();
+  for (const active of activeObjectInteriors.values()) active.interior.dispose();
   activeObjectInteriors.clear();
   delete window.__TUMBO_ENTER_OBJECT_INTERIOR__;
   delete window.__TUMBO_EXIT_OBJECT_INTERIOR__;
