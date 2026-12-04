@@ -6,6 +6,7 @@ on:
       - "elisa/session-contract-v1-2026-12-04"
     paths:
       - "src/contracts/session-contract.js"
+      - "schemas/matumbo.session-contract.v1.schema.json"
       - "tests/session-contract.test.mjs"
       - "docs/SESSION_CONTRACT_V1.md"
       - ".github/workflows/session-contract.yml"
