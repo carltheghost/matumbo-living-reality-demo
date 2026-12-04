@@ -30,7 +30,7 @@ def jwt(subject, scopes):
 
 def anchor(revision=0, position=None):
     return {
-        "schema":"matumbo.home-anchor/v1","objectId":"coin","worldId":"matumbo:living-reality",
+        "schema":"matumbo.home-anchor/v1","anchorId":"home:matumbo:living-reality:coin","objectId":"coin","worldId":"matumbo:living-reality",
         "worldVersion":"world-v1","ownerId":"tumbo","parentObjectId":"gallery",
         "coordinateFrame":"parent-local","localTransform":{
             "position":position or {"x":1,"y":2,"z":3},
