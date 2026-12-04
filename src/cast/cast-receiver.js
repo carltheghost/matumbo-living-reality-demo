@@ -60,6 +60,7 @@ export function createCastReceiver({
     senderId = null;
     helloSenderId = null;
     currentViewContext = null;
+    commandQueue = Promise.resolve();
     contract = null;
     setState("disconnected", reason);
   }
@@ -132,6 +133,7 @@ export function createCastReceiver({
       }
       if (message.type === "COMMAND") {
         if (!authenticated || !session) throw new Error("HANDSHAKE_REQUIRED");
+        const task = commandQueue.then(async () => {
         const receipt = await contract.authorizeCommand(payload.command);
         const command = payload.command;
         if (command.action === "view.snapshot") {
@@ -171,6 +173,9 @@ export function createCastReceiver({
           await rendererAdapter?.inspectObject?.(command.payload, receipt);
         }
         send("COMMAND_RESULT", { ...receipt, applied: Boolean(rendererAdapter), presentationReady: Boolean(rendererAdapter), reason: rendererAdapter ? null : "lens-stage-not-mounted-m3" });
+        });
+        commandQueue = task.catch(() => {});
+        await task;
         return;
       }
       if (message.type === "REVOKE") {
