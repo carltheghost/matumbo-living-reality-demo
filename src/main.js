@@ -8868,6 +8868,20 @@ function finishDirectPointer(event, cancelled = false) {
 // drag therefore owns the pointer only for the duration of the direct local
 // gesture; empty-canvas motion continues to orbit the camera normally.
 renderer.domElement.addEventListener('pointerdown',event=>{
+  if (window.__TUMBO_WORLD_MOVEMENT__?.isInsideObject && (event.button == null || event.button === 0)) {
+    updateMouseFromPointer(event);
+    raycaster.setFromCamera(mouse,camera);
+    const informationTarget=raycastVisibleTargets()?.object;
+    if(informationTarget?.userData?.objectSpaceArtifact===true) {
+      try {
+        window.__TUMBO_LAST_INTERIOR_CONTENT__=window.__TUMBO_OBJECT_SPACE_PRESENTATION__?.openContent?.(informationTarget.userData.contentId);
+        window.dispatchEvent(new CustomEvent('matumbo:object-space-content-selected',{detail:window.__TUMBO_LAST_INTERIOR_CONTENT__}));
+      } catch(error) {
+        window.__TUMBO_OBJECT_SPACE_PRESENTATION_STATUS__={state:'content-open-failed',reason:String(error?.message??error)};
+      }
+      event.preventDefault?.();event.stopPropagation?.();return;
+    }
+  }
   if (personStudio?.active || realityAssembly?.active) return;
   // Cube Dive Transport owns the pointer while a dive/exit flight runs.
   if (cubeDive?.isActive()) return;
