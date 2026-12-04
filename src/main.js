@@ -6,6 +6,10 @@ if(resolveCityRoute(location.search).status==='rejected'){
 }
 import { mountCenteredSurfaces } from './render/centered-surfaces.js?v=20260923-reality-lens-controls4';
 import { createImmersiveSession } from './render/immersive-session.js?v=20261011-xr-acceptance1';
+import { createWorldMovement } from './render/world-movement.js?v=20261204-converged-movement';
+import { createObjectInteriorScene } from './render/object-interior.js?v=20261204-converged-interior';
+import { createHomeAnchorRegistry } from './domains/home-anchor.js?v=20261204-converged-anchor';
+import { createObjectSpaceRuntime } from './render/object-space-runtime.js?v=20261204-converged-objectspace';
 import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
 import { mountTokenTicker } from './render/token-ticker.js?v=20260920-ticker1';
 // Hibernation vault console — mounts the vault glass-cube chip.
@@ -9009,6 +9013,169 @@ const immersiveSession = createImmersiveSession({THREE,renderer,scene,camera,con
   if(sports){sportsEventsConsole?.selectRecord?.(sports.id,'xr');return;}
   const room=roomSpaces.resolveTarget(object);if(room)roomSpaces.selectRoom(room.id,'xr');
 }});
+
+/* Canonical ObjectSpace movement and placement integration.
+ * ObjectSpace is the public domain contract; #205 is the only camera owner.
+ */
+const objectSpaceWorldVersion = `projection:${livingRealityEnvelope.projectedAt}:schema-${livingRealityWorld.schemaVersion}`;
+const canonicalObjectRecords = [
+  ...(livingRealityWorld.entities ?? []),
+  ...(livingRealityWorld.evidence ?? []),
+  ...(livingRealityWorld.capabilities ?? []),
+].filter(record => typeof record?.id === "string");
+const resolveMovementObjectPosition = (id) => {
+  const blockContribution = (livingRealityWorld.contributions ?? []).find(contribution =>
+    Array.isArray(contribution?.blocks) && contribution.blocks.some(block => block?.id === id));
+  if (blockContribution) {
+    const blockTarget = blockWorld?.getFocusTarget?.(id);
+    if (blockTarget) return blockTarget;
+  }
+  const roomExists = roomSpaces?.getSnapshot?.().rooms?.some(room => room?.id === id) === true;
+  if (roomExists) {
+    const roomTarget = roomSpaces?.getFocusTarget?.(id);
+    if (roomTarget) return roomTarget;
+  }
+  const organ = resolveOrganById(id);
+  if (organ?.root) {
+    const position = new THREE.Vector3();
+    organ.root.getWorldPosition(position);
+    return position;
+  }
+  const object = raycastTargets.find(candidate => {
+    const data = candidate?.userData ?? {};
+    return data.blockWorldId === id || data.roomId === id || data.worldEvidenceRecordId === id ||
+      data.sportsEvidenceRecordId === id || data.organ?.id === id || data.semantic?.id === id;
+  });
+  if (object?.getWorldPosition) {
+    const position = new THREE.Vector3();
+    object.getWorldPosition(position);
+    return position;
+  }
+  return null;
+};
+const worldMovement = createWorldMovement({
+  THREE, camera, controls, domElement: renderer.domElement, documentRoot: document,
+  getColliders: () => [
+    ...organs.map(organ => organ.root).filter(Boolean),
+    ...raycastTargets.filter(object => object?.userData?.movementSolid === true),
+  ],
+  getSelectedObjectId: () => window.__TUMBO_SELECTED_OBJECT_ID__ ?? null,
+  getObjectIndex: () => ({ worldVersion: objectSpaceWorldVersion,
+    objectIds: new Set(canonicalObjectRecords.map(record => record.id)) }),
+  resolveObjectPosition: resolveMovementObjectPosition,
+  onViewContext: context => { window.__TUMBO_MOVEMENT_CONTEXT__ = context; },
+  worldId: "matumbo:living-reality", worldVersion: objectSpaceWorldVersion,
+  presenterId: "local:presenter",
+});
+window.__TUMBO_WORLD_MOVEMENT__ = worldMovement;
+
+function resolveCanonicalSceneObject(id) {
+  const organ = resolveOrganById(id);
+  if (organ?.root) return organ.root;
+  return raycastTargets.find(candidate => {
+    let cursor = candidate;
+    while (cursor) {
+      const data = cursor.userData ?? {};
+      if ([data.blockWorldId,data.roomId,data.worldEvidenceRecordId,data.sportsEvidenceRecordId,
+        data.organ?.id,data.semantic?.id].includes(id)) return cursor;
+      cursor = cursor.parent;
+    }
+    return false;
+  }) ?? null;
+}
+function observedLocalPlacement(object) {
+  if (!object) return null;
+  const parentData = object.parent?.userData ?? {};
+  return {
+    parentObjectId: parentData.canonicalObjectId ?? parentData.objectId ?? parentData.organ?.id ?? null,
+    localTransform: {
+      position: {x:object.position.x,y:object.position.y,z:object.position.z},
+      rotation: {x:object.rotation.x,y:object.rotation.y,z:object.rotation.z},
+      scale: {x:object.scale.x,y:object.scale.y,z:object.scale.z},
+    },
+  };
+}
+const canonicalPlacementRecords = canonicalObjectRecords.map(record => {
+  const object = resolveCanonicalSceneObject(record.id);
+  if (!object || record.homeAnchor || record.anchor) return record;
+  const observed = observedLocalPlacement(object);
+  return observed ? {
+    ...record,
+    homeAnchor: {
+      parentObjectId: observed.parentObjectId,
+      localTransform: observed.localTransform,
+      toleranceFraction: 0.05,
+      ownerId: record.ownerId ?? window.__MATUMBO_OWNER_ID__ ?? null,
+      source: "persisted-initial-projection",
+    },
+  } : record;
+});
+const homeAnchorRegistry = createHomeAnchorRegistry({
+  worldId: "matumbo:living-reality", worldVersion: objectSpaceWorldVersion,
+  tolerance: 0.05, ownerId: window.__MATUMBO_OWNER_ID__ ?? null,
+});
+homeAnchorRegistry.seed(canonicalPlacementRecords, record => observedLocalPlacement(resolveCanonicalSceneObject(record.id)));
+window.__TUMBO_HOME_ANCHORS__ = homeAnchorRegistry;
+window.__TUMBO_PLACEMENT_REPORT__ = null;
+let homeAnchorAuditElapsed = 0;
+function auditAndRestoreHomeAnchors(dt) {
+  homeAnchorAuditElapsed += Math.max(0, Math.min(0.1, dt || 0));
+  if (homeAnchorAuditElapsed < 1) return;
+  homeAnchorAuditElapsed = 0;
+  const report = homeAnchorRegistry.reconcile(canonicalPlacementRecords, id =>
+    observedLocalPlacement(resolveCanonicalSceneObject(id)));
+  window.__TUMBO_PLACEMENT_REPORT__ = report;
+  if (report.drifted.length) {
+    homeAnchorRegistry.restore(report, (id, anchor) => {
+      const object = resolveCanonicalSceneObject(id);
+      if (!object) return;
+      const local = anchor.localTransform;
+      object.position.set(local.position.x,local.position.y,local.position.z);
+      object.rotation.set(local.rotation.x,local.rotation.y,local.rotation.z);
+      object.scale.set(local.scale.x,local.scale.y,local.scale.z);
+      object.updateMatrixWorld?.(true);
+    });
+  }
+}
+const objectSpaceRuntime = createObjectSpaceRuntime({
+  movement: worldMovement,
+  resolveRecord: id => canonicalObjectRecords.find(record => record.id === id) ?? null,
+  resolveChildren: parentId => canonicalObjectRecords.filter(record => record.parentObjectId === parentId),
+  worldId: "matumbo:living-reality",
+  worldVersion: objectSpaceWorldVersion,
+  reducedMotion,
+  mountInterior(record) {
+    const worldPosition = resolveMovementObjectPosition(record.id);
+    if (!worldPosition) throw new Error("CANONICAL_OBJECT_POSITION_UNAVAILABLE");
+    const interior = createObjectInteriorScene({
+      THREE, scene, record, position: worldPosition,
+      accent: record.interior?.accent ?? 0xd7b46a,
+    });
+    const descriptor = interior.descriptor;
+    const geometry = descriptor.geometry;
+    const offset = descriptor.navigation.entryOffset ?? {x:0,y:0,z:geometry.entryRadius ?? 0.5};
+    const entry = {x:worldPosition.x+offset.x,y:worldPosition.y+offset.y,z:worldPosition.z+offset.z};
+    const inside = {x:worldPosition.x,y:worldPosition.y,z:worldPosition.z+(geometry.chamberDepth ? geometry.chamberDepth*0.28 : 0.4)};
+    const solids = interior.colliders.map(solid => ({
+      x:worldPosition.x+solid.x,y:worldPosition.y+solid.y,z:worldPosition.z+solid.z,radius:solid.radius,
+    }));
+    const object = resolveCanonicalSceneObject(record.id);
+    const worldScale = object?.getWorldScale ? object.getWorldScale(new THREE.Vector3()) : new THREE.Vector3(1,1,1);
+    return {
+      entry, inside, target: worldPosition, solids,
+      clearanceRadius: descriptor.navigation.clearanceRadius ?? 0.18,
+      durationMs: descriptor.navigation.transitionMs ?? 900,
+      scale: Math.max(worldScale.x,worldScale.y,worldScale.z),
+      dispose: interior.dispose,
+    };
+  },
+  onSnapshot: ({reason,snapshot}) => { window.__TUMBO_OBJECT_SPACE_SNAPSHOT__ = {reason,...snapshot}; },
+});
+window.__TUMBO_OBJECT_SPACE__ = objectSpaceRuntime;
+window.__TUMBO_ENTER_OBJECT_INTERIOR__ = (recordOrId, regionId = null) =>
+  objectSpaceRuntime.enterInside(typeof recordOrId === "string" ? recordOrId : recordOrId?.id, regionId);
+window.__TUMBO_EXIT_OBJECT_INTERIOR__ = () => objectSpaceRuntime.exitInside();
+
 const mediaPreview = createMediaPreview();
 // Narrow viewports: one floating panel at a time; collapses the camera/audio
 // preview and city dropdown when a console opens, and hides the bottom hint
@@ -9050,9 +9217,11 @@ if(typeof window!=='undefined'){
 }
 function animate(){
   const rawDt=Math.min(clock.getDelta(),.035),dt=rawDt*(reducedMotion?.22:1),t=clock.elapsedTime;
+  if (!realityAssembly?.active || worldMovement.isInsideObject) worldMovement.update(dt);
+  auditAndRestoreHomeAnchors(dt);
   if(window.__TUMBO_FREEZE_GUARD__?.getPaused())return;
   window.__TUMBO_FREEZE_GUARD__?.notifyFrame(rawDt*1000);
-  if(realityAssembly?.active){
+  if(realityAssembly?.active && !worldMovement.isInsideObject){
     realityAssembly.update(dt,t);
     if(!renderer.xr.isPresenting)controls.update();
     if(isMobile || renderer.xr.isPresenting || scene.userData?.__mf_postDisabled)renderer.render(scene,camera);else composer.render();
@@ -9179,10 +9348,10 @@ function animate(){
   // Cube Dive Transport drives the camera itself while a flight is active.
   // The generic tweens below are zeroed when a dive starts, so they never
   // fight the flight.
-  cubeDive?.update(dt);
-  if(!renderer.xr.isPresenting && cameraTween>0){cameraTween=Math.max(0,cameraTween-dt*1.5);controls.target.lerp(desiredTarget,1-Math.pow(.001,dt));}
-  if(!renderer.xr.isPresenting && cameraPositionTween>0){cameraPositionTween=Math.max(0,cameraPositionTween-dt*1.5);camera.position.lerp(desiredCameraPosition,1-Math.pow(.001,dt));}
-  if(!renderer.xr.isPresenting && (cameraInput?.getSnapshot().active || gestureInput?.getSnapshot?.().active) && cameraMotion.magnitude>0.001){
+  if (!worldMovement.isInsideObject) cubeDive?.update(dt);
+  if(!worldMovement.isInsideObject && !renderer.xr.isPresenting && cameraTween>0){cameraTween=Math.max(0,cameraTween-dt*1.5);controls.target.lerp(desiredTarget,1-Math.pow(.001,dt));}
+  if(!worldMovement.isInsideObject && !renderer.xr.isPresenting && cameraPositionTween>0){cameraPositionTween=Math.max(0,cameraPositionTween-dt*1.5);camera.position.lerp(desiredCameraPosition,1-Math.pow(.001,dt));}
+  if(!worldMovement.isInsideObject && !renderer.xr.isPresenting && (cameraInput?.getSnapshot().active || gestureInput?.getSnapshot?.().active) && cameraMotion.magnitude>0.001){
     cameraMotionOffset.copy(camera.position).sub(controls.target);
     cameraMotionSpherical.setFromVector3(cameraMotionOffset);
     cameraMotionSpherical.theta-=cameraMotion.dx*dt*1.8;
@@ -9300,6 +9469,12 @@ import("./render/persistent-user-blocks.js?v=20260922-cache2")
   .catch(() => {});
 
 addEventListener('pagehide',()=>{
+  objectSpaceRuntime.destroy();
+  worldMovement.destroy();
+  delete window.__TUMBO_OBJECT_SPACE__;
+  delete window.__TUMBO_WORLD_MOVEMENT__;
+  delete window.__TUMBO_HOME_ANCHORS__;
+  delete window.__TUMBO_PLACEMENT_REPORT__;
   window.__TUMBO_FREEZE_GUARD__?.dispose?.();
   cameraInput?.destroy();
   gestureInput?.destroy();
