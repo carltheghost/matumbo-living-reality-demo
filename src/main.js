@@ -9045,6 +9045,29 @@ const worldMovement = createWorldMovement({
       ]).filter(Boolean),
     )),
   }),
+  resolveObjectPosition: (id) => {
+    const blockTarget = blockWorld?.getFocusTarget?.(id);
+    if (blockTarget) return blockTarget;
+    const roomTarget = roomSpaces?.getFocusTarget?.(id);
+    if (roomTarget) return roomTarget;
+    const organ = resolveOrganById(id);
+    if (organ?.root) {
+      const position = new THREE.Vector3();
+      organ.root.getWorldPosition(position);
+      return position;
+    }
+    const object = raycastTargets.find((candidate) => {
+      const data = candidate?.userData ?? {};
+      return data.blockWorldId === id || data.worldEvidenceRecordId === id ||
+        data.sportsEvidenceRecordId === id || data.organ?.id === id || data.semantic?.id === id;
+    });
+    if (object?.getWorldPosition) {
+      const position = new THREE.Vector3();
+      object.getWorldPosition(position);
+      return position;
+    }
+    return null;
+  },
   onViewContext: (context) => { window.__TUMBO_MOVEMENT_CONTEXT__ = context; },
   worldId: "matumbo:living-reality",
   worldVersion: `projection:${livingRealityEnvelope.projectedAt}:schema-${livingRealityWorld.schemaVersion}`,
