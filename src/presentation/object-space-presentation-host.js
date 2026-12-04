@@ -55,8 +55,16 @@ export function createObjectSpacePresentationHost({
     const evidence=p.evidenceStates.map(item=>({...item,id:item.id,kind:"evidence"}));
     const history=p.history.map(item=>({...item,id:item.id,kind:"history"}));
     const children=p.nestedObjects.map(item=>({...item,id:item.id,kind:"object"}));
-    const all=[...evidence,...history,...children,...resources];
-    const region={regionId:regionId??"object:information",label:"Object information",depth:1,content:all};
+    const groups={
+      information:resources.filter(item=>item.kind==="record"),
+      evidence,
+      history,
+      nested:children,
+      provenance:resources.filter(item=>item.kind==="provenance"),
+      operations:resources.filter(item=>["deed","integrity-commitment","document","media","link","record"].includes(item.kind)&&item.kind!=="record"),
+    };
+    const all=regionId&&groups[regionId]?groups[regionId]:[...evidence,...history,...children,...resources];
+    const region={regionId:regionId??"object:information",label:regionId??"Object information",depth:1,content:all};
     return {region,items:all};
   }
   function typedVisualKind(kind) {
@@ -260,6 +268,33 @@ export function createObjectSpacePresentationHost({
     try{onInspect?.(result)}catch{}
     return result;
   }
+  async function selectRegion(regionId) {
+    if(!artifactMount||!activeProjection)throw new Error("OBJECT_SPACE_NOT_INSIDE");
+    const record=resolveRecord(artifactMount.objectId);
+    const region=itemsForRegion(activeProjection.projection,regionId);
+    if(!region.items.length)throw new Error("EMPTY_OBJECT_INTERIOR_REGION");
+    const nextArtifacts=createInformationArtifacts({
+      THREE,contentItems:region.items.map(item=>({...item,id:item.id,kind:typedVisualKind(item.kind)})),
+      objectId:artifactMount.objectId,regionId:region.region.regionId,onInspect,
+    });
+    let attempted=false;
+    try {
+      attempted=true;sceneAdapter.mount(nextArtifacts.group);
+      if(typeof sceneAdapter.reparent==="function")sceneAdapter.reparent(nextArtifacts.group,artifactMount.objectId);
+      const targetDisposers=registerArtifactTargets(nextArtifacts);
+      const previous=artifactMount;
+      artifactMount={group:nextArtifacts.group,artifacts:nextArtifacts,objectId:previous.objectId,
+        regionId:region.region.regionId,parentMount:previous.parentMount,projection:previous.projection,
+        seal:previous.seal,targetDisposers};
+      disposeMount(previous);
+      await publishCurrent();
+      onState?.({state:"region-selected",objectId:record?.id,regionId});
+      return snapshot();
+    } catch(error) {
+      if(attempted)try{sceneAdapter.unmount(nextArtifacts.group)}catch{}
+      nextArtifacts.dispose();throw error;
+    }
+  }
   async function enterGate(gateId) {
     if(!gateRegistry||typeof gateRegistry.enter!=="function"||typeof getSessionContext!=="function") {
       throw new Error("AUTHENTICATED_INTERIOR_GATE_REGISTRY_REQUIRED");
@@ -287,13 +322,16 @@ export function createObjectSpacePresentationHost({
     return true;
   }
   function snapshot(){return Object.freeze({runtime:runtime.getInsideSnapshot(),mountedObjectId:artifactMount?.objectId??null,regionId:artifactMount?.regionId??null,endpointIds:Object.freeze(endpoints.map(x=>x.id))});}
+  const unsubscribeMovement=movement.subscribe("view",()=> {
+    if(artifactMount&&publisherRef)publishCurrent().catch(error=>onState?.({state:"endpoint-update-failed",error:String(error?.message??error)}));
+  });
   async function destroy(){
     if(disposed)return;
     while(artifactMount){
       const ok=await exit();
       if(!ok)throw new Error("OBJECT_SPACE_EXIT_REQUIRED_BEFORE_HOST_DESTROY");
     }
-    disposed=true;activeProjection=null;
+    unsubscribeMovement?.();disposed=true;activeProjection=null;
   }
-  return Object.freeze({enterSelected,enterNested,enterGate,openContent,exit,publishCurrent,snapshot,destroy});
+  return Object.freeze({enterSelected,enterNested,selectRegion,enterGate,openContent,exit,publishCurrent,snapshot,destroy});
 }
