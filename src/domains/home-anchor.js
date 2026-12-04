@@ -44,6 +44,10 @@ export function createHomeAnchor(record={},defaults={}) {
   if (!Number.isFinite(toleranceFraction) || toleranceFraction<0 || toleranceFraction>1) throw new TypeError("anchor tolerance must be between zero and one");
   const revision = declared.revision ?? declared.placementRevision ?? 0;
   if (!Number.isSafeInteger(revision) || revision<0) throw new TypeError("placement revision must be a non-negative safe integer");
+  const worldId=String(record.worldId??defaults.worldId??"world:canonical");
+  const worldVersion=String(record.worldVersion??defaults.worldVersion??"");
+  const anchorId=declared.anchorId??record.anchorId??("home:"+worldId+":"+record.id);
+  if(typeof anchorId!=="string"||!anchorId.trim())throw new TypeError("home anchor requires a stable anchorId");
   const ownerId = declared.ownerId ?? record.ownerId ?? defaults.ownerId ?? null;
   if (typeof ownerId!=="string" || !ownerId.trim()) throw new TypeError("canonical home anchor requires ownerId");
   const movePolicyRaw = declared.movePolicy ?? record.movePolicy ?? "owner";
@@ -52,8 +56,8 @@ export function createHomeAnchor(record={},defaults={}) {
   const recoveryPolicy=declared.recoveryPolicy??"manual";
   if(!["manual","system-recovery"].includes(recoveryPolicy))throw new TypeError("unsupported home-anchor recovery policy");
   return freeze({
-    schema:HOME_ANCHOR_SCHEMA,objectId:record.id,worldId:String(record.worldId??defaults.worldId??"world:canonical"),
-    worldVersion:String(record.worldVersion??defaults.worldVersion??""),parentObjectId:declared.parentObjectId??record.parentObjectId??null,
+    schema:HOME_ANCHOR_SCHEMA,anchorId,objectId:record.id,worldId,worldVersion,
+    parentObjectId:declared.parentObjectId??record.parentObjectId??null,
     coordinateFrame:"parent-local",localTransform,position:localTransform.position,rotation:localTransform.rotation,scale:localTransform.scale,
     toleranceFraction,dmax:toleranceFraction*scaleMagnitude(localTransform.scale),ownerId,movePolicy,recoveryPolicy,
     returnDestination:declared.returnDestination??{kind:"parent-home",id:declared.parentObjectId??record.parentObjectId??null},
@@ -299,6 +303,7 @@ export function createHomeAnchorRegistry({
   async function registerOwnerAnchor(record,proposedTransform,{principalId,recoveryPolicy="manual"}={}) {
     if (!persistence) throw new Error("HOME_ANCHOR_DURABLE_PERSISTENCE_UNAVAILABLE");
     const source={...record,worldId,worldVersion,homeAnchor:{
+      anchorId:record.anchorId??("home:"+worldId+":"+record.id),
       localTransform:proposedTransform,parentObjectId:record.parentObjectId??null,toleranceFraction:tolerance,
       ownerId:record.ownerId??ownerId,movePolicy:"owner",recoveryPolicy,revision:0,provenance:ANCHOR_PROVENANCE.OWNER_APPROVED,
     }};
