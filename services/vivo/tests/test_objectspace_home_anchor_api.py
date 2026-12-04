@@ -28,7 +28,7 @@ def jwt(subject, scopes):
     signature = b64(hmac.new(SECRET.encode(),(header+"."+claims).encode(),hashlib.sha256).digest())
     return header+"."+claims+"."+signature
 
-def anchor(revision=0, position=None):
+def anchor(revision=0, position=None, recovery_policy="system-recovery"):
     return {
         "schema":"matumbo.home-anchor/v1","anchorId":"home:matumbo:living-reality:coin","objectId":"coin","worldId":"matumbo:living-reality",
         "worldVersion":"world-v1","ownerId":"tumbo","parentObjectId":"gallery",
@@ -36,7 +36,7 @@ def anchor(revision=0, position=None):
             "position":position or {"x":1,"y":2,"z":3},
             "rotation":{"x":0,"y":0,"z":0},"scale":{"x":2,"y":2,"z":2},
         },"toleranceFraction":0.05,"dmax":0.1,"revision":revision,"placementRevision":revision,
-        "provenance":"owner-approved","source":"owner-approved","movePolicy":"owner","recoveryPolicy":"system-recovery",
+        "provenance":"owner-approved","source":"owner-approved","movePolicy":"owner","recoveryPolicy":recovery_policy,
     }
 
 class ObjectSpaceHomeAnchorApiTests(unittest.IsolatedAsyncioTestCase):
@@ -106,6 +106,13 @@ class ObjectSpaceHomeAnchorApiTests(unittest.IsolatedAsyncioTestCase):
         response=await self.client.get(self.url,headers=self.owner)
         self.assertEqual((await response.json())["anchor"]["revision"],1)
 
+
+    async def test_manual_anchor_policy_rejects_system_recovery_lease(self):
+        await self.client.put(self.url,headers={**self.owner,"If-Match":"absent"},
+            json={"operation":"owner-register","anchor":anchor(recovery_policy="manual")})
+        response=await self.client.post(self.url+"/recovery",headers={**self.recovery,"If-Match":"0"},
+            json={"policy":"system-recovery","expectedRevision":0,"parentObjectId":"gallery"})
+        self.assertEqual(response.status,403)
 
     async def test_scoped_read_only_receiver_can_read_but_cannot_relocate(self):
         await self.client.put(self.url,headers={**self.owner,"If-Match":"absent"},
