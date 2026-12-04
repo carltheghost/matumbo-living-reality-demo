@@ -21,7 +21,7 @@ def b64(value):
 def jwt(subject, scopes):
     header = b64(json.dumps({"alg":"HS256","typ":"JWT"},separators=(",",":")))
     claims = b64(json.dumps({
-        "sub":subject,"scope":scopes,"iss":"matumbo-auth","aud":"matumbo-living-reality",
+        "sub":subject,"scope":scopes,"iss":"matumbo-auth","aud":"matumbo-living-reality","worlds":["matumbo:living-reality"],
         "iat":int(time.time()),"nbf":int(time.time())-1,"exp":int(time.time())+300,
     },separators=(",",":")))
     signature = b64(hmac.new(SECRET.encode(),(header+"."+claims).encode(),hashlib.sha256).digest())
