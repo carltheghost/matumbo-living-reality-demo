@@ -75,7 +75,17 @@ export function createObjectSpacePresentationHost({
   }
   function registerArtifactTargets(artifacts) {
     if(typeof sceneAdapter.registerTarget!=="function")return [];
-    return artifacts.meshes.map(mesh=>sceneAdapter.registerTarget(mesh)).filter(fn=>typeof fn==="function");
+    const disposers=[];
+    try {
+      for(const mesh of artifacts.meshes) {
+        const dispose=sceneAdapter.registerTarget(mesh);
+        if(typeof dispose==="function")disposers.push(dispose);
+      }
+      return disposers;
+    } catch(error) {
+      for(const dispose of disposers)try{dispose()}catch{}
+      throw error;
+    }
   }
   function disposeMount(mount) {
     if(!mount)return;
@@ -95,7 +105,7 @@ export function createObjectSpacePresentationHost({
     if(!objectId||!current)throw new Error("CANONICAL_RUNTIME_INTERIOR_SNAPSHOT_MISSING");
     const record=resolveRecord(objectId);
     const projection=activeProjection?.objectId===objectId?activeProjection.projection:project(record,{seal:activeProjection?.seal===true});
-    const currentRegionId=navigation?.currentNodeId??artifactMount?.regionId??null;
+    const currentRegionId=artifactMount?.regionId??navigation?.currentNodeId??null;
     const regionData=itemsForRegion(projection,currentRegionId);
     const objectSpace=projection.kind==="object"?projection.projection.objectSpace:{
       schema:"matumbo.object-space-content/1",objectId,
@@ -154,7 +164,7 @@ export function createObjectSpacePresentationHost({
       mountAttempted=true;sceneAdapter.mount(group);mounted=true;
       artifactMount={group,artifacts,objectId,regionId:initialRegion.region.regionId,projection,seal};
       // #219 performs canonical object geometry mount and owns camera transitions.
-      const result=runtime.enterInside(objectId,regionId??undefined);
+      const result=runtime.enterInside(objectId);
       if(result===false)throw new Error("CANONICAL_RUNTIME_ENTRY_REJECTED");
       entered=true;
       // Attach source-backed artifacts to the exact #219 interior content root,
@@ -184,10 +194,12 @@ export function createObjectSpacePresentationHost({
     const nextArtifacts=createInformationArtifacts({THREE,contentItems:region.items.map(item=>({...item,id:item.id,kind:typedVisualKind(item.kind)})),objectId,regionId:region.regionId,onInspect});
     // Keep the parent artifacts mounted until child movement completes.
     const childGroup=nextArtifacts.group;
-    sceneAdapter.mount(childGroup);
     const parentMount=artifactMount;
     const depthBefore=runtime.getInsideSnapshot()?.depth??0;
+    let childMountAttempted=false;
     try {
+      childMountAttempted=true;
+      sceneAdapter.mount(childGroup);
       // Call #219's public enterInside facade directly. It invokes the same
       // nested camera stack without pre-pushing a second hierarchy breadcrumb.
       const result=runtime.enterInside(objectId);
@@ -201,7 +213,8 @@ export function createObjectSpacePresentationHost({
       return runtime.getInsideSnapshot();
     } catch(error) {
       await rollbackFailedEntry(depthBefore,true,objectId);
-      try{sceneAdapter.unmount(childGroup)}finally{nextArtifacts.dispose();}
+      if(childMountAttempted)try{sceneAdapter.unmount(childGroup)}finally{nextArtifacts.dispose();}
+      else nextArtifacts.dispose();
       throw error;
     }
   }
@@ -222,6 +235,13 @@ export function createObjectSpacePresentationHost({
     return true;
   }
   function snapshot(){return Object.freeze({runtime:runtime.getInsideSnapshot(),mountedObjectId:artifactMount?.objectId??null,regionId:artifactMount?.regionId??null,endpointIds:Object.freeze(endpoints.map(x=>x.id))});}
-  async function destroy(){if(disposed)return;disposed=true;while(artifactMount){const ok=await exit();if(!ok)break;}cleanupArtifacts();activeProjection=null;}
+  async function destroy(){
+    if(disposed)return;
+    while(artifactMount){
+      const ok=await exit();
+      if(!ok)throw new Error("OBJECT_SPACE_EXIT_REQUIRED_BEFORE_HOST_DESTROY");
+    }
+    disposed=true;activeProjection=null;
+  }
   return Object.freeze({enterSelected,enterNested,exit,publishCurrent,snapshot,destroy});
 }
