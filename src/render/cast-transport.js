@@ -208,7 +208,8 @@ export function createCastSender({
     }
     if (latestView && normalized.viewRevision < latestView.viewRevision) throw new Error("Stale view revision.");
     latestView = normalized;
-    if (state !== "ready" || !session || now() >= expiry) return false;
+    if (state === "ready" && now() >= expiry) { cleanupSession("session-expired"); return false; }
+    if (state !== "ready" || !session) return false;
     if (!force && normalized.viewRevision <= lastSentRevision) return false;
     await send(envelope(lastSentRevision < 0 ? "world.snapshot" : "world.update", {
       sessionId, receiverId, ...normalized,
@@ -261,12 +262,23 @@ export function createCastReceiver({
   const consumedChallenges = new Set();
   const sessions = new Map();
   let started = false;
+  const timers = new Map();
 
   const send = (senderId, message) => {
     validateCastEnvelope(message);
     bus.send(senderId, message);
   };
   const reject = (senderId, reason) => send(senderId, envelope("session.rejected", { reason }));
+  const revoke = (senderId, reason) => {
+    const active = sessions.get(senderId);
+    if (!active) return;
+    active.revoked = true;
+    sessions.delete(senderId);
+    const timer = timers.get(senderId);
+    if (timer !== undefined) globalThis.clearTimeout?.(timer);
+    timers.delete(senderId);
+    safeCall(onState, Object.freeze({ state: "revoked", reason, sessionId: active.sessionId || null, senderId, receiverId }));
+  };
   const onMessage = (event) => {
     const senderId = event?.senderId;
     try {
@@ -280,7 +292,7 @@ export function createCastReceiver({
         const expiresAt = new Date(now() + Math.min(ttlMs, 60_000)).toISOString();
         const key = senderId;
         const previous = sessions.get(key);
-        if (previous) previous.revoked = true;
+        if (previous) revoke(key, "replaced-by-fresh-handshake");
         sessions.set(key, { phase: "challenge", challengeId, nonce, world, presenterId: message.presenterId, expiresAt: Date.parse(expiresAt) });
         send(senderId, envelope("receiver.challenge", { receiverId, challengeId, nonce, issuedAt: new Date(now()).toISOString(), expiresAt }));
       } else if (message.type === "sender.handshake") {
@@ -305,6 +317,9 @@ export function createCastReceiver({
         };
         if (!text(accepted.sessionId, 128)) throw new Error("Session identity is invalid.");
         sessions.set(senderId, accepted);
+        const oldTimer = timers.get(senderId);
+        if (oldTimer !== undefined) globalThis.clearTimeout?.(oldTimer);
+        timers.set(senderId, globalThis.setTimeout?.(() => revoke(senderId, "session-expired"), Math.max(0, expiresAt - now())));
         send(senderId, envelope("session.accepted", {
           sessionId: accepted.sessionId, receiverId, world: accepted.world,
           permissions: accepted.permissions, expiresAt: new Date(expiresAt).toISOString(),
@@ -312,6 +327,7 @@ export function createCastReceiver({
         safeCall(onState, Object.freeze({ state: "ready", sessionId: accepted.sessionId, senderId, receiverId }));
       } else if (message.type === "world.snapshot" || message.type === "world.update") {
         const active = sessions.get(senderId);
+        if (active?.phase === "ready" && active.expiresAt <= now()) revoke(senderId, "session-expired");
         if (!active || active.phase !== "ready" || active.revoked || active.expiresAt <= now()) {
           throw new Error("Session is absent, expired or revoked.");
         }
@@ -326,11 +342,9 @@ export function createCastReceiver({
         safeCall(onView, Object.freeze({ ...view, sessionId: active.sessionId, receiverId, senderId, messageType: message.type }));
       } else if (message.type === "session.disconnect") {
         const active = sessions.get(senderId);
-        if (active && message.sessionId === active.sessionId && message.receiverId === receiverId) {
-          active.revoked = true;
-          sessions.delete(senderId);
-          safeCall(onState, Object.freeze({ state: "revoked", sessionId: active.sessionId, senderId, receiverId }));
-        }
+        if (active && message.sessionId === active.sessionId && message.receiverId === receiverId) revoke(senderId, "sender-stopped");
+      } else {
+        throw new Error("Unknown Cast message type.");
       }
     } catch (error) {
       safeCall(onError, error);
@@ -339,19 +353,11 @@ export function createCastReceiver({
       }
     }
   };
-  const onSenderDisconnected = (event) => {
-    const senderId = event?.senderId;
-    const active = sessions.get(senderId);
-    if (active) {
-      active.revoked = true;
-      sessions.delete(senderId);
-      safeCall(onState, Object.freeze({ state: "revoked", reason: "sender-disconnected", sessionId: active.sessionId || null, senderId, receiverId }));
-    }
-  };
+  const onSenderDisconnected = (event) => revoke(event?.senderId, "sender-disconnected");
   function start() {
     if (started) return snapshot();
     bus.onMessage = onMessage;
-    context.addEventListener?.(receiverFramework.EventType?.SENDER_DISCONNECTED || "senderdisconnected", onSenderDisconnected);
+    context.addEventListener?.(receiverFramework.system?.EventType?.SENDER_DISCONNECTED || "senderdisconnected", onSenderDisconnected);
     context.start();
     started = true;
     safeCall(onState, Object.freeze({ state: "receiver-ready", receiverId }));
@@ -361,8 +367,10 @@ export function createCastReceiver({
     if (!started) return;
     bus.onMessage = null;
     context.stop?.();
-    for (const session of sessions.values()) session.revoked = true;
+    for (const senderId of [...sessions.keys()]) revoke(senderId, "receiver-stopped");
     sessions.clear();
+    for (const timer of timers.values()) globalThis.clearTimeout?.(timer);
+    timers.clear();
     started = false;
     safeCall(onState, Object.freeze({ state: "receiver-stopped", receiverId }));
   }
