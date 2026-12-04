@@ -239,6 +239,7 @@ class Hub:
         now=time.time()
         try:
             with self.store.db:
+                self.store.db.execute('BEGIN IMMEDIATE')
                 row=self.store.db.execute('SELECT owner_id,revision FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
                 if operation=='owner-register':
                     if expected!='absent' or row is not None or anchor['revision']!=0: raise web.HTTPConflict(text='Anchor already exists or initial revision invalid')
@@ -253,8 +254,9 @@ class Hub:
                     if lease: self.store.db.execute('DELETE FROM home_anchor_recovery_leases WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id))
                     if anchor['revision']!=row[1]+1: raise web.HTTPConflict(text='Next anchor revision required')
                     previous=json.loads(self.store.db.execute('SELECT record FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()[0])
-                    self.store.db.execute('UPDATE home_anchors SET revision=?,record=?,updated=? WHERE world_id=? AND world_version=? AND object_id=? AND revision=?',
+                    updated=self.store.db.execute('UPDATE home_anchors SET revision=?,record=?,updated=? WHERE world_id=? AND world_version=? AND object_id=? AND revision=?',
                       (anchor['revision'],dumps(anchor),now,world,version,object_id,row[1]))
+                    if updated.rowcount!=1: raise web.HTTPConflict(text='Home anchor compare-and-swap lost')
                     sequence=self.store.db.execute('SELECT COALESCE(MAX(sequence),-1)+1 FROM home_anchor_deeds WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()[0]
                     deed={'kind':'home-anchor-relocated','previousRevision':row[1],'nextRevision':anchor['revision'],
                       'from':previous.get('localTransform'),'to':anchor.get('localTransform'),'parentObjectId':anchor.get('parentObjectId')}
@@ -275,6 +277,7 @@ class Hub:
         now=time.time()
         lease_id=secrets.token_urlsafe(24);expires=now+30
         with self.store.db:
+            self.store.db.execute('BEGIN IMMEDIATE')
             row=self.store.db.execute('SELECT revision,record FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
             if row is None or row[0]!=int(expected): raise web.HTTPConflict(text='Stale home-anchor recovery report')
             anchor=json.loads(row[1])
@@ -297,6 +300,7 @@ class Hub:
         if not expected.isdigit() or not isinstance(lease_id,str): raise web.HTTPConflict(text='Recovery lease and revision required')
         now=time.time()
         with self.store.db:
+            self.store.db.execute('BEGIN IMMEDIATE')
             lease=self.store.db.execute('SELECT lease_id,revision,expires FROM home_anchor_recovery_leases WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
             anchor=self.store.db.execute('SELECT revision FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
             if not lease or lease[0]!=lease_id or lease[1]!=int(expected) or lease[2]<=now or not anchor or anchor[0]!=int(expected):
