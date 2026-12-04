@@ -402,6 +402,7 @@ export function createSessionContract({
         publicSession: session, key, revoked: false, challenge: null,
         localProofCreated: false, peerProofVerified: false, handshakeComplete: false,
         lastSequence: 0, outgoingSequence: 0, commandIds: new Map(), revocationIds: new Set(),
+        commandCreationQueue: Promise.resolve(), commandAuthorizationQueue: Promise.resolve(),
       });
       return freeze({ session, pairingSecret, secretTransport: "platform-authenticated-one-time-channel" });
     });
@@ -470,76 +471,90 @@ export function createSessionContract({
     return challenge;
   }
 
-  async function createCommand(sessionId, { commandId, action, payload = null } = {}) {
+  function createCommand(sessionId, options = {}) {
     if (endpointRole !== "owner") throw new Error("Only the owner endpoint creates presentation commands");
-    const state = requireLocalSession(sessionId);
-    if (!state.handshakeComplete) throw new Error("HANDSHAKE_REQUIRED");
-    identifier(commandId, "commandId");
-    const permission = COMMAND_PERMISSION[action];
-    if (!permission) throw new Error("COMMAND_ACTION_UNKNOWN");
-    if (state.publicSession.permissions[permission] !== true) throw new Error("COMMAND_PERMISSION_DENIED");
-    if (payload !== null) record(payload, "payload");
-    const command = {
-      sessionId,
-      receiverId: state.publicSession.receiverId,
-      worldId: state.publicSession.worldId,
-      worldVersion: state.publicSession.worldVersion,
-      commandId,
-      sequence: state.outgoingSequence + 1,
-      action,
-      payload,
-    };
-    if (canonical(command).length > 16384) throw new Error("COMMAND_TOO_LARGE");
-    const signature = await crypto.subtle.sign("HMAC", state.key, new TextEncoder().encode(commandPayload(command)));
-    state.outgoingSequence = command.sequence;
-    return freeze({ ...command, proof: encodeBytes(new Uint8Array(signature)) });
+    const initial = requireLocalSession(sessionId);
+    const queuedOptions = freeze(record(options, "command options"));
+    const task = initial.commandCreationQueue.then(async () => {
+      const state = requireLocalSession(sessionId);
+      if (!state.handshakeComplete) throw new Error("HANDSHAKE_REQUIRED");
+      const { commandId, action, payload = null } = queuedOptions;
+      identifier(commandId, "commandId");
+      const permission = COMMAND_PERMISSION[action];
+      if (!permission) throw new Error("COMMAND_ACTION_UNKNOWN");
+      if (state.publicSession.permissions[permission] !== true) throw new Error("COMMAND_PERMISSION_DENIED");
+      if (payload !== null) record(payload, "payload");
+      const command = {
+        sessionId,
+        receiverId: state.publicSession.receiverId,
+        worldId: state.publicSession.worldId,
+        worldVersion: state.publicSession.worldVersion,
+        commandId,
+        sequence: state.outgoingSequence + 1,
+        action,
+        payload,
+      };
+      if (canonical(command).length > 16384) throw new Error("COMMAND_TOO_LARGE");
+      const signature = await crypto.subtle.sign("HMAC", state.key, new TextEncoder().encode(commandPayload(command)));
+      state.outgoingSequence = command.sequence;
+      return freeze({ ...command, proof: encodeBytes(new Uint8Array(signature)) });
+    });
+    initial.commandCreationQueue = task.catch(() => {});
+    return task;
   }
 
-  async function authorizeCommand(command) {
+  function authorizeCommand(command) {
     if (endpointRole !== "receiver") throw new Error("Only the receiver endpoint authorizes inbound presentation commands");
     record(command, "command");
-    const allowedKeys = new Set(["sessionId", "receiverId", "worldId", "worldVersion", "commandId", "sequence", "action", "payload", "proof"]);
-    if (Object.keys(command).some((key) => !allowedKeys.has(key))) throw new Error("COMMAND_FIELDS_INVALID");
-    const state = requireLocalSession(command.sessionId);
-    if (!state.handshakeComplete) throw new Error("HANDSHAKE_REQUIRED");
-    const session = state.publicSession;
-    if (command.receiverId !== identity || command.receiverId !== session.receiverId) throw new Error("COMMAND_RECEIVER_MISMATCH");
-    if (command.worldId !== session.worldId || command.worldVersion !== session.worldVersion) throw new Error("COMMAND_WORLD_MISMATCH");
-    identifier(command.commandId, "commandId");
-    if (!Number.isSafeInteger(command.sequence) || command.sequence !== state.lastSequence + 1) {
-      throw new Error("COMMAND_SEQUENCE_INVALID");
-    }
-    const permission = COMMAND_PERMISSION[command.action];
-    if (!permission) throw new Error("COMMAND_ACTION_UNKNOWN");
-    if (session.permissions[permission] !== true) throw new Error("COMMAND_PERMISSION_DENIED");
-    if (state.commandIds.has(command.commandId)) throw new Error("COMMAND_REPLAY_REJECTED");
-    if (state.commandIds.size >= 1024) throw new Error("COMMAND_WINDOW_EXHAUSTED");
-    if (command.payload !== null && command.payload !== undefined) record(command.payload, "payload");
-    if (canonical({ ...command, proof: undefined }).length > 16500) throw new Error("COMMAND_TOO_LARGE");
-    let signature;
-    try { signature = decodeBytes(command.proof); } catch { throw new Error("COMMAND_AUTHENTICATION_FAILED"); }
-    const unsigned = {
-      sessionId: command.sessionId, receiverId: command.receiverId,
-      worldId: command.worldId, worldVersion: command.worldVersion,
-      commandId: command.commandId, sequence: command.sequence,
-      action: command.action, payload: command.payload ?? null,
-    };
-    const valid = await crypto.subtle.verify("HMAC", state.key, signature, new TextEncoder().encode(commandPayload(unsigned)));
-    if (!valid) throw new Error("COMMAND_AUTHENTICATION_FAILED");
-    const receipt = freeze({
-      sessionId: session.sessionId,
-      receiverId: session.receiverId,
-      worldId: session.worldId,
-      worldVersion: session.worldVersion,
-      commandId: command.commandId,
-      sequence: command.sequence,
-      action: command.action,
-      permission,
-      authorized: true,
+    const queuedCommand = freeze(command);
+    const stateAtArrival = requireLocalSession(queuedCommand.sessionId);
+    const task = stateAtArrival.commandAuthorizationQueue.then(async () => {
+      const command = queuedCommand;
+      const state = requireLocalSession(command.sessionId);
+      if (!state.handshakeComplete) throw new Error("HANDSHAKE_REQUIRED");
+      const allowedKeys = new Set(["sessionId", "receiverId", "worldId", "worldVersion", "commandId", "sequence", "action", "payload", "proof"]);
+      if (Object.keys(command).some((key) => !allowedKeys.has(key))) throw new Error("COMMAND_FIELDS_INVALID");
+      const session = state.publicSession;
+      if (command.receiverId !== identity || command.receiverId !== session.receiverId) throw new Error("COMMAND_RECEIVER_MISMATCH");
+      if (command.worldId !== session.worldId || command.worldVersion !== session.worldVersion) throw new Error("COMMAND_WORLD_MISMATCH");
+      identifier(command.commandId, "commandId");
+      if (!Number.isSafeInteger(command.sequence) || command.sequence !== state.lastSequence + 1) {
+        throw new Error("COMMAND_SEQUENCE_INVALID");
+      }
+      const permission = COMMAND_PERMISSION[command.action];
+      if (!permission) throw new Error("COMMAND_ACTION_UNKNOWN");
+      if (session.permissions[permission] !== true) throw new Error("COMMAND_PERMISSION_DENIED");
+      if (state.commandIds.has(command.commandId)) throw new Error("COMMAND_REPLAY_REJECTED");
+      if (state.commandIds.size >= 1024) throw new Error("COMMAND_WINDOW_EXHAUSTED");
+      if (command.payload !== null && command.payload !== undefined) record(command.payload, "payload");
+      if (canonical({ ...command, proof: undefined }).length > 16500) throw new Error("COMMAND_TOO_LARGE");
+      let signature;
+      try { signature = decodeBytes(command.proof); } catch { throw new Error("COMMAND_AUTHENTICATION_FAILED"); }
+      const unsigned = {
+        sessionId: command.sessionId, receiverId: command.receiverId,
+        worldId: command.worldId, worldVersion: command.worldVersion,
+        commandId: command.commandId, sequence: command.sequence,
+        action: command.action, payload: command.payload ?? null,
+      };
+      const valid = await crypto.subtle.verify("HMAC", state.key, signature, new TextEncoder().encode(commandPayload(unsigned)));
+      if (!valid) throw new Error("COMMAND_AUTHENTICATION_FAILED");
+      const receipt = freeze({
+        sessionId: session.sessionId,
+        receiverId: session.receiverId,
+        worldId: session.worldId,
+        worldVersion: session.worldVersion,
+        commandId: command.commandId,
+        sequence: command.sequence,
+        action: command.action,
+        permission,
+        authorized: true,
+      });
+      state.lastSequence = command.sequence;
+      state.commandIds.set(command.commandId, commandPayload(unsigned));
+      return receipt;
     });
-    state.lastSequence = command.sequence;
-    state.commandIds.set(command.commandId, commandPayload(unsigned));
-    return receipt;
+    stateAtArrival.commandAuthorizationQueue = task.catch(() => {});
+    return task;
   }
 
   async function createRevocationNotice(sessionId, reason = "owner-revoked") {
