@@ -70,6 +70,8 @@ test("replayed challenges, receiver substitution and cross-session updates fail 
   const replay = fixture.negativeCases.find((entry) => entry.type === "replayed-handshake");
   const receiverMismatch = fixture.negativeCases.find((entry) => entry.type === "receiver-binding-mismatch");
   const crossSession = fixture.negativeCases.find((entry) => entry.type === "cross-session-update");
+  const expired = fixture.negativeCases.find((entry) => entry.type === "expired-session");
+  const revoked = fixture.negativeCases.find((entry) => entry.type === "revoked-session");
   assert.equal(replay.expected, "reject");
   assert.equal(replay.reason, "challenge-already-consumed");
   assert.equal(replay.challengeId, handshake.challengeId);
@@ -80,6 +82,10 @@ test("replayed challenges, receiver substitution and cross-session updates fail 
   assert.equal(crossSession.expected, "reject");
   assert.equal(crossSession.reason, "session-isolation");
   assert.notEqual(crossSession.sessionId, handshake.sessionId);
+  assert.equal(expired.expected, "reject");
+  assert.equal(expired.reason, "session-expired");
+  assert.equal(revoked.expected, "reject");
+  assert.equal(revoked.reason, "capability-revoked");
 });
 
 test("fixtures contain no persistent receiver credentials or Tailscale route", () => {
