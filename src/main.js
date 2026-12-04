@@ -9046,6 +9046,7 @@ const immersiveSession = createImmersiveSession({THREE,renderer,scene,camera,con
   if(sports){sportsEventsConsole?.selectRecord?.(sports.id,'xr');return;}
   const room=roomSpaces.resolveTarget(object);if(room)roomSpaces.selectRoom(room.id,'xr');
 }});
+window.__TUMBO_IMMERSIVE_SESSION__ = immersiveSession;
 
 /* Canonical ObjectSpace movement and placement integration.
  * ObjectSpace is the public domain contract; #205 is the only camera owner.
