@@ -201,8 +201,12 @@ test("artifact mount failure is transactional and never enters the camera",async
 test("real browser bootstrap hook attaches the actual runtime when #219 signals ready",async()=>{
   const target=new EventTarget(),scene={children:[],add(x){this.children.push(x);},remove(x){this.children=this.children.filter(y=>y!==x);}};
   const {runtime,movement}=fakeRuntime();
+  target.__SIMFABRIC_PROJECTION__={entities:[record()]};
+  target.__TUMBO_WORLD_MOVEMENT__=movement;
   const bootstrap=installObjectSpacePresentationBootstrap({globalRoot:target,THREE:fakeThree(),scene});
-  target.dispatchEvent(new CustomEvent("matumbo:object-space-runtime-ready",{detail:{runtime,movement,resolveRecord:record}}));
+  // #219's real bootstrap publishes this global after creating the runtime.
+  target.__TUMBO_OBJECT_SPACE__=runtime;
+  await new Promise(resolve=>queueMicrotask(resolve));
   assert.ok(target.__TUMBO_OBJECT_SPACE_PRESENTATION__);
   await target.__TUMBO_OBJECT_SPACE_PRESENTATION__.enterSelected(objectId);
   assert.equal(runtime.getInsideSnapshot().depth,1);
