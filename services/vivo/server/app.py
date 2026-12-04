@@ -178,6 +178,9 @@ class Hub:
         if header_data.get('alg')!='HS256' or header_data.get('typ','JWT')!='JWT': raise web.HTTPUnauthorized(text='ObjectSpace capability algorithm invalid')
         now=time.time()
         if type(claims.get('exp')) not in (int,float) or claims['exp']<=now: raise web.HTTPUnauthorized(text='ObjectSpace capability expired')
+        if claims['exp']-now>600: raise web.HTTPUnauthorized(text='ObjectSpace capability lifetime too long')
+        if type(claims.get('iat')) not in (int,float) or claims['iat']>now+30 or now-claims['iat']>600:
+            raise web.HTTPUnauthorized(text='ObjectSpace capability issued-at invalid')
         if claims.get('nbf',0)>now: raise web.HTTPUnauthorized(text='ObjectSpace capability not active')
         if claims.get('iss')!=os.getenv('VIVA_OBJECTSPACE_ISSUER','matumbo-auth'): raise web.HTTPUnauthorized(text='ObjectSpace capability issuer invalid')
         if claims.get('aud')!=os.getenv('VIVA_OBJECTSPACE_AUDIENCE','matumbo-living-reality'): raise web.HTTPUnauthorized(text='ObjectSpace capability audience invalid')
