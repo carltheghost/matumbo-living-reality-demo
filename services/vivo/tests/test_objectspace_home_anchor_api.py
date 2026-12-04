@@ -105,6 +105,18 @@ class ObjectSpaceHomeAnchorApiTests(unittest.IsolatedAsyncioTestCase):
         response=await self.client.get(self.url,headers=self.owner)
         self.assertEqual((await response.json())["anchor"]["revision"],1)
 
+
+    async def test_anchor_survives_service_restart_on_shared_sqlite_volume(self):
+        response=await self.client.put(self.url,headers={**self.owner,"If-Match":"absent"},
+            json={"operation":"owner-register","anchor":anchor()})
+        self.assertEqual(response.status,201)
+        await self.client.close()
+        self.client=TestClient(TestServer(make_app(db=self.db,origin=ORIGIN)))
+        await self.client.start_server()
+        response=await self.client.get(self.url,headers=self.owner)
+        self.assertEqual(response.status,200)
+        self.assertEqual((await response.json())["anchor"]["objectId"],"coin")
+
     async def test_viewer_scope_cannot_read_or_relocate_and_bad_origin_is_rejected(self):
         viewer={"Authorization":"Bearer "+jwt("viewer",["view:read"]),"Origin":ORIGIN}
         response=await self.client.get(self.url,headers=viewer)
