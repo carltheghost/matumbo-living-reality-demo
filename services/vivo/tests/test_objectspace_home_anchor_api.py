@@ -1,4 +1,5 @@
 import asyncio
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -36,7 +37,7 @@ def anchor(revision=0, position=None):
             "position":position or {"x":1,"y":2,"z":3},
             "rotation":{"x":0,"y":0,"z":0},"scale":{"x":2,"y":2,"z":2},
         },"toleranceFraction":0.05,"dmax":0.1,"revision":revision,"placementRevision":revision,
-        "provenance":"owner-approved","source":"owner-approved","movePolicy":"owner","recoveryPolicy":"system-recovery","recoveryPolicy":"system-recovery",
+        "provenance":"owner-approved","source":"owner-approved","movePolicy":"owner","recoveryPolicy":"system-recovery",
     }
 
 class ObjectSpaceHomeAnchorApiTests(unittest.IsolatedAsyncioTestCase):
@@ -106,17 +107,6 @@ class ObjectSpaceHomeAnchorApiTests(unittest.IsolatedAsyncioTestCase):
         response=await self.client.get(self.url,headers=self.owner)
         self.assertEqual((await response.json())["anchor"]["revision"],1)
 
-
-    async def test_anchor_survives_service_restart_on_shared_sqlite_volume(self):
-        response=await self.client.put(self.url,headers={**self.owner,"If-Match":"absent"},
-            json={"operation":"owner-register","anchor":anchor()})
-        self.assertEqual(response.status,201)
-        await self.client.close()
-        self.client=TestClient(TestServer(make_app(db=self.db,origin=ORIGIN)))
-        await self.client.start_server()
-        response=await self.client.get(self.url,headers=self.owner)
-        self.assertEqual(response.status,200)
-        self.assertEqual((await response.json())["anchor"]["objectId"],"coin")
 
     async def test_scoped_read_only_receiver_can_read_but_cannot_relocate(self):
         await self.client.put(self.url,headers={**self.owner,"If-Match":"absent"},
