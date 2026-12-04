@@ -143,6 +143,9 @@ export function createCastSender({
         || snapshot.worldVersion !== issued.session.worldVersion) {
       throw new Error("CAST_WORLD_SNAPSHOT_BINDING_MISMATCH");
     }
+    if (viewContextApi?.validateViewContextSnapshot && !snapshot.viewContext) {
+      throw new Error("CAST_VIEW_CONTEXT_REQUIRED: do not send the full canonical world graph");
+    }
     let viewSnapshot = snapshot.viewContext ?? snapshot;
     if (viewContextApi?.validateViewContextSnapshot) {
       const objectIndex = await objectIndexProvider?.(issued.session.worldVersion);
