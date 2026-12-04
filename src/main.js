@@ -377,6 +377,16 @@ function resolveOrganById(id) {
   return organs.find((candidate) => candidate.id === canonicalId) ?? null;
 }
 const raycastTargets = [];
+// Stage 3 information artifacts become real selectable targets in the same
+// canonical raycaster; disposer removes them on nested exit or scene teardown.
+window.__TUMBO_REGISTER_INTERIOR_CONTENT_TARGET__ = target => {
+  if (!target || raycastTargets.includes(target)) return () => {};
+  raycastTargets.push(target);
+  return () => {
+    const index = raycastTargets.indexOf(target);
+    if (index >= 0) raycastTargets.splice(index, 1);
+  };
+};
 const mouse = new THREE.Vector2(99,99);
 let hovered = null;
 let selectedPulse = null;
