@@ -6,6 +6,7 @@ if(resolveCityRoute(location.search).status==='rejected'){
 }
 import { mountCenteredSurfaces } from './render/centered-surfaces.js?v=20260923-reality-lens-controls4';
 import { createImmersiveSession } from './render/immersive-session.js?v=20261011-xr-acceptance1';
+import { installObjectSpacePresentationBootstrap } from './presentation/object-space-presentation-bootstrap.js';
 import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
 import { mountTokenTicker } from './render/token-ticker.js?v=20260920-ticker1';
 // Hibernation vault console — mounts the vault glass-cube chip.
@@ -264,6 +265,11 @@ const PORTAL_CUBE_SUBSTRATE_FEATURES = new Set([
 ]);
 
 const scene = new THREE.Scene();
+// Stage 3/5 host attaches only after #219 publishes the canonical runtime.
+const objectSpacePresentationBootstrap = installObjectSpacePresentationBootstrap({
+  globalRoot: window, THREE, scene,
+  onStatus: status => { window.__TUMBO_OBJECT_SPACE_PRESENTATION_STATUS__ = status; },
+});
 scene.background = new THREE.Color(0x020407);
 scene.fog = new THREE.FogExp2(0x020407, 0.024);
 
@@ -370,6 +376,11 @@ function resolveOrganById(id) {
   return organs.find((candidate) => candidate.id === canonicalId) ?? null;
 }
 const raycastTargets = [];
+window.__TUMBO_REGISTER_INTERIOR_CONTENT_TARGET__ = target => {
+  if (!target || raycastTargets.includes(target)) return () => {};
+  raycastTargets.push(target);
+  return () => { const index = raycastTargets.indexOf(target); if (index >= 0) raycastTargets.splice(index, 1); };
+};
 const mouse = new THREE.Vector2(99,99);
 let hovered = null;
 let selectedPulse = null;
@@ -8851,6 +8862,20 @@ function finishDirectPointer(event, cancelled = false) {
 // drag therefore owns the pointer only for the duration of the direct local
 // gesture; empty-canvas motion continues to orbit the camera normally.
 renderer.domElement.addEventListener('pointerdown',event=>{
+  if (window.__TUMBO_WORLD_MOVEMENT__?.isInsideObject && (event.button == null || event.button === 0)) {
+    updateMouseFromPointer(event);
+    raycaster.setFromCamera(mouse,camera);
+    const informationTarget=raycastVisibleTargets()?.object;
+    if(informationTarget?.userData?.objectSpaceArtifact===true) {
+      try {
+        window.__TUMBO_LAST_INTERIOR_CONTENT__=window.__TUMBO_OBJECT_SPACE_PRESENTATION__?.openContent?.(informationTarget.userData.contentId);
+        window.dispatchEvent(new CustomEvent('matumbo:object-space-content-selected',{detail:window.__TUMBO_LAST_INTERIOR_CONTENT__}));
+      } catch(error) {
+        window.__TUMBO_OBJECT_SPACE_PRESENTATION_STATUS__={state:'content-open-failed',reason:String(error?.message??error)};
+      }
+      event.preventDefault?.();event.stopPropagation?.();return;
+    }
+  }
   if (personStudio?.active || realityAssembly?.active) return;
   // Cube Dive Transport owns the pointer while a dive/exit flight runs.
   if (cubeDive?.isActive()) return;
