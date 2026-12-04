@@ -157,7 +157,7 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
       const contentId = String(item.id ?? item.contentId ?? `${region.id}:${entryIndex}`);
       const artifactGeometry = new THREE.OctahedronGeometry(0.055 + Math.min(entryIndex, 8) * 0.004, 0);
       geometries.push(artifactGeometry);
-      const artifactMaterial = makeMaterial(regionColors[region.id] ?? 0xd7b46a, 0.96);
+      const artifactMaterial = makeMaterial(regionColors[region.id] ?? 0xd7b46a, item.present === false ? 0.34 : 0.96);
       const artifact = new THREE.Mesh(artifactGeometry, artifactMaterial);
       artifact.name = `interior-artifact:${region.id}:${contentId}`;
       const orbit = 0.19 + (entryIndex % 4) * 0.075;
@@ -169,7 +169,7 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
       );
       artifact.userData = {
         interiorContentItem: true, canonicalObjectId: record.id, regionId: region.id,
-        contentId, kind: String(item.kind ?? region.kind), label: String(item.label ?? item.title ?? contentId),
+        contentId, kind: String(item.kind ?? region.kind), label: String(item.label ?? item.title ?? contentId), present:item.present !== false,
         value: item.value ?? item.summary ?? item.detail ?? item,
         sourcePath: item.sourcePath ?? item.source ?? null, readOnly: true,
         objectRevision: contentIndex.objectRevision ?? null, worldVersion: contentIndex.worldVersion ?? null, sessionId: contentIndex.sessionId ?? null,
@@ -189,7 +189,7 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
           context.fillStyle = "#f2ead8";
           context.font = "26px sans-serif";
           context.textBaseline = "middle";
-          context.fillText(String(item.label ?? item.title ?? contentId).slice(0,34),14,48);
+          context.fillText((String(item.label ?? item.title ?? contentId)+(item.present===false?" · unavailable":"")).slice(0,34),14,48);
           const texture = new THREE.CanvasTexture(canvas);
           if (THREE.SRGBColorSpace) texture.colorSpace = THREE.SRGBColorSpace;
           const labelMaterial = new THREE.SpriteMaterial({ map:texture, transparent:true, depthTest:false });
