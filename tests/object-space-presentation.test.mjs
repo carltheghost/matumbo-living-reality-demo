@@ -217,3 +217,9 @@ test("generic six-lens projection retains missing source addresses without inven
  assert.match(missing.summary,/unavailable/);
  assert.match(statusMissing.summary,/unavailable/);
 });
+
+test("generic ObjectSpace interior can be populated by canonical description and metadata without synthetic evidence",()=>{
+ const projected=projectObjectInformation({id:viewContext.selectedObjectId,description:"Canonical object description",metadata:{origin:"catalogue"}});
+ assert.ok(projected.items.some(item=>item.sourceId==="record.description"&&item.summary==="Canonical object description"));
+ assert.ok(projected.items.some(item=>item.sourceId==="record.metadata"&&item.summary.includes("catalogue")));
+});
