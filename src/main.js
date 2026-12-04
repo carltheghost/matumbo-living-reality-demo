@@ -9031,19 +9031,13 @@ const worldMovement = createWorldMovement({
   getSelectedObjectId: () => window.__TUMBO_SELECTED_OBJECT_ID__ ?? null,
   getObjectIndex: () => ({
     worldVersion: `projection:${livingRealityEnvelope.projectedAt}:schema-${livingRealityWorld.schemaVersion}`,
+    // Only IDs in the immutable projection snapshot are eligible. Newly
+    // added local draft meshes cannot silently enter this pinned world version.
     objectIds: new Set([
       ...livingRealityWorld.entities,
       ...livingRealityWorld.evidence,
       ...livingRealityWorld.capabilities,
-    ].map((record) => record?.id).filter(Boolean).concat(
-      raycastTargets.flatMap((object) => [
-        object?.userData?.blockWorldId,
-        object?.userData?.worldEvidenceRecordId,
-        object?.userData?.sportsEvidenceRecordId,
-        object?.userData?.organ?.id,
-        object?.userData?.semantic?.id,
-      ]).filter(Boolean),
-    )),
+    ].map((record) => record?.id).filter(Boolean)),
   }),
   resolveObjectPosition: (id) => {
     const blockTarget = blockWorld?.getFocusTarget?.(id);
