@@ -9050,7 +9050,7 @@ const resolveMovementObjectPosition = (id) => {
     const blockTarget = blockWorld?.getFocusTarget?.(id);
     if (blockTarget) return blockTarget;
   }
-  const roomExists = roomSpaces?.getSnapshot?.().rooms?.some(room => room?.id === id) === true;
+  const roomExists = roomSpaces?.getSnapshot?.()?.rooms?.some(room => room?.id === id) === true;
   if (roomExists) {
     const roomTarget = roomSpaces?.getFocusTarget?.(id);
     if (roomTarget) return roomTarget;
