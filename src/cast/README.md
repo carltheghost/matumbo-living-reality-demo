@@ -32,3 +32,26 @@ M3 supplies `globalThis.__MATUMBO_LENS_STAGE_ADAPTER__` before the receiver entr
 ## Security boundaries
 
 No PC listener, custom discovery daemon, PC WebSocket, Docker exposure, persistent receiver credential, Tailscale route, world-edit permission or mission-execution permission is introduced. SessionContract v1 remains the sole owner of ephemeral grant, HMAC handshake, command authorization, replay fence, expiry and revocation semantics.
+
+
+## Both presentation roads
+
+maTumbo exposes one user action, **Project to TV**, through `src/presentation/dual-path.js`. The controller attempts Cast first when initialized and falls back to QR/browser relay on unsupported device, no receiver, picker cancellation, timeout or authentication failure. If the relay also fails, the UI offers a manual browser URL. The primary universal path is QR/browser relay; Cast is the accelerated path.
+
+### QR / projector path
+
+- `src/presentation/relay-client.js`: creates client-side credentials, creates a room using only SHA-256 credential hashes, builds the TV QR URL, and opens outbound WSS.
+- `src/presentation/relay-protocol.js`: versioned bounded opaque envelope and URL-fragment parser.
+- `src/presentation/relay-session.js`: same SessionContract handshake, presentation commands and read-only Lens Stage adapter boundary for QR transport.
+- `src/presentation/qr-lens-bootstrap.js`: starts the TV receiver only on `/lens/receive` and reuses `__MATUMBO_LENS_STAGE_ADAPTER__` supplied by the canonical app.
+- `services/presentation-relay/worker.js`: hosted Worker + Durable Object room broker; no PC listener. Deployment and the existing maTumbo owner-auth verifier binding are external setup.
+
+The relay path uses E2E AES-256-GCM/HKDF. The phone generates the separate E2E key locally; it is carried only in the QR URL fragment and never sent to the relay. The Worker sees the one-time relay credentials only during the TLS-authenticated socket handshake and stores their hashes, not the raw values. Presentation envelopes are ciphertext-only at the relay.
+
+### Shared rendering
+
+Cast and QR both inject the same `__MATUMBO_LENS_STAGE_ADAPTER__`. M3 must mount the canonical Three.js Lens Stage once and implement the adapter contract for `attach`, `acceptSnapshot`, `applyViewUpdate`, `selectObject`, and `detach`. Neither transport is allowed to create a second world or renderer.
+
+### Cast one-tap limitation
+
+The sender's user gesture calls the Cast SDK session request directly. If a route is already available/selected and the platform permits it, this can feel like one tap. When Google presents its receiver chooser, the user must select a device. No application can promise a universal one-tap bypass of that platform selection. The sender uses Google's documented `ORIGIN_SCOPED` auto-join policy.
