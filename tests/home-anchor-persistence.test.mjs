@@ -77,3 +77,14 @@ test("restart and independent browser caches always reload the authenticated dur
  assert.equal(loaded.revision,0);
  assert.equal(loaded.provenance,ANCHOR_PROVENANCE.OWNER_APPROVED);
 });
+
+test("relative ObjectSpace API base resolves against the current application origin",async()=>{
+ let requested=null;
+ const persistence=createAuthenticatedHomeAnchorPersistence({
+  baseUrl:"/api/v1/object-space",getAccessToken:async()=>"valid-owner-token",
+  fetchImpl:async(url)=>{requested=new URL(url);return {ok:false,status:404,json:async()=>({error:"HOME_ANCHOR_NOT_FOUND"})};},
+  cache:null,
+ });
+ assert.equal(await persistence.readAnchor({worldId:"w",worldVersion:"v",objectId:"coin"}),null);
+ assert.equal(requested.pathname,"/api/v1/object-space/worlds/w/v/home-anchors/coin");
+});
