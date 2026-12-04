@@ -305,8 +305,11 @@ export function createObjectSpacePresentationHost({
     const region=itemsForRegion(activeProjection.projection,regionId);
     if(!region.items.length)throw new Error("EMPTY_OBJECT_INTERIOR_REGION");
     if(!activeProjection.seal&&typeof runtime.selectRegion==="function") {
-      const selected=runtime.selectRegion(regionId);
-      if(selected===false)throw new Error("CANONICAL_RUNTIME_REGION_SELECTION_REJECTED");
+      const runtimeRegionId=({information:"identity",nested:"nested-objects"})[regionId]??regionId;
+      if(["identity","evidence","history","nested-objects","provenance"].includes(runtimeRegionId)) {
+        const selected=runtime.selectRegion(runtimeRegionId);
+        if(selected===false)throw new Error("CANONICAL_RUNTIME_REGION_SELECTION_REJECTED");
+      }
     }
     const nextArtifacts=createInformationArtifacts({
       THREE,contentItems:region.items.map(item=>({...item,id:item.id,kind:typedVisualKind(item.kind)})),
