@@ -142,17 +142,34 @@ export function createInteriorContentIndex(record = {}) {
     throw new TypeError("canonical object record with a stable id is required");
   }
   const asArray = (value) => Array.isArray(value) ? value : [];
-  const evidence = asArray(record.evidence ?? record.evidenceRecords);
-  const history = asArray(record.history ?? record.events ?? record.revisions);
+  const sixLenses = record.information?.evidence?.sixLenses ?? record.semanticSurface?.regions ?? null;
+  const lensEvidence = sixLenses && typeof sixLenses === "object" && !Array.isArray(sixLenses)
+    ? Object.entries(sixLenses).map(([id,value]) => ({ id, label:id, value, sourcePath:`information.evidence.sixLenses.${id}` }))
+    : asArray(sixLenses);
+  const evidence = asArray(record.evidence ?? record.evidenceRecords).length
+    ? asArray(record.evidence ?? record.evidenceRecords) : lensEvidence;
+  const history = asArray(record.history ?? record.events ?? record.revisions ?? record.life?.history ?? record.information?.history);
   const nested = asArray(record.contents ?? record.children ?? record.nestedObjects);
-  const information = record.information ?? record.description ?? record.metadata ?? null;
-  const hasInformation = information !== null &&
-    (typeof information !== "object" || Array.isArray(information) || Object.keys(information).length > 0);
+  const identity = {
+    objectId: record.identity?.objectId ?? record.id,
+    label: record.name ?? record.title ?? record.label ?? record.id,
+    type: record.type ?? record.kind ?? null,
+    lineageId: record.identity?.lineageId ?? record.lineageId ?? null,
+    origin: record.origin ?? record.frozenCore?.origin ?? null,
+    creator: record.creator ?? record.frozenCore?.creator ?? null,
+  };
+  const information = { ...identity, ...(record.information && typeof record.information === "object" ? record.information : {}),
+    ...(record.description ? { description:record.description } : {}),
+    ...(record.metadata ? { metadata:record.metadata } : {}) };
+  const provenance = record.provenance ?? record.information?.provenance ?? null;
+  const operations = asArray(record.operations ?? record.actions);
   const regions = [
-    { id: "information", label: "Object information", kind: "information", entries: hasInformation ? [information] : [] },
+    { id: "information", label: "Identity & information", kind: "information", entries: [information] },
     { id: "evidence", label: "Evidence", kind: "evidence", entries: evidence },
     { id: "history", label: "History", kind: "history", entries: history },
     { id: "nested", label: "Nested objects", kind: "nested", entries: nested },
+    { id: "provenance", label: "Provenance", kind: "provenance", entries: provenance ? [provenance] : [] },
+    { id: "operations", label: "Operations", kind: "operations", entries: operations },
   ].map((region) => Object.freeze({
     ...region,
     entries: Object.freeze(region.entries.filter((entry) => entry !== null && entry !== undefined)),
