@@ -201,3 +201,16 @@ test("endpoint cannot substitute canonical content while preserving object and r
  assert.equal(result.endpoints[0].delivered,false);
  assert.match(result.endpoints[0].error,/DIVERGED/);
 });
+
+test("generic six-lens projection retains missing source addresses without inventing values",()=>{
+ const objectId=viewContext.selectedObjectId;
+ const projected=projectObjectInformation({
+  identity:{objectId},information:{evidence:{sixLenses:{writers:{value:"real writer source"},h2h:null}}},
+ });
+ const missing=projected.items.find(item=>item.id==="lens:h2h");
+ assert.ok(missing);
+ assert.equal(missing.present,false);
+ assert.equal(missing.value,undefined);
+ assert.equal(missing.sourcePath,"information.evidence.sixLenses.h2h");
+ assert.match(missing.summary,/unavailable/);
+});
