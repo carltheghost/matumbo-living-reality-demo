@@ -158,6 +158,11 @@ function challengePayload(challenge) {
     ownerId: challenge.ownerId,
     receiverId: challenge.receiverId,
     endpoint: challenge.endpoint,
+    role: challenge.role,
+    permissions: challenge.permissions,
+    sessionIssuedAt: challenge.sessionIssuedAt,
+    sessionExpiresAt: challenge.sessionExpiresAt,
+    protocolVersion: challenge.protocolVersion,
     challengeId: challenge.challengeId,
     nonce: challenge.nonce,
     issuedAt: challenge.issuedAt,
@@ -236,7 +241,12 @@ export function createSessionContract({
     const state = sessions.get(sessionId);
     if (!state) throw new Error("SESSION_UNKNOWN");
     if (state.revoked) throw new Error("SESSION_REVOKED");
-    if (now() >= state.publicSession.expiresAt) throw new Error("SESSION_EXPIRED");
+    if (now() >= state.publicSession.expiresAt) {
+      state.key = null;
+      state.handshakeComplete = false;
+      state.commandIds.clear();
+      throw new Error("SESSION_EXPIRED");
+    }
     return state;
   }
 
@@ -249,7 +259,12 @@ export function createSessionContract({
         || challenge.worldVersion !== session.worldVersion
         || challenge.ownerId !== session.ownerId
         || challenge.receiverId !== session.receiverId
-        || challenge.endpoint !== session.endpoint) {
+        || challenge.endpoint !== session.endpoint
+        || challenge.role !== session.role
+        || canonical(challenge.permissions) !== canonical(session.permissions)
+        || challenge.sessionIssuedAt !== session.issuedAt
+        || challenge.sessionExpiresAt !== session.expiresAt
+        || challenge.protocolVersion !== session.protocolVersion) {
       throw new Error("HANDSHAKE_BINDING_MISMATCH");
     }
     identifier(challenge.challengeId, "challengeId");
@@ -355,7 +370,8 @@ export function createSessionContract({
     }
     timestamp(session.issuedAt, "session.issuedAt");
     timestamp(session.expiresAt, "session.expiresAt");
-    if (session.expiresAt <= now() || session.expiresAt - session.issuedAt > maxTtlMs) throw new Error("SESSION_EXPIRED_OR_INVALID");
+    if (session.issuedAt > now() || session.expiresAt <= now()
+        || session.expiresAt - session.issuedAt > maxTtlMs) throw new Error("SESSION_EXPIRED_OR_INVALID");
     const permissions = normalizePermissions(session.role, session.permissions);
     const normalized = publicSession({ ...session, permissions });
     const key = await importHmacKey(pairingSecret);
@@ -381,6 +397,11 @@ export function createSessionContract({
       ownerId: state.publicSession.ownerId,
       receiverId: state.publicSession.receiverId,
       endpoint: state.publicSession.endpoint,
+      role: state.publicSession.role,
+      permissions: state.publicSession.permissions,
+      sessionIssuedAt: state.publicSession.issuedAt,
+      sessionExpiresAt: state.publicSession.expiresAt,
+      protocolVersion: state.publicSession.protocolVersion,
       challengeId: encodeBytes(crypto.getRandomValues(new Uint8Array(16))),
       nonce: encodeBytes(crypto.getRandomValues(new Uint8Array(24))),
       issuedAt,
@@ -531,6 +552,11 @@ export function createSessionContract({
   function getSession(sessionId) {
     const state = sessions.get(identifier(sessionId, "sessionId"));
     if (!state) return null;
+    if (!state.revoked && now() >= state.publicSession.expiresAt) {
+      state.key = null;
+      state.handshakeComplete = false;
+      state.commandIds.clear();
+    }
     return freeze({
       session: state.publicSession,
       state: state.revoked ? "revoked" : now() >= state.publicSession.expiresAt ? "expired" : state.handshakeComplete ? "authenticated" : "pending-handshake",
