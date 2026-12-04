@@ -102,3 +102,42 @@ Automated coverage is present for:
 - receiver shell secret absence.
 
 CI status must be taken from completed GitHub Actions runs for the PR head. No physical TV, projector, or headset claim follows from unit tests. The M3 acceptance gate is still the first genuine phone-to-TV demonstration with the canonical Lens Stage rendering independently on the receiver.
+
+
+## Dual-path product decision — December 4, 2026
+
+Both transports are supported over the same canonical world and ViewContext.
+
+- Preferred one-tap route: Google Cast when the Cast SDK reports an available receiver.
+- Universal browser route: QR + hosted WSS relay when Cast is unavailable, unsupported, or explicitly selected as a fallback.
+- Projectors use the browser receiver URL as the universal path; Cast-compatible projectors may use the Cast route.
+
+### One-time Google Cast setup
+
+1. Register one custom Web Receiver application in the Google Cast developer console.
+2. Host `services/vivo/web/cast-receiver/index.html` and its module dependencies at a stable HTTPS URL.
+3. Register the exact HTTPS origin and receiver URL in the Cast developer console.
+4. Put the returned public receiver application ID in deployment configuration. It is not a secret.
+5. Load the official sender SDK on demand and initialize the CastContext with that ID.
+6. Test on a real Cast device and verify the registered receiver URL loads. This setup has not been performed by this PR.
+
+### Per-use one-tap flow
+
+1. User taps **Show on TV** once.
+2. Sender checks the Cast SDK's current availability state and requests the platform receiver chooser as part of that gesture.
+3. If the user has an authorized/default receiver and the platform supports the configured auto-join policy, the SDK may connect without another selection. Otherwise the platform chooser appears; an additional device-selection tap may be required.
+4. Cast platform launches the registered Web Receiver.
+5. Sender and receiver perform the receiver-bound challenge/handshake and exchange the initial read-only world snapshot.
+6. Lens Stage integration in M3 renders the canonical world independently on the TV.
+
+A literal guaranteed one-tap experience cannot be promised on every device: first-use permissions, receiver selection, platform UX and availability can require additional interaction. The product should use one prominent action and minimize prompts, not claim to bypass platform consent.
+
+### Fallback chain
+
+1. If Cast is available, start Cast.
+2. If discovery returns no receiver, the user remains on the phone and the same action offers **Show QR instead**.
+3. Phone creates a short-lived hosted relay room and displays a QR for the HTTPS Lens Stage receiver URL.
+4. TV scans/opens the QR, joins the relay with a one-time receiver capability, and receives the canonical Lens Stage view.
+5. If the relay is unavailable, show a recoverable connection error and preserve the phone session. Do not silently fall back to phone screen mirroring and call it casting.
+
+The QR relay is not yet end-to-end usable: the client adapter and hosted service contract are present, but a relay backend, QR encoder/UI, Lens Stage sender/receiver integration and physical TV/projector acceptance remain outstanding.
