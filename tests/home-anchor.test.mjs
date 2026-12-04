@@ -77,7 +77,7 @@ test("localStorage cache is never loaded as an authoritative home anchor",()=>{
  const storage={getItem:()=>stored,setItem:()=>{}};
  const registry=createHomeAnchorRegistry({worldId:"w",worldVersion:"v",ownerId:"tumbo",storage});
  assert.equal(registry.size,0);
- assert.equal(registry.getCachedAnchors().length,1);
+ assert.equal(registry.getCachedAnchors().length,0,"local cache is never loaded as authority");
  assert.deepEqual(registry.unanchored,[]);
 });
 
