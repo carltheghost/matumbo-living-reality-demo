@@ -9179,7 +9179,7 @@ if (homeAnchorPersistence) {
 }
 
 function canonicalRegionIds(record) {
-  if (record.originalSeal === true || record.type === "original-seal") {
+  if (record.originalSeal === true || record.originalSeal?.enabled === true || record.seal?.enabled === true || record.type === "original-seal") {
     return ["seal:ring:outer","seal:ring:inner","seal:chamber","seal:core"];
   }
   const lenses = record.information?.evidence?.sixLenses ?? {};
@@ -9303,8 +9303,19 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
   },
   resolveSealSnapshot: async (record, context) => {
     const provider = window.__MATUMBO_ORIGINAL_SEAL_PROVIDER__;
-    if (typeof provider !== "function") throw new Error("ORIGINAL_SEAL_AUTHENTICATED_SNAPSHOT_PROVIDER_REQUIRED");
-    return provider({ record, ...context });
+    if (typeof provider === "function") return provider({ record, ...context });
+    const instance = record.originalSealInstance ?? record.originalSeal?.instance ?? record.seal?.instance;
+    if (!instance || typeof instance.getSnapshot !== "function") {
+      throw new Error("ORIGINAL_SEAL_AUTHENTICATED_SNAPSHOT_PROVIDER_REQUIRED");
+    }
+    const authorize = window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__;
+    if (typeof authorize !== "function") throw new Error("ORIGINAL_SEAL_INSPECT_AUTHORIZER_REQUIRED");
+    for (const regionId of ["seal:ring:outer","seal:ring:inner","seal:chamber","seal:core"]) {
+      if (await authorize({sessionId:context.sessionId,principalId:context.principalId,objectId:record.id,regionId,action:"view.inspect"}) !== true) {
+        throw new Error("ORIGINAL_SEAL_INSPECT_DENIED");
+      }
+    }
+    return instance.getSnapshot();
   },
   resolveContentItem: window.__MATUMBO_RESOLVE_OBJECT_SPACE_CONTENT__ ?? null,
   getPresentationPublisher: () => window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__ ?? null,
@@ -9313,10 +9324,10 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
     if (!worldPosition) throw new Error("CANONICAL_OBJECT_POSITION_UNAVAILABLE");
     const interiorRecord = {
       ...record,
-      type: record.originalSeal === true || record.type === "original-seal" ? "seal" : record.type,
+      type: record.originalSeal === true || record.originalSeal?.enabled === true || record.seal?.enabled === true || record.type === "original-seal" ? "seal" : record.type,
       interior: {
         ...(record.interior ?? {}),
-        archetype: record.originalSeal === true || record.type === "original-seal"
+        archetype: record.originalSeal === true || record.originalSeal?.enabled === true || record.seal?.enabled === true || record.type === "original-seal"
           ? "seal-coin" : record.interior?.archetype ?? record.type ?? "object",
       },
       children: canonicalObjectRecords.filter(item =>
