@@ -8973,6 +8973,7 @@ addEventListener('pointerdown',event=>{
   // orbit gestures remain owned by OrbitControls everywhere else.
   if(event.target!==renderer.domElement)return;
   if(personStudio?.active || (realityAssembly?.active && !worldMovement.isInsideObject))return;
+  updateMouseFromPointer(event);
   raycaster.setFromCamera(mouse,camera);
   const hitObject = raycastVisibleTargets()?.object;
   if (worldMovement.isInsideObject && hitObject?.userData?.interiorContentItem === true) {
