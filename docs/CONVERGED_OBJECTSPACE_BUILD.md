@@ -82,3 +82,10 @@ Any failed pre-commit step disposes staged resources and rolls the observer back
 - tests/immersive-session.test.mjs exercises XR start/end and restoration on the existing renderer.
 - tests/world-movement.test.mjs carries exact camera/projection/OrbitControls/occluder restoration, collision/clearance, nested return, cancellation and destroy assertions.
 - Browser automation is not a physical headset/phone acceptance claim. The final physical-device matrix remains a release gate.
+
+
+### Cross-device presentation identity
+- ObjectSpace worldVersion is derived from the canonical worldVersion/revision, falling back to schema version; it is not derived from a per-device projection timestamp.
+- The runtime constructs a validated ViewContext v1 from the single movement snapshot and authenticated session context when no host-supplied ViewContext provider is installed.
+- Endpoint snapshots are checked for exact objectSpace and interior content parity. Updates retain each endpoint's original session/receiver binding. Returning to the exterior publishes an explicit clear-interior update.
+- Object selection changes advance ViewContext revision even when publication is deferred until the ObjectSpace transaction commits.
