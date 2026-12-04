@@ -64,6 +64,8 @@ export function createCastSender({
   navigatorRoot = globalThis.navigator,
   cryptoProvider = globalThis.crypto,
   createSessionContract,
+  viewContextApi = null,
+  objectIndexProvider = null,
   ownerIdentity,
   receiverApplicationId,
   worldProvider,
@@ -86,6 +88,7 @@ export function createCastSender({
   let contract = null;
   let issued = null;
   let activeChallenge = null;
+  let currentViewContext = null;
   let receiverId = null;
   let helloResolve = null;
   let helloTimer = null;
@@ -114,6 +117,7 @@ export function createCastSender({
     }
     issued = null;
     activeChallenge = null;
+    currentViewContext = null;
     receiverId = null;
     contract = null;
     if (castSession && listenerInstalled) {
@@ -139,10 +143,21 @@ export function createCastSender({
         || snapshot.worldVersion !== issued.session.worldVersion) {
       throw new Error("CAST_WORLD_SNAPSHOT_BINDING_MISMATCH");
     }
+    let viewSnapshot = snapshot.viewContext ?? snapshot;
+    if (viewContextApi?.validateViewContextSnapshot) {
+      const objectIndex = await objectIndexProvider?.(issued.session.worldVersion);
+      viewSnapshot = viewContextApi.validateViewContextSnapshot(viewSnapshot, objectIndex ?? {});
+      if (viewSnapshot.worldId !== issued.session.worldId
+          || viewSnapshot.worldVersion !== issued.session.worldVersion
+          || viewSnapshot.sessionId !== issued.session.sessionId) {
+        throw new Error("VIEW_CONTEXT_SESSION_BINDING_MISMATCH");
+      }
+    }
+    currentViewContext = viewSnapshot;
     const command = await contract.createCommand(issued.session.sessionId, {
       commandId: "snapshot-" + (cryptoProvider.randomUUID?.() ?? String(now())),
       action: "view.snapshot",
-      payload: { snapshot: snapshot.viewContext ?? snapshot },
+      payload: { snapshot: viewSnapshot },
     });
     await send("COMMAND", { command });
   }
@@ -262,10 +277,17 @@ export function createCastSender({
 
   async function sendViewUpdate(update) {
     if (state !== SESSION_STATES.AUTHENTICATED || !issued) throw new Error("CAST_SESSION_NOT_AUTHENTICATED");
+    let next = update;
+    if (viewContextApi?.applyViewContextUpdate) {
+      if (!currentViewContext) throw new Error("VIEW_CONTEXT_SNAPSHOT_REQUIRED");
+      const objectIndex = await objectIndexProvider?.(issued.session.worldVersion);
+      next = viewContextApi.applyViewContextUpdate(currentViewContext, update, objectIndex ?? {});
+      currentViewContext = next;
+    }
     const command = await contract.createCommand(issued.session.sessionId, {
       commandId: cryptoProvider.randomUUID?.() ?? ("view-" + String(now())),
       action: "view.update",
-      payload: { update },
+      payload: { update: next },
     });
     await send("COMMAND", { command });
     return command.sequence;
@@ -273,10 +295,17 @@ export function createCastSender({
 
   async function selectObject(selectedObjectId) {
     if (state !== SESSION_STATES.AUTHENTICATED || !issued) throw new Error("CAST_SESSION_NOT_AUTHENTICATED");
+    let update = null;
+    if (viewContextApi?.createViewContextUpdate && viewContextApi?.applyViewContextUpdate) {
+      if (!currentViewContext) throw new Error("VIEW_CONTEXT_SNAPSHOT_REQUIRED");
+      const objectIndex = await objectIndexProvider?.(issued.session.worldVersion);
+      update = viewContextApi.createViewContextUpdate(currentViewContext, { selectedObjectId }, objectIndex ?? {});
+      currentViewContext = viewContextApi.applyViewContextUpdate(currentViewContext, update, objectIndex ?? {});
+    }
     const command = await contract.createCommand(issued.session.sessionId, {
       commandId: cryptoProvider.randomUUID?.() ?? ("select-" + String(now())),
       action: "view.select",
-      payload: { selectedObjectId },
+      payload: { selectedObjectId, update },
     });
     await send("COMMAND", { command });
     return command.sequence;
