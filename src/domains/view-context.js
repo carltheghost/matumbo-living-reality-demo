@@ -145,15 +145,15 @@ export function createViewContextUpdate(currentSnapshot, patch, options = {}) {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
     throw new TypeError("ViewContext update patch must be an object");
   }
-  const hasCamera = Object.hasOwn(patch, "camera");
-  const hasSelection = Object.hasOwn(patch, "selectedObjectId");
-  if (!hasCamera && !hasSelection) {
-    throw new TypeError("ViewContext update must change camera or selectedObjectId");
-  }
   if (Object.hasOwn(patch, "cameraAuthority") || Object.hasOwn(patch, "cameraMode") ||
       Object.hasOwn(patch, "worldId") || Object.hasOwn(patch, "worldVersion") ||
       Object.hasOwn(patch, "sessionId") || Object.hasOwn(patch, "presenterId")) {
     throw new TypeError("identity and camera authority changes require a new authorized snapshot");
+  }
+  const hasCamera = Object.hasOwn(patch, "camera");
+  const hasSelection = Object.hasOwn(patch, "selectedObjectId");
+  if (!hasCamera && !hasSelection) {
+    throw new TypeError("ViewContext update must change camera or selectedObjectId");
   }
   const camera = hasCamera ? normalizeCamera(patch.camera) : current.camera;
   const selectedObjectId = hasSelection
