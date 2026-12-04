@@ -92,3 +92,14 @@ test("manual anchor policy never requests an automatic recovery lease",async()=>
  assert.equal(leaseRequests,0);
  assert.deepEqual(result.failed,[{objectId:"coin",reason:"SYSTEM_RECOVERY_NOT_AUTHORIZED_BY_ANCHOR"}]);
 });
+
+test("home anchors have stable IDs and explicit manual/system recovery policy",()=>{
+ const authored=createHomeAnchor({id:"coin",worldId:"world-1",worldVersion:"v1",ownerId:"tumbo",
+  homeAnchor:{localTransform:{position:{x:0,y:0,z:0},rotation:{x:0,y:0,z:0},scale:{x:1,y:1,z:1}}}});
+ assert.equal(authored.anchorId,"home:world-1:coin");
+ assert.equal(authored.recoveryPolicy,"manual");
+ const optedIn=createHomeAnchor({id:"coin",worldId:"world-1",worldVersion:"v1",ownerId:"tumbo",
+  homeAnchor:{localTransform:{position:{x:0,y:0,z:0},rotation:{x:0,y:0,z:0},scale:{x:1,y:1,z:1}},recoveryPolicy:"system-recovery"}});
+ assert.equal(optedIn.recoveryPolicy,"system-recovery");
+ assert.throws(()=>createHomeAnchor({id:"coin",homeAnchor:{recoveryPolicy:"silent-auto"}}),/recovery policy/);
+});
