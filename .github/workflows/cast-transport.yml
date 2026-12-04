@@ -29,5 +29,10 @@ jobs:
           node-version: '22'
       - name: Check canonical application entry syntax
         run: npm run check
+      - name: Check Cast module and receiver entry syntax
+        run: |
+          for file in src/cast/*.js receiver/cast/receiver-entry.js; do
+            node --check "$file"
+          done
       - name: Run Cast transport, adapter and preparation tests
         run: node --test tests/cast-preparation-contract.test.mjs tests/cast-session.test.mjs tests/cast-test-adapter.test.mjs
