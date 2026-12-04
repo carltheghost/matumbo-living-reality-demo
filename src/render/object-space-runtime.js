@@ -118,7 +118,7 @@ export function createObjectSpaceRuntime({
   return record;
  }
  async function manifestFor(record,{signal,sessionId,objectRevision}={}) {
-  const key=[worldId,worldVersion,objectIdOf(record),objectRevision].join("|");
+  const key=[worldId,worldVersion,objectIdOf(record),objectRevision,sessionId].join("|");
   const cached=cacheGet(key);if(cached)return cached;
   let manifest;
   const seal=record.originalSeal===true||record.originalSeal?.enabled===true||record.seal?.enabled===true||record.type==="original-seal";
