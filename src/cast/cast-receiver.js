@@ -181,7 +181,7 @@ export function createCastReceiver({
     } catch (error) {
       safeCall(onError, error);
       try { send("ERROR", { code: String(error?.message ?? "CAST_RECEIVER_ERROR").slice(0, 96) }); } catch { /* no bound sender */ }
-      if (session && !authenticated
+      if (session && !acknowledgmentSent
           || /SESSION_EXPIRED|SESSION_REVOKED|HANDSHAKE|BINDING|MISMATCH|AUTHENTICATION|REPLAY_REJECTED/.test(String(error?.message))) {
         await detach(error.message);
       }
