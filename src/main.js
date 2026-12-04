@@ -8855,7 +8855,7 @@ function finishDirectPointer(event, cancelled = false) {
 // drag therefore owns the pointer only for the duration of the direct local
 // gesture; empty-canvas motion continues to orbit the camera normally.
 renderer.domElement.addEventListener('pointerdown',event=>{
-  if (personStudio?.active || realityAssembly?.active) return;
+  if (personStudio?.active || (realityAssembly?.active && !worldMovement.isInsideObject)) return;
   // Cube Dive Transport owns the pointer while a dive/exit flight runs.
   if (cubeDive?.isActive()) return;
   // While a manipulate mode is armed the gizmo owns pointer drags; the
@@ -8865,6 +8865,11 @@ renderer.domElement.addEventListener('pointerdown',event=>{
   updateMouseFromPointer(event);
   raycaster.setFromCamera(mouse,camera);
   const hitObject = raycastVisibleTargets()?.object;
+  if (worldMovement.isInsideObject && hitObject?.userData?.interiorContentItem === true) {
+    const item = hitObject.userData;
+    window.__TUMBO_LAST_INTERIOR_CONTENT__ = objectSpaceRuntime.openContent(item.contentId);
+    event.preventDefault?.(); event.stopPropagation?.(); return;
+  }
   const sportsEvidence = sportsEvidenceLayer?.visible ? resolveSportsEvidenceTarget(hitObject) : null;
   if (sportsEvidence) {
     sportsEventsConsole?.selectRecord?.(sportsEvidence.id, 'canvas');
@@ -8967,9 +8972,14 @@ addEventListener('pointerdown',event=>{
   // pointer/touch drags are intercepted in the capture-phase listener above;
   // orbit gestures remain owned by OrbitControls everywhere else.
   if(event.target!==renderer.domElement)return;
-  if(personStudio?.active || realityAssembly?.active)return;
+  if(personStudio?.active || (realityAssembly?.active && !worldMovement.isInsideObject))return;
   raycaster.setFromCamera(mouse,camera);
   const hitObject = raycastVisibleTargets()?.object;
+  if (worldMovement.isInsideObject && hitObject?.userData?.interiorContentItem === true) {
+    const item = hitObject.userData;
+    window.__TUMBO_LAST_INTERIOR_CONTENT__ = objectSpaceRuntime.openContent(item.contentId);
+    event.preventDefault?.(); event.stopPropagation?.(); return;
+  }
   const sportsEvidence = sportsEvidenceLayer?.visible ? resolveSportsEvidenceTarget(hitObject) : null;
   if (sportsEvidence) {
     sportsEventsConsole?.selectRecord?.(sportsEvidence.id, 'canvas');
@@ -9148,9 +9158,20 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
   mountInterior(record) {
     const worldPosition = resolveMovementObjectPosition(record.id);
     if (!worldPosition) throw new Error("CANONICAL_OBJECT_POSITION_UNAVAILABLE");
+    const interiorRecord = {
+      ...record,
+      children: canonicalObjectRecords.filter(item => item.parentObjectId === record.id),
+    };
     const interior = createObjectInteriorScene({
-      THREE, scene, record, position: worldPosition,
+      THREE, scene, record:interiorRecord, position: worldPosition,
       accent: record.interior?.accent ?? 0xd7b46a,
+      onContentTarget(target) {
+        raycastTargets.push(target);
+        return () => {
+          const index = raycastTargets.indexOf(target);
+          if (index >= 0) raycastTargets.splice(index, 1);
+        };
+      },
     });
     const descriptor = interior.descriptor;
     const geometry = descriptor.geometry;
@@ -9163,7 +9184,7 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
     const object = resolveCanonicalSceneObject(record.id);
     const worldScale = object?.getWorldScale ? object.getWorldScale(new THREE.Vector3()) : new THREE.Vector3(1,1,1);
     return {
-      entry, inside, target: worldPosition, solids,
+      entry, inside, target: worldPosition, solids, contentIndex:interior.contentIndex,
       clearanceRadius: descriptor.navigation.clearanceRadius ?? 0.18,
       durationMs: descriptor.navigation.transitionMs ?? 900,
       scale: Math.max(worldScale.x,worldScale.y,worldScale.z),
@@ -9218,10 +9239,10 @@ if(typeof window!=='undefined'){
 }
 function animate(){
   const rawDt=Math.min(clock.getDelta(),.035),dt=rawDt*(reducedMotion?.22:1),t=clock.elapsedTime;
-  if (!realityAssembly?.active || worldMovement.isInsideObject) worldMovement.update(dt);
-  auditAndRestoreHomeAnchors(dt);
   if(window.__TUMBO_FREEZE_GUARD__?.getPaused())return;
   window.__TUMBO_FREEZE_GUARD__?.notifyFrame(rawDt*1000);
+  if (!realityAssembly?.active || worldMovement.isInsideObject) worldMovement.update(dt);
+  auditAndRestoreHomeAnchors(dt);
   if(realityAssembly?.active && !worldMovement.isInsideObject){
     realityAssembly.update(dt,t);
     if(!renderer.xr.isPresenting)controls.update();
