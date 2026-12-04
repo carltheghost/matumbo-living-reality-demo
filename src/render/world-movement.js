@@ -116,6 +116,7 @@ export function createWorldMovement({
   let interiorSolids = [];
   let interiorClearanceRadius = 0.18;
   let priorInteriorCameraPosition = null;
+  const interiorStack = [];
 
   const options = {
     floorY: finite(floorY),
@@ -343,6 +344,56 @@ export function createWorldMovement({
     return true;
   }
 
+  /** Continuous nested dive: preserve the exterior pose and push the parent interior observer. */
+  function enterNestedInterior({ objectId, entry, inside, target = null, solids = [], clearanceRadius = 0.18, durationMs = 760, reducedMotion = false } = {}) {
+    if (destroyed || interiorFlight || !activeInteriorId) return false;
+    const id = requiredInteriorId(objectId);
+    const index = getObjectIndex?.() ?? { worldVersion: options.worldVersion, objectIds: [] };
+    const ids = index.objectIds instanceof Set ? index.objectIds : new Set(index.objectIds ?? []);
+    if (index.worldVersion !== options.worldVersion || !ids.has(id)) throw new TypeError("nested object is not present in the pinned world version");
+    const from = point(camera.position, "parent interior camera position");
+    const destination = point(entry, "nested interior entry");
+    const chamber = point(inside, "nested interior camera position");
+    const chamberTarget = target ? point(target, "nested interior target") : chamber;
+    const collisionSpheres = Array.isArray(solids) ? solids : [];
+    if (!isInteriorPathClear(from, destination, collisionSpheres, clearanceRadius) ||
+        !isInteriorPathClear(destination, chamber, collisionSpheres, clearanceRadius)) {
+      emit("nested-interior-blocked", freeze({ objectId: id, parentObjectId: activeInteriorId }));
+      return false;
+    }
+    interiorStack.push(freeze({
+      objectId: activeInteriorId,
+      cameraPosition: from,
+      target: point(controls.target, "parent interior target"),
+      solids: interiorSolids,
+      clearanceRadius: interiorClearanceRadius,
+    }));
+    activeInteriorId = id;
+    interiorSolids = collisionSpheres;
+    interiorClearanceRadius = clearanceRadius;
+    const path = createInteriorTransition({ from, to: chamber, durationMs, reducedMotion });
+    interiorFlight = { kind: "nested-enter", path, elapsed: 0, insideTarget: chamberTarget, objectId: id };
+    emit("nested-interior-enter-start", freeze({ objectId: id, depth: interiorStack.length + 1 }));
+    publish("nested-interior-enter-start", true);
+    return true;
+  }
+
+  /** Return one level while retaining the original exterior camera snapshot. */
+  function exitNestedInterior({ durationMs = 650, reducedMotion = false } = {}) {
+    if (destroyed || interiorFlight || !activeInteriorId || !interiorStack.length) return false;
+    const parent = interiorStack.pop();
+    const from = point(camera.position, "nested interior camera position");
+    if (!isInteriorPathClear(from, parent.cameraPosition, interiorSolids, interiorClearanceRadius)) {
+      interiorStack.push(parent);
+      emit("nested-interior-exit-blocked", freeze({ objectId: activeInteriorId }));
+      return false;
+    }
+    const path = createInteriorTransition({ from, to: parent.cameraPosition, durationMs, reducedMotion });
+    interiorFlight = { kind: "nested-exit", path, elapsed: 0, objectId: activeInteriorId, parent };
+    emit("nested-interior-exit-start", freeze({ objectId: activeInteriorId, parentObjectId: parent.objectId }));
+    return true;
+  }
+
   function exitInterior({ solids = [], clearanceRadius = 0.18, durationMs = 760, reducedMotion = false } = {}) {
     if (destroyed || !activeInteriorId || interiorFlight || !savedExteriorPose) return false;
     const from = point(camera.position, "interior camera position");
@@ -564,14 +615,25 @@ export function createWorldMovement({
       if (sample.complete) {
         const completed = interiorFlight;
         interiorFlight = null;
-        if (completed.kind === "enter") {
+        if (completed.kind === "enter" || completed.kind === "nested-enter") {
           const target = completed.insideTarget;
           controls.target.set(target.x, target.y, target.z);
           controls.minDistance = 0.08;
           controls.maxDistance = 4;
           controls.enabled = true;
           priorInteriorCameraPosition = point(camera.position);
-          emit("interior-entered", freeze({ objectId: activeInteriorId }));
+          emit(completed.kind === "enter" ? "interior-entered" : "nested-interior-entered",
+            freeze({ objectId: activeInteriorId, depth: interiorStack.length + 1 }));
+        } else if (completed.kind === "nested-exit") {
+          const parent = completed.parent;
+          activeInteriorId = parent.objectId;
+          interiorSolids = parent.solids;
+          interiorClearanceRadius = parent.clearanceRadius;
+          controls.target.set(parent.target.x, parent.target.y, parent.target.z);
+          camera.position.set(parent.cameraPosition.x, parent.cameraPosition.y, parent.cameraPosition.z);
+          controls.enabled = false;
+          priorInteriorCameraPosition = point(camera.position);
+          emit("nested-interior-exited", freeze({ objectId: completed.objectId, parentObjectId: activeInteriorId }));
         } else {
           const saved = savedExteriorPose;
           controls.target.set(saved.target.x, saved.target.y, saved.target.z);
@@ -581,6 +643,7 @@ export function createWorldMovement({
           if (typeof saved.minDistance === "number") controls.minDistance = saved.minDistance;
           if (typeof saved.maxDistance === "number") controls.maxDistance = saved.maxDistance;
           activeInteriorId = null;
+          interiorStack.length = 0;
           savedExteriorPose = null;
           interiorSolids = [];
           priorInteriorCameraPosition = null;
@@ -625,13 +688,14 @@ export function createWorldMovement({
   }
 
   return Object.freeze({
-    setMode, move, moveInside, teleport, teleportToObject, enterInterior, exitInterior, orbit, update, syncFromRenderer, setSelectedObjectId,
+    setMode, move, moveInside, teleport, teleportToObject, enterInterior, enterNestedInterior, exitNestedInterior, exitInterior, orbit, update, syncFromRenderer, setSelectedObjectId,
     subscribe, subscribeLens, getSnapshot,
     getLivePose: () => cameraSnapshot(camera, controls, avatarPosition, selectedObjectId, revision, mode),
     destroy,
     get mode() { return mode; },
     get interiorObjectId() { return activeInteriorId; },
     get isInsideObject() { return activeInteriorId !== null; },
+    get interiorDepth() { return interiorStack.length + (activeInteriorId ? 1 : 0); },
   });
 }
 
