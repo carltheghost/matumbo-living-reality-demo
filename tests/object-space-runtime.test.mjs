@@ -193,3 +193,21 @@ test("the #218 ObjectSpace adapter contract validates an existing canonical conn
  assert.equal(f.calls.length,0,"invalid connection must fail before camera movement");
  assert.equal(f.runtime.depth,0);
 });
+
+
+test("region-only gate routes fail closed before authorization commit without a camera adapter",async()=>{
+ const order=[],history={commits:0,aborts:0};
+ const gate={gateId:"gate-region",sourceObjectId:"root",sourceRegionId:"information",destination:{objectId:"root",regionId:"other-region"}};
+ const gateRegistry={
+  get:id=>id==="gate-region"?gate:null,listFor:()=>[gate],
+  prepareEntry:async args=>{order.push("gate-prepare");return {...args,destination:gate.destination,worldId:"world-1",worldVersion:"v1",expectedSequence:0};},
+  commitEntry:async prepared=>{order.push("gate-commit");history.commits++;return {destination:prepared.destination,historySequence:history.commits};},
+  abortEntry:async()=>{order.push("gate-abort");history.aborts++;return true;},
+ };
+ const f=fixture({gateRegistry,order});
+ await f.runtime.enterInside("root");order.length=0;
+ await assert.rejects(f.runtime.enterGate("gate-region"),/INTERIOR_GATE_REGION_MOVEMENT_ADAPTER_REQUIRED/);
+ assert.equal(history.commits,0);assert.equal(history.aborts,1);assert.equal(f.runtime.depth,1);
+ assert.equal(f.runtime.getInsideSnapshot().objectPath.at(-1).objectId,"root");
+ assert.ok(!order.includes("gate-commit"));assert.ok(order.includes("gate-abort"));
+});

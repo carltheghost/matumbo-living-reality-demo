@@ -48,3 +48,8 @@ Resolution: gate transitions suppress intermediate endpoint publication and awai
 ## FL-013 — XR observer binding verification incorrectly required an active session
 Failure: the publisher's endpoint verification was coupled to the immersive session already being active. That made it impossible to queue a presentation snapshot before XR entry, even though queuing is required to bridge the user's gesture-driven start.
 Resolution: receiver, session and ViewContext identity are verified independently of XR active/connected state. Delivery remains queued until the immersive session is active; then the observer applies the latest bound snapshot.
+
+
+## FL-014 — Region-only gates lack a camera/resource transition adapter
+Failure: same-object and ancestor gate routes could select a new region and commit gate history without a dedicated camera/resource transition. The nested cross-object route is fully staged, but the region-only path does not yet have an explicit movement adapter or region-specific geometry.
+Resolution: those routes now fail closed before gate-history commit with `INTERIOR_GATE_REGION_MOVEMENT_ADAPTER_REQUIRED`. They remain unavailable until the runtime receives a transactional region movement adapter with prepare, move, resource staging, rollback and commit semantics.
