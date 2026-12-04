@@ -234,7 +234,7 @@ export function createObjectSpacePresentationHost({
     const record=resolveRecord(objectId);
     if(!record||objectIdOf(record)!==objectId)throw new Error("NESTED_OBJECT_NOT_FOUND");
     const projection=project(record,{seal});
-    const region=itemsForRegion(projection);
+    const region=itemsForRegion(projection,options.regionId??null);
     const nextArtifacts=createInformationArtifacts({THREE,contentItems:region.items.map(item=>({...item,id:item.id,kind:typedVisualKind(item.kind)})),objectId,regionId:region.regionId,onInspect});
     // Keep the parent artifacts mounted until child movement completes.
     const childGroup=nextArtifacts.group;
