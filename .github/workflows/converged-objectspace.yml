@@ -18,6 +18,8 @@ on:
       - "src/presentation/object-space-presentation.js"
       - "src/render/world-movement.js"
       - "src/render/object-space-runtime.js"
+      - "src/render/immersive-session.js"
+      - "src/render/object-space-gate-handler.js"
       - "src/render/object-interior*.js"
       - "src/render/interior-navigation-safety.js"
       - "services/vivo/server/app.py"
@@ -54,12 +56,16 @@ jobs:
           node --check src/render/object-space-information.js
           node --check src/render/object-space-artifacts.js
           node --check src/presentation/object-space-presentation.js
+          node --check src/render/immersive-session.js
+          node --check src/render/object-space-gate-handler.js
           node --check src/render/world-movement.js
           node --check src/render/object-space-runtime.js
           node --check src/render/object-interior.js
           node --check src/render/object-interior-content.js
           node --check src/render/object-interior-hierarchy.js
           node --check src/render/interior-navigation-safety.js
+      - name: Gate and XR transaction regressions
+        run: node --test tests/object-space-runtime.test.mjs tests/interior-gates-home-anchor-revision.test.mjs tests/object-space-presentation.test.mjs tests/immersive-session.test.mjs
       - name: Full Node regression suite
         run: npm test
       - name: Application entry syntax

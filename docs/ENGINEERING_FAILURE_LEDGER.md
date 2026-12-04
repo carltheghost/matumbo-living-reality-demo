@@ -30,3 +30,16 @@ Resolution: #205 world-movement is the only runtime owner. #209 becomes a pure h
 ## FL-009 — Renderer restoration bypasses owner CAS
 Failure: automatic return can be confused with permanent relocation and overwrite a newer owner-approved home.
 Resolution: every correction carries the canonical anchor revision. System recovery requires a separate policy and a short-lived SQLite lease; owner CAS is blocked while the lease is active. Completion records a recovery deed without changing the permanent anchor. Expired/stale leases fail closed and the client re-reads the latest anchor.
+
+
+## FL-010 — Gate authorization had a camera-only and legacy commit bypass
+Failure: the gate handler accepted a direct `enterNestedInterior()` acknowledgement as if movement/resources had completed, and the registry's `enter()` convenience committed without a coordinated transition callback. The unmerged #215 presentation host still calls that legacy convenience directly.
+Resolution: the handler now requires the #219 destination callback, requires a finite prepared destination target, and accepts exactly one commit only after the runtime completes camera movement, staged resource commit and local navigation staging. The registry convenience now fails closed without a transition callback. The old #215 direct call therefore cannot advance durable history; that host must be rebased to the #219 runtime's `enterGate()` path before its gate UI is enabled.
+
+## FL-011 — XR presentation observer was not connected to the immersive session
+Failure: #215 bootstrap referenced an undefined `__TUMBO_APPLY_XR_PRESENTATION_SNAPSHOT__` callback. The XR adapter did not bind receiver identity on the ViewContext, lacked the complete update adapter contract, and could start WebXR from a non-gesture asynchronous path.
+Resolution: the #219 presentation publisher now supports dynamic endpoint registration and includes a local XR observer. It binds the same session/view revision to a local receiver, queues snapshots until the immersive session is active, and applies them through the session's read-only snapshot API. The session's `start(mode)` invokes WebXR requestSession before any await, then connects the observer after successful entry. Automated entry/exit coverage is required; physical headset acceptance remains unverified.
+
+## FL-012 — Gate presentation publication was fire-and-forget
+Failure: the runtime could return from a gate transition without awaiting the presentation publisher, and intermediate ancestor exits could publish partial navigation snapshots before durable gate history committed.
+Resolution: gate transitions suppress intermediate endpoint publication and await one final snapshot attempt after durable history and local navigation commit. Endpoint delivery failures are reported without pretending a remote receiver accepted the snapshot; they do not roll back a durable history append after commit.

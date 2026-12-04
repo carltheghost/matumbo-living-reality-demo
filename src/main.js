@@ -5,14 +5,14 @@ if(resolveCityRoute(location.search).status==='rejected'){
   const safeUrl=new URL(location.href);safeUrl.search='?feature=reality-lens';history.replaceState(null,'',safeUrl);
 }
 import { mountCenteredSurfaces } from './render/centered-surfaces.js?v=20260923-reality-lens-controls4';
-import { createImmersiveSession } from './render/immersive-session.js?v=20261011-xr-acceptance1';
+import { createImmersiveSession } from './render/immersive-session.js?v=20261204-xr-presentation-bridge1';
 import { createWorldMovement } from './render/world-movement.js?v=20261204-converged-movement';
 import { createObjectInteriorScene } from './render/object-interior.js?v=20261204-converged-interior';
 import { createHomeAnchorRegistry, createAuthenticatedHomeAnchorPersistence } from './domains/home-anchor.js?v=20261204-converged-anchor';
-import { createInteriorGateRegistry } from './domains/interior-gates.js?v=20261204-gates';
-import { createObjectSpaceRuntime } from './render/object-space-runtime.js?v=20261204-converged-objectspace';
-import { createObjectSpaceGateHandler } from './render/object-space-gate-handler.js?v=20261204-authenticated-gates';
-import { createMultiEndpointObjectSpacePublisher } from './presentation/object-space-presentation.js?v=20261204-presentation-envelope';
+import { createInteriorGateRegistry } from './domains/interior-gates.js?v=20261204-gate-xr-transaction1';
+import { createObjectSpaceRuntime } from './render/object-space-runtime.js?v=20261204-gate-xr-transaction1';
+import { createObjectSpaceGateHandler } from './render/object-space-gate-handler.js?v=20261204-gate-xr-transaction1';
+import { createMultiEndpointObjectSpacePublisher, createXrObserverAdapter } from './presentation/object-space-presentation.js?v=20261204-gate-xr-transaction1';
 import { createViewContextSnapshot } from './domains/view-context.js?v=20261204-view-context';
 import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
 import { mountTokenTicker } from './render/token-ticker.js?v=20260920-ticker1';
@@ -9037,7 +9037,14 @@ addEventListener('pointerdown',event=>{
   // selection re-attaches (additive, 2026-09-18).
   if(blockWorld?.getManipulateMode?.())blockWorld?.detachManipulator?.('empty-space');
 });
-const immersiveSession = createImmersiveSession({THREE,renderer,scene,camera,controls,targets:raycastTargets,onSelect:(object)=>{
+let xrPresentationObserver=null;
+const immersiveSession = createImmersiveSession({THREE,renderer,scene,camera,controls,targets:raycastTargets,
+ onPresentationSnapshot:(snapshot,detail)=>{window.__TUMBO_XR_PRESENTATION_SNAPSHOT__=snapshot??null;
+  window.__TUMBO_XR_PRESENTATION_STATUS__={state:snapshot?"applied":"cleared",viewRevision:snapshot?.viewRevision??null,localOnly:true};
+  window.dispatchEvent(new CustomEvent("matumbo:xr-presentation-snapshot",{detail:{snapshot:snapshot??null,context:detail}}));},
+ onSessionStarted:async()=>{await xrPresentationObserver?.connect?.();window.__TUMBO_XR_PRESENTATION_STATUS__=xrPresentationObserver?.getSnapshot?.()??{state:"unavailable"};},
+ onSessionEnded:async()=>{await xrPresentationObserver?.disconnect?.();window.__TUMBO_XR_PRESENTATION_STATUS__=xrPresentationObserver?.getSnapshot?.()??{state:"unavailable"};},
+ onSelect:(object)=>{
   if(realityAssembly?.active && realityAssembly.selectObject(object))return;
   if(personStudio?.active && personStudio.selectObject(object))return;
   const content=blockWorld?.resolveContentTarget?.(object);
@@ -9048,8 +9055,17 @@ const immersiveSession = createImmersiveSession({THREE,renderer,scene,camera,con
   if(sports){sportsEventsConsole?.selectRecord?.(sports.id,'xr');return;}
   const room=roomSpaces.resolveTarget(object);if(room)roomSpaces.selectRoom(room.id,'xr');
 }});
-window.__TUMBO_IMMERSIVE_SESSION__ = immersiveSession;
-window.__TUMBO_START_XR_SESSION__ = (mode = "immersive-vr") => immersiveSession.start(mode);
+window.__TUMBO_APPLY_XR_PRESENTATION_SNAPSHOT__=snapshot=>immersiveSession.applyPresentationSnapshot(snapshot);
+window.__TUMBO_CLEAR_XR_PRESENTATION_SNAPSHOT__=()=>immersiveSession.clearPresentationSnapshot();
+xrPresentationObserver=createXrObserverAdapter({immersiveSession,applySnapshot:snapshot=>snapshot
+ ?window.__TUMBO_APPLY_XR_PRESENTATION_SNAPSHOT__(snapshot):window.__TUMBO_CLEAR_XR_PRESENTATION_SNAPSHOT__()});
+window.__TUMBO_XR_PRESENTATION_OBSERVER__=xrPresentationObserver;
+const configuredPresentationEndpoints=Array.isArray(window.__MATUMBO_PRESENTATION_ENDPOINTS__)?[...window.__MATUMBO_PRESENTATION_ENDPOINTS__]:[];
+if(!configuredPresentationEndpoints.some(endpoint=>endpoint?.id===xrPresentationObserver.id))configuredPresentationEndpoints.push(xrPresentationObserver);
+window.__MATUMBO_PRESENTATION_ENDPOINTS__=configuredPresentationEndpoints;
+window.__TUMBO_XR_PRESENTATION_STATUS__=xrPresentationObserver.getSnapshot();
+window.__TUMBO_IMMERSIVE_SESSION__=immersiveSession;
+window.__TUMBO_START_XR_SESSION__=(mode="immersive-vr")=>immersiveSession.start(mode);
 
 /* Canonical ObjectSpace movement and placement integration.
  * ObjectSpace is the public domain contract; #205 is the only camera owner.
@@ -9275,11 +9291,13 @@ const objectSpaceGateHandler=interiorGateRegistry?createObjectSpaceGateHandler({
     return {...session,worldVersion:session.worldVersion??objectSpaceWorldVersion};
   },
   resolveDestinationGeometry:async({objectId,regionId,worldVersion})=>{
-    const record=canonicalObjectRecords.find(item=>canonicalObjectIdOf(item)===objectId);
-    if(!record||String(record.worldVersion??objectSpaceWorldVersion)!==String(worldVersion)||
-       !canonicalRegionIds(record).includes(regionId))throw new Error("INTERIOR_GATE_DESTINATION_GEOMETRY_MISMATCH");
-    return {objectId,regionId,worldVersion:String(worldVersion)};
-  },
+     const record=canonicalObjectRecords.find(item=>canonicalObjectIdOf(item)===objectId),target=resolveMovementObjectPosition(objectId);
+     if(!record||record.deleted===true||canonicalObjectIdOf(record)!==objectId||String(record.worldVersion??objectSpaceWorldVersion)!==String(worldVersion)||
+        !canonicalRegionIds(record).includes(regionId)||!target||![target.x,target.y,target.z].every(Number.isFinite))
+       throw new Error("INTERIOR_GATE_DESTINATION_GEOMETRY_MISMATCH");
+     return {objectId,regionId,worldVersion:String(worldVersion),objectRevision:record.revision?.aggregate??record.revision??null,
+       target:{x:target.x,y:target.y,z:target.z}};
+   },
 }):null;
 
 let homeAnchorAuditElapsed = 0;
@@ -9336,10 +9354,12 @@ function auditAndRestoreHomeAnchors(dt) {
 window.__TUMBO_CREATE_OBJECT_SPACE_PUBLISHER__ = endpoints => {
   const getViewContext = window.__MATUMBO_GET_VIEW_CONTEXT__;
   if (typeof getViewContext !== "function") throw new Error("CANONICAL_VIEW_CONTEXT_PROVIDER_REQUIRED");
+  const registeredEndpoints=Array.isArray(endpoints)?[...endpoints]:[];
+  if(xrPresentationObserver&&!registeredEndpoints.some(endpoint=>endpoint?.id===xrPresentationObserver.id))registeredEndpoints.push(xrPresentationObserver);
   return createMultiEndpointObjectSpacePublisher({
     getViewContext: () => getViewContext(),
     getObjectIndex: () => ({worldVersion:objectSpaceWorldVersion,objectIds:new Set(canonicalObjectRecords.map(record=>record.id))}),
-    endpoints,
+    endpoints:registeredEndpoints,
   });
 };
 if (!window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__ &&
@@ -9396,7 +9416,10 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
   resolveSealSnapshot: resolveOriginalSealSnapshot,
   resolveContentItem: window.__MATUMBO_RESOLVE_OBJECT_SPACE_CONTENT__ ?? null,
   getPresentationPublisher: () => {
-    if (window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__) return window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__;
+    if (window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__) {
+      window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__.addEndpoint?.(xrPresentationObserver);
+      return window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__;
+    }
     const endpoints=window.__MATUMBO_PRESENTATION_ENDPOINTS__;
     if (!Array.isArray(endpoints) || endpoints.length===0) return null;
     const getViewContext=async()=>{
