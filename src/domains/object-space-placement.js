@@ -66,9 +66,23 @@ export function createObjectSpacePlacement(input={}) {
   });
 }
 
-export function scaleAwareDriftLimit(placement) {
-  if(!record(placement)||placement.schema!==OBJECT_SPACE_PLACEMENT_SCHEMA)throw new TypeError("canonical placement record required");
-  const scale=positiveScale(placement.localTransform?.scale,"canonical anchor scale");
+export function scaleAwareDriftLimit(placementOrScale) {
+  // Measurement always passes the canonical placement record. Scalar/vector
+  // forms are retained for deterministic unit tests and compatibility helpers.
+  let scale;
+  if(record(placementOrScale)&&placementOrScale.schema===OBJECT_SPACE_PLACEMENT_SCHEMA) {
+    scale=positiveScale(placementOrScale.localTransform?.scale,"canonical anchor scale");
+  } else if(typeof placementOrScale==="number") {
+    if(!Number.isFinite(placementOrScale)||placementOrScale<=0)throw new RangeError("scale must be positive and finite");
+    scale={x:placementOrScale,y:placementOrScale,z:placementOrScale};
+  } else if(Array.isArray(placementOrScale)) {
+    if(placementOrScale.length!==3)throw new TypeError("scale vector must contain three components");
+    scale=positiveScale({x:placementOrScale[0],y:placementOrScale[1],z:placementOrScale[2]},"scale vector");
+  } else if(record(placementOrScale)&&["x","y","z"].every(k=>Number.isFinite(placementOrScale[k]))) {
+    scale=positiveScale(placementOrScale,"scale vector");
+  } else {
+    throw new TypeError("canonical placement record or positive scale required");
+  }
   const S=Math.max(scale.x,scale.y,scale.z);
   return DEFAULT_OBJECT_SPACE_TOLERANCE*S;
 }
