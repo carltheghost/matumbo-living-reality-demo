@@ -53,3 +53,11 @@ Resolution: receiver, session and ViewContext identity are verified independentl
 ## FL-014 — Region-only gates lack a camera/resource transition adapter
 Failure: same-object and ancestor gate routes could select a new region and commit gate history without a dedicated camera/resource transition. The nested cross-object route is fully staged, but the region-only path does not yet have an explicit movement adapter or region-specific geometry.
 Resolution: those routes now fail closed before gate-history commit with `INTERIOR_GATE_REGION_MOVEMENT_ADAPTER_REQUIRED`. They remain unavailable until the runtime receives a transactional region movement adapter with prepare, move, resource staging, rollback and commit semantics.
+
+## FL-014 — Stage 3/5 gate host still bypasses ObjectSpaceRuntime
+Failure: the unmerged #215 object-space-presentation-host.js calls gateRegistry.enter() and then separately invokes its own nested-entry path. It does not use #219's runtime.enterGate() transaction callback.
+Resolution: gateRegistry.enter() now fails closed with INTERIOR_GATE_COORDINATED_TRANSITION_REQUIRED. Rebase #215 and route gate activation through the canonical #219 runtime before enabling gate controls. Until then, the old host's gate action is intentionally unavailable rather than unsafe.
+
+## FL-015 — Stage 3/5 XR adapter is a separate pre-transaction implementation
+Failure: #215's bootstrap imports its XR observer from platform-endpoint-adapters.js; that adapter predates the canonical immersive-session observer, queued snapshot contract and gesture-preserving session start added here.
+Resolution: rebase #215 onto this branch and use the shared createXrObserverAdapter from object-space-presentation.js, __TUMBO_APPLY_XR_PRESENTATION_SNAPSHOT__, and the canonical __TUMBO_IMMERSIVE_SESSION__. Keep XR receiver state local/read-only. Browser fixture coverage is not physical headset acceptance.
