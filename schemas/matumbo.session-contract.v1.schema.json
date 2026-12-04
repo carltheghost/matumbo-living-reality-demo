@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://matumbo.invalid/schemas/matumbo.session-contract.v1.schema.json",
+  "$id": "urn:matumbo:schemas:session-contract:1",
   "title": "maTumbo SessionContract v1",
   "type": "object",
   "additionalProperties": false,
