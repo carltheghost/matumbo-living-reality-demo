@@ -102,7 +102,7 @@ export function createWorldMovement({
   let destroyed = false;
   let lastSnapshot = null;
   let lastPublishAt = 0;
-  let frameAccumulator = 0;
+  let pendingReason = null;
   let onControlsChange = null;
   let movePad = null;
   let modeButton = null;
@@ -130,8 +130,17 @@ export function createWorldMovement({
     return cameraSnapshot(camera, controls, avatarPosition, selectedObjectId, revision, mode);
   }
 
-  function publish(reason) {
+  function publish(reason, force = false) {
     if (destroyed) return null;
+    const now = globalThis.performance?.now?.() ?? Date.now();
+    // Camera motion is sampled at <=12.5 Hz for lens subscribers. Mode,
+    // teleport and selection changes publish immediately.
+    if (!force && now - lastPublishAt < 80) {
+      pendingReason = reason;
+      return lastSnapshot;
+    }
+    lastPublishAt = now;
+    pendingReason = null;
     revision += 1;
     const view = makeSnapshot();
     const objectIndex = getObjectIndex?.() ?? { worldVersion: options.worldVersion, objectIds: [] };
@@ -217,7 +226,7 @@ export function createWorldMovement({
     controls.enabled = mode === "orbit";
     if (movePad) movePad.style.display = mode === "orbit" ? "none" : "grid";
     if (modeButton) modeButton.textContent = mode === "orbit" ? "Enter walk" : mode === "walk" ? "Enter fly" : "Return to orbit";
-    publish("mode-change");
+    publish("mode-change", true);
     return getSnapshot();
   }
 
@@ -262,7 +271,7 @@ export function createWorldMovement({
     controls.enabled = mode === "orbit";
     keys.clear();
     controls.update?.();
-    publish("teleport");
+    publish("teleport", true);
     return true;
   }
 
@@ -288,7 +297,7 @@ export function createWorldMovement({
 
   function setSelectedObjectId(id) {
     selectedObjectId = id == null ? null : String(id);
-    publish("selection");
+    publish("selection", true);
   }
 
   function subscribe(type, callback) {
@@ -331,9 +340,6 @@ export function createWorldMovement({
 
   function onControlsChanged() {
     if (destroyed || mode !== "orbit") return;
-    const now = globalThis.performance?.now?.() ?? Date.now();
-    if (now - lastPublishAt < 80) return;
-    lastPublishAt = now;
     publish("orbit");
   }
 
@@ -381,7 +387,10 @@ export function createWorldMovement({
   addMovePad();
 
   function update(dt) {
-    if (destroyed || mode === "orbit" || !keys.size) return false;
+    if (destroyed) return false;
+    const now = globalThis.performance?.now?.() ?? Date.now();
+    if (pendingReason && now - lastPublishAt >= 80) publish(pendingReason, true);
+    if (mode === "orbit" || !keys.size) return false;
     const x = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
     const z = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
     const y = (keys.has("KeyE") ? 1 : 0) - (keys.has("KeyQ") ? 1 : 0);
