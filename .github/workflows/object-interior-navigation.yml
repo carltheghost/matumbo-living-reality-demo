@@ -1,0 +1,30 @@
+name: Object interior navigation
+on:
+  pull_request:
+    paths:
+      - 'src/render/object-interior-navigation.js'
+      - 'src/render/original-seal-viewer.js'
+      - 'src/presentation/interior-view-bridge.js'
+      - 'tests/object-interior-navigation.test.mjs'
+      - '.github/workflows/object-interior-navigation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  object-interior:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Syntax-check viewer modules
+        run: |
+          node --check src/render/object-interior-navigation.js
+          node --check src/render/original-seal-viewer.js
+          node --check src/presentation/interior-view-bridge.js
+      - name: Run object interior and Original Seal tests
+        run: node --test tests/object-interior-navigation.test.mjs
