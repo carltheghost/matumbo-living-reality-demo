@@ -71,8 +71,9 @@ test("presenter camera authority must match presenter identity", () => {
 });
 
 test("independent view requires a non-presenter authority", () => {
-  assert.throws(() => snapshot({ cameraMode: "independent" }), /requires a non-presenter/);
+  assert.throws(() => snapshot({ cameraMode: "independent" }), /bound receiverId/);
   const independent = snapshot({ cameraMode: "independent", cameraAuthority: "cast:living-room" });
+  assert.throws(() => snapshot({ cameraMode: "independent", receiverId: "cast:other-room", cameraAuthority: "cast:living-room" }), /bound receiverId/);
   assert.equal(independent.cameraAuthority, "cast:living-room");
 });
 
