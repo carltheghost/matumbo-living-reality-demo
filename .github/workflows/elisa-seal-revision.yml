@@ -9,6 +9,8 @@ on:
       - "src/domains/canonical-home-anchor-operations.js"
       - "src/render/object-space-gate-handler.js"
       - "src/domains/object-interior-content-contract.js"
+      - "tests/object-interior-content-status.test.mjs"
+      - "src/domains/interior-content-status.js"
       - "tests/interior-gates-home-anchor-revision.test.mjs"
       - "tests/object-interior-content-contract.test.mjs"
       - ".github/workflows/elisa-seal-revision.yml"
@@ -39,8 +41,10 @@ jobs:
           node --check src/domains/interior-gates.js
           node --check src/domains/canonical-home-anchor-operations.js
           node --check src/render/object-space-gate-handler.js
+          node --check src/domains/interior-content-status.js
+          node --check tests/object-interior-content-status.test.mjs
           node --check tests/interior-gates-home-anchor-revision.test.mjs
       - name: Focused gate and anchor tests
-        run: node --test tests/interior-gates-home-anchor-revision.test.mjs
+        run: node --test tests/interior-gates-home-anchor-revision.test.mjs tests/object-interior-content-status.test.mjs
       - name: Full repository tests
         run: npm test
