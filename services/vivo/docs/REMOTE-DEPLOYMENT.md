@@ -86,10 +86,23 @@ as unanchored. The localStorage copy is a cache only and is never used to
 authorize, register, relocate or recover an object.
 
 The system-recovery endpoint checks the same canonical anchor revision inside
-a database transaction and appends a recovery-authorization deed without
-changing the permanent home transform or its owner revision. The renderer may
-apply the returned revision-bound recovery permit; permanent relocation still
-requires owner CAS and its own movement deed.
+a database transaction, creates a 30-second one-use recovery lease, and appends
+a recovery-authorization deed without changing the permanent home transform
+or its owner revision. Owner relocation is blocked while that lease is active.
+After the renderer applies the exact parent-relative pose, it must call the
+recovery-complete endpoint; the server verifies the lease and unchanged anchor
+revision, removes the lease and appends a recovery-applied deed. An expired or
+stale lease fails closed; the client re-reads the newest anchor before applying
+any further correction. Permanent relocation still requires owner CAS and its
+own movement deed.
+
+The SQLite volume must be persistent and the service must run a single writer
+instance (or a shared transactional SQLite-compatible deployment); do not
+run independent per-device databases. Phone and receiver sessions read the
+same world/version/object anchor records. The browser polls the authoritative
+registry while active; localStorage is only a non-authoritative cache. A
+cross-device-ready status is reported only after authenticated remote reads
+succeed.
 
 This API is part of the opt-in remote service. It is not available from static
 GitHub Pages alone. It becomes cross-device durable only after this remote
