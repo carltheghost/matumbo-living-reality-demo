@@ -264,8 +264,11 @@ export function createHomeAnchorRegistry({
     const canonical=canonicalRecords.get(objectId);
     const expectedOwner=canonical?.ownerId??ownerId;
     if(expectedOwner&&anchor.ownerId!==expectedOwner)throw new Error("HOME_ANCHOR_REMOTE_OWNER_MISMATCH");
+    const expectedOwner=canonical?.homeAnchor?.ownerId??canonical?.anchor?.ownerId??canonical?.ownerId??ownerId;
+    if(expectedOwner&&anchor.ownerId!==expectedOwner)throw new Error("HOME_ANCHOR_REMOTE_OWNER_MISMATCH");
+    if(anchor.provenance!==ANCHOR_PROVENANCE.OWNER_APPROVED)throw new Error("HOME_ANCHOR_REMOTE_PROVENANCE_INVALID");
     if(anchor.revision >= (anchors.get(objectId)?.revision ?? -1)) anchors.set(objectId,anchor);
-    unanchored.delete(objectId);return anchors.get(objectId);
+    cacheAnchor(anchor);unanchored.delete(objectId);return anchors.get(objectId);
   }
   async function refresh(objectIds=[]) {
     if(!persistence)throw new Error("HOME_ANCHOR_DURABLE_PERSISTENCE_UNAVAILABLE");
@@ -310,6 +313,6 @@ export function createHomeAnchorRegistry({
     const stored=await persistence.compareAndSwapAnchor(current,next,{principalId,expectedRevision});
     anchors.set(objectId,stored);return stored;
   }
-  return Object.freeze({seed,load,refresh,registerOwnerAnchor,getAnchors,reconcile,restore,relocate,
+  return Object.freeze({seed,load,refresh,registerOwnerAnchor,getAnchors,getCachedAnchors,reconcile,restore,relocate,
     get size(){return anchors.size;},get unanchored(){return freeze([...unanchored]);},get persistent(){return persistence!==null;}});
 }
