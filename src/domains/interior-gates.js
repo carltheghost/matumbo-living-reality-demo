@@ -117,9 +117,10 @@ export function createInteriorGateRegistry({worldId,worldVersion,repository,reso
   if(!stored||stored!==prepared)return false;
   preparedEntries.delete(prepared.token);return true;
  }
- async function enter(args={}){
-  const prepared=await prepareEntry(args);
-  try{return await commitEntry(prepared);}catch(error){abortEntry(prepared);throw error;}
+ async function enter(){
+  // There is deliberately no one-call gate entry. Authorization must remain
+  // prepared until #219 has completed destination movement and resource staging.
+  throw new Error("INTERIOR_GATE_COORDINATED_TRANSITION_REQUIRED");
  }
  async function returnToPrevious({sessionId,principalId}={}){
   id(sessionId,"sessionId");id(principalId,"principalId");
