@@ -312,6 +312,9 @@ export function createWorldMovement({
     const bucket = listeners.get(type) ?? new Set();
     bucket.add(callback);
     listeners.set(type, bucket);
+    if (type === "view" && lastSnapshot) {
+      callback(freeze({ type: "view", detail: lastSnapshot, source: WORLD_MOVEMENT_SOURCE }));
+    }
     return () => bucket.delete(callback);
   }
 
