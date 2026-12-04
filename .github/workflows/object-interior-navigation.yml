@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'src/render/object-interior-navigation.js'
+      - 'src/render/object-interior-content.js'
+      - 'src/render/object-interior-content-panel.js'
       - 'src/render/original-seal-viewer.js'
       - 'src/render/object-interior-controls.js'
       - 'src/presentation/interior-view-bridge.js'
@@ -25,6 +27,8 @@ jobs:
       - name: Syntax-check viewer modules
         run: |
           node --check src/render/object-interior-navigation.js
+          node --check src/render/object-interior-content.js
+          node --check src/render/object-interior-content-panel.js
           node --check src/render/original-seal-viewer.js
           node --check src/render/object-interior-controls.js
           node --check src/presentation/interior-view-bridge.js
