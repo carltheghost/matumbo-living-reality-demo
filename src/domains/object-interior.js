@@ -129,3 +129,41 @@ export default Object.freeze({
   isInteriorPathClear,
   createInteriorTransition,
 });
+
+export const INTERIOR_CONTENT_SCHEMA = "matumbo.interior-content/v1";
+
+/**
+ * Normalize an object's own information into navigable interior regions.
+ * Source data remains attached to the canonical record; this is a read-only
+ * presentation index, not a second content store.
+ */
+export function createInteriorContentIndex(record = {}) {
+  if (!record || typeof record.id !== "string" || !record.id.trim()) {
+    throw new TypeError("canonical object record with a stable id is required");
+  }
+  const asArray = (value) => Array.isArray(value) ? value : [];
+  const evidence = asArray(record.evidence ?? record.evidenceRecords);
+  const history = asArray(record.history ?? record.events ?? record.revisions);
+  const nested = asArray(record.contents ?? record.children ?? record.nestedObjects);
+  const information = record.information ?? record.description ?? record.metadata ?? {};
+  const regions = [
+    { id: "information", label: "Object information", kind: "information", entries: [information] },
+    { id: "evidence", label: "Evidence", kind: "evidence", entries: evidence },
+    { id: "history", label: "History", kind: "history", entries: history },
+    { id: "nested", label: "Nested objects", kind: "nested", entries: nested },
+  ].map((region) => Object.freeze({
+    ...region,
+    entries: Object.freeze(region.entries.filter((entry) => entry !== null && entry !== undefined)),
+    count: region.entries.filter((entry) => entry !== null && entry !== undefined).length,
+  }));
+  return Object.freeze({
+    schema: INTERIOR_CONTENT_SCHEMA,
+    objectId: record.id,
+    worldVersion: String(record.worldVersion ?? ""),
+    regions: Object.freeze(regions),
+    totalEntries: regions.reduce((sum, region) => sum + region.count, 0),
+    empty: regions.every((region) => region.count === 0),
+    source: "canonical-record",
+    readOnly: true,
+  });
+}
