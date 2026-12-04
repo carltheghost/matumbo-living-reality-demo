@@ -192,7 +192,7 @@ export function createObjectSpaceRuntime({
  async function resolveContext(objectId,controller) {
   const index=movement.getSnapshot();
   if(index?.worldVersion&&String(index.worldVersion)!==String(worldVersion))throw new Error("MOVEMENT_WORLD_VERSION_MISMATCH");
-  const session=getSessionContext?.()??{};
+  const session=await getSessionContext?.()??{};
   const sessionId=session.sessionId??movement.getSessionContext?.().sessionId??movement.getSnapshot()?.sessionId;
   const principalId=session.principalId??null;
   if(typeof sessionId!=="string"||!sessionId)throw new Error("OBJECT_SPACE_SESSION_REQUIRED");
