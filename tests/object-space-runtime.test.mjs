@@ -9,15 +9,15 @@ function fixture(options={}) {
    information:{evidence:{sixLenses:{writers:{value:"writer-source"},h2h:{value:"h2h-source"}}}},
    relationships:[{id:"relation-child",targetObjectId:"child",sourceRegionId:"information",targetRegionId:"information",type:"contains"}]},
   {id:"child",name:"Child",worldVersion:"v1",revision:{aggregate:2},parentObjectId:"root",
-   information:{evidence:{sixLenses:{writers:{value:"child-source"}}}}},
+   information:{evidence:{sixLenses:{writers:{value:"child-source"},h2h:{value:"child-h2h"},form:{value:"child-form"}}}}},
  ];
  const emit=type=>(listeners.get(type)??[]).forEach(fn=>fn({type,detail:{}}));
  const movement={
-  enterInterior(args){calls.push(["enter",args]);if(options.rejectEnter)return false;emit("interior-entered");return true;},
-  enterNestedInterior(args){calls.push(["nested-enter",args]);emit("nested-interior-entered");return true;},
+  enterInterior(args){calls.push(["enter",args]);if(options.rejectEnter)return false;if(!options.delayEnter)emit("interior-entered");return true;},
+  enterNestedInterior(args){calls.push(["nested-enter",args]);if(!options.delayEnter)emit("nested-interior-entered");return true;},
   moveInside(delta){calls.push(["move",delta]);return true;},
-  exitInterior(args){calls.push(["exit",args]);emit("interior-exited");return true;},
-  exitNestedInterior(args){calls.push(["nested-exit",args]);emit("nested-interior-exited");return true;},
+  exitInterior(args){calls.push(["exit",args]);if(!options.delayExit)emit("interior-exited");return true;},
+  exitNestedInterior(args){calls.push(["nested-exit",args]);if(!options.delayExit)emit("nested-interior-exited");return true;},
   rollbackInteriorEntry(){calls.push(["rollback"]);return true;},
   cancelInteriorTransition(){calls.push(["cancel"]);return true;},
   subscribe(type,fn){const list=listeners.get(type)??new Set();list.add(fn);listeners.set(type,list);return()=>list.delete(fn);},
@@ -122,4 +122,40 @@ test("destroy disposes all active geometry and clears navigation resources",asyn
  const f=fixture();await f.runtime.enterInside("root");await f.runtime.enterNested("child");
  f.runtime.destroy();
  assert.equal(f.runtime.depth,0);assert.deepEqual(f.disposed.sort(),["child","root"]);
+});
+
+test("entry does not commit staged geometry or navigation before movement completion",async()=>{
+ const f=fixture({delayEnter:true});
+ const pending=f.runtime.enterInside("root");
+ await Promise.resolve();
+ assert.equal(f.runtime.depth,0);
+ assert.deepEqual(f.committed,[]);
+ f.emit("interior-entered");
+ await pending;
+ assert.equal(f.runtime.depth,1);
+ assert.deepEqual(f.committed,["root"]);
+});
+test("interrupted exit leaves deterministic cleanup and no half-committed hierarchy",async()=>{
+ const f=fixture({delayExit:true});
+ await f.runtime.enterInside("root");
+ const pending=f.runtime.exitInside();
+ await Promise.resolve();
+ assert.equal(f.runtime.depth,1,"hierarchy must remain committed until movement completes");
+ f.runtime.destroy();
+ await assert.rejects(pending,/OBJECT_SPACE_TRANSITION_ABORTED/);
+ assert.equal(f.runtime.depth,0);
+ assert.deepEqual(f.disposed,["root"]);
+});
+test("mounted artifact LRU evicts an inactive ancestor and remounts it on parent return",async()=>{
+ const f=fixture({artifactCount:3,capabilities:{maxObjectSpaceDepth:4,maxMountedArtifacts:3}});
+ await f.runtime.enterInside("root");
+ assert.equal(f.runtime.getInsideSnapshot().mountedArtifactCount,3);
+ await f.runtime.enterNested("child");
+ assert.equal(f.runtime.depth,2);
+ assert.equal(f.runtime.getInsideSnapshot().mountedArtifactCount,3);
+ assert.ok(f.disposed.includes("root"),"least-recently-used parent resources should be evicted");
+ await f.runtime.exitInside();
+ assert.equal(f.runtime.depth,1);
+ assert.equal(f.runtime.getInsideSnapshot().mountedArtifactCount,3);
+ assert.equal(f.committed.filter(id=>id==="root").length,2,"parent resources remount after child exit");
 });
