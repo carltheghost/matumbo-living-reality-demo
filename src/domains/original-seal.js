@@ -156,27 +156,32 @@ export async function createOriginalSeal({
     });
   };
 
-  const snapshot = () => freeze({
-    schema: ORIGINAL_SEAL_SCHEMA,
-    version: ORIGINAL_SEAL_VERSION,
-    sealId,
-    lineageId,
-    objectId: boundObjectId,
-    title: collectibleTitle,
-    edition: "one-original",
-    editionCount: 1,
-    creator: originator,
-    createdAt: genesisAt,
-    genesisHash,
-    status: holder === null ? "awaiting-first-holder" : lifecycle,
-    holder,
-    firstHolder: events.find(event => event.kind === "first-holder-claimed")?.actor ?? null,
-    revision,
-    interiorRegions: REGIONS,
-    events,
-    simulation: true,
-    boundary: ORIGINAL_SEAL_BOUNDARY,
-  });
+  const snapshot = () => {
+    const state = {
+      schema: ORIGINAL_SEAL_SCHEMA,
+      version: ORIGINAL_SEAL_VERSION,
+      sealId,
+      lineageId,
+      objectId: boundObjectId,
+      title: collectibleTitle,
+      edition: "one-original",
+      editionCount: 1,
+      creator: originator,
+      createdAt: genesisAt,
+      genesisHash,
+      status: holder === null ? "awaiting-first-holder" : lifecycle,
+      holder,
+      firstHolder: events.find(event => event.kind === "first-holder-claimed")?.actor ?? null,
+      revision,
+      events,
+      simulation: true,
+      boundary: ORIGINAL_SEAL_BOUNDARY,
+    };
+    return freeze({
+      ...state,
+      interiorRegions: buildOriginalSealInteriorContent({ objectRecord, sealSnapshot: state }),
+    });
+  };
 
   const ready = digest(genesis).then(hash => { genesisHash = hash; });
   const ensureReady = () => ready;
@@ -238,7 +243,7 @@ export async function createOriginalSeal({
     getCanonicalRecord() { return objectRecord; },
     async getInteriorContent() {
       await ensureReady();
-      return buildOriginalSealInteriorContent({ objectRecord, sealSnapshot: snapshot() });
+      return snapshot().interiorRegions;
     },
   });
 }
