@@ -9093,7 +9093,8 @@ window.__TUMBO_OBJECT_SPACE_SMOKE_CANDIDATES__ = canonicalObjectRecords
     const isSeal = record.originalSeal === true || record.originalSeal?.enabled === true ||
       record.seal?.enabled === true || record.type === "original-seal";
     const sealAvailable = typeof window.__MATUMBO_ORIGINAL_SEAL_PROVIDER__ === "function" ||
-      !!(record.originalSealInstance ?? record.originalSeal?.instance ?? record.seal?.instance);
+      (!!(record.originalSealInstance ?? record.originalSeal?.instance ?? record.seal?.instance) &&
+       typeof window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__ === "function");
     const six = record.information?.evidence?.sixLenses;
     const hasObjectOne = record.schema === "matumbo.living-object" && record.version === "3.1";
     const hasGenericContent = (six && Object.keys(six).length > 0) ||
