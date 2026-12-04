@@ -87,7 +87,8 @@ export function createObjectSpacePresentationHost({
     if(kind==="ownership-history")return "history";
     if(kind==="deed-index"||kind==="transformation-deeds"||kind==="provenance-deeds"||kind==="deed")return "deed";
     if(kind==="provenance"||kind==="provenance-deed")return "provenance";
-    if(kind==="document"||kind==="media"||kind==="audio"||kind==="video"||kind==="image")return "media";
+    if(kind==="document")return "document";
+    if(["media","audio","video","image"].includes(kind))return "media";
     if(kind==="link"||kind==="record")return kind;
     if(kind==="embedded-content")return "document";
     throw new Error("UNSUPPORTED_CANONICAL_RESOURCE_KIND:"+kind);
