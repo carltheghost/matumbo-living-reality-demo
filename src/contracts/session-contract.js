@@ -161,6 +161,32 @@ function proofPayload(challenge, endpointRole) {
   return challengePayload(challenge) + "|endpointRole=" + endpointRole;
 }
 
+function commandPayload(command) {
+  return canonical({
+    sessionId: command.sessionId,
+    receiverId: command.receiverId,
+    worldId: command.worldId,
+    worldVersion: command.worldVersion,
+    commandId: command.commandId,
+    sequence: command.sequence,
+    action: command.action,
+    payload: command.payload ?? null,
+  });
+}
+
+function revocationPayload(notice) {
+  return canonical({
+    schema: notice.schema,
+    sessionId: notice.sessionId,
+    receiverId: notice.receiverId,
+    worldId: notice.worldId,
+    worldVersion: notice.worldVersion,
+    reason: notice.reason,
+    issuedAt: notice.issuedAt,
+    noticeId: notice.noticeId,
+  });
+}
+
 function requireCrypto(cryptoProvider) {
   if (!cryptoProvider?.subtle?.importKey || !cryptoProvider?.subtle?.sign
       || !cryptoProvider?.subtle?.verify || !cryptoProvider?.getRandomValues) {
@@ -238,6 +264,7 @@ export function createSessionContract({
     const bound = validateChallenge(state, challenge);
     const signature = await crypto.subtle.sign("HMAC", state.key, new TextEncoder().encode(proofPayload(bound, endpointRole)));
     state.localProofCreated = true;
+    state.handshakeComplete = state.localProofCreated && state.peerProofVerified;
     return freeze({
       schema: "matumbo.session-proof/1",
       sessionId,
@@ -296,7 +323,7 @@ export function createSessionContract({
       sessions.set(sessionId, {
         publicSession: session, key, revoked: false, challenge: null,
         localProofCreated: false, peerProofVerified: false, handshakeComplete: false,
-        lastSequence: 0, commandIds: new Map(),
+        lastSequence: 0, outgoingSequence: 0, commandIds: new Map(), revocationIds: new Set(),
       });
       return freeze({ session, pairingSecret, secretTransport: "platform-authenticated-one-time-channel" });
     });
@@ -328,7 +355,7 @@ export function createSessionContract({
     sessions.set(session.sessionId, {
       publicSession: normalized, key, revoked: false, challenge: null,
       localProofCreated: false, peerProofVerified: false, handshakeComplete: false,
-      lastSequence: 0, commandIds: new Map(),
+      lastSequence: 0, outgoingSequence: 0, commandIds: new Map(), revocationIds: new Set(),
     });
     return normalized;
   }
@@ -355,9 +382,36 @@ export function createSessionContract({
     return challenge;
   }
 
-  function authorizeCommand(command) {
+  async function createCommand(sessionId, { commandId, action, payload = null } = {}) {
+    if (endpointRole !== "owner") throw new Error("Only the owner endpoint creates presentation commands");
+    const state = requireLocalSession(sessionId);
+    if (!state.handshakeComplete) throw new Error("HANDSHAKE_REQUIRED");
+    identifier(commandId, "commandId");
+    const permission = COMMAND_PERMISSION[action];
+    if (!permission) throw new Error("COMMAND_ACTION_UNKNOWN");
+    if (state.publicSession.permissions[permission] !== true) throw new Error("COMMAND_PERMISSION_DENIED");
+    if (payload !== null) record(payload, "payload");
+    const command = {
+      sessionId,
+      receiverId: state.publicSession.receiverId,
+      worldId: state.publicSession.worldId,
+      worldVersion: state.publicSession.worldVersion,
+      commandId,
+      sequence: state.outgoingSequence + 1,
+      action,
+      payload,
+    };
+    if (canonical(command).length > 16384) throw new Error("COMMAND_TOO_LARGE");
+    const signature = await crypto.subtle.sign("HMAC", state.key, new TextEncoder().encode(commandPayload(command)));
+    state.outgoingSequence = command.sequence;
+    return freeze({ ...command, proof: encodeBytes(new Uint8Array(signature)) });
+  }
+
+  async function authorizeCommand(command) {
     if (endpointRole !== "receiver") throw new Error("Only the receiver endpoint authorizes inbound presentation commands");
     record(command, "command");
+    const allowedKeys = new Set(["sessionId", "receiverId", "worldId", "worldVersion", "commandId", "sequence", "action", "payload", "proof"]);
+    if (Object.keys(command).some((key) => !allowedKeys.has(key))) throw new Error("COMMAND_FIELDS_INVALID");
     const state = requireLocalSession(command.sessionId);
     if (!state.handshakeComplete) throw new Error("HANDSHAKE_REQUIRED");
     const session = state.publicSession;
@@ -372,6 +426,18 @@ export function createSessionContract({
     if (session.permissions[permission] !== true) throw new Error("COMMAND_PERMISSION_DENIED");
     if (state.commandIds.has(command.commandId)) throw new Error("COMMAND_REPLAY_REJECTED");
     if (state.commandIds.size >= 1024) throw new Error("COMMAND_WINDOW_EXHAUSTED");
+    if (command.payload !== null && command.payload !== undefined) record(command.payload, "payload");
+    if (canonical({ ...command, proof: undefined }).length > 16500) throw new Error("COMMAND_TOO_LARGE");
+    let signature;
+    try { signature = decodeBytes(command.proof); } catch { throw new Error("COMMAND_AUTHENTICATION_FAILED"); }
+    const unsigned = {
+      sessionId: command.sessionId, receiverId: command.receiverId,
+      worldId: command.worldId, worldVersion: command.worldVersion,
+      commandId: command.commandId, sequence: command.sequence,
+      action: command.action, payload: command.payload ?? null,
+    };
+    const valid = await crypto.subtle.verify("HMAC", state.key, signature, new TextEncoder().encode(commandPayload(unsigned)));
+    if (!valid) throw new Error("COMMAND_AUTHENTICATION_FAILED");
     const receipt = freeze({
       sessionId: session.sessionId,
       receiverId: session.receiverId,
@@ -384,8 +450,54 @@ export function createSessionContract({
       authorized: true,
     });
     state.lastSequence = command.sequence;
-    state.commandIds.set(command.commandId, canonical(command));
+    state.commandIds.set(command.commandId, commandPayload(unsigned));
     return receipt;
+  }
+
+  async function createRevocationNotice(sessionId, reason = "owner-revoked") {
+    if (endpointRole !== "owner") throw new Error("Only the owner endpoint creates revocation notices");
+    const state = requireLocalSession(sessionId);
+    if (typeof reason !== "string" || !/^[a-z0-9-]{1,80}$/i.test(reason)) throw new TypeError("reason must be a short safe code");
+    const notice = {
+      schema: "matumbo.session-revocation/1",
+      sessionId,
+      receiverId: state.publicSession.receiverId,
+      worldId: state.publicSession.worldId,
+      worldVersion: state.publicSession.worldVersion,
+      reason,
+      issuedAt: timestamp(now(), "now()"),
+      noticeId: encodeBytes(crypto.getRandomValues(new Uint8Array(16))),
+    };
+    const signature = await crypto.subtle.sign("HMAC", state.key, new TextEncoder().encode(revocationPayload(notice)));
+    return freeze({ ...notice, proof: encodeBytes(new Uint8Array(signature)) });
+  }
+
+  async function applyRevocationNotice(notice) {
+    if (endpointRole !== "receiver") throw new Error("Only the receiver endpoint applies an owner revocation notice");
+    record(notice, "notice");
+    const state = requireLocalSession(notice.sessionId);
+    const session = state.publicSession;
+    if (notice.schema !== "matumbo.session-revocation/1"
+        || notice.receiverId !== identity || notice.receiverId !== session.receiverId
+        || notice.worldId !== session.worldId || notice.worldVersion !== session.worldVersion
+        || !Number.isSafeInteger(notice.issuedAt) || notice.issuedAt > now()
+        || now() - notice.issuedAt > SESSION_HANDSHAKE_TTL_MS) {
+      throw new Error("REVOCATION_BINDING_INVALID");
+    }
+    identifier(notice.noticeId, "noticeId");
+    if (state.revocationIds.has(notice.noticeId)) throw new Error("REVOCATION_REPLAY_REJECTED");
+    let signature;
+    try { signature = decodeBytes(notice.proof); } catch { throw new Error("REVOCATION_AUTHENTICATION_FAILED"); }
+    const unsigned = { ...notice };
+    delete unsigned.proof;
+    const valid = await crypto.subtle.verify("HMAC", state.key, signature, new TextEncoder().encode(revocationPayload(unsigned)));
+    if (!valid) throw new Error("REVOCATION_AUTHENTICATION_FAILED");
+    state.revocationIds.add(notice.noticeId);
+    state.revoked = true;
+    state.handshakeComplete = false;
+    state.key = null;
+    state.commandIds.clear();
+    return true;
   }
 
   function revokeSession(sessionId, reason = "owner-revoked") {
@@ -418,7 +530,10 @@ export function createSessionContract({
     createHandshakeChallenge,
     createHandshakeProof,
     verifyHandshakeProof,
+    createCommand,
     authorizeCommand,
+    createRevocationNotice,
+    applyRevocationNotice,
     revokeSession,
     getSession,
   });
