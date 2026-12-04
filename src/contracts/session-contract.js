@@ -557,7 +557,7 @@ export function createSessionContract({
   }
 
   function getSession(sessionId) {
-    const state = sessions.get(identifier(sessionId, "sessionId"));
+    const state = sessions.get(opaqueIdentifier(sessionId, "sessionId"));
     if (!state) return null;
     if (!state.revoked && now() >= state.publicSession.expiresAt) {
       state.key = null;
