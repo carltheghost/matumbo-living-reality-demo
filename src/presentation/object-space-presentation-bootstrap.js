@@ -42,9 +42,24 @@ export function installObjectSpacePresentationBootstrap({
       const resolveRecord=detail.resolveRecord;
       const resolveChildren=detail.resolveChildren??(()=>[]);
       if(typeof resolveRecord!=="function")throw new Error("CANONICAL_OBJECT_RECORD_RESOLVER_NOT_EXPOSED_BY_RUNTIME_BOOTSTRAP");
+      const staging=new THREE.Group();
+      const findContentRoot=objectId=>{
+        let found=null;
+        scene.traverse?.(node=>{
+          if(node?.userData?.objectInterior===true&&node.userData.canonicalObjectId===objectId){
+            found=node.children?.find(child=>child?.userData?.interiorContent===true)??null;
+          }
+        });
+        return found;
+      };
       const sceneAdapter=detail.sceneAdapter??{
-        mount:group=>scene.add(group),
-        unmount:group=>scene.remove(group),
+        mount:group=>staging.add(group),
+        reparent:(group,objectId)=>{
+          const target=findContentRoot(objectId);
+          if(!target)throw new Error("CANONICAL_INTERIOR_CONTENT_ROOT_NOT_MOUNTED");
+          target.add(group);
+        },
+        unmount:group=>group.parent?.remove(group),
       };
       host=createObjectSpacePresentationHost({
         runtime,movement,THREE,resolveRecord,resolveChildren,
