@@ -98,6 +98,12 @@ class ObjectSpaceHomeAnchorApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(completed.status,200)
         response = await self.client.get(self.url,headers=self.owner)
         self.assertEqual((await response.json())["anchor"]["revision"],0)
+        moved=anchor(1,{"x":4,"y":5,"z":6})
+        relocated=await self.client.put(self.url,headers={**self.owner,"If-Match":"0"},
+            json={"operation":"owner-relocate","anchor":moved})
+        self.assertEqual(relocated.status,200)
+        response=await self.client.get(self.url,headers=self.owner)
+        self.assertEqual((await response.json())["anchor"]["revision"],1)
 
     async def test_viewer_scope_cannot_read_or_relocate_and_bad_origin_is_rejected(self):
         viewer={"Authorization":"Bearer "+jwt("viewer",["view:read"]),"Origin":ORIGIN}
