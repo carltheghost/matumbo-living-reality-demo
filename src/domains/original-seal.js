@@ -114,11 +114,11 @@ export async function createOriginalSeal({
   const boundObjectId = objectId(objectRecord.identity.objectId);
   const sealId = createObjectId({ cryptoProvider });
   const lineageId = createLineageId("matumbo.original-seal", sealId);
-  if (!registry || typeof registry.claim !== "function") throw new TypeError("Original Seal uniqueness registry required");
-  registry.claim(boundObjectId, sealId);
   const genesisAt = timestamp(createdAt);
   const collectibleTitle = text(title, "title", 96);
   const originator = text(creator, "creator", 128);
+  if (!registry || typeof registry.claim !== "function") throw new TypeError("Original Seal uniqueness registry required");
+  registry.claim(boundObjectId, sealId);
   const events = [];
   let holder = null;
   let lifecycle = "sealed";
