@@ -361,3 +361,71 @@ test("inside movement is collision bounded and translates the same camera target
   assert.equal(controls.target.x,before.x+0.2);
   movement.destroy();
 });
+
+test("root exit restores the exact camera projection, orientation, OrbitControls state and designated occluders",()=>{
+ const {camera,controls,movement}=harness();
+ camera.quaternion={x:.1,y:.2,z:.3,w:.9,set(x,y,z,w){this.x=x;this.y=y;this.z=z;this.w=w;}};
+ camera.zoom=1.7;camera.near=.15;camera.far=1200;camera.fov=52;camera.aspect=1.6;
+ camera.updateProjectionMatrix=()=>{camera.projectionUpdates=(camera.projectionUpdates??0)+1;};
+ controls.enabled=false;controls.minDistance=2;controls.maxDistance=70;controls.minZoom=.4;controls.maxZoom=3;
+ controls.enableRotate=false;controls.enablePan=true;controls.enableZoom=false;controls.enableDamping=true;controls.dampingFactor=.18;
+ const before={position:camera.position.clone(),quaternion:{...camera.quaternion},up:camera.up.clone(),zoom:camera.zoom,near:camera.near,far:camera.far,
+  fov:camera.fov,aspect:camera.aspect,target:controls.target.clone(),enabled:controls.enabled,minDistance:controls.minDistance,
+  maxDistance:controls.maxDistance,minZoom:controls.minZoom,maxZoom:controls.maxZoom,enableRotate:controls.enableRotate,
+  enablePan:controls.enablePan,enableZoom:controls.enableZoom,enableDamping:controls.enableDamping,dampingFactor:controls.dampingFactor};
+ const shell={visible:true};
+ assert.equal(movement.enterInterior({objectId:"object:verified",entry:{x:0,y:2,z:1},inside:{x:0,y:2,z:2},
+  target:{x:0,y:2,z:1},solids:[],occluders:[shell],durationMs:1,reducedMotion:true}),true);
+ movement.update(.05);assert.equal(shell.visible,false);
+ camera.position.set(8,9,10);camera.quaternion.set(0,0,0,1);camera.zoom=4;camera.near=.5;camera.far=500;
+ controls.target.set(7,8,9);controls.enabled=true;controls.minDistance=.1;controls.maxDistance=4;
+ controls.minZoom=.1;controls.maxZoom=10;controls.enableRotate=true;controls.enablePan=false;controls.enableZoom=true;
+ assert.equal(movement.exitInterior({solids:[],durationMs:1,reducedMotion:true}),true);
+ movement.update(.05);
+ assert.equal(shell.visible,true);
+ assert.deepEqual(camera.position.toArray(),before.position.toArray());
+ assert.deepEqual(camera.quaternion,before.quaternion);
+ assert.deepEqual(camera.up.toArray(),before.up.toArray());
+ for(const key of ["zoom","near","far","fov","aspect"])assert.equal(camera[key],before[key]);
+ assert.deepEqual(controls.target.toArray(),before.target.toArray());
+ for(const key of ["enabled","minDistance","maxDistance","minZoom","maxZoom","enableRotate","enablePan","enableZoom","enableDamping","dampingFactor"])
+  assert.equal(controls[key],before[key]);
+ movement.destroy();
+});
+
+test("nested return restores parent observer state and only the child occluder",()=>{
+ const {camera,controls,movement}=harness();
+ const parentShell={visible:true},childShell={visible:true};
+ movement.enterInterior({objectId:"object:verified",entry:{x:0,y:2,z:1},inside:{x:0,y:2,z:2},
+  target:{x:0,y:2,z:1},solids:[],occluders:[parentShell],durationMs:1,reducedMotion:true});
+ movement.update(.05);
+ camera.quaternion={x:.2,y:.1,z:0,w:.95,set(x,y,z,w){Object.assign(this,{x,y,z,w});}};
+ camera.zoom=2.2;controls.target.set(1,2,3);controls.minDistance=.3;controls.maxDistance=9;
+ const parent={position:camera.position.clone(),quaternion:{...camera.quaternion},zoom:camera.zoom,target:controls.target.clone(),
+  minDistance:controls.minDistance,maxDistance:controls.maxDistance};
+ movement.enterNestedInterior({objectId:"object:child",entry:{x:0,y:2,z:3},inside:{x:0,y:2,z:4},
+  target:{x:0,y:2,z:3},solids:[],occluders:[childShell],durationMs:1,reducedMotion:true});
+ movement.update(.05);
+ assert.equal(parentShell.visible,false);assert.equal(childShell.visible,false);
+ camera.zoom=5;controls.target.set(9,9,9);
+ movement.exitNestedInterior({durationMs:1,reducedMotion:true});movement.update(.05);
+ assert.equal(movement.interiorObjectId,"object:verified");
+ assert.equal(parentShell.visible,false);assert.equal(childShell.visible,true);
+ assert.deepEqual(camera.position.toArray(),parent.position.toArray());
+ assert.deepEqual(camera.quaternion,parent.quaternion);assert.equal(camera.zoom,parent.zoom);
+ assert.deepEqual(controls.target.toArray(),parent.target.toArray());
+ assert.equal(controls.minDistance,parent.minDistance);assert.equal(controls.maxDistance,parent.maxDistance);
+ movement.exitInterior({solids:[],durationMs:1,reducedMotion:true});movement.update(.05);
+ assert.equal(parentShell.visible,true);movement.destroy();
+});
+
+test("destroy during an active interior restores the exterior camera and occluder state",()=>{
+ const {camera,controls,movement}=harness();
+ const shell={visible:true};const position=camera.position.clone();const target=controls.target.clone();
+ movement.enterInterior({objectId:"object:verified",entry:{x:0,y:2,z:1},inside:{x:0,y:2,z:2},
+  target:{x:0,y:2,z:1},solids:[],occluders:[shell],durationMs:1,reducedMotion:true});
+ movement.update(.05);assert.equal(shell.visible,false);
+ movement.destroy();
+ assert.equal(shell.visible,true);assert.equal(movement.isInsideObject,false);
+ assert.deepEqual(camera.position.toArray(),position.toArray());assert.deepEqual(controls.target.toArray(),target.toArray());
+});
