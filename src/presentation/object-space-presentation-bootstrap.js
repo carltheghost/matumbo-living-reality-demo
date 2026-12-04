@@ -5,7 +5,7 @@
  */
 import {createObjectSpacePresentationHost} from "./object-space-presentation-host.js";
 import {
-  createGoogleCastSenderAdapter,createPresentationApiSenderAdapter,createQrRelayEndpointAdapter,
+  createGoogleCastSenderAdapter,createPresentationApiSenderAdapter,createQrRelayEndpointAdapter,createXrObserverAdapter,
   createMultiEndpointObjectSpacePublisher,mountOneTapPresentationControl,
 } from "./platform-endpoint-adapters.js";
 
@@ -73,6 +73,11 @@ export function installObjectSpacePresentationBootstrap({
       if(castAppId&&!endpoints.some(x=>x.id==="cast-receiver"))endpoints.push(createGoogleCastSenderAdapter({applicationId:castAppId,castRoot:globalRoot.cast}));
       if(presentationUrl&&!endpoints.some(x=>x.id==="presentation-projector"))endpoints.push(createPresentationApiSenderAdapter({url:presentationUrl,PresentationRequestRoot:globalRoot.PresentationRequest}));
       if(qrClient&&!endpoints.some(x=>x.id==="qr-browser-receiver"))endpoints.push(createQrRelayEndpointAdapter({relayClient:qrClient}));
+      const immersiveSession=detail.immersiveSession??globalRoot.__TUMBO_IMMERSIVE_SESSION__;
+      const applyXrSnapshot=detail.applyXrSnapshot??globalRoot.__TUMBO_APPLY_XR_PRESENTATION_SNAPSHOT__;
+      if(immersiveSession&&typeof applyXrSnapshot==="function"&&!endpoints.some(x=>x.id==="local-xr-observer")) {
+        endpoints.push(createXrObserverAdapter({immersiveSession,applySnapshot:applyXrSnapshot}));
+      }
       const publisher=detail.publisher??(detail.getViewContext&&detail.getObjectIndex&&endpoints.length
         ?createMultiEndpointObjectSpacePublisher({getViewContext:detail.getViewContext,getObjectIndex:detail.getObjectIndex,endpoints})
         :null);
