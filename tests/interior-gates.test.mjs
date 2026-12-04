@@ -28,3 +28,19 @@ test("denied destination cannot become a portal and invalidates no canonical dat
  await assert.rejects(f.registry.enter({gateId:"gate:1",sessionId:"expired",principalId:"viewer"}),/DESTINATION_DENIED/);
  assert.equal(f.registry.listFor(A).length,1);
 });
+
+test("relationship revoked during asynchronous destination authorization cannot open a gate",async()=>{
+ let relation={targetObjectId:B,type:"documents"};
+ const objects=new Map([
+  [A,{hasRegion:id=>id==="seal:chamber",resolveRelation:id=>id==="deed:1"?relation:null}],
+  [B,{hasRegion:id=>id==="archive:inside",resolveRelation:()=>null}],
+ ]);
+ const registry=createInteriorGateRegistry({resolveObject:id=>objects.get(id),authorizeDestination:async()=>{
+  relation=null;
+  return true;
+ }});
+ registry.register({gateId:"gate:race",sourceObjectId:A,sourceRegionId:"seal:chamber",destinationObjectId:B,
+  destinationRegionId:"archive:inside",relationId:"deed:1",relationType:"documents",createdBy:"tumbo"});
+ await assert.rejects(registry.enter({gateId:"gate:race",sessionId:"s",principalId:"viewer"}),
+  /RELATION_CHANGED_DURING_AUTH/);
+});
