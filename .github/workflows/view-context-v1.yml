@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'src/domains/view-context.js'
+      - 'schemas/matumbo.view-context.v1.schema.json'
       - 'tests/view-context.test.mjs'
       - '.github/workflows/view-context-v1.yml'
   workflow_dispatch:
