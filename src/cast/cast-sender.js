@@ -89,6 +89,7 @@ export function createCastSender({
   let receiverId = null;
   let helloResolve = null;
   let helloTimer = null;
+  let expiryTimer = null;
   let destroyed = false;
   let listenerInstalled = false;
 
@@ -104,7 +105,9 @@ export function createCastSender({
 
   function clearEphemeral(reason = "disconnected") {
     if (helloTimer) clearTimeout(helloTimer);
+    if (expiryTimer) clearTimeout(expiryTimer);
     helloTimer = null;
+    expiryTimer = null;
     helloResolve = null;
     if (issued?.session?.sessionId && contract?.revokeSession) {
       try { contract.revokeSession(issued.session.sessionId, reason); } catch { /* already expired/revoked */ }
@@ -167,7 +170,8 @@ export function createCastSender({
           break;
         case "AUTHENTICATED":
           if (!issued || payload.sessionId !== issued.session.sessionId) throw new Error("CAST_AUTH_SESSION_MISMATCH");
-          setState(SESSION_STATES.AUTHENTICATED);
+          setState(SESSION_STATES.AUTHENTICATED, "Transport authenticated; Lens Stage connection is completed in M3");
+          expiryTimer = setTimeout(() => { void disconnect(); }, Math.max(0, issued.session.expiresAt - now()));
           await publishInitialSnapshot();
           break;
         case "COMMAND_RESULT":
@@ -215,7 +219,7 @@ export function createCastSender({
 
   async function connect() {
     if (destroyed) throw new Error("CAST_SENDER_DESTROYED");
-    if (!castContext) await initialize();
+    if (!castContext) throw new Error("CAST_SDK_NOT_INITIALIZED: call initialize before the user gesture");
     if (navigatorRoot.userActivation && !navigatorRoot.userActivation.isActive) {
       throw new Error("CAST_CONNECT_REQUIRES_USER_GESTURE");
     }
