@@ -260,7 +260,8 @@ export function createObjectSpaceRuntime({
    const predictedArtifacts=countArtifacts(context.manifest);
    evictedResources.push(...await evictResourcesFor(predictedArtifacts));
    if(mountedArtifacts+predictedArtifacts>maxMountedArtifacts)throw new Error("OBJECT_SPACE_MOUNTED_ARTIFACT_LIMIT");
-   staged=await mountInterior(context.record,context.manifest,{signal:controller.signal,regionId:selectedRegion.id,staged:true,sessionId:context.sessionId,objectRevision:context.objectRevision});
+   staged=await mountInterior(context.record,context.manifest,{signal:controller.signal,regionId:selectedRegion.id,staged:true,
+    sessionId:context.sessionId,objectRevision:context.objectRevision,sourceRevision:context.manifest.sourceRevision??context.objectRevision});
    if(controller.signal.aborted||requestId!==generation)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
    if(!staged||!staged.entry||!staged.inside||typeof staged.dispose!=="function"||typeof staged.commit!=="function")throw new Error("OBJECT_INTERIOR_STAGING_INVALID");
    const artifactCount=staged.artifactCount??predictedArtifacts;
