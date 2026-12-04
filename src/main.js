@@ -6,6 +6,7 @@ if(resolveCityRoute(location.search).status==='rejected'){
 }
 import { mountCenteredSurfaces } from './render/centered-surfaces.js?v=20260923-reality-lens-controls4';
 import { createImmersiveSession } from './render/immersive-session.js?v=20261011-xr-acceptance1';
+import { installObjectSpacePresentationBootstrap } from './presentation/object-space-presentation-bootstrap.js';
 import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
 import { mountTokenTicker } from './render/token-ticker.js?v=20260920-ticker1';
 // Hibernation vault console — mounts the vault glass-cube chip.
@@ -264,6 +265,12 @@ const PORTAL_CUBE_SUBSTRATE_FEATURES = new Set([
 ]);
 
 const scene = new THREE.Scene();
+// Stage 3/5 host attaches only after #219 publishes its canonical runtime.
+// This hook never creates a camera, renderer, world, or independent movement state.
+const objectSpacePresentationBootstrap = installObjectSpacePresentationBootstrap({
+  globalRoot: window, THREE, scene,
+  onStatus: status => { window.__TUMBO_OBJECT_SPACE_PRESENTATION_STATUS__ = status; },
+});
 scene.background = new THREE.Color(0x020407);
 scene.fog = new THREE.FogExp2(0x020407, 0.024);
 
