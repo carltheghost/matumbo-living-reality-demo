@@ -9201,6 +9201,9 @@ function canonicalRegionIds(record) {
   if (record.originalSeal === true || record.originalSeal?.enabled === true || record.seal?.enabled === true || record.type === "original-seal") {
     return ["seal:ring:outer","seal:ring:inner","seal:chamber","seal:core"];
   }
+  if (record.schema === "matumbo.living-object" && record.version === "3.1") {
+    return ["object:identity","object:evidence","object:history","object:contents","object:integrity"];
+  }
   const lenses = record.information?.evidence?.sixLenses ?? {};
   const lensIds = Object.keys(lenses).map(key => ({
     writers:"lens:writers",h2h:"lens:h2h",form:"lens:form",transitive:"lens:transitive",
