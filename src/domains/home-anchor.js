@@ -124,7 +124,7 @@ export function createAuthenticatedHomeAnchorPersistence({
   async function request(path,{method="GET",body,expectedRevision}={}) {
     const token=await getAccessToken();
     if (typeof token!=="string"||!token.trim()) throw new Error("HOME_ANCHOR_AUTH_REQUIRED");
-    const response=await fetchImpl(new URL(path.replace(/^\\/+/, ""),base),{
+    const response=await fetchImpl(new URL(path.replace(/^\/+/, ""),base),{
       method,credentials:"include",headers:{
         Authorization:"Bearer "+token,Accept:"application/json",
         ...(body?{"Content-Type":"application/json"}:{}),
