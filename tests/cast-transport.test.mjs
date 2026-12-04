@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   CAST_NAMESPACE, CAST_PROTOCOL, CAST_PROTOCOL_VERSION,
-  createCastReceiver, createCastSender, validateCastEnvelope,
+  createCastReceiver, createCastSender, loadGoogleCastSenderSdk, validateCastEnvelope,
 } from "../src/render/cast-transport.js";
 
 const world = Object.freeze({ worldId: "world-main", worldVersion: "v42" });
@@ -183,6 +183,8 @@ test("receiver rejects replayed challenge, receiver substitution, cross-session 
   assert.ok(h.errors.some((error) => /binding/.test(error.message)));
   h.bus.onMessage({ senderId, data: { ...handshake, permissions: ["world.read"] } });
   assert.equal(h.receiver.getSnapshot().activeSessions, 1);
+  h.bus.onMessage({ senderId, data: { ...handshake, permissions: ["world.read"] } });
+  assert.ok(h.errors.some((error) => /No pending receiver-bound challenge/.test(error.message)));
   h.bus.onMessage({ senderId: "platform-sender-2", data: {
     protocol: CAST_PROTOCOL, protocolVersion: 1, type: "world.update",
     sessionId: "session-1", receiverId, ...validView(9),
@@ -251,4 +253,41 @@ test("receiver shell loads the official CAF receiver SDK and does not embed secr
   assert.match(html, /gstatic\.com\/cast\/sdk\/libs\/caf_receiver\/v3\/cast_receiver_framework\.js/);
   assert.match(html, /receiver\.js/);
   assert.doesNotMatch(html, /clientSecret|privateKey|refreshToken|serviceAccountKey/i);
+});
+
+test("receiver expires idle sessions and revokes their capabilities", () => {
+  let clock = 1_000;
+  const h = receiverHarness(() => clock);
+  h.receiver.start();
+  const receiverId = h.receiver.getSnapshot().receiverId;
+  const senderId = "platform-sender-expiring";
+  h.bus.onMessage({ senderId, data: { protocol: CAST_PROTOCOL, protocolVersion: 1, type: "sender.hello", world, presenterId } });
+  const challenge = h.sent.at(-1).message;
+  h.bus.onMessage({ senderId, data: {
+    protocol: CAST_PROTOCOL, protocolVersion: 1, type: "sender.handshake",
+    sessionId: "session-expiring", receiverId, challengeId: challenge.challengeId, nonce: challenge.nonce,
+    world, presenterId, permissions: ["world.read"], expiresAt: new Date(10_000).toISOString(),
+  }});
+  assert.equal(h.receiver.getSnapshot().activeSessions, 1);
+  clock = 11_000;
+  h.bus.onMessage({ senderId, data: {
+    protocol: CAST_PROTOCOL, protocolVersion: 1, type: "world.snapshot",
+    sessionId: "session-expiring", receiverId, ...validView(1),
+  }});
+  assert.equal(h.receiver.getSnapshot().activeSessions, 0);
+  assert.ok(h.states.some((state) => state.state === "revoked" && state.reason === "session-expired"));
+  h.receiver.stop();
+});
+
+test("sender SDK loader uses only the official Google Cast sender script", async () => {
+  const scope = {};
+  let appended = null;
+  const documentRoot = {
+    head: { append(script) { appended = script; scope.cast = { framework: { CastContext: {} } }; script.onload(); } },
+    createElement() { return { dataset: {} }; },
+  };
+  const loaded = await loadGoogleCastSenderSdk({ documentRoot, scope });
+  assert.equal(loaded, scope.cast);
+  assert.equal(appended.src, "https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1");
+  assert.equal(appended.async, true);
 });
