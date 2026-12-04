@@ -101,7 +101,7 @@ export function createWorldMovement({
   let frameAccumulator = 0;
   let onControlsChange = null;
   let movePad = null;
-  let pointerLockRequested = false;
+  let modeButton = null;
 
   const options = {
     floorY: finite(floorY),
@@ -196,6 +196,8 @@ export function createWorldMovement({
       }
     }
     controls.enabled = mode === "orbit";
+    if (movePad) movePad.style.display = mode === "orbit" ? "none" : "grid";
+    if (modeButton) modeButton.textContent = mode === "orbit" ? "Enter walk" : mode === "walk" ? "Enter fly" : "Return to orbit";
     publish("mode-change");
     return getSnapshot();
   }
@@ -342,6 +344,14 @@ export function createWorldMovement({
       movePad.append(button);
     }
     documentRoot.body.append(movePad);
+    modeButton = documentRoot.createElement("button");
+    modeButton.id = "matumbo-world-movement-mode";
+    modeButton.type = "button";
+    modeButton.textContent = "Enter walk";
+    modeButton.setAttribute("aria-label", "Change world movement mode");
+    modeButton.style.cssText = "position:fixed;left:12px;bottom:72px;z-index:91;padding:10px 14px;border:1px solid #8c9a70;border-radius:10px;background:#10221ddd;color:#e9d7a0;font:12px system-ui";
+    modeButton.addEventListener("click", () => setMode(mode === "orbit" ? "walk" : mode === "walk" ? "fly" : "orbit"));
+    documentRoot.body.append(modeButton);
   }
 
   onControlsChange = () => onControlsChanged();
@@ -380,6 +390,7 @@ export function createWorldMovement({
     documentRoot?.removeEventListener?.("keyup", onKeyUp);
     globalThis.removeEventListener?.("blur", onBlur);
     movePad?.remove?.();
+    modeButton?.remove?.();
     listeners.clear();
     lensListeners.clear();
     keys.clear();
