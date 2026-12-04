@@ -1,3 +1,5 @@
+import { createViewContextSnapshot } from "../domains/view-context.js";
+
 /**
  * Canonical world movement adapter.
  *
@@ -68,6 +70,8 @@ export function createWorldMovement({
   documentRoot = globalThis.document,
   getColliders = () => [],
   getSelectedObjectId = () => null,
+  getObjectIndex = null,
+  receiverId = null,
   onViewContext = null,
   floorY = 0,
   collisionRadius = 0.38,
@@ -112,6 +116,7 @@ export function createWorldMovement({
     worldVersion: String(worldVersion),
     sessionId: String(sessionId),
     presenterId: String(presenterId),
+    receiverId: receiverId == null ? null : String(receiverId),
   };
 
   function emit(type, detail) {
@@ -129,6 +134,19 @@ export function createWorldMovement({
     if (destroyed) return null;
     revision += 1;
     const view = makeSnapshot();
+    const objectIndex = getObjectIndex?.() ?? { worldVersion: options.worldVersion, objectIds: [] };
+    const viewContext = createViewContextSnapshot({
+      worldId: options.worldId,
+      worldVersion: options.worldVersion,
+      sessionId: options.sessionId,
+      presenterId: options.presenterId,
+      receiverId: options.receiverId,
+      cameraAuthority: options.presenterId,
+      cameraMode: "presenter",
+      viewRevision: revision,
+      camera: view.camera,
+      selectedObjectId,
+    }, objectIndex);
     const context = freeze({
       schema: "matumbo.movement-context/v1",
       worldId: options.worldId,
@@ -138,6 +156,7 @@ export function createWorldMovement({
       viewRevision: revision,
       reason,
       view,
+      viewContext,
     });
     lastSnapshot = context;
     onViewContext?.(context);
