@@ -15,7 +15,8 @@ on:
       - '.github/workflows/object-space-interior-presentation.yml'
   push:
     branches:
-      - 'elia/revise-stage3-stage5-2026-12-04'
+      - 'elia/stage3-stage5-objectspace-integration-2026-12-04'
+      - 'elia/revise-stage3-stage5-rebased-2026-12-04'
     paths:
       - 'src/render/object-space-information.js'
       - 'src/render/object-space-artifacts.js'
