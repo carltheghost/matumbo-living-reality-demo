@@ -4,7 +4,7 @@ import { createObjectInteriorDescriptor, createInteriorContentIndex, SEAL_INTERI
  * Builds disposable interior presentation geometry around an existing
  * canonical object. Geometry is never written back to the world record.
  */
-export function createObjectInteriorScene({ THREE, scene, record, position, accent = 0xd7b46a, documentRoot = globalThis.document } = {}) {
+export function createObjectInteriorScene({ THREE, scene, record, position, accent = 0xd7b46a, onContentTarget = null } = {}) {
   if (!THREE?.Group || !THREE?.Mesh || !scene?.add) throw new TypeError("Three.js scene and geometry constructors are required");
   const descriptor = createObjectInteriorDescriptor(record);
   const contentIndex = createInteriorContentIndex(record);
@@ -120,81 +120,71 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
   contentRoot.name = `interior-content:${record.id}`;
   contentRoot.userData = { interiorContent: true, canonicalObjectId: record.id, schema: contentIndex.schema };
   const contentRegions = [];
-  let contentPanel = null;
-  let contentBody = null;
+  const contentTargets = [];
+  const contentTargetDisposers = [];
   let activeRegion = "information";
   const regionRadius = descriptor.archetype === "seal" || descriptor.archetype === "seal-coin"
     ? Math.max(0.55, g.chamberRadius * 0.72)
     : Math.max(0.8, (g.radius ?? 2.5) * 0.62);
+  const regionColors = { information: 0x9d8cf0, evidence: 0xe4c27b, history: 0x70c9d4, nested: 0x8dc58e };
   contentIndex.regions.forEach((region, regionIndex) => {
     const angle = (Math.PI * 2 * regionIndex) / 4 - Math.PI / 2;
     const anchor = new THREE.Group();
     anchor.name = `interior-region:${region.id}`;
     anchor.position.set(Math.cos(angle) * regionRadius, Math.sin(angle) * regionRadius, 0.22);
     anchor.userData = {
-      interiorRegion: region.id,
-      label: region.label,
-      kind: region.kind,
-      count: region.count,
-      canonicalObjectId: record.id,
-      entries: region.entries,
-      readOnly: true,
+      interiorRegion: region.id, label: region.label, kind: region.kind, count: region.count,
+      canonicalObjectId: record.id, entries: region.entries, readOnly: true,
     };
     const marker = addMesh(
       new THREE.SphereGeometry(region.count ? 0.13 : 0.07, 10, 8),
-      makeMaterial(region.count ? 0xe4c27b : 0x52636a, region.count ? 1 : 0.38),
-      `interior-region-marker:${region.id}`,
-      false,
+      makeMaterial(regionColors[region.id] ?? 0x52636a, region.count ? 1 : 0.38),
+      `interior-region-marker:${region.id}`, false,
     );
     marker.position.copy(anchor.position);
     marker.userData = {
-      ...marker.userData,
-      interiorRegion: region.id,
-      label: region.label,
-      count: region.count,
-      entries: region.entries,
-      canonicalObjectId: record.id,
-      readOnly: true,
+      ...marker.userData, interiorRegion: region.id, label: region.label, count: region.count,
+      entries: region.entries, canonicalObjectId: record.id, readOnly: true,
     };
+    const contentIds = [];
+    region.entries.slice(0, 32).forEach((entry, entryIndex) => {
+      const item = entry && typeof entry === "object" ? entry : { value: entry };
+      const contentId = String(item.id ?? item.contentId ?? `${region.id}:${entryIndex}`);
+      const artifactGeometry = new THREE.OctahedronGeometry(0.055 + Math.min(entryIndex, 8) * 0.004, 0);
+      const artifactMaterial = makeMaterial(regionColors[region.id] ?? 0xd7b46a, 0.96);
+      const artifact = new THREE.Mesh(artifactGeometry, artifactMaterial);
+      artifact.name = `interior-artifact:${region.id}:${contentId}`;
+      const orbit = 0.19 + (entryIndex % 4) * 0.075;
+      const phase = angle + (Math.PI * 2 * entryIndex) / Math.max(1, Math.min(region.entries.length, 32));
+      artifact.position.set(
+        anchor.position.x + Math.cos(phase) * orbit,
+        anchor.position.y + Math.sin(phase) * orbit,
+        anchor.position.z + 0.10 + Math.floor(entryIndex / 4) * 0.065,
+      );
+      artifact.userData = {
+        interiorContentItem: true, canonicalObjectId: record.id, regionId: region.id,
+        contentId, kind: String(item.kind ?? region.kind), label: String(item.label ?? item.title ?? contentId),
+        value: item.value ?? item.summary ?? item.detail ?? item,
+        sourcePath: item.sourcePath ?? item.source ?? null, readOnly: true,
+      };
+      contentRoot.add(artifact);
+      contentTargets.push(artifact);
+      contentIds.push(contentId);
+      const disposeTarget = onContentTarget?.(artifact);
+      if (typeof disposeTarget === "function") contentTargetDisposers.push(disposeTarget);
+    });
     contentRegions.push(Object.freeze({
-      id: region.id, label: region.label, kind: region.kind,
-      count: region.count, entries: region.entries,
+      id: region.id, label: region.label, kind: region.kind, count: region.count,
+      entries: region.entries, contentIds: Object.freeze(contentIds),
       position: Object.freeze({x:anchor.position.x,y:anchor.position.y,z:anchor.position.z}),
     }));
     contentRoot.add(anchor);
   });
   group.add(contentRoot);
-  if (documentRoot?.createElement && documentRoot?.body) {
-    contentPanel = documentRoot.createElement("aside");
-    contentPanel.id = `object-interior-content-${record.id.replace(/[^a-zA-Z0-9_-]/g,"-")}`;
-    contentPanel.setAttribute("aria-label", `Contents of ${record.name ?? record.title ?? record.id}`);
-    contentPanel.style.cssText = "position:fixed;right:16px;top:16px;z-index:1250;max-width:min(380px,calc(100vw - 32px));max-height:55vh;overflow:auto;padding:14px;border:1px solid #a88b55;border-radius:12px;background:#101a1eee;color:#f3e8c9;font:13px system-ui;box-shadow:0 8px 30px #0008";
-    const heading = documentRoot.createElement("strong");
-    heading.textContent = record.name ?? record.title ?? record.id;
-    const nav = documentRoot.createElement("nav");
-    nav.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin:10px 0";
-    contentBody = documentRoot.createElement("pre");
-    contentBody.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:12px/1.5 system-ui";
-    for (const region of contentIndex.regions) {
-      const button = documentRoot.createElement("button");
-      button.type = "button";
-      button.textContent = `${region.label} (${region.count})`;
-      button.setAttribute("aria-label", `Show ${region.label}, ${region.count} entries`);
-      button.addEventListener("click", () => selectRegion(region.id));
-      nav.append(button);
-    }
-    contentPanel.append(heading,nav,contentBody);
-    documentRoot.body.append(contentPanel);
-  }
   function selectRegion(regionId) {
     const region = contentIndex.regions.find((item)=>item.id===regionId);
     if (!region) return null;
     activeRegion = region.id;
-    if (contentBody) {
-      contentBody.textContent = region.count
-        ? region.entries.map((entry,index)=>`${index+1}. ${typeof entry==="string" ? entry : JSON.stringify(entry,null,2)}`).join("\\n\\n")
-        : `No canonical ${region.label.toLowerCase()} records are attached to this object yet.`;
-    }
     return region;
   }
   selectRegion(activeRegion);
@@ -213,6 +203,8 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
       disposed = true;
       group.parent?.remove(group);
       contentPanel?.remove?.();
+      contentTargetDisposers.forEach(dispose => dispose());
+      contentTargets.forEach(target => target.parent?.remove(target));
       geometries.forEach((geometry) => geometry.dispose?.());
       materials.forEach((material) => material.dispose?.());
     },
