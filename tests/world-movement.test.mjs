@@ -191,6 +191,7 @@ test("external canonical camera motion is coalesced into the shared view context
   camera.position.set(6,7,8);
   assert.equal(movement.syncFromRenderer("camera-tween"),true);
   assert.deepEqual(movement.getLivePose().avatarPosition,{x:6,y:7,z:8});
+  assert.deepEqual(movement.getLivePose().avatarOrientation,{x:0,y:0,z:0,w:1});
   await new Promise((resolve)=>setTimeout(resolve,90));
   movement.update(1/60);
   assert.equal(movement.getSnapshot().reason,"camera-tween");
