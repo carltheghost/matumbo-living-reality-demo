@@ -1,7 +1,7 @@
 # Cast + XR Wave 1 — M0 trace and M2B preparation
 
 **Baseline:** `carltheghost/matumbo-living-reality-demo` at `553163f62f09c1750b24da94bb35526958cf4712`  
-**Status:** preparation only. No Cast receiver, sender, production session, discovery, XR wiring, UI change, or deployment is implemented by this change.
+**Status:** M0 source trace + M2B Cast sender/receiver transport implementation. Lens Stage rendering and the first genuine phone-to-TV demonstration remain M3. No physical device or deployment claim is made.
 
 ## 1. M0 source trace findings
 
@@ -50,13 +50,13 @@ No action is described here as connected or working on the basis of its label al
 
 `src/render/immersive-session.js` exports `createImmersiveSession`. It owns a WebXR session lifecycle, configures the supplied renderer's XR manager, reuses the supplied scene/camera/targets, creates controller ray targets, and provides `start`, `supports`, `reset`, `destroy` and `getSnapshot`.
 
-`src/main.js` imports `createImmersiveSession`, but a search of the production source at the pinned baseline found no production invocation or `start()` call. The located invocations are in tests, including `tests/immersive-session.test.mjs` and `tests/immersive-media.test.mjs`. Thus the controller exists and is unit-tested, but production activation is **not established**.
+Correction from the initial trace: `src/main.js` does more than import this controller. It instantiates `createImmersiveSession` with the canonical `THREE`, renderer, scene, camera, OrbitControls and raycast targets (around line 9001), then registers the `person-studio:enter-vr` event to call `immersiveSession.start('immersive-vr')` (around line 9239). `src/render/person-studio.js` emits that event from its explicit XR control. The production VR entry path therefore exists in source. Physical Quest acceptance and the screenshot panel's XR action wiring remain **not verified**. The unit tests are in `tests/immersive-session.test.mjs` and `tests/immersive-media.test.mjs`.
 
-The production bootstrap call graph that is verified at source level is:
+The verified bootstrap call graph is:
 
-`index.html` → `src/main.js` → canonical projection + device metadata → Three.js scene/renderer/OrbitControls → Reality Assembly + projection session.
+`index.html` → `src/main.js` → canonical projection + device metadata → Three.js scene/renderer/OrbitControls → Reality Assembly + projection session + instantiated ImmersiveSession → explicit Person Studio VR event → `immersiveSession.start('immersive-vr')`.
 
-The XR branch currently stops at the imported controller module; no verified production bootstrap edge creates and exposes it.
+This establishes a production VR call path in source, not successful WebXR operation on a physical headset.
 
 ### 1.5 Exact baseline files
 
@@ -74,11 +74,11 @@ All links below are pinned to the approved baseline commit.
 - [`tests/immersive-media.test.mjs`](https://github.com/carltheghost/matumbo-living-reality-demo/blob/553163f62f09c1750b24da94bb35526958cf4712/tests/immersive-media.test.mjs)
 - [`docs/DEVICE_PROJECTION.md`](https://github.com/carltheghost/matumbo-living-reality-demo/blob/553163f62f09c1750b24da94bb35526958cf4712/docs/DEVICE_PROJECTION.md)
 
-## 2. M2B preparation design — not an implementation
+## 2. M2B Cast sender and Web Receiver implementation
 
-M2B is blocked on M1 freeze. This section specifies seams and test scenarios only. The fixture file is explicitly versioned `v0`, marked fixture-only, and is not a substitute for Elisa's SessionContract or Eli's ViewContext.
+M2B now contains executable sender/receiver adapters. They are dependency-injected against Elisa's evolving SessionContract and Eli's ViewContext APIs so parallel M1 changes can be incorporated without cloning either authority module. The receiver fails closed if the SessionContract dependency is unavailable. The fixture remains a test-only scenario inventory, not a substitute for either M1 contract.
 
-### 2.1 Sender design
+### 2.1 Sender runtime — `src/cast/cast-sender.js`
 
 - Use the Google Cast sender SDK as the primary TV transport, with platform-managed discovery of the selected receiver.
 - Sender requests a Cast session only after an explicit user gesture and user-selected receiver.
@@ -87,7 +87,7 @@ M2B is blocked on M1 freeze. This section specifies seams and test scenarios onl
 - Presentation API is a secondary browser capability path, not a custom discovery fallback.
 - Do not add SSDP/mDNS discovery code, a PC listener, a TV-to-PC WebSocket, or any new inbound endpoint.
 
-### 2.2 Web Receiver shell design
+### 2.2 Web Receiver runtime — `src/cast/cast-receiver.js` and `receiver/cast/`
 
 - Receiver is a separately hosted HTTPS Web Receiver application, not a route served from Tumbo's PC.
 - The receiver shell owns only its current presentation connection, transient binding state, renderer mount/unmount and status reporting.
@@ -108,9 +108,9 @@ The receiver must render the canonical world through the existing Three.js scene
 
 No final property names or wire schema are frozen here; those belong to M1.
 
-### 2.4 Test presentation adapter
+### 2.4 Test presentation adapter — `src/cast/test-presentation-adapter.js`
 
-The M2B test adapter is in-memory and deterministic. It simulates sender, receiver and lifecycle events without network access, Google Cast discovery, a real receiver, a production session, or a claim of TV support. It is suitable for contract-fixture tests and later adapter conformance tests after M1 freezes.
+The test adapter is in-memory and deterministic. It checks pinned world identity, read-only attach, snapshot binding, monotonic ViewContext revisions, selection and detach. It has no network access, Google Cast discovery, production session, canonical world mutation, or claim of TV support.
 
 ### 2.5 Pairing and lifecycle scenarios
 
@@ -137,15 +137,27 @@ Expected lifecycle behavior:
 - Only platform-managed phone-to-selected-receiver discovery.
 - Any future design requiring a PC listener is rejected and redesigned before implementation.
 
-## 3. M2B acceptance gates after M1 freeze
+## 3. Parallel M1 compatibility and acceptance gates
 
-1. Elisa and Eli freeze SessionContract v1 and ViewContext schemas with passing tests.
-2. Sender and receiver adapters implement only those frozen interfaces.
-3. Test adapter passes handshake, replay, isolation, expiry, revocation, disconnect and reconnect conformance tests.
-4. Static/security checks prove no forbidden listener, discovery daemon, Docker exposure, unauthenticated socket, persisted receiver secret or Tailscale route was introduced.
-5. Receiver shell can mount/unmount a test adapter without claiming a genuine cast.
-6. M3 then connects the receiver to Lens Stage and demonstrates a real independently rendered TV world. A placeholder is not accepted.
+M1 is developed in parallel. The Cast adapters consume the exact `createSessionContract` interface, including the final receiver acknowledgement now present in Elisa's draft, and optionally consume Eli's `viewContextApi` functions plus a world-version-pinned object index. No local duplicate of SessionContract or ViewContext is created.
 
-## 4. Scope and evidence boundary
+1. Sender issues a one-receiver `google-cast` session and transfers the one-time pairing secret only over the selected Cast SDK custom-message channel.
+2. Receiver imports the grant, proves possession, verifies the owner proof, creates the final receiver acknowledgement; owner verifies that acknowledgement before it can issue commands.
+3. Commands pass SessionContract HMAC, pinned receiver/world, role permission, sequence and replay checks.
+4. ViewContext snapshots/updates are validated against the pinned world version when the ViewContext module and object index are supplied.
+5. Expiry, revocation, sender disconnect and explicit reconnect clear transient state; reconnect requires a new receiver binding and handshake.
+6. Focused CI and source guards prove no forbidden listener, custom discovery, Docker exposure, unauthenticated socket, persisted receiver secret or Tailscale route was introduced.
+7. M3 connects the receiver to Lens Stage and demonstrates the first genuine independently rendered TV world. A placeholder is not accepted.
 
-This PR adds documentation and test-only scenario fixtures. It does not implement Cast SDK calls, Web Receiver runtime, a pairing backend, network transport, receiver deployment, Lens Stage, ViewContext, SessionContract, XR activation or production UI. No Browser-only limitation copy is changed. No physical TV/projector/Quest claim is made.
+## 4. Runtime setup and remaining external prerequisites
+
+- Sender loads Google's Web Sender SDK dynamically and requires a registered Custom Web Receiver application ID supplied by the host configuration. No application ID is invented or committed.
+- Receiver is a separate HTTPS Custom Web Receiver at `receiver/cast/index.html`; it loads Google's CAF Web Receiver SDK and the same-origin SessionContract module.
+- Google Cast SDK owns discovery and explicit receiver selection. The application adds no SSDP/mDNS discovery daemon.
+- The Web Receiver requires registration and hosting in the Google Cast developer console. Those account-side steps are not performed by this PR.
+- The sender host must call `initialize()` before the user gesture and call `connect()` directly from an explicit user gesture. Reconnection is a new explicit pairing, not a silent reuse of credentials.
+- The actual canonical Three.js renderer is mounted only by the M3 Lens Stage adapter. Until that adapter is supplied, the receiver reports authenticated transport only and never claims a genuine presentation.
+
+## 5. Scope and evidence boundary
+
+This PR implements the Cast sender API, Web Receiver lifecycle, authenticated handshake integration, command authorization, ephemeral pairing, revocation/expiry/disconnect behavior, ViewContext validation seam, in-memory test adapter, receiver shell, focused tests and CI workflow. It does not implement the M3 Lens Stage renderer adapter, the screenshot panel integration, Google Cast developer-console registration, receiver hosting/deployment, or physical-device testing. No Browser-only limitation copy is changed. No genuine phone-to-TV demonstration, physical TV, projector, or Quest claim is made.
