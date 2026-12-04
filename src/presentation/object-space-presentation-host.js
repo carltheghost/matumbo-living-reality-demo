@@ -62,8 +62,10 @@ export function createObjectSpacePresentationHost({
   function typedVisualKind(kind) {
     if(["evidence","history","object"].includes(kind))return kind;
     if(kind==="nested-object-reference")return "object";
-    if(kind==="integrity"||kind==="settlement"||kind==="integrity-commitment"||kind==="settlement-commitment")return "integrity-commitment";
-    if(kind==="collectible-title"||kind==="canonical-identity"||kind==="immutable-genesis")return "record";
+    if(kind==="integrity"||kind==="settlement"||kind==="integrity-commitment"||kind==="settlement-commitment"
+      ||kind==="deed-commitments")return "integrity-commitment";
+    if(kind==="collectible-title"||kind==="canonical-identity"||kind==="immutable-genesis"
+      ||kind==="lifecycle"||kind==="nested-object-index"||kind==="interior-index")return "record";
     if(kind==="ownership-history")return "history";
     if(kind==="deed-index"||kind==="transformation-deeds"||kind==="provenance-deeds"||kind==="deed")return "deed";
     if(kind==="provenance"||kind==="provenance-deed")return "provenance";
