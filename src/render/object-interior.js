@@ -23,6 +23,7 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
   };
   const geometries = [];
   const materials = [];
+  const textures = [];
   const colliders = [];
   const makeMaterial = (color, opacity = 1, side = THREE.DoubleSide) => {
     const material = new THREE.MeshStandardMaterial({ color, metalness: 0.72, roughness: 0.28, transparent: opacity < 1, opacity, side });
@@ -174,6 +175,31 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
       contentRoot.add(artifact);
       contentTargets.push(artifact);
       contentIds.push(contentId);
+      // Browser-only, world-anchored label: no fixed overlay or second UI surface.
+      if (typeof document !== "undefined" && THREE.CanvasTexture && THREE.Sprite && typeof document.createElement === "function") {
+        const canvas = document.createElement("canvas");
+        canvas.width = 384; canvas.height = 96;
+        const context = canvas.getContext?.("2d");
+        if (context) {
+          context.clearRect(0,0,canvas.width,canvas.height);
+          context.fillStyle = "rgba(10,16,24,0.78)";
+          context.fillRect(0,0,canvas.width,canvas.height);
+          context.fillStyle = "#f2ead8";
+          context.font = "26px sans-serif";
+          context.textBaseline = "middle";
+          context.fillText(String(item.label ?? item.title ?? contentId).slice(0,34),14,48);
+          const texture = new THREE.CanvasTexture(canvas);
+          if (THREE.SRGBColorSpace) texture.colorSpace = THREE.SRGBColorSpace;
+          const labelMaterial = new THREE.SpriteMaterial({ map:texture, transparent:true, depthTest:false });
+          const labelSprite = new THREE.Sprite(labelMaterial);
+          labelSprite.name = `interior-artifact-label:${contentId}`;
+          labelSprite.position.set(artifact.position.x,artifact.position.y,artifact.position.z+0.15);
+          labelSprite.scale.set(0.72,0.18,1);
+          labelSprite.userData = { canonicalObjectId:record.id, contentId, readOnly:true };
+          contentRoot.add(labelSprite);
+          textures.push(texture); materials.push(labelMaterial);
+        }
+      }
       const disposeTarget = onContentTarget?.(artifact);
       if (typeof disposeTarget === "function") contentTargetDisposers.push(disposeTarget);
     });
@@ -210,6 +236,7 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
       contentTargets.forEach(target => target.parent?.remove(target));
       geometries.forEach((geometry) => geometry.dispose?.());
       materials.forEach((material) => material.dispose?.());
+      textures.forEach((texture) => texture.dispose?.());
     },
   });
 }
