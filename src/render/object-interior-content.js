@@ -134,14 +134,20 @@ export function buildObjectInformationInterior(objectRecord, {
 /** Four real Original Seal regions, populated from the actual Frozen Relic record. */
 export function buildOriginalSealInterior(relic) {
   if (!relic || typeof relic !== "object" || !relic.frozenCore || !relic.life) {
-    throw new TypeError("Actual Frozen Relic public view required; no synthetic seal data is accepted");
+    throw new TypeError("An actual Frozen Relic public view is required; no synthetic seal data is accepted");
   }
   const core = relic.frozenCore;
   const life = relic.life;
   const terms = Object.entries(core.terms ?? {}).map(([key, value], index) => freeze({
     id: "term-" + index, label: key, value: text(value), source: "frozen-core", contentType: "frozen-term",
   }));
-  const history = normalizeHistory(life.history);
+  const history = normalizeHistory(life.history).map((event, index) => {
+    const sourceEvent = life.history[index];
+    const description = text(sourceEvent && typeof sourceEvent === "object"
+      ? sourceEvent.detail ?? sourceEvent.summary ?? sourceEvent.description
+      : sourceEvent).trim();
+    return freeze({ ...event, eventKind: event.label, label: description ? description.slice(0, 120) : event.label });
+  });
   const annotations = (life.annotations ?? []).map((entry, index) => freeze({
     id: "annotation-" + index, label: "Annotation " + (entry.seq ?? index + 1),
     value: text(entry.note), source: "append-only-annotation", recordedAt: text(entry.at), contentType: "annotation",
@@ -193,6 +199,7 @@ export function buildOriginalSealInterior(relic) {
     schema: "matumbo.object-interior/v1",
     objectId: safeId(relic.id, "original-seal"),
     label: text(relic.name, "Original Seal"),
+    entryNodeId: "outer-ring",
     nodes,
     regions,
     summary: freeze({ regionCount: regions.length, itemCount: regions.reduce((sum, region) => sum + region.items.length, 0) }),

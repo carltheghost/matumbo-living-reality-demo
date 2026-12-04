@@ -91,6 +91,8 @@ export function createObjectInteriorNavigator({
   const roots = nodes.filter((node) => node.parentId === null);
   if (roots.length !== 1) throw new TypeError("OBJECT_INTERIOR_REQUIRES_ONE_ROOT");
   const root = roots[0];
+  const entryNodeId = manifest.entryNodeId == null ? root.id : id(manifest.entryNodeId, "entryNodeId");
+  if (!nodeById.has(entryNodeId)) throw new TypeError("OBJECT_INTERIOR_ENTRY_NODE_MISSING");
   const children = new Map(nodes.map((node) => [node.id, nodes.filter((candidate) => candidate.parentId === node.id)]));
   let mode = "exterior";
   let currentNodeId = root.id;
@@ -147,9 +149,9 @@ export function createObjectInteriorNavigator({
   function enter() {
     if (mode === "interior") return snapshot();
     mode = "interior";
-    currentNodeId = root.id;
+    currentNodeId = entryNodeId;
     history.length = 0;
-    history.push("enter:" + root.id);
+    history.push("enter:" + entryNodeId);
     return commit("enter");
   }
 

@@ -33,7 +33,7 @@ export function createOriginalSealViewer({
     objectId: sealObjectId,
     worldId,
     worldVersion,
-    manifest: interiorManifest,
+    manifest: resolvedManifest,
     cameraAdapter,
     onChange,
   });

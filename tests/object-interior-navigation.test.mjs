@@ -189,3 +189,86 @@ test("Original Seal viewer exposes actual outer ring, inner ring, chamber and co
   assert.equal(viewer.getSnapshot().currentNodeId, "core");
   assert.ok(viewer.getSnapshot().content.items.some((item) => item.label === "Genesis hash" && item.value === "sha256:actual"));
 });
+
+test("an explicit interior entry point is validated before camera effects", () => {
+  for (const entryNodeId of ["missing", "", "bad entry", 42]) {
+    const target = camera();
+    const changes = [];
+    assert.throws(() => createObjectInteriorNavigator({
+      objectId: manifest.objectId, worldId: "world-1", worldVersion: "v1",
+      manifest: { ...manifest, entryNodeId }, cameraAdapter: target.adapter,
+      onChange: (...args) => changes.push(args),
+    }), /ENTRY_NODE_MISSING|entryNodeId/);
+    assert.deepEqual(target.applied, []);
+    assert.deepEqual(changes, []);
+  }
+});
+
+test("actual Seal records and supplied manifests preserve populated four-region navigation", () => {
+  const regionIds = ["outer-ring", "inner-ring", "chamber", "core"];
+  for (const objectId of ["original-seal", "relic:seal:001", "obj_seal-v2"]) {
+    for (const history of [[], [{ kind: "sealed", detail: "Core sealed" }], [
+      { kind: "sealed", detail: "Core sealed", at: "2026-12-04T00:00:00Z" },
+      { kind: "inspected", summary: "Source examined" },
+      { kind: "recorded" },
+    ]]) {
+      const relic = {
+        id: objectId, name: "Original Seal", collection: "Frozen Relics", form: "coin",
+        frozenCore: { origin: "atelier", creator: "Tumbo", genesisHash: "actual:" + objectId },
+        life: { history, annotations: [], claimed: false }, boundary: "Local simulation",
+      };
+      const before = structuredClone(relic);
+      const built = buildOriginalSealInterior(relic);
+      for (const source of [{ relic }, { interiorManifest: built }]) {
+        const target = camera();
+        const changes = [];
+        const viewer = createOriginalSealViewer({
+          worldId: "world-1", worldVersion: "v1", cameraAdapter: target.adapter,
+          onChange: (state, action) => changes.push({ state, action }), ...source,
+        });
+        const entered = viewer.enter();
+        assert.equal(entered.objectId, objectId);
+        assert.equal(entered.currentNodeId, "outer-ring");
+        assert.deepEqual(entered.transitions, ["enter:outer-ring"]);
+        assert.equal(target.applied.length, 1, "entry has no empty overview camera frame");
+        assert.equal(target.applied[0].interiorNodeId, "outer-ring");
+        assert.equal(changes.length, 1);
+        assert.equal(changes[0].state.currentNodeId, "outer-ring");
+        viewer.enter();
+        assert.equal(target.applied.length, 1, "repeated Enter is idempotent");
+        for (let index = 0; index < 8; index += 1) {
+          const state = viewer.getSnapshot();
+          assert.equal(state.currentNodeId, regionIds[index % 4]);
+          assert.deepEqual(state.content, built.regions[index % 4]);
+          assert.ok(state.content.items.length > 0);
+          viewer.next();
+        }
+        for (const expected of ["core", "chamber", "inner-ring", "outer-ring"]) {
+          assert.equal(viewer.previous().currentNodeId, expected);
+        }
+        viewer.exit();
+        assert.equal(viewer.getSnapshot().mode, "exterior");
+        assert.equal(viewer.enter().currentNodeId, "outer-ring");
+        viewer.reset();
+        assert.equal(viewer.enter().currentNodeId, "outer-ring");
+        viewer.destroy();
+      }
+      assert.deepEqual(relic, before, "viewing never changes the source record");
+    }
+  }
+});
+
+test("Seal history exposes actual descriptions without losing event kinds or generic labels", () => {
+  const history = [
+    { kind: "sealed", detail: "Core sealed" },
+    { kind: "inspected", summary: "Source examined" },
+    { type: "annotated", description: "A recorded description" },
+    { kind: "recorded" },
+  ];
+  const seal = buildOriginalSealInterior({ id: "seal", frozenCore: {}, life: { history } });
+  const entries = seal.regions.find(region => region.id === "chamber").items.filter(item => item.contentType === "history");
+  assert.deepEqual(entries.map(item => item.label), ["Core sealed", "Source examined", "A recorded description", "recorded"]);
+  assert.deepEqual(entries.map(item => item.eventKind), ["sealed", "inspected", "annotated", "recorded"]);
+  const generic = buildObjectInformationInterior({ id: "object", history });
+  assert.deepEqual(generic.nodes.find(node => node.id === "history").content.items.map(item => item.label), ["sealed", "inspected", "annotated", "recorded"]);
+});
