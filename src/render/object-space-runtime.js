@@ -68,16 +68,16 @@ function buildGenericManifest(record,{children,worldId,worldVersion,objectRevisi
  const history=objectSpace.items.filter(item=>item.kind==="history");
  const nested=objectSpace.items.filter(item=>item.kind==="object");
  const first=objectSpace.items[0];
- const rest=objectSpace.items.slice(1);
  const nodes=[
-  {id:"information",parentId:null,label:first.label??"Object information",regionId:"information",depth:1,content:[first],contentCount:1},
-  ...rest.map(item=>({id:item.id,parentId:"information",label:item.label,regionId:item.id,depth:2,
+  {id:"information",parentId:null,label:record.name??record.title??"Object information",regionId:"information",depth:1,
+   content:objectSpace.items,contentCount:objectSpace.items.length},
+  ...objectSpace.items.map(item=>({id:item.id,parentId:"information",label:item.label,regionId:item.id,depth:2,
     objectRef:item.kind==="object"?item.objectRef:null,content:[item],contentCount:1})),
  ];
  return freeze({schema:"matumbo.object-interior/v1",objectId:objectSpace.objectId,worldId,worldVersion,objectRevision,sessionId,
   source:"canonical-objectspace-projection",nodes,objectSpace});
 }
-function countArtifacts(manifest){return manifest.nodes.reduce((total,node)=>total+(node.content?.length??0),0);}
+function countArtifacts(manifest){return new Set(manifest.nodes.flatMap(node=>(node.content??[]).map(item=>item.contentId??item.id))).size;}
 
 export function createObjectSpaceRuntime({
  movement,resolveRecord,resolveChildren=()=>[],mountInterior,worldId="world:canonical",worldVersion="unversioned",
