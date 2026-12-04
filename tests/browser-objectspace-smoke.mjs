@@ -47,6 +47,20 @@ try {
   assert.equal(boot.reducedMotion,device.reducedMotion==="reduce","reduced-motion emulation mismatch");
   assert.ok(boot.candidates.length>0,"no canonical information-bearing object available for smoke path");
 
+  const assemblyJourney=await page.evaluate(()=>{
+    const assembly=window.__TUMBO_REALITY_ASSEMBLY__,camera=window.__TUMBO_WORLD_CAMERA__,controls=window.__TUMBO_WORLD_CONTROLS__;
+    const before={position:camera.position.toArray(),target:controls.target.toArray(),min:controls.minDistance,max:controls.maxDistance};
+    assembly.open({lensMode:true});
+    const opened={active:assembly.active,mode:assembly.getSnapshot().viewMode};
+    assembly.close();
+    const after={position:camera.position.toArray(),target:controls.target.toArray(),min:controls.minDistance,max:controls.maxDistance};
+    return {opened,closed:!assembly.active,restored:JSON.stringify(before)===JSON.stringify(after),controlsEnabled:controls.enabled};
+  });
+  assert.equal(assemblyJourney.opened.active,true,"Reality Assembly failed to open");
+  assert.equal(assemblyJourney.closed,true,"Reality Assembly failed to close");
+  assert.equal(assemblyJourney.restored,true,"Reality Assembly did not restore the prior camera/controls pose");
+  assert.equal(assemblyJourney.controlsEnabled,true,"Reality Assembly did not restore OrbitControls");
+
   await page.evaluate(()=>window.__TUMBO_WORLD_MOVEMENT__.setMode("orbit"));
   const orbit=await page.evaluate(()=>({mode:window.__TUMBO_WORLD_MOVEMENT__.mode,enabled:window.__TUMBO_WORLD_CONTROLS__.enabled}));
   assert.equal(orbit.mode,"orbit");
@@ -82,10 +96,11 @@ try {
     window.dispatchEvent(new Event("pagehide"));
     await Promise.resolve();
     return {worldMovement:!!window.__TUMBO_WORLD_MOVEMENT__,objectSpace:!!window.__TUMBO_OBJECT_SPACE__,
-      blockWorld:!!window.__TUMBO_BLOCK_WORLD__,immersive:!!window.__TUMBO_IMMERSIVE_SESSION__};
+      camera:!!window.__TUMBO_WORLD_CAMERA__,blockWorld:!!window.__TUMBO_BLOCK_WORLD__,immersive:!!window.__TUMBO_IMMERSIVE_SESSION__};
   });
   assert.equal(teardown.worldMovement,false,"page teardown did not release canonical movement");
   assert.equal(teardown.objectSpace,false,"page teardown did not release ObjectSpace");
+  assert.equal(teardown.camera,false,"page teardown did not release the shared camera reference");
   assert.equal(teardown.blockWorld,false,"page teardown did not dispose TransformControls");
   assert.equal(teardown.immersive,false,"page teardown did not release the XR session controller");
   await context.close();
