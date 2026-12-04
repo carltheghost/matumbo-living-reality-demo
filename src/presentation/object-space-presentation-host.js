@@ -233,6 +233,27 @@ export function createObjectSpacePresentationHost({
       throw error;
     }
   }
+  function openContent(contentId) {
+    if(!artifactMount||!activeProjection)throw new Error("OBJECT_SPACE_NOT_INSIDE");
+    let item=null;
+    if(activeProjection.seal) {
+      for(const region of activeProjection.projection.regions??[]) {
+        item=region.content.find(entry=>entry.contentId===contentId);
+        if(item)break;
+      }
+    } else {
+      const p=activeProjection.projection;
+      item=p.evidenceStates.find(entry=>entry.id===contentId)
+        ??p.history.find(entry=>entry.id===contentId)
+        ??p.nestedObjects.find(entry=>entry.id===contentId)
+        ??p.resources.find(entry=>entry.resourceId===contentId);
+    }
+    if(!item)throw new Error("CANONICAL_INFORMATION_ITEM_NOT_FOUND");
+    const result=Object.freeze({objectId:artifactMount.objectId,contentId,content:item,sourcePath:item.sourcePath??null,
+      sourceRevision:item.sourceRevision??null,present:item.present??true,kind:item.kind??"record",readOnly:true});
+    try{onInspect?.(result)}catch{}
+    return result;
+  }
   async function enterGate(gateId) {
     if(!gateRegistry||typeof gateRegistry.enter!=="function"||typeof getSessionContext!=="function") {
       throw new Error("AUTHENTICATED_INTERIOR_GATE_REGISTRY_REQUIRED");
@@ -268,5 +289,5 @@ export function createObjectSpacePresentationHost({
     }
     disposed=true;activeProjection=null;
   }
-  return Object.freeze({enterSelected,enterNested,enterGate,exit,publishCurrent,snapshot,destroy});
+  return Object.freeze({enterSelected,enterNested,enterGate,openContent,exit,publishCurrent,snapshot,destroy});
 }
