@@ -93,7 +93,7 @@ export function createObjectSpaceRuntime({
  }
  if(typeof resolveRecord!=="function"||typeof mountInterior!=="function")throw new TypeError("canonical record resolver and staged interior resource factory required");
  const stack=[],aborters=new Set(),contentAborters=new Set(),manifestCache=new Map();
- let destroyed=false,generation=0,mountedArtifacts=0;
+ let destroyed=false,generation=0,mountedArtifacts=0,transitionBusy=false;
  const capabilities=getDeviceCapabilities?.()??{};
  const maxDepth=Math.max(1,Math.min(32,capabilities.maxObjectSpaceDepth??8));
  const maxMountedArtifacts=Math.max(8,Math.min(2048,capabilities.maxMountedArtifacts??256));
@@ -152,12 +152,15 @@ export function createObjectSpaceRuntime({
   return {record,objectRevision,manifest,sessionId,principalId};
  }
  function makeController(){const controller=new AbortController();aborters.add(controller);return controller;}
+ function cancelContentRequests(){for(const controller of contentAborters)controller.abort();contentAborters.clear();}
  function releaseController(controller){aborters.delete(controller);}
  function current(){if(!stack.length)throw new Error("OBJECT_SPACE_NOT_INSIDE");return stack.at(-1);}
  function findRegion(manifest,regionId){return manifest.nodes.find(node=>node.id===regionId||node.regionId===regionId)||null;}
  async function waitFor(type,signal){return waitForMovement(movement,type,{timeoutMs:transitionTimeoutMs,signal});}
  async function enterInside(objectId,regionId=null,{signal:externalSignal=null}={}) {
   if(destroyed)throw new Error("OBJECT_SPACE_CLOSED");
+  if(transitionBusy)throw new Error("OBJECT_SPACE_TRANSITION_BUSY");
+  transitionBusy=true;cancelContentRequests();
   const controller=makeController(),requestId=++generation;
   const onAbort=()=>controller.abort(externalSignal?.reason);
   externalSignal?.addEventListener?.("abort",onAbort,{once:true});
@@ -183,7 +186,7 @@ export function createObjectSpaceRuntime({
       solids:staged.solids??[],occluders:staged.occluders??[],clearanceRadius:staged.clearanceRadius??.18,durationMs,reducedMotion}):
     movement.enterInterior({objectId:targetId,entry:staged.entry,inside:staged.inside,target:staged.target??staged.inside,
       solids:staged.solids??[],occluders:staged.occluders??[],clearanceRadius:staged.clearanceRadius??.18,durationMs,reducedMotion});
-   if(!started)throw new Error("WORLD_MOVEMENT_REJECTED_INTERIOR_ENTRY");
+   if(!started){controller.abort();throw new Error("WORLD_MOVEMENT_REJECTED_INTERIOR_ENTRY");}
    movementStarted=true;
    await transition;
    if(controller.signal.aborted||requestId!==generation)throw new Error("OBJECT_SPACE_ENTRY_CANCELLED");
@@ -203,13 +206,14 @@ export function createObjectSpaceRuntime({
    try{await staged?.dispose?.();}catch{}
    throw error;
   } finally {
-   releaseController(controller);externalSignal?.removeEventListener?.("abort",onAbort);
+   releaseController(controller);externalSignal?.removeEventListener?.("abort",onAbort);transitionBusy=false;
   }
  }
  function moveInside(delta){const item=current();const moved=movement.moveInside(delta);if(moved)publish("move",{objectId:item.objectId});return moved;}
  function selectRegion(regionId){
   const item=current(),region=findRegion(item.manifest,regionId);
   if(!region)throw new Error("OBJECT_INTERIOR_REGION_NOT_FOUND");
+  cancelContentRequests();
   item.hierarchy.selectRegion(region.id);item.regionId=region.id;
   return publish("select-region",{objectId:item.objectId,regionId:region.id,objectRevision:item.objectRevision});
  }
@@ -264,10 +268,13 @@ export function createObjectSpaceRuntime({
   const gate=gateRegistry.get?.(gateId);
   if(!gate||gate.sourceObjectId!==item.objectId||gate.sourceRegionId!==item.regionId)throw new Error("INTERIOR_GATE_SOURCE_CONTEXT_MISMATCH");
   const route=await gateRegistry.enter({gateId,sessionId:session.sessionId??item.sessionId,principalId:session.principalId,returnPath:stack.map(x=>({objectId:x.objectId,regionId:x.regionId}))});
+  if(stack.at(-1)!==item||item.regionId!==gate.sourceRegionId)throw new Error("STALE_INTERIOR_GATE_CONTEXT");
   if(!route?.destination?.objectId||!route?.destination?.regionId)throw new Error("INTERIOR_GATE_ROUTE_INVALID");
   return enterInside(route.destination.objectId,route.destination.regionId);
  }
  async function exitInside() {
+  if(transitionBusy)throw new Error("OBJECT_SPACE_TRANSITION_BUSY");
+  transitionBusy=true;cancelContentRequests();
   const item=current(),nested=stack.length>1;
   const controller=makeController(),requestId=++generation;
   try{
@@ -283,7 +290,7 @@ export function createObjectSpaceRuntime({
   } catch(error) {
    movement.cancelInteriorTransition();
    throw error;
-  } finally {releaseController(controller);}
+  } finally {releaseController(controller);transitionBusy=false;}
  }
  function getInsideSnapshot(){
   return freeze({schema:"matumbo.object-space-snapshot/1",inside:stack.length>0,depth:stack.length,
@@ -296,7 +303,7 @@ export function createObjectSpaceRuntime({
   if(destroyed)return;destroyed=true;generation++;
   for(const controller of aborters)controller.abort();
   for(const controller of contentAborters)controller.abort();
-  aborters.clear();contentAborters.clear();
+  aborters.clear();contentAborters.clear();transitionBusy=false;
   for(const item of stack.splice(0)){item.hierarchy.destroy();item.geometry.dispose?.();}
   mountedArtifacts=0;manifestCache.clear();
  }
