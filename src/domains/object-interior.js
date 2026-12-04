@@ -145,9 +145,11 @@ export function createInteriorContentIndex(record = {}) {
   const evidence = asArray(record.evidence ?? record.evidenceRecords);
   const history = asArray(record.history ?? record.events ?? record.revisions);
   const nested = asArray(record.contents ?? record.children ?? record.nestedObjects);
-  const information = record.information ?? record.description ?? record.metadata ?? {};
+  const information = record.information ?? record.description ?? record.metadata ?? null;
+  const hasInformation = information !== null &&
+    (typeof information !== "object" || Array.isArray(information) || Object.keys(information).length > 0);
   const regions = [
-    { id: "information", label: "Object information", kind: "information", entries: [information] },
+    { id: "information", label: "Object information", kind: "information", entries: hasInformation ? [information] : [] },
     { id: "evidence", label: "Evidence", kind: "evidence", entries: evidence },
     { id: "history", label: "History", kind: "history", entries: history },
     { id: "nested", label: "Nested objects", kind: "nested", entries: nested },
