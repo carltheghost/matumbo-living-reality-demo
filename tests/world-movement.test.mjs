@@ -156,3 +156,16 @@ test("destroy removes listeners and stops subsequent movement updates",()=>{
   controls.fire("change");
   assert.deepEqual([camera.position.x,camera.position.y,camera.position.z],[before.x,before.y,before.z]);
 });
+
+test("subscribers receive the initial pinned snapshot before later ordered updates",()=>{
+  const {movement}=harness();
+  const received=[];
+  const stop=movement.subscribeLens("lens-one",event=>received.push(event.context));
+  assert.equal(received[0].viewContext.schema,"matumbo.view-context/v1");
+  assert.equal(received[0].viewContext.viewRevision,1);
+  movement.setMode("fly");
+  assert.equal(received.at(-1).viewUpdate.baseRevision,1);
+  assert.equal(received.at(-1).viewUpdate.viewRevision,2);
+  stop();
+  movement.destroy();
+});
