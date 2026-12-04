@@ -111,7 +111,8 @@ export function createMultiEndpointObjectSpacePublisher({
     if (!endpoint || typeof endpoint.id !== "string"
         || typeof endpoint.publishSnapshot !== "function"
         || typeof endpoint.publishUpdate !== "function"
-        || typeof endpoint.bindSnapshot !== "function") {
+        || typeof endpoint.bindSnapshot !== "function"
+        || typeof endpoint.bindUpdate !== "function") {
       throw new TypeError("Each endpoint requires an ID and snapshot/update adapters");
     }
     if (active.has(endpoint.id)) throw new Error("DUPLICATE_PRESENTATION_ENDPOINT");
@@ -134,9 +135,20 @@ export function createMultiEndpointObjectSpacePublisher({
           || endpointSnapshot.worldVersion !== snapshot.worldVersion
           || endpointSnapshot.viewRevision !== snapshot.viewRevision
           || endpointSnapshot.interior.objectId !== snapshot.interior.objectId
-          || endpointSnapshot.interior.regionId !== snapshot.interior.regionId) {
+          || endpointSnapshot.interior.regionId !== snapshot.interior.regionId
+          || endpointSnapshot.objectSpace.objectId !== snapshot.objectSpace.objectId
+          || JSON.stringify(endpointSnapshot.objectSpace.items) !== JSON.stringify(snapshot.objectSpace.items)
+          || JSON.stringify(endpointSnapshot.interior.content) !== JSON.stringify(snapshot.interior.content)
+          || endpointSnapshot.viewContext?.sessionId !== endpointSnapshot.sessionId
+          || endpointSnapshot.viewContext?.receiverId !== endpointSnapshot.receiverId
+          || endpointSnapshot.readOnly !== true || endpointSnapshot.canonicalMutation !== false) {
         throw new Error("ENDPOINT_SNAPSHOT_DIVERGED_FROM_CANONICAL_INTERIOR");
       }
+      validateObjectSpacePresentationSnapshot(endpointSnapshot, {
+        objectIndex: await getObjectIndex(),
+        expectedSessionId: endpointSnapshot.sessionId,
+        expectedReceiverId: endpointSnapshot.receiverId,
+      });
       return endpoint.publishSnapshot(endpointSnapshot);
     }));
     results.forEach((result, index) => {
@@ -159,7 +171,17 @@ export function createMultiEndpointObjectSpacePublisher({
       throw new RangeError("OBJECT_SPACE_PRESENTATION_UPDATE_OUT_OF_ORDER");
     }
     lastRevision = update.viewRevision;
-    const results = await Promise.allSettled([...active.values()].map((endpoint) => endpoint.publishUpdate(update)));
+    const results = await Promise.allSettled([...active.values()].map(async endpoint => {
+      const bound = await endpoint.bindUpdate(update);
+      if (!bound || bound.worldId !== update.worldId || bound.worldVersion !== update.worldVersion ||
+          bound.viewRevision !== update.viewRevision || !bound.sessionId || !bound.receiverId ||
+          bound.viewContext?.sessionId !== bound.sessionId || bound.viewContext?.receiverId !== bound.receiverId ||
+          bound.objectId !== update.objectId || bound.regionId !== update.regionId ||
+          JSON.stringify(bound.content) !== JSON.stringify(update.content) || bound.canonicalMutation !== false) {
+        throw new Error("ENDPOINT_UPDATE_DIVERGED_FROM_CANONICAL_INTERIOR");
+      }
+      return endpoint.publishUpdate(bound);
+    }));
     return Object.freeze(results.map((result, index) => Object.freeze({
       endpointId: [...active.keys()][index],
       delivered: result.status === "fulfilled",
