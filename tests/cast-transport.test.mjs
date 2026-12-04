@@ -291,3 +291,17 @@ test("sender SDK loader uses only the official Google Cast sender script", async
   assert.equal(appended.src, "https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1");
   assert.equal(appended.async, true);
 });
+
+test("ViewContext rejects inconsistent camera authority and malformed coordinates", async () => {
+  const h = senderHarness();
+  await h.sender.start();
+  await assert.rejects(
+    h.sender.publishView({ ...validView(1), cameraAuthority: "presenter", cameraMode: "independent" }),
+    /authority and camera mode must agree/,
+  );
+  await assert.rejects(
+    h.sender.publishView({ ...validView(1), camera: { position: [1, 2], target: [0, 0, 0] } }),
+    /three numeric coordinates/,
+  );
+  h.sender.destroy();
+});
