@@ -102,6 +102,7 @@ export function createObjectSpaceRuntime({
     const context = Object.freeze({ objectId, record, geometry, hierarchy, scale: geometry.scale ?? 1, regionId });
     stack.push(context);
     hierarchy.enter();
+    if (regionId && !hierarchy.selectRegion(regionId)) throw new Error("OBJECT_INTERIOR_REGION_NOT_FOUND");
     return publish(parent ? "nested-enter" : "enter");
   }
   function moveInside(delta) {
@@ -115,6 +116,7 @@ export function createObjectSpaceRuntime({
     if (!current) throw new Error("OBJECT_SPACE_NOT_INSIDE");
     const region = current.geometry.contentIndex?.regions?.find(item => item.id === regionId);
     if (!region) throw new Error("OBJECT_INTERIOR_REGION_NOT_FOUND");
+    if (!current.hierarchy.selectRegion(regionId)) throw new Error("OBJECT_INTERIOR_REGION_NOT_NAVIGABLE");
     const result = Object.freeze({ objectId:current.objectId, regionId, label:region.label, count:region.count,
       contentIds:Object.freeze(region.entries.map(entry=>entry.id)), entries:region.entries, readOnly:true });
     publish("select-region");
