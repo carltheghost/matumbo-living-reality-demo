@@ -11,7 +11,7 @@ import {
   VIEW_CONTEXT_CONTROL_PERMISSION,
 } from "../src/domains/view-context.js";
 
-const objectIds = new Set(["lens", "wallet", "agent"]);
+const objectIndex = { worldVersion: "world-v42", objectIds: new Set(["lens", "wallet", "agent"]) };
 
 function snapshot(overrides = {}) {
   return createViewContextSnapshot({
@@ -30,7 +30,7 @@ function snapshot(overrides = {}) {
     },
     selectedObjectId: "lens",
     ...overrides,
-  }, { objectIds });
+  }, objectIndex);
 }
 
 test("creates an immutable, version-pinned ViewContext v1 snapshot", () => {
@@ -47,6 +47,13 @@ test("creates an immutable, version-pinned ViewContext v1 snapshot", () => {
 
 test("rejects a selection not present in the pinned world version", () => {
   assert.throws(() => snapshot({ selectedObjectId: "not-in-world-v42" }), /pinned world version/);
+  assert.throws(() => createViewContextSnapshot({
+    worldId: "world:matumbo", worldVersion: "world-v43", sessionId: "session:cast-1",
+    presenterId: "phone:tumbo", receiverId: "cast:living-room", cameraAuthority: "phone:tumbo",
+    cameraMode: "presenter", viewRevision: 0,
+    camera: { position: { x: 0, y: 10, z: 30 }, quaternion: { x: 0, y: 0, z: 0, w: 1 }, target: { x: 0, y: 1, z: 0 } },
+    selectedObjectId: "lens",
+  }, objectIndex), /object index worldVersion/);
 });
 
 test("requires object index evidence when a selected object is supplied", () => {
@@ -77,10 +84,10 @@ test("creates and applies the next ordered camera update", () => {
       quaternion: { x: 0, y: 0, z: 0, w: 1 },
       target: { x: 1, y: 1, z: 0 },
     },
-  }, { objectIds });
+  }, objectIndex);
   assert.equal(update.baseRevision, 0);
   assert.equal(update.viewRevision, 1);
-  const next = applyViewContextUpdate(current, update, { objectIds });
+  const next = applyViewContextUpdate(current, update, objectIndex);
   assert.equal(next.viewRevision, 1);
   assert.equal(next.camera.position.x, 2);
   assert.equal(next.selectedObjectId, "lens");
@@ -88,26 +95,26 @@ test("creates and applies the next ordered camera update", () => {
 
 test("synchronizes selection only when it exists in the pinned world", () => {
   const current = snapshot();
-  const update = createViewContextUpdate(current, { selectedObjectId: "wallet" }, { objectIds });
-  const next = applyViewContextUpdate(current, update, { objectIds });
+  const update = createViewContextUpdate(current, { selectedObjectId: "wallet" }, objectIndex);
+  const next = applyViewContextUpdate(current, update, objectIndex);
   assert.equal(next.selectedObjectId, "wallet");
-  assert.throws(() => createViewContextUpdate(current, { selectedObjectId: "foreign-object" }, { objectIds }), /pinned world version/);
+  assert.throws(() => createViewContextUpdate(current, { selectedObjectId: "foreign-object" }, objectIndex), /pinned world version/);
 });
 
 test("rejects replayed, duplicate, skipped and out-of-order revisions", () => {
   const current = snapshot();
-  const update = createViewContextUpdate(current, { selectedObjectId: "wallet" }, { objectIds });
-  const next = applyViewContextUpdate(current, update, { objectIds });
-  assert.throws(() => applyViewContextUpdate(next, update, { objectIds }), /stale or out-of-order/);
-  assert.throws(() => applyViewContextUpdate(current, { ...update, baseRevision: 1, viewRevision: 2 }, { objectIds }), /stale or out-of-order/);
+  const update = createViewContextUpdate(current, { selectedObjectId: "wallet" }, objectIndex);
+  const next = applyViewContextUpdate(current, update, objectIndex);
+  assert.throws(() => applyViewContextUpdate(next, update, objectIndex), /stale or out-of-order/);
+  assert.throws(() => applyViewContextUpdate(current, { ...update, baseRevision: 1, viewRevision: 2 }, objectIndex), /stale or out-of-order/);
 });
 
 test("rejects cross-world, cross-session and forged-authority updates", () => {
   const current = snapshot();
-  const update = createViewContextUpdate(current, { selectedObjectId: "wallet" }, { objectIds });
-  assert.throws(() => applyViewContextUpdate(current, { ...update, worldVersion: "world-v43" }, { objectIds }), /worldVersion/);
-  assert.throws(() => applyViewContextUpdate(current, { ...update, sessionId: "other-session" }, { objectIds }), /sessionId/);
-  assert.throws(() => applyViewContextUpdate(current, { ...update, actorId: "cast:living-room" }, { objectIds }), /does not own cameraAuthority/);
+  const update = createViewContextUpdate(current, { selectedObjectId: "wallet" }, objectIndex);
+  assert.throws(() => applyViewContextUpdate(current, { ...update, worldVersion: "world-v43" }, objectIndex), /worldVersion/);
+  assert.throws(() => applyViewContextUpdate(current, { ...update, sessionId: "other-session" }, objectIndex), /sessionId/);
+  assert.throws(() => applyViewContextUpdate(current, { ...update, actorId: "cast:living-room" }, objectIndex), /does not own cameraAuthority/);
 });
 
 test("identity and authority changes require a new authorized snapshot", () => {
@@ -115,25 +122,25 @@ test("identity and authority changes require a new authorized snapshot", () => {
   assert.throws(() => createViewContextUpdate(current, {
     cameraMode: "independent",
     cameraAuthority: "cast:living-room",
-  }, { objectIds }), /require a new authorized snapshot/);
+  }, objectIndex), /require a new authorized snapshot/);
 });
 
 test("applies an ordered update batch and rejects a reordered batch", () => {
   const first = snapshot();
-  const update1 = createViewContextUpdate(first, { selectedObjectId: "wallet" }, { objectIds });
-  const second = applyViewContextUpdate(first, update1, { objectIds });
+  const update1 = createViewContextUpdate(first, { selectedObjectId: "wallet" }, objectIndex);
+  const second = applyViewContextUpdate(first, update1, objectIndex);
   const update2 = createViewContextUpdate(second, {
     camera: {
       position: { x: 3, y: 12, z: 24 },
       quaternion: { x: 0, y: 0, z: 0, w: 1 },
       target: { x: 1, y: 2, z: 0 },
     },
-  }, { objectIds });
-  const result = applyViewContextUpdates(first, [update1, update2], { objectIds });
+  }, objectIndex);
+  const result = applyViewContextUpdates(first, [update1, update2], objectIndex);
   assert.equal(result.viewRevision, 2);
   assert.equal(result.selectedObjectId, "wallet");
   assert.equal(result.camera.position.x, 3);
-  assert.throws(() => applyViewContextUpdates(first, [update2, update1], { objectIds }), /stale or out-of-order/);
+  assert.throws(() => applyViewContextUpdates(first, [update2, update1], objectIndex), /stale or out-of-order/);
 });
 
 test("read-only receivers may read but cannot publish camera or selection updates", () => {
