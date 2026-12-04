@@ -1,0 +1,211 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  projectObjectInformation,projectOriginalSealRegions,
+} from "../src/render/object-space-information.js";
+import {
+  createObjectSpacePresentationSnapshot,validateObjectSpacePresentationSnapshot,
+  createMultiEndpointObjectSpacePublisher,
+} from "../src/presentation/object-space-presentation.js";
+import {createObjectSpacePresentationHost} from "../src/presentation/object-space-presentation-host.js";
+import {installObjectSpacePresentationBootstrap} from "../src/presentation/object-space-presentation-bootstrap.js";
+
+const objectId="obj_0123456789abcdef0123456789abcdef";
+const childId="obj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const objectIndex={worldVersion:"v1",objectIds:[objectId,childId]};
+const view=(revision=7)=>({
+  schema:"matumbo.view-context/v1",worldId:"world-1",worldVersion:"v1",
+  sessionId:"phone-session",presenterId:"phone",receiverId:"phone",
+  cameraAuthority:"phone",cameraMode:"presenter",viewRevision:revision,
+  camera:{position:{x:0,y:1,z:5},quaternion:{x:0,y:0,z:0,w:1},target:{x:0,y:0,z:0}},
+  selectedObjectId:objectId,
+});
+const record=(id=objectId,parent=null)=>({
+  id,identity:{objectId:id,parentObjectId:parent},worldId:"world-1",worldVersion:"v1",
+  label:"Evidence Vault",revision:{aggregate:12},
+  information:{
+    evidence:{sixLenses:{writers:{status:"verified",value:"writer source"},h2h:null,form:{value:"form source"},transitive:null,ownRead:{value:"owner note"},possession:null}},
+    history:[{eventId:"event-1",occurredAt:"2026-12-01T00:00:00Z",kind:"created",detail:"Created from canonical record"}],
+    content:[
+      {id:"doc-1",kind:"document",label:"Original document",body:"Canonical document body",sourceRevision:4},
+      {id:"media-1",kind:"media",label:"Seal image",uri:"https://example.invalid/seal.png",mediaType:"image/png",sourceRevision:5},
+      {id:"deed-1",kind:"deed",label:"Creation deed",value:{deedId:"deed-1"},sourceRevision:6},
+    ],
+    provenance:[{id:"prov-1",source:"genesis"}],
+    transformations:[{transformationId:"transform-1",kind:"moved"}],
+  },
+  integrity:{algorithm:"sha256",value:"hash-1"},
+  settlementCapsule:{commitmentId:"settle-1"},
+});
+
+const sealSnapshot={
+  objectId,revision:9,
+  interiorRegions:["seal:ring:outer","seal:ring:inner","seal:chamber","seal:core"].map((regionId,index)=>({
+    regionId,label:regionId,parentRegionId:index?["seal:ring:outer","seal:ring:inner","seal:chamber"][index-1]:null,
+    depth:index+1,navigationTarget:"surface:"+regionId,ownerObjectId:objectId,
+    contentCount:1,empty:false,content:[{
+      contentId:regionId+":source",kind:"evidence",label:"Source "+regionId,
+      value:index===1?null:{source:regionId},sourcePath:"canonical."+regionId,
+      sourceRevision:9,ownerObjectId:objectId,present:index!==1,
+    }],
+  })),
+};
+
+function fakeThree(){
+  class Group{constructor(){this.children=[];this.userData={};this.position={set(){}};}add(x){this.children.push(x);}clear(){this.children=[];}}
+  class Geometry{constructor(){this.disposed=false;}dispose(){this.disposed=true;}}
+  class Material{constructor(options){this.options=options;this.disposed=false;}dispose(){this.disposed=true;}}
+  class Mesh{constructor(geometry,material){this.geometry=geometry;this.material=material;this.userData={};this.position={set(){}};}}
+  return {Group,Mesh,SphereGeometry:Geometry,MeshStandardMaterial:Material};
+}
+function fakeRuntime(){
+  const listeners=new Map(),stack=[];
+  const movement={
+    isInsideObject:false,interiorObjectId:null,
+    subscribe(type,fn){const set=listeners.get(type)??new Set();set.add(fn);listeners.set(type,set);return()=>set.delete(fn);},
+    emit(type){for(const fn of [...(listeners.get(type)??[])])fn({type});},
+    enterInterior({objectId}){this.isInsideObject=true;this.interiorObjectId=objectId;return true;},
+    enterNestedInterior({objectId}){this.isInsideObject=true;this.interiorObjectId=objectId;return true;},
+    exitInterior(){this.isInsideObject=false;this.interiorObjectId=null;this.emit("interior-exited");return true;},
+    exitNestedInterior(){this.isInsideObject=true;this.interiorObjectId=stack.at(-2)?.objectId??null;this.emit("nested-interior-exited");return true;},
+  };
+  const runtime={
+    enterInside(id){const parent=stack.at(-1);if(parent)movement.enterNestedInterior({objectId:id});else movement.enterInterior({objectId:id});stack.push({objectId:id});return this.getInsideSnapshot();},
+    enterNested(id){return this.enterInside(id);},
+    exitInside(){if(!stack.length)return false;if(stack.length>1){stack.pop();movement.exitNestedInterior();}else{stack.pop();movement.exitInterior();}return true;},
+    getInsideSnapshot(){return Object.freeze({inside:stack.length>0,depth:stack.length,objectPath:stack.map(x=>({objectId:x.objectId})),breadcrumbs:stack.map(x=>({objectId:x.objectId})),current:stack.length?{navigation:{currentNodeId:"identity",currentNode:{label:"Identity"},navigationDepth:stack.length}}:null});},
+  };
+  return {runtime,movement};
+}
+
+test("generic projection preserves six explicit evidence states including missing values",()=>{
+  const p=projectObjectInformation(record(),{children:[record(childId,objectId)]});
+  assert.equal(p.evidenceStates.length,6);
+  assert.equal(p.evidenceStates.filter(x=>!x.present).length,3);
+  assert.ok(p.informationDirectory.some(x=>x.id==="lens:h2h"&&x.present===false));
+  assert.ok(p.objectSpace.items.some(x=>x.id==="lens:h2h"&&x.summary==="MISSING_SOURCE_VALUE"));
+});
+
+test("typed document, media, deed, provenance, genesis and settlement refs retain source paths and revisions",()=>{
+  const p=projectObjectInformation(record());
+  const byId=new Map(p.resources.map(x=>[x.resourceId,x]));
+  assert.equal(byId.get("doc-1").kind,"document");
+  assert.equal(byId.get("media-1").kind,"media");
+  assert.equal(byId.get("deed-1").kind,"deed");
+  assert.equal(byId.get("prov-1").sourcePath,"information.provenance[0]");
+  assert.equal(byId.get("integrity").sourcePath,"integrity");
+  assert.equal(byId.get("settlementCapsule").sourcePath,"settlementCapsule");
+  assert.equal(byId.get("deed-1").sourceRevision,6);
+});
+
+test("Original Seal keeps four source-bound regions and explicit missing evidence",()=>{
+  const regions=projectOriginalSealRegions(sealSnapshot);
+  assert.equal(regions.length,4);
+  assert.equal(regions[1].content[0].present,false);
+  assert.equal(regions[1].content[0].value,null);
+  assert.equal(regions[1].content[0].sourcePath,"canonical.seal:ring:inner");
+  assert.throws(()=>projectOriginalSealRegions({...sealSnapshot,interiorRegions:sealSnapshot.interiorRegions.slice(0,3)}),/four regions/);
+});
+
+test("presentation snapshot validates content digest and rejects malicious same-ID substitution",async()=>{
+  const p=projectObjectInformation(record());
+  const region={objectId,regionId:"object:information",depth:1,content:p.evidenceStates.map(x=>({
+    contentId:x.id,kind:x.kind,label:x.label,value:x.value,sourcePath:x.sourcePath,
+    sourceRevision:x.sourceRevision,ownerObjectId:objectId,present:x.present,
+  }))};
+  const snapshot=await createObjectSpacePresentationSnapshot({viewContext:view(),objectSpace:p.objectSpace,interior:region,objectIndex});
+  assert.equal((await validateObjectSpacePresentationSnapshot(snapshot,{objectIndex})).contentDigest,snapshot.contentDigest);
+  const tampered={...snapshot,interior:{...snapshot.interior,content:snapshot.interior.content.map((x,i)=>i?x:{...x,value:"substituted"})}};
+  await assert.rejects(validateObjectSpacePresentationSnapshot(tampered,{objectIndex}),/CONTENT_DIGEST_MISMATCH/);
+});
+
+test("partial endpoint failure is isolated and never reported as successful delivery",async()=>{
+  const p=projectObjectInformation(record());
+  const interior={objectId,regionId:"object:information",content:p.evidenceStates.map(x=>({
+    contentId:x.id,kind:x.kind,label:x.label,value:x.value,sourcePath:x.sourcePath,
+    sourceRevision:x.sourceRevision,ownerObjectId:objectId,present:x.present,
+  }))};
+  const good={id:"tv-good",async bindSnapshot(s){return {...s,sessionId:"session-tv-good",receiverId:"tv-good",viewContext:{...s.viewContext,sessionId:"session-tv-good",receiverId:"tv-good"}};},async publishSnapshot(){},async publishUpdate(){}};
+  const bad={id:"tv-bad",async bindSnapshot(){throw new Error("receiver offline");},async publishSnapshot(){},async publishUpdate(){}};
+  const publisher=createMultiEndpointObjectSpacePublisher({getViewContext:async()=>view(),getObjectIndex:async()=>objectIndex,endpoints:[good,bad]});
+  const result=await publisher.publish(interior,p.objectSpace);
+  assert.deepEqual(result.deliveries.map(x=>x.delivered),[true,false]);
+});
+
+test("stale view revisions are rejected; full updates revalidate endpoint session and content",async()=>{
+  const p=projectObjectInformation(record());
+  const interior={objectId,regionId:"object:information",content:p.evidenceStates.map(x=>({
+    contentId:x.id,kind:x.kind,label:x.label,value:x.value,sourcePath:x.sourcePath,
+    sourceRevision:x.sourceRevision,ownerObjectId:objectId,present:x.present,
+  }))};
+  let revision=7;
+  const endpoint={id:"tv-1",async bindSnapshot(s){return {...s,sessionId:"tv-session",receiverId:"tv-1",viewContext:{...s.viewContext,sessionId:"tv-session",receiverId:"tv-1"}};},async publishSnapshot(){},async publishUpdate(){}};
+  const publisher=createMultiEndpointObjectSpacePublisher({getViewContext:async()=>view(revision),getObjectIndex:async()=>objectIndex,endpoints:[endpoint]});
+  await publisher.publish(interior,p.objectSpace);
+  await assert.rejects(publisher.publish(interior,p.objectSpace),/STALE_REVISION/);
+  revision=8;
+  const next=await createObjectSpacePresentationSnapshot({viewContext:view(8),objectSpace:p.objectSpace,interior,objectIndex});
+  const result=await publisher.publishUpdate({viewRevision:8,snapshot:next});
+  assert.equal(result[0].delivered,true);
+  await assert.rejects(publisher.publishUpdate({viewRevision:9,delta:{selectedObjectId:objectId}}),/FULL_CANONICAL_PRESENTATION_UPDATE_REQUIRED/);
+});
+
+test("disconnect/reconnect performs a fresh endpoint handshake and republishes last canonical snapshot",async()=>{
+  const p=projectObjectInformation(record());
+  const interior={objectId,regionId:"object:information",content:p.evidenceStates.map(x=>({
+    contentId:x.id,kind:x.kind,label:x.label,value:x.value,sourcePath:x.sourcePath,
+    sourceRevision:x.sourceRevision,ownerObjectId:objectId,present:x.present,
+  }))};
+  let connects=0,publishes=0;
+  const endpoint={id:"tv-1",async connect(){connects++;},async bindSnapshot(s){return {...s,sessionId:"session-"+connects,receiverId:"tv-1",viewContext:{...s.viewContext,sessionId:"session-"+connects,receiverId:"tv-1"}};},async publishSnapshot(){publishes++;},async publishUpdate(){},async disconnect(){}};
+  const publisher=createMultiEndpointObjectSpacePublisher({getViewContext:async()=>view(),getObjectIndex:async()=>objectIndex,endpoints:[endpoint]});
+  await publisher.publish(interior,p.objectSpace);
+  await publisher.disconnect("tv-1");
+  assert.equal(publisher.status("tv-1").connected,false);
+  assert.equal(await publisher.reconnect("tv-1"),true);
+  assert.equal(connects,1);assert.equal(publishes,2);
+});
+
+test("host bootstrap uses #219 runtime, one nested stack and parent restoration without duplicate breadcrumbs",async()=>{
+  const {runtime,movement}=fakeRuntime(),THREE=fakeThree(),mounted=new Set();
+  const host=createObjectSpacePresentationHost({
+    runtime,movement,THREE,resolveRecord:id=>id===objectId?record():record(childId,objectId),
+    resolveChildren:id=>id===objectId?[record(childId,objectId)]:[],
+    sceneAdapter:{mount:g=>mounted.add(g),unmount:g=>mounted.delete(g)},
+  });
+  await host.enterSelected(objectId);
+  assert.equal(runtime.getInsideSnapshot().depth,1);
+  await host.enterNested(childId);
+  assert.equal(runtime.getInsideSnapshot().depth,2);
+  assert.deepEqual(runtime.getInsideSnapshot().breadcrumbs.map(x=>x.objectId),[objectId,childId]);
+  await host.exit();
+  assert.equal(runtime.getInsideSnapshot().depth,1);
+  assert.deepEqual(runtime.getInsideSnapshot().breadcrumbs.map(x=>x.objectId),[objectId]);
+  await host.exit();
+  assert.equal(runtime.getInsideSnapshot().depth,0);
+  assert.equal(mounted.size,0);
+  await host.destroy();
+});
+
+test("artifact mount failure is transactional and never enters the camera",async()=>{
+  const {runtime,movement}=fakeRuntime(),THREE=fakeThree();
+  const host=createObjectSpacePresentationHost({
+    runtime,movement,THREE,resolveRecord:record,
+    sceneAdapter:{mount(){throw new Error("mount rejected");},unmount(){}},
+  });
+  await assert.rejects(host.enterSelected(objectId),/mount rejected/);
+  assert.equal(runtime.getInsideSnapshot().depth,0);
+  assert.equal(movement.isInsideObject,false);
+});
+
+test("real browser bootstrap hook attaches the actual runtime when #219 signals ready",async()=>{
+  const target=new EventTarget(),scene={children:[],add(x){this.children.push(x);},remove(x){this.children=this.children.filter(y=>y!==x);}};
+  const {runtime,movement}=fakeRuntime();
+  const bootstrap=installObjectSpacePresentationBootstrap({globalRoot:target,THREE:fakeThree(),scene});
+  target.dispatchEvent(new CustomEvent("matumbo:object-space-runtime-ready",{detail:{runtime,movement,resolveRecord:record}}));
+  assert.ok(target.__TUMBO_OBJECT_SPACE_PRESENTATION__);
+  await target.__TUMBO_OBJECT_SPACE_PRESENTATION__.enterSelected(objectId);
+  assert.equal(runtime.getInsideSnapshot().depth,1);
+  await target.__TUMBO_OBJECT_SPACE_PRESENTATION__.destroy();
+  await bootstrap.destroy();
+});
