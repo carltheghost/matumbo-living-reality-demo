@@ -437,6 +437,7 @@ export function createSessionContract({
       publicSession: normalized, key, revoked: false, challenge: null,
       localProofCreated: false, peerProofVerified: false, handshakeComplete: false,
       lastSequence: 0, outgoingSequence: 0, commandIds: new Map(), revocationIds: new Set(),
+      commandCreationQueue: Promise.resolve(), commandAuthorizationQueue: Promise.resolve(),
     });
     return normalized;
   }
