@@ -33,6 +33,10 @@ export function createCastReceiver({
   const receiverId = createEphemeralEndpointId("cast", cryptoProvider);
   let contract = null;
   let currentViewContext = null;
+  let commandQueue = Promise.resolve();
+  let lastChallenge = null;
+  let ownerProofVerified = false;
+  let acknowledgmentSent = false;
   let session = null;
   let senderId = null;
   let helloSenderId = null;
@@ -69,6 +73,9 @@ export function createCastReceiver({
     helloSenderId = null;
     currentViewContext = null;
     commandQueue = Promise.resolve();
+    lastChallenge = null;
+    ownerProofVerified = false;
+    acknowledgmentSent = false;
     contract = null;
     setState("disconnected", reason);
   }
@@ -207,10 +214,7 @@ export function createCastReceiver({
     }
   }
 
-  // The challenge is retained only in memory and is bound to the one sender.
-  let lastChallenge = null;
-  let ownerProofVerified = false;
-  let acknowledgmentSent = false;
+  // Challenge and proof flags are receiver-instance-local and cleared on detach.
   const receive = (event) => handleMessage(event);
 
   function start() {
