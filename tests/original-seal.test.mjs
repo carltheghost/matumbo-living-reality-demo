@@ -20,6 +20,19 @@ async function createObjectRecord() {
     kind: "artifact",
     title: "Original Seal",
     summary: "One original canonical Object-One fixture",
+    evidence: {
+      writers: { status: "verified", sourceRefs: ["writers:source-1"], value: { author: "Tumbo", works: 12 } },
+      h2h: { status: "verified", sourceRefs: ["h2h:source-1"], value: { meetings: 4, record: "3-1" } },
+      form: { status: "verified", sourceRefs: ["form:source-1"], value: { recent: ["W", "W", "L"] } },
+      transitive: { status: "partial", sourceRefs: ["transitive:source-1"], value: { pathCount: 3 } },
+      ownRead: { status: "verified", sourceRefs: ["own-read:source-1"], value: { note: "owner review" } },
+      possession: { status: "verified", sourceRefs: ["possession:source-1"], value: { possessionPct: 62 } },
+    },
+    content: [
+      { id: "nested:seal-manifest", kind: "document", label: "Seal Manifest", body: "Original inventory and provenance." },
+      { id: "nested:micro-core", objectId: "obj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", kind: "nested-object", label: "Micro Core", relation: "contains" },
+    ],
+    provenance: ["origin:atelier", "deed:genesis"],
   }, artifact);
 }
 const T0 = "2026-12-04T09:00:00.000Z";
@@ -140,6 +153,32 @@ async function authorizedPair() {
   return { owner, receiver, sessionId: issued.session.sessionId };
 }
 
+test("all four interior regions surface canonical information, six evidence records, deeds and nested objects", async () => {
+  const objectRecord = await createObjectRecord();
+  const seal = await newSeal({ objectRecord, createdAt: T0 });
+  await seal.claimFirstHolder({ actor: "tumbo", at: T0 });
+  await seal.unseal({ actor: "tumbo", at: T0 });
+  const interiors = await seal.getInteriorContent();
+  assert.equal(interiors.length, 4);
+  assert.ok(interiors.every(region => region.ownerObjectId === objectRecord.identity.objectId));
+  assert.ok(interiors.every(region => region.contentCount > 0 && region.empty === false));
+  const outer = interiors.find(region => region.regionId === "seal:ring:outer");
+  assert.ok(outer.content.some(item => item.kind === "collectible-title"));
+  assert.ok(outer.content.some(item => item.kind === "deed-index"));
+  const inner = interiors.find(region => region.regionId === "seal:ring:inner");
+  assert.deepEqual(inner.content.map(item => item.contentId), [
+    "lens:writers", "lens:h2h", "lens:form", "lens:transitive", "lens:own-read", "lens:possession",
+  ]);
+  assert.equal(inner.content[0].value.value.author, "Tumbo");
+  assert.equal(inner.content[5].value.value.possessionPct, 62);
+  const chamber = interiors.find(region => region.regionId === "seal:chamber");
+  assert.ok(chamber.content.find(item => item.contentId === "seal:ownership-history").value.some(event => event.kind === "first-holder-claimed"));
+  assert.ok(chamber.content.find(item => item.contentId === "seal:nested-objects").value.some(item => item.kind === "nested-object-reference"));
+  const core = interiors.find(region => region.regionId === "seal:core");
+  assert.ok(core.content.some(item => item.kind === "immutable-genesis"));
+  assert.ok(core.content.some(item => item.kind === "integrity-commitment"));
+});
+
 test("interior entry requires authenticated SessionContract inspect permission and emits a ViewContext snapshot", async () => {
   const objectRecord = await createObjectRecord();
   const seal = await newSeal({ objectRecord, createdAt: T0 });
@@ -156,6 +195,8 @@ test("interior entry requires authenticated SessionContract inspect permission a
   assert.equal(view.cameraMode, "independent-interior");
   assert.equal(view.viewRevision, 1);
   assert.equal(view.canonicalMutation, false);
+  assert.ok(view.contentCount > 0);
+  assert.ok(view.content.some(item => item.contentId === "seal:genesis" || item.contentId === "lens:writers"));
   assert.equal(navigation.getSnapshot().currentRegionId, "seal:core");
   assert.equal(navigation.exit().exited, true);
 });
