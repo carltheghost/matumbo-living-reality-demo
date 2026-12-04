@@ -8,10 +8,22 @@ export const OBJECT_SPACE_PRESENTATION_SCHEMA="matumbo.object-space-presentation
 
 function validatePinnedViewContext(snapshot,objectIndex) {
   if(!snapshot||snapshot.schema!=="matumbo.view-context/v1"
-    ||typeof snapshot.worldId!=="string"||typeof snapshot.worldVersion!=="string"
-    ||typeof snapshot.sessionId!=="string"||typeof snapshot.presenterId!=="string"
+    ||typeof snapshot.worldId!=="string"||!snapshot.worldId
+    ||typeof snapshot.worldVersion!=="string"||!snapshot.worldVersion
+    ||typeof snapshot.sessionId!=="string"||!snapshot.sessionId
+    ||typeof snapshot.presenterId!=="string"||!snapshot.presenterId
     ||!Number.isSafeInteger(snapshot.viewRevision)||snapshot.viewRevision<0
-    ||!snapshot.camera||typeof snapshot.camera!=="object") throw new TypeError("VIEW_CONTEXT_V1_INVALID");
+    ||!snapshot.camera||typeof snapshot.camera!=="object"
+    ||!snapshot.camera.position||!snapshot.camera.quaternion||!snapshot.camera.target
+    ||![snapshot.camera.position.x,snapshot.camera.position.y,snapshot.camera.position.z,
+      snapshot.camera.quaternion.x,snapshot.camera.quaternion.y,snapshot.camera.quaternion.z,snapshot.camera.quaternion.w,
+      snapshot.camera.target.x,snapshot.camera.target.y,snapshot.camera.target.z].every(Number.isFinite)
+    ||!["presenter","independent"].includes(snapshot.cameraMode)
+    ||typeof snapshot.cameraAuthority!=="string"||!snapshot.cameraAuthority) throw new TypeError("VIEW_CONTEXT_V1_INVALID");
+  const quaternionLength=Math.hypot(snapshot.camera.quaternion.x,snapshot.camera.quaternion.y,snapshot.camera.quaternion.z,snapshot.camera.quaternion.w);
+  if(Math.abs(quaternionLength-1)>1e-3)throw new TypeError("VIEW_CONTEXT_CAMERA_QUATERNION_NOT_NORMALIZED");
+  if(snapshot.cameraMode==="presenter"&&snapshot.cameraAuthority!==snapshot.presenterId)throw new Error("VIEW_CONTEXT_PRESENTER_AUTHORITY_MISMATCH");
+  if(snapshot.cameraMode==="independent"&&(!snapshot.receiverId||snapshot.cameraAuthority!==snapshot.receiverId))throw new Error("VIEW_CONTEXT_RECEIVER_AUTHORITY_MISMATCH");
   if(!objectIndex||objectIndex.worldVersion!==snapshot.worldVersion)throw new Error("VIEW_CONTEXT_WORLD_VERSION_MISMATCH");
   const ids=objectIndex.objectIds instanceof Set?objectIndex.objectIds:new Set(objectIndex.objectIds??[]);
   if(snapshot.selectedObjectId!==null&&snapshot.selectedObjectId!==undefined&&!ids.has(snapshot.selectedObjectId))throw new Error("VIEW_CONTEXT_SELECTED_OBJECT_NOT_PINNED");
