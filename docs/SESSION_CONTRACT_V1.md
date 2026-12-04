@@ -15,7 +15,7 @@ SessionContract does not become a second world owner. It never edits world objec
 
 ## 2. Identity and binding
 
-A v1 public session carries:
+The normative public record schema is `schemas/matumbo.session-contract.v1.schema.json`. A v1 public session carries:
 
 - schema and protocol version;
 - random session ID;
