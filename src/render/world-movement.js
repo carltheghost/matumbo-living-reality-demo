@@ -71,6 +71,7 @@ export function createWorldMovement({
   getColliders = () => [],
   getSelectedObjectId = () => null,
   getObjectIndex = null,
+  resolveObjectPosition = null,
   receiverId = null,
   onViewContext = null,
   floorY = 0,
@@ -292,8 +293,8 @@ export function createWorldMovement({
     return true;
   }
 
-  function teleportToObject(objectId, resolveObjectPosition, teleportOptions = {}) {
-    if (typeof resolveObjectPosition !== "function") {
+  function teleportToObject(objectId, resolver = resolveObjectPosition, teleportOptions = {}) {
+    if (typeof resolver !== "function") {
       throw new TypeError("teleportToObject requires a canonical object-position resolver");
     }
     const id = String(objectId ?? "");
@@ -302,7 +303,7 @@ export function createWorldMovement({
     if (index.worldVersion !== options.worldVersion || !ids.has(id)) {
       throw new TypeError("teleport target is not present in the pinned world version");
     }
-    const destination = point(resolveObjectPosition(id), "object destination");
+    const destination = point(resolver(id), "object destination");
     const offset = teleportOptions.offset ? point(teleportOptions.offset, "teleport offset") : { x: 0, y: 1.2, z: 3 };
     return teleport({
       x: destination.x + offset.x,
