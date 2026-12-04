@@ -177,7 +177,7 @@ export function createMultiEndpointObjectSpacePublisher({
   }
 
   async function publishUpdate(update) {
-    if (!update || !Number.isSafeInteger(update.viewRevision) || update.viewRevision !== lastRevision + 1) {
+    if (!update || !Number.isSafeInteger(update.viewRevision) || update.viewRevision <= lastRevision) {
       throw new RangeError("OBJECT_SPACE_PRESENTATION_UPDATE_OUT_OF_ORDER");
     }
     lastRevision = update.viewRevision;
@@ -199,8 +199,17 @@ export function createMultiEndpointObjectSpacePublisher({
     })));
   }
 
+  async function clear() {
+    const viewContext=await getViewContext();
+    const update={
+      worldId:viewContext.worldId,worldVersion:viewContext.worldVersion,viewRevision:viewContext.viewRevision,
+      objectId:viewContext.selectedObjectId??null,regionId:null,content:[],clearInterior:true,canonicalMutation:false,
+    };
+    return publishUpdate(update);
+  }
+
   return Object.freeze({
-    publish, publishUpdate,
+    publish, publishUpdate, clear,
     getSnapshot: () => Object.freeze({ endpointIds: Object.freeze([...active.keys()]), lastRevision }),
   });
 }
