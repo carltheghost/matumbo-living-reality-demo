@@ -37,6 +37,7 @@ export function createGoogleCastSenderAdapter({
       const bound=freeze({...snapshot,sessionId,presenterId:snapshot.presenterId??"phone",receiverId});
       return bound;
     },
+    async verifyBinding(_base,bound){return Boolean(connected&&session&&String(session.getSessionId?.()??"")===bound.sessionId&&bound.receiverId===receiverId);},
     publishSnapshot:snapshot=>send({type:"snapshot",snapshot}),
     publishUpdate:snapshot=>send({type:"update",snapshot}),
     async disconnect(){connected=false;session=null;sessionId=null;await context.endCurrentSession?.(true);onStatus({state:"disconnected"});},
@@ -94,6 +95,7 @@ export function createPresentationApiSenderAdapter({url,PresentationRequestRoot=
   return Object.freeze({
     id,
     async bindSnapshot(snapshot){if(!connection||connection.state!=="connected")await connect();return freeze({...snapshot,sessionId,presenterId:snapshot.presenterId??"phone",receiverId:id});},
+    async verifyBinding(_base,bound){return Boolean(connection?.state==="connected"&&String(connection.id??"")===bound.sessionId&&bound.receiverId===id);},
     publishSnapshot:send,publishUpdate:send,
     async disconnect(){connection?.terminate?.();connection=null;sessionId=null;onStatus({state:"disconnected"});},
     reconnect:connect,connect,
@@ -134,6 +136,7 @@ export function createQrRelayEndpointAdapter({relayClient,id="qr-browser-receive
     id,
     async connect(){const pairing=await relayClient.createOneTimePairing({ttlSeconds:90,uses:1});ticket=pairing.ticket;session=await relayClient.connectWithOneTimeTicket(ticket);return pairing;},
     async bindSnapshot(snapshot){if(!session)await this.connect();const bound=await session.bind(snapshot);return freeze(bound);},
+    async verifyBinding(_base,bound){return session?.verifyBinding?await session.verifyBinding(bound):false;},
     publishSnapshot:snapshot=>relayClient.publishSnapshot(session,snapshot),
     publishUpdate:update=>relayClient.publishUpdate(session,update),
     async disconnect(){await session?.close?.();session=null;ticket=null;},
@@ -148,6 +151,7 @@ export function createXrObserverAdapter({immersiveSession,applySnapshot,id="loca
   return Object.freeze({
     id,
     async bindSnapshot(snapshot){lastSnapshot=snapshot;return freeze({...snapshot,receiverId:id,sessionId:snapshot.sessionId});},
+    async verifyBinding(_base,bound){return bound.receiverId===id&&bound.sessionId===_base.sessionId&&Boolean(immersiveSession.active);},
     async publishSnapshot(snapshot){lastSnapshot=snapshot;await applySnapshot(snapshot);},
     async publishUpdate(snapshot){lastSnapshot=snapshot;await applySnapshot(snapshot);},
     async connect(){return immersiveSession.start("immersive-vr");},
