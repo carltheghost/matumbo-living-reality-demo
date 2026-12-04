@@ -1,4 +1,4 @@
-import { buildObjectInformationInterior } import { buildObjectInformationInterior } from "./object-interior-content.js";
+import { buildObjectInformationInterior } from "./object-interior-content.js";
 import { createObjectInteriorHierarchy } from "./object-interior-hierarchy.js";
 
 /**
