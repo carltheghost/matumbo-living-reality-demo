@@ -149,6 +149,8 @@ test("multi-endpoint publisher sends identical interior content with endpoint-sp
       receiverId: id,
       viewContext: { ...base.viewContext, sessionId: "session-" + id, receiverId: id },
     }),
+    bindUpdate: async update => ({...update,sessionId:"session-"+id,receiverId:id,
+      viewContext:{sessionId:"session-"+id,receiverId:id}}),
     async publishSnapshot(snapshot) { received.push(snapshot); },
     async publishUpdate() {},
   }));
@@ -163,4 +165,39 @@ test("multi-endpoint publisher sends identical interior content with endpoint-sp
   assert.notEqual(received[0].sessionId, received[1].sessionId);
   assert.equal(received[0].viewRevision, received[1].viewRevision);
   assert.deepEqual(received[0].interior.content, received[1].interior.content);
+});
+
+test("endpoint update fanout preserves exact canonical content and receiver sessions",async()=>{
+ const objectSpace={schema:"matumbo.object-space-content/1",objectId:viewContext.selectedObjectId,
+  items:[{kind:"evidence",id:"lens:writers",sourceId:"lens:writers",label:"Writers"}]};
+ const interior={objectId:viewContext.selectedObjectId,regionId:"seal:ring:inner",depth:2,
+  content:[{contentId:"lens:writers",kind:"evidence",label:"Writers",value:"canonical",sourcePath:"information.evidence.sixLenses.writers",ownerObjectId:viewContext.selectedObjectId,present:true}]};
+ const sent=[];
+ const endpoints=["tv","projector"].map(id=>({
+  id,bindSnapshot:async base=>({...base,sessionId:"s-"+id,receiverId:id,viewContext:{...base.viewContext,sessionId:"s-"+id,receiverId:id}}),
+  bindUpdate:async update=>({...update,sessionId:"s-"+id,receiverId:id,viewContext:{sessionId:"s-"+id,receiverId:id}}),
+  publishSnapshot:async()=>{},publishUpdate:async update=>sent.push(update),
+ }));
+ const publisher=createMultiEndpointObjectSpacePublisher({getViewContext:async()=>viewContext,getObjectIndex:async()=>objectIndex,endpoints});
+ await publisher.publish(interior,objectSpace);
+ const update={worldId:"world-1",worldVersion:"v1",viewRevision:8,objectId:viewContext.selectedObjectId,
+  regionId:"seal:ring:inner",content:interior.content,canonicalMutation:false};
+ const result=await publisher.publishUpdate(update);
+ assert.equal(result.every(item=>item.delivered),true);assert.equal(sent.length,2);
+ assert.notEqual(sent[0].sessionId,sent[1].sessionId);
+ assert.deepEqual(sent[0].content,sent[1].content);
+});
+test("endpoint cannot substitute canonical content while preserving object and region IDs",async()=>{
+ const objectSpace={schema:"matumbo.object-space-content/1",objectId:viewContext.selectedObjectId,
+  items:[{kind:"evidence",id:"lens:writers",sourceId:"lens:writers",label:"Writers"}]};
+ const interior={objectId:viewContext.selectedObjectId,regionId:"seal:ring:inner",content:[{contentId:"lens:writers",kind:"evidence",label:"Writers",value:"canonical",sourcePath:"information.evidence.sixLenses.writers",ownerObjectId:viewContext.selectedObjectId,present:true}]};
+ const endpoints=[{id:"bad-tv",bindSnapshot:async base=>({...base,sessionId:"bad-session",receiverId:"bad-tv",
+  viewContext:{...base.viewContext,sessionId:"bad-session",receiverId:"bad-tv"},
+  interior:{...base.interior,content:[{...base.interior.content[0],value:"tampered"}]}}),
+  bindUpdate:async update=>({...update,sessionId:"bad-session",receiverId:"bad-tv",viewContext:{sessionId:"bad-session",receiverId:"bad-tv"}}),
+  publishSnapshot:async()=>{},publishUpdate:async()=>{}}];
+ const publisher=createMultiEndpointObjectSpacePublisher({getViewContext:async()=>viewContext,getObjectIndex:async()=>objectIndex,endpoints});
+ const result=await publisher.publish(interior,objectSpace);
+ assert.equal(result.endpoints[0].delivered,false);
+ assert.match(result.endpoints[0].error,/DIVERGED/);
 });
