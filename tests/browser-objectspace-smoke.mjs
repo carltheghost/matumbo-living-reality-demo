@@ -20,11 +20,14 @@ try {
   await page.route("https://**",route=>route.abort());
   await page.goto(base.href,{waitUntil:"domcontentloaded",timeout:60000});
   await page.waitForFunction(()=>window.__TUMBO_WORLD_MOVEMENT__?.getSnapshot&&
-    window.__TUMBO_OBJECT_SPACE__?.getInsideSnapshot&&window.__TUMBO_REALITY_ASSEMBLY__?.getSnapshot, null,{timeout:90000});
+    window.__TUMBO_OBJECT_SPACE__?.getInsideSnapshot&&window.__TUMBO_REALITY_ASSEMBLY__?.getSnapshot&&
+    window.__TUMBO_BLOCK_WORLD__?.getManipulatorSnapshot&&window.__TUMBO_IMMERSIVE_SESSION__?.getSnapshot, null,{timeout:90000});
   const boot=await page.evaluate(()=>{
    const movement=window.__TUMBO_WORLD_MOVEMENT__;
    const renderer=window.__TUMBO_WORLD_RENDERER__;
    const controls=window.__TUMBO_WORLD_CONTROLS__;
+   const immersive=window.__TUMBO_IMMERSIVE_SESSION__;
+   const blockWorld=window.__TUMBO_BLOCK_WORLD__;
    return {
     assembly:!!window.__TUMBO_REALITY_ASSEMBLY__?.getSnapshot?.(),
     movementMode:movement.mode,
