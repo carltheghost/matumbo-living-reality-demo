@@ -11,6 +11,7 @@ import { createObjectInteriorScene } from './render/object-interior.js?v=2026120
 import { createHomeAnchorRegistry, createAuthenticatedHomeAnchorPersistence } from './domains/home-anchor.js?v=20261204-converged-anchor';
 import { createInteriorGateRegistry } from './domains/interior-gates.js?v=20261204-gates';
 import { createObjectSpaceRuntime } from './render/object-space-runtime.js?v=20261204-converged-objectspace';
+import { createMultiEndpointObjectSpacePublisher } from './presentation/object-space-presentation.js?v=20261204-presentation-envelope';
 import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
 import { mountTokenTicker } from './render/token-ticker.js?v=20260920-ticker1';
 // Hibernation vault console — mounts the vault glass-cube chip.
@@ -9298,6 +9299,22 @@ function auditAndRestoreHomeAnchors(dt) {
   }).finally(() => { homeAnchorRecoveryInFlight = false; });
 }
 
+window.__TUMBO_CREATE_OBJECT_SPACE_PUBLISHER__ = endpoints => {
+  const getViewContext = window.__MATUMBO_GET_VIEW_CONTEXT__;
+  if (typeof getViewContext !== "function") throw new Error("CANONICAL_VIEW_CONTEXT_PROVIDER_REQUIRED");
+  return createMultiEndpointObjectSpacePublisher({
+    getViewContext: () => getViewContext(),
+    getObjectIndex: () => ({worldVersion:objectSpaceWorldVersion,objectIds:new Set(canonicalObjectRecords.map(record=>record.id))}),
+    endpoints,
+  });
+};
+if (!window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__ &&
+    typeof window.__MATUMBO_GET_VIEW_CONTEXT__ === "function" &&
+    Array.isArray(window.__MATUMBO_PRESENTATION_ENDPOINTS__) &&
+    window.__MATUMBO_PRESENTATION_ENDPOINTS__.length) {
+  window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__ =
+    window.__TUMBO_CREATE_OBJECT_SPACE_PUBLISHER__(window.__MATUMBO_PRESENTATION_ENDPOINTS__);
+}
 const objectSpaceRuntime = createObjectSpaceRuntime({
   movement: worldMovement,
   resolveRecord: id => canonicalObjectRecords.find(record => record.id === id) ?? null,
