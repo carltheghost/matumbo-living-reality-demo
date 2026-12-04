@@ -61,6 +61,12 @@ export function createCastReceiver({
     try {
       const message = parseCastMessage(event?.data);
       const payload = message.payload;
+      if (message.type === "HELLO_REQUEST") {
+        context.sendCustomMessage(CAST_NAMESPACE, event.senderId, createCastMessage("HELLO", {
+          receiverId, receiverVersion: 1,
+        }));
+        return;
+      }
       if (message.type === "SESSION_OFFER") {
         if (senderId && senderId !== event.senderId) throw new Error("CAST_RECEIVER_ALREADY_BOUND");
         if (session) throw new Error("CAST_SESSION_ALREADY_BOUND");
@@ -80,6 +86,7 @@ export function createCastReceiver({
       if (!senderId || event.senderId !== senderId) throw new Error("CAST_SENDER_ID_MISMATCH");
       if (message.type === "CHALLENGE") {
         if (!session) throw new Error("CAST_SESSION_NOT_BOUND");
+        lastChallenge = payload.challenge;
         const proof = await contract.createHandshakeProof(session.sessionId, payload.challenge);
         send("RECEIVER_PROOF", { sessionId: session.sessionId, proof });
         return;
@@ -118,8 +125,8 @@ export function createCastReceiver({
       if (message.type === "REVOKE") {
         if (!session) throw new Error("CAST_SESSION_NOT_BOUND");
         await contract.applyRevocationNotice(payload.notice);
-        await detach("owner-revoked");
         send("REVOKED", { sessionId: payload.notice.sessionId });
+        await detach("owner-revoked");
       }
     } catch (error) {
       safeCall(onError, error);
@@ -132,17 +139,7 @@ export function createCastReceiver({
 
   // The challenge is retained only in memory and is bound to the one sender.
   let lastChallenge = null;
-  const receive = async (event) => {
-    if (event?.data?.type === "matumbo.cast-message/v1" && event.data.type === "CHALLENGE") {
-      lastChallenge = event.data.payload?.challenge ?? null;
-    } else if (typeof event?.data === "string") {
-      try {
-        const parsed = parseCastMessage(event.data);
-        if (parsed.type === "CHALLENGE") lastChallenge = parsed.payload.challenge;
-      } catch { /* main handler reports malformed messages */ }
-    }
-    return handleMessage(event);
-  };
+  const receive = (event) => handleMessage(event);
 
   function start() {
     if (started) return false;
@@ -152,9 +149,6 @@ export function createCastReceiver({
     if (eventType) context.addEventListener?.(eventType, () => detach("sender-disconnected"));
     context.start();
     started = true;
-    context.sendCustomMessage(CAST_NAMESPACE, undefined, createCastMessage("HELLO", {
-      receiverId, receiverVersion: 1,
-    }));
     setState("ready-for-pairing");
     return true;
   }
