@@ -32,9 +32,11 @@ export function parseRelayFragment(hash) {
   const params = new URLSearchParams(String(hash ?? "").replace(/^#/, ""));
   const room = params.get("room");
   const join = params.get("join");
+  const key = params.get("key");
   if (!room || !/^[A-Za-z0-9_-]{20,64}$/.test(room)
-      || !join || !/^[A-Za-z0-9_-]{32,128}$/.test(join)) {
+      || !join || !/^[A-Za-z0-9_-]{32,128}$/.test(join)
+      || !key || !/^[A-Za-z0-9_-]{32,128}$/.test(key)) {
     throw new TypeError("RELAY_PAIRING_FRAGMENT_INVALID");
   }
-  return Object.freeze({ room, join });
+  return Object.freeze({ room, join, key });
 }
