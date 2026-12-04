@@ -185,3 +185,12 @@ test("each local movement instance receives an isolated session identifier",()=>
   first.movement.destroy();
   second.movement.destroy();
 });
+
+test("external canonical camera motion is reflected in the shared view context",()=>{
+  const {camera,movement}=harness();
+  camera.position.set(6,7,8);
+  assert.equal(movement.syncFromRenderer("camera-tween"),true);
+  assert.deepEqual(movement.getLivePose().avatarPosition,{x:6,y:7,z:8});
+  assert.equal(movement.getSnapshot().reason,"camera-tween");
+  movement.destroy();
+});
