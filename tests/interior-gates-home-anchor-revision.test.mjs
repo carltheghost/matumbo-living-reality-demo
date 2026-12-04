@@ -40,6 +40,14 @@ test("gate records persist through repository and navigation history is internal
  assert.equal(Object.hasOwn(result,"returnPath"),false);
 });
 
+test("durable gate survives registry reconstruction and caller returnPath is ignored",async()=>{
+ const w=makeWorld();await w.registry.register(gateInput);
+ const second=createInteriorGateRegistry({worldId:"w",worldVersion:"v1",repository:w.repository,resolveObject:async id=>w.objects.get(id),resolveRelationship:async({relationId})=>w.relations.get(relationId),authorizeDestination:async()=>true,sessionHistory:w.sessionHistory,now:()=>100});
+ const result=await second.enter({gateId:"g1",sessionId:"s1",principalId:"viewer",returnPath:[{objectId:"obj_forged",regionId:"fake"}]});
+ assert.equal(result.breadcrumbs.some(x=>x.objectId==="obj_forged"),false);
+ assert.equal(result.destination.objectId,B);
+});
+
 test("gate revocation removes durable record and later entry is denied",async()=>{
  const w=makeWorld();await w.registry.register(gateInput);
  assert.equal(await w.registry.revoke("g1",{expectedRelationshipRevision:1}),true);
