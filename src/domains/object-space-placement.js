@@ -17,7 +17,7 @@ export function createObjectSpacePlacement(record={}){
  const parentObjectId=record.parentObjectId==null?null:id(record.parentObjectId,"parentObjectId");
  const ownerId=id(record.ownerId,"ownerId");
  const anchorId=id(record.anchorId,"anchorId");
- const position=vec(record.position,"position");
+ const position=vec(record.position,"position");\n const anchorPosition=vec(record.anchorPosition??record.position,"anchorPosition");
  const rotation=vec(record.rotation??{x:0,y:0,z:0},"rotation");
  const scale=positiveScale(record.scale??{x:1,y:1,z:1},"scale");
  const parentReferenceScale=positiveScale(record.parentReferenceScale??{x:1,y:1,z:1},"parentReferenceScale");
@@ -27,7 +27,7 @@ export function createObjectSpacePlacement(record={}){
  if(!Number.isSafeInteger(placementRevision)||placementRevision<0)throw new TypeError("placementRevision must be a non-negative safe integer.");
  return Object.freeze({
   schema:OBJECT_SPACE_PLACEMENT_SCHEMA,objectId:id(record.objectId,"objectId"),parentObjectId,ownerId,anchorId,
-  position,rotation,scale,parentReferenceScale,tolerance,allowedDrift:DEFAULT_OBJECT_SPACE_TOLERANCE*tolerance/DEFAULT_OBJECT_SPACE_TOLERANCE,
+  position,anchorPosition,rotation,scale,parentReferenceScale,tolerance,
   placementRevision,
  });
 }
@@ -43,7 +43,7 @@ export function getAllowedDriftEnvelope(placement){
 }
 export function isPlacementWithinDrift(placement,proposedPosition){
  const p=createObjectSpacePlacement(placement),next=vec(proposedPosition,"proposedPosition"),limit=getAllowedDriftEnvelope(p);
- return Math.abs(next.x-p.position.x)<=limit.x&&Math.abs(next.y-p.position.y)<=limit.y&&Math.abs(next.z-p.position.z)<=limit.z;
+ return Math.abs(next.x-p.anchorPosition.x)<=limit.x&&Math.abs(next.y-p.anchorPosition.y)<=limit.y&&Math.abs(next.z-p.anchorPosition.z)<=limit.z;
 }
 
 /**
@@ -60,5 +60,5 @@ export function compareAndSwapObjectPlacement(current,proposal,{actorId,expected
  const scale=positiveScale(proposal.scale??p.scale,"proposal.scale");
  const anchorIdNext=newAnchorId??proposal.anchorId??p.anchorId;
  id(anchorIdNext,"newAnchorId");
- return Object.freeze({...p,anchorId:anchorIdNext,position,rotation,scale,placementRevision:p.placementRevision+1});
+ return Object.freeze({...p,anchorId:anchorIdNext,anchorPosition:position,position,rotation,scale,placementRevision:p.placementRevision+1});
 }
