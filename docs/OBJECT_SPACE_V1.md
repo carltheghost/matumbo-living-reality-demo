@@ -1,32 +1,28 @@
-# ObjectSpace v1 — Public Interface
+# ObjectSpace v1 — Public Interface and Placement Ownership
 
-The public ObjectSpace contract is `src/domains/object-space.js` on main. It binds canonical object identity to an anchor/place and typed information references.
+The only public object identity/content contract is `src/domains/object-space.js` on main. It validates canonical object/anchor connections and source-addressed evidence, history and nested-object content. Empty or malformed interiors fail closed.
 
-## Connection v1
-- `anchorId`: stable place identity.
-- `anchorPosition` and `position`: reference and current positions.
-- `allowedDrift`: per-axis drift envelope.
-- `movePolicy`: fixed, owner, delegated or system.
-- `returnDestination`: object, anchor or world.
-- `coordinateFrame`: world or object-local.
+## Placement owner
 
-Validation helpers: `validateObjectConnection`, `isWithinAllowedDrift`, `canMoveObject`.
+The canonical placement implementation is #219 `src/domains/home-anchor.js`, using `matumbo.home-anchor/v1`. #218 does not introduce a second placement schema or independent CAS implementation.
 
-## Interior content v1
-- `evidence`: source-addressed evidence reference.
-- `history`: event ID and timestamp.
-- `object`: nested canonical object reference.
+The required placement semantics are:
+- Parent-relative local transform and parent object identity.
+- Owner identity bound to the canonical object record.
+- One monotonic placement revision.
+- Permanent relocation only by the canonical owner, with expected-revision compare-and-swap.
+- Drift threshold `Dmax = 0.05 × S`, where S is the largest positive local scale component.
+- Euclidean positional distance in parent-local coordinates; rotation and scale drift are independently checked.
+- Renderer restoration is temporary visual reconciliation; it cannot commit a permanent relocation or increment the canonical placement revision.
+- Browser localStorage is only a cache. Cross-device canonical persistence requires an authenticated durable source.
 
-Content must be bound to the same objectId, have unique item IDs and contain at least one real item. Empty content throws `EMPTY_OBJECT_INTERIOR`.
+## Runtime owner
 
-## Placement extension
-Parent-relative permanent placement and revision compare-and-swap are provided separately in `src/domains/object-space-placement.js`: parentObjectId, ownerId, anchorId, anchorPosition, current position, rotation, scale, parentReferenceScale and placementRevision.
+#219 `src/render/world-movement.js` owns camera and locomotion. #219 `src/render/object-space-runtime.js` owns the public ObjectSpace navigation facade. Interior safety, content projection and hierarchy are subordinate modules:
+- `src/render/interior-navigation-safety.js`
+- `src/render/object-interior-content.js`
+- `src/render/object-interior-hierarchy.js`
+- `src/render/object-interior.js`
+- `src/domains/object-interior.js`
 
-Default positional tolerance is 0.05 × parent reference scale per axis. This extension does not silently redefine ObjectSpace v1.
-
-## Authority separation
-- ObjectSpace owns canonical object identity, content and placement record.
-- ViewContext owns observer/camera state.
-- SessionContract authenticates inspect/control commands.
-- Movement runtime applies observer changes using the existing renderer.
-- Permanent placement changes require owner authorization and CAS. Renderer correction must not silently mutate canonical ownership or placement.
+No parallel runtime or placement schema is authorized.
