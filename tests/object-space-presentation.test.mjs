@@ -353,3 +353,19 @@ test("Presentation API receiver accepts validated browser display snapshots",asy
   assert.equal(accepted.viewRevision,8);
   receiver.destroy();
 });
+
+
+test("genesis, provenance and settlement retain canonical source identities and paths",()=>{
+  const source=record();
+  source.frozenCore={genesisHash:"sha256:genesis",genesisId:"genesis:original",genesisSourcePath:"frozenCore.genesisHash",sourceRevision:17};
+  source.information.provenance=[{id:"provenance:deed",sourcePath:"deeds.genesis.provenance",sourceRevision:18,value:"origin record"}];
+  source.settlementCapsule={commitmentId:"settlement:one",sourcePath:"settlementCapsule.commitment",sourceRevision:19,hash:"sha256:settlement"};
+  const projection=projectObjectInformation(source);
+  const byId=new Map(projection.resources.map(item=>[item.resourceId,item]));
+  assert.equal(byId.get("genesis:original").sourcePath,"frozenCore.genesisHash");
+  assert.equal(byId.get("genesis:original").sourceRevision,17);
+  assert.equal(byId.get("provenance:deed").sourcePath,"deeds.genesis.provenance");
+  assert.equal(byId.get("provenance:deed").sourceRevision,18);
+  assert.equal(byId.get("settlement:one").sourcePath,"settlementCapsule.commitment");
+  assert.equal(byId.get("settlement:one").sourceRevision,19);
+});
