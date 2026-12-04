@@ -4,7 +4,7 @@ import { createObjectSpaceInteriorAdapter } from "../src/render/object-space-int
 import { OBJECT_SPACE_SCHEMA,OBJECT_SPACE_CONTENT_SCHEMA } from "../src/domains/object-space.js";
 
 const objectRecord={id:"seal:original"};
-const connection={schema:OBJECT_SPACE_SCHEMA,anchorId:"anchor:seal",anchorPosition:{x:0,y:0,z:0},position:{x:0,y:0,z:0},allowedDrift:{x:0,y:0,z:0},movePolicy:{mode:"fixed"},returnDestination:{kind:"world"}};
+const connection={schema:OBJECT_SPACE_SCHEMA,anchorId:"anchor:seal",anchorPosition:[0,0,0],position:[0,0,0],allowedDrift:[0,0,0],movePolicy:{mode:"fixed"},returnDestination:{kind:"world"}};
 const content={schema:OBJECT_SPACE_CONTENT_SCHEMA,objectId:"seal:original",items:[
  {kind:"evidence",id:"lens:writers",sourceId:"record:writers",label:"Writers"},
  {kind:"object",id:"child:deed",objectRef:"deed:origin",label:"Origin deed"},
