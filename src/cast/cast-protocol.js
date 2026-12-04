@@ -2,7 +2,7 @@
 export const CAST_NAMESPACE = "urn:x-cast:com.matumbo.living-reality.presentation.v1";
 export const CAST_PROTOCOL_VERSION = 1;
 export const CAST_MESSAGE_TYPES = Object.freeze([
-  "HELLO", "SESSION_OFFER", "SESSION_ACCEPTED", "CHALLENGE",
+  "HELLO", "HELLO_REQUEST", "SESSION_OFFER", "SESSION_ACCEPTED", "CHALLENGE",
   "RECEIVER_PROOF", "OWNER_PROOF", "AUTHENTICATED", "COMMAND",
   "COMMAND_RESULT", "REVOKE", "REVOKED", "ERROR",
 ]);
