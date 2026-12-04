@@ -28,7 +28,17 @@ export function createMirroredInteriorCameraAdapter({
     lastRevision = view.revision;
     const controller = getPresentationController();
     if (!controller) return;
-    const update = await toViewContextUpdate(view);
+    const update = await toViewContextUpdate(Object.freeze({
+      ...view,
+      interior: Object.freeze({
+        objectId: view.objectId,
+        nodeId: view.currentNodeId ?? view.interiorNodeId ?? null,
+        nodeLabel: view.currentNode?.label ?? null,
+        content: view.content ?? view.currentNode?.content ?? null,
+        navigationDepth: view.navigationDepth ?? 0,
+        mode: view.mode,
+      }),
+    }));
     try {
       if (controller.path === "cast") await controller.controller.sendViewUpdate(update);
       else if (controller.path === "qr") await controller.controller.updateView(update);
