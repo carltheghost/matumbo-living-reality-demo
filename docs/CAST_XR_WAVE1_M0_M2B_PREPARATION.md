@@ -158,6 +158,28 @@ M1 is developed in parallel. The Cast adapters consume the exact `createSessionC
 - The sender host must call `initialize()` before the user gesture and call `connect()` directly from an explicit user gesture. Reconnection is a new explicit pairing, not a silent reuse of credentials.
 - The actual canonical Three.js renderer is mounted only by the M3 Lens Stage adapter. Until that adapter is supplied, the receiver reports authenticated transport only and never claims a genuine presentation.
 
-## 5. Scope and evidence boundary
+## 5. Tumbo's BOTH-path verdict — QR primary, Cast fast path
+
+Both paths are approved. QR/browser relay is the universal primary path because it works on a TV/projector with a modern browser and does not require Cast registration. Google Cast remains the accelerated path for compatible Cast devices. Both paths terminate at the same canonical Lens Stage and use the same SessionContract, ViewContext and read-only renderer adapter. No second world renderer is created.
+
+### Path A — QR / hosted relay
+- Phone creates presenter/receiver credentials and an independent E2E key locally. It sends only credential hashes to the hosted Worker after existing maTumbo owner authentication.
+- The Worker creates a ten-minute Durable Object room. The QR carries the TV join credential and E2E key in the URL fragment, not the HTTP request.
+- Phone and TV initiate outbound WSS connections. The relay stores hashes and forwards AES-GCM ciphertext only; it does not listen on the user's PC or receive the E2E key.
+- Both sides use Elisa's SessionContract with endpoint `presentation-api` and binding `{ method: "qr-relay", assurance: "ephemeral-key-possession", relayAudience: room }`.
+- TV loads `/lens/receive`, which must be routed to the canonical maTumbo app entry. `src/presentation/qr-lens-bootstrap.js` starts the QR receiver against the already-mounted `__MATUMBO_LENS_STAGE_ADAPTER__`. The Three.js renderer is reused, not forked.
+- Same QR destination is used for a projector browser.
+
+### Path B — Google Cast fast path
+- One visible maTumbo action calls the Cast SDK from the user's gesture. The SDK launches/joins the registered Custom Web Receiver.
+- If a previously selected compatible route can be used, this can feel like one tap. Otherwise Google's Cast picker requires a receiver choice; maTumbo cannot guarantee silent one-tap selection on every device/browser.
+- Custom Web Receiver registration and HTTPS hosting are one-time setup. Google's official registration guide requires a registered Custom Receiver and application ID; sender uses the ID to launch it.
+- If Cast is unsupported, unavailable, canceled, times out, or fails authentication, tear down the Cast grant and present the QR route immediately. If QR is unavailable, show the TV browser URL and manual pairing instructions.
+- Do not use the unregistered Default Media Receiver for the Lens Stage: Google's Default Media Receiver is intended for standard media playback and does not provide maTumbo's custom world-rendering UI.
+
+### Shared M3 renderer
+Both transports inject the same `__MATUMBO_LENS_STAGE_ADAPTER__`. M3 owns mounting that adapter around the existing canonical Three.js scene/camera/controls, applying the initial ViewContext snapshot and ordered updates, selection, reduced-motion/device LOD, and detaching on expiry/revocation/disconnect. M2B now contains the QR relay client, Cloudflare Worker/DO source, E2E AES-GCM/HKDF codec, SessionContract bridge and canonical-route bootstrap seam. Worker deployment, owner-auth verifier binding, actual host route wiring and physical TV/projector demonstration remain unverified.
+
+## 6. Scope and evidence boundary
 
 This PR implements the Cast sender API, Web Receiver lifecycle, authenticated handshake integration, command authorization, ephemeral pairing, revocation/expiry/disconnect behavior, ViewContext validation seam, in-memory test adapter, receiver shell, focused tests and CI workflow. It does not implement the M3 Lens Stage renderer adapter, the screenshot panel integration, Google Cast developer-console registration, receiver hosting/deployment, or physical-device testing. No Browser-only limitation copy is changed. No genuine phone-to-TV demonstration, physical TV, projector, or Quest claim is made.
