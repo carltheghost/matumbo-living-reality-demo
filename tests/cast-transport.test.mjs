@@ -185,7 +185,7 @@ test("receiver rejects replayed challenge, receiver substitution, cross-session 
   assert.equal(h.receiver.getSnapshot().activeSessions, 1);
   h.bus.onMessage({ senderId, data: { ...handshake, permissions: ["world.read"] } });
   assert.ok(h.errors.some((error) => /No pending receiver-bound challenge/.test(error.message)));
-  h.bus.onMessage({ senderId: "platform-sender-2", data: {
+  h.bus.onMessage({ senderId, data: {\n    protocol: CAST_PROTOCOL, protocolVersion: 1, type: "world.update",\n    sessionId: "other-session", receiverId, ...validView(8),\n  }});\n  assert.ok(h.errors.some((error) => /escaped its bound session/.test(error.message)));\n  h.bus.onMessage({ senderId: "platform-sender-2", data: {
     protocol: CAST_PROTOCOL, protocolVersion: 1, type: "world.update",
     sessionId: "session-1", receiverId, ...validView(9),
   }});
@@ -245,7 +245,8 @@ test("source boundary contains no PC listener, custom discovery daemon or PC Web
     assert.equal(pattern.test(receiver), false, `Cast receiver introduced prohibited network primitive: ${pattern}`);
   }
   assert.match(receiver, /createCastReceiver/);
-  assert.doesNotMatch(receiver, /Tailscale|tailnet|receiverCredential|privateKey|refreshToken/i);
+  assert.doesNotMatch(receiver, /Tailscale|tailnet|receiverCredential|privateKey|refreshToken|DOCKER_HOST|docker\\.sock|2375|wss?:\\/\\//i);
+  assert.doesNotMatch(source, /DOCKER_HOST|docker\\.sock|2375|wss?:\\/\\//i);
 });
 
 test("receiver shell loads the official CAF receiver SDK and does not embed secrets", () => {
