@@ -11,11 +11,11 @@ The Web Sender SDK and Web Receiver CAF are loaded from Google's published SDK U
 
 ## Sender integration
 
-The host application must provide a registered Cast Web Receiver application ID (public application identifier, not a secret), the authenticated owner identity, the canonical world provider, and Elisa's M1 `createSessionContract` factory.
+The host application must provide a registered Cast Web Receiver application ID (public application identifier, not a secret), the authenticated owner identity, the canonical world provider, Elisa's M1 `createSessionContract` factory, and (once available) Eli's `viewContextApi` plus a world-version-pinned object index provider.
 
 `createCastSender` is dependency-injected so this feature branch can develop in parallel with the M1 contract branch. The production host passes the exact `createSessionContract` export from `src/contracts/session-contract.js`; it must not implement a second auth system.
 
-Call `initialize()` during host setup, then call `connect()` directly from an explicit user gesture. The Google Cast SDK owns receiver discovery and user selection. Do not enumerate devices or build custom SSDP/mDNS discovery.
+Call `initialize()` during host setup, then call `connect()` directly from an explicit user gesture. `worldProvider` is called once to pin the world identity/version and again with `{ phase: "presentation", session, receiverId }` to obtain the compact ViewContext snapshot after the session is issued. The snapshot must be pinned to that exact session/world/version. Do not send the full world graph through the command channel. The Google Cast SDK owns receiver discovery and user selection. Do not enumerate devices or build custom SSDP/mDNS discovery.
 
 ## Receiver hosting
 
