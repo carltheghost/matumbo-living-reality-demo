@@ -66,6 +66,8 @@ test("smooth transition interpolates and completes with reduced-motion support",
 });
 
 import { createInteriorContentIndex } from "../src/domains/object-interior.js";
+import * as THREE from "../vendor/three-r179.1/build/three.module.js";
+import { createObjectInteriorScene } from "../src/render/object-interior.js";
 
 test("interior content index exposes information evidence history and nested objects",()=>{
   const record={
@@ -91,4 +93,25 @@ test("empty source records are reported honestly rather than filled with placeho
   assert.equal(index.totalEntries,0);
   assert.ok(index.regions.every((region)=>region.count===0));
   assert.equal(createInteriorContentIndex({id:"object:empty",metadata:{}}).empty,true);
+});
+
+test("canonical interior information is represented by selectable spatial artifacts, not a DOM overlay",()=>{
+  const scene=new THREE.Scene();
+  const targets=[];
+  const record={id:"object:artifact",name:"Evidence object",information:{evidence:{sixLenses:{
+    "lens:writers":{value:"writer source"},"lens:h2h":{value:"relationship source"},
+    "lens:form":{value:"form source"},"lens:transitive":{value:"transitive source"},
+    "lens:own-read":{value:"own-read source"},"lens:possession":{value:"possession source"},
+  }}}};
+  const interior=createObjectInteriorScene({THREE,scene,record,position:new THREE.Vector3(0,0,0),
+    onContentTarget:target=>{targets.push(target);return()=>{const i=targets.indexOf(target);if(i>=0)targets.splice(i,1);};}});
+  const artifacts=targets.filter(target=>target.userData.interiorContentItem);
+  const regions=targets.filter(target=>target.userData.interiorRegion);
+  assert.equal(artifacts.length,7);
+  assert.equal(regions.length,6);
+  assert.ok(artifacts.every(target=>target.userData.readOnly===true));
+  assert.ok(artifacts.some(target=>target.userData.sourcePath?.includes("lens:writers")));
+  assert.equal(scene.children.includes(interior.group),true);
+  interior.dispose();
+  assert.equal(targets.length,0);
 });
