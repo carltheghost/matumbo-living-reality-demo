@@ -48,8 +48,15 @@ export function createObjectSpaceRuntime({
     return record;
   }
   function manifestFor(record) {
-    const children = resolveChildren(record.id) ?? [];
-    const manifest = buildObjectInformationInterior(record, { children });
+    const indexedChildren = resolveChildren(record.id) ?? [];
+    const children = indexedChildren.length ? indexedChildren : (record.children ?? record.contents ?? record.nestedObjects ?? []);
+    const sixLenses = record.information?.evidence?.sixLenses ?? record.semanticSurface?.regions ?? null;
+    const evidence = record.evidence ?? record.evidenceRecords ??
+      (sixLenses && typeof sixLenses === "object" && !Array.isArray(sixLenses)
+        ? Object.entries(sixLenses).map(([id,value]) => ({id,label:id,value,sourcePath:`information.evidence.sixLenses.${id}`}))
+        : sixLenses);
+    const history = record.history ?? record.events ?? record.revisions ?? record.life?.history ?? record.information?.history;
+    const manifest = buildObjectInformationInterior(record, { children, evidence, history, provenance:record.provenance ?? record.information?.provenance ?? null });
     const links = [
       ...(Array.isArray(record.relationships) ? record.relationships : []),
       ...(Array.isArray(record.deeds) ? record.deeds : []),
@@ -106,7 +113,11 @@ export function createObjectSpaceRuntime({
   function openContent(contentId) {
     const current = stack.at(-1);
     if (!current) throw new Error("OBJECT_SPACE_NOT_INSIDE");
-    const result = current.hierarchy.openContent(contentId);
+    const region = current.geometry.contentIndex?.regions?.find(item => item.entries.some(entry => entry.id === contentId));
+    const item = region?.entries?.find(entry => entry.id === contentId);
+    const result = item
+      ? Object.freeze({ objectId:current.objectId, contentId, regionId:region.id, content:item, readOnly:true })
+      : current.hierarchy.openContent(contentId);
     publish("open-content");
     return result;
   }
