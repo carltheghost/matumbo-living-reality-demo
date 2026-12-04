@@ -125,6 +125,11 @@ export function createWorldMovement({
     for (const callback of listeners.get("*") ?? []) callback(event);
   }
 
+  function updateModeControls() {
+    if (movePad) movePad.style.display = mode === "orbit" ? "none" : "grid";
+    if (modeButton) modeButton.textContent = mode === "orbit" ? "Enter walk" : mode === "walk" ? "Enter fly" : "Return to orbit";
+  }
+
   function makeSnapshot() {
     selectedObjectId = getSelectedObjectId?.() ?? selectedObjectId ?? null;
     return cameraSnapshot(camera, controls, avatarPosition, selectedObjectId, revision, mode);
@@ -231,8 +236,7 @@ export function createWorldMovement({
       }
     }
     controls.enabled = mode === "orbit";
-    if (movePad) movePad.style.display = mode === "orbit" ? "none" : "grid";
-    if (modeButton) modeButton.textContent = mode === "orbit" ? "Enter walk" : mode === "walk" ? "Enter fly" : "Return to orbit";
+    updateModeControls();
     publish("mode-change", true);
     return getSnapshot();
   }
@@ -272,10 +276,14 @@ export function createWorldMovement({
     const delta = candidate.clone().sub(from);
     camera.position.copy(candidate);
     controls.target.add(delta);
-    if (target) controls.target.set(target.x, target.y, target.z);
+    if (target) {
+      const focusTarget = point(target, "teleport target");
+      controls.target.set(focusTarget.x, focusTarget.y, focusTarget.z);
+    }
     avatarPosition.copy(candidate);
     mode = destinationMode;
     controls.enabled = mode === "orbit";
+    updateModeControls();
     keys.clear();
     controls.update?.();
     publish("teleport", true);
@@ -303,6 +311,7 @@ export function createWorldMovement({
 
   function orbit({ azimuth = 0, elevation = 0, zoom = 0, panX = 0, panY = 0 } = {}) {
     if (destroyed) return false;
+    camera.updateMatrixWorld?.(true);
     const sphericalOffset = camera.position.clone().sub(controls.target);
     const spherical = new THREE.Spherical().setFromVector3(sphericalOffset);
     spherical.theta += finite(azimuth);
