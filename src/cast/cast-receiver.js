@@ -86,7 +86,9 @@ export function createCastReceiver({
           session: payload.session,
           pairingSecret: payload.pairingSecret,
         });
-        if (accepted.endpoint !== "google-cast" || accepted.receiverId !== receiverId) {
+        if (accepted.endpoint !== "google-cast" || accepted.receiverId !== receiverId
+            || accepted.binding?.method !== "cast-platform"
+            || accepted.binding?.assurance !== "platform-session") {
           throw new Error("CAST_RECEIVER_SESSION_BINDING_MISMATCH");
         }
         session = accepted;
