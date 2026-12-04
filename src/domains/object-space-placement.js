@@ -17,7 +17,8 @@ export function createObjectSpacePlacement(record={}){
  const parentObjectId=record.parentObjectId==null?null:id(record.parentObjectId,"parentObjectId");
  const ownerId=id(record.ownerId,"ownerId");
  const anchorId=id(record.anchorId,"anchorId");
- const position=vec(record.position,"position");\n const anchorPosition=vec(record.anchorPosition??record.position,"anchorPosition");
+ const position=vec(record.position,"position");
+ const anchorPosition=vec(record.anchorPosition??record.position,"anchorPosition");
  const rotation=vec(record.rotation??{x:0,y:0,z:0},"rotation");
  const scale=positiveScale(record.scale??{x:1,y:1,z:1},"scale");
  const parentReferenceScale=positiveScale(record.parentReferenceScale??{x:1,y:1,z:1},"parentReferenceScale");
