@@ -88,6 +88,8 @@ export function createCastSender({
   let contract = null;
   let issued = null;
   let activeChallenge = null;
+  let ownerProofSent = false;
+  let acknowledgmentVerified = false;
   let currentViewContext = null;
   let receiverId = null;
   let helloResolve = null;
@@ -117,6 +119,8 @@ export function createCastSender({
     }
     issued = null;
     activeChallenge = null;
+    ownerProofSent = false;
+    acknowledgmentVerified = false;
     currentViewContext = null;
     receiverId = null;
     contract = null;
@@ -135,6 +139,7 @@ export function createCastSender({
   async function sendOwnerProof() {
     const proof = await contract.createHandshakeProof(issued.session.sessionId, activeChallenge);
     await send("OWNER_PROOF", { proof });
+    ownerProofSent = true;
   }
 
   async function publishInitialSnapshot() {
@@ -177,18 +182,22 @@ export function createCastSender({
           break;
         }
         case "SESSION_ACCEPTED":
-          if (!issued || payload.sessionId !== issued.session.sessionId) throw new Error("CAST_SESSION_ACCEPT_MISMATCH");
+          if (state !== SESSION_STATES.HANDSHAKING || !issued || activeChallenge
+              || payload.sessionId !== issued.session.sessionId) throw new Error("CAST_SESSION_ACCEPT_MISMATCH");
           activeChallenge = contract.createHandshakeChallenge(issued.session.sessionId);
           await send("CHALLENGE", { challenge: activeChallenge });
           break;
         case "RECEIVER_PROOF":
-          if (!issued || payload.sessionId !== issued.session.sessionId) throw new Error("CAST_PROOF_SESSION_MISMATCH");
+          if (!issued || !activeChallenge || ownerProofSent
+              || payload.sessionId !== issued.session.sessionId) throw new Error("CAST_PROOF_SESSION_MISMATCH");
           await contract.verifyHandshakeProof(issued.session.sessionId, activeChallenge, payload.proof);
           await sendOwnerProof();
           break;
         case "RECEIVER_ACKNOWLEDGMENT":
-          if (!issued || payload.sessionId !== issued.session.sessionId) throw new Error("CAST_ACK_SESSION_MISMATCH");
+          if (!issued || !ownerProofSent || acknowledgmentVerified
+              || payload.sessionId !== issued.session.sessionId) throw new Error("CAST_ACK_SESSION_MISMATCH");
           await contract.verifyHandshakeAcknowledgment(issued.session.sessionId, activeChallenge, payload.acknowledgment);
+          acknowledgmentVerified = true;
           await send("OWNER_ACKNOWLEDGED", { sessionId: issued.session.sessionId });
           setState(SESSION_STATES.AUTHENTICATED, "Transport authenticated; Lens Stage connection is completed in M3");
           expiryTimer = setTimeout(() => { void disconnect(); }, Math.max(0, issued.session.expiresAt - now()));
