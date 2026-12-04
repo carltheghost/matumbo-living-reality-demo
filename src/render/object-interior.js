@@ -126,9 +126,9 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
   const regionRadius = descriptor.archetype === "seal" || descriptor.archetype === "seal-coin"
     ? Math.max(0.55, g.chamberRadius * 0.72)
     : Math.max(0.8, (g.radius ?? 2.5) * 0.62);
-  const regionColors = { information: 0x9d8cf0, evidence: 0xe4c27b, history: 0x70c9d4, nested: 0x8dc58e };
+  const regionColors = { information: 0x9d8cf0, evidence: 0xe4c27b, history: 0x70c9d4, nested: 0x8dc58e, provenance: 0xc28cda, operations: 0xe39a6e };
   contentIndex.regions.forEach((region, regionIndex) => {
-    const angle = (Math.PI * 2 * regionIndex) / 4 - Math.PI / 2;
+    const angle = (Math.PI * 2 * regionIndex) / Math.max(1, contentIndex.regions.length) - Math.PI / 2;
     const anchor = new THREE.Group();
     anchor.name = `interior-region:${region.id}`;
     anchor.position.set(Math.cos(angle) * regionRadius, Math.sin(angle) * regionRadius, 0.22);
