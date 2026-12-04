@@ -9184,14 +9184,24 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
     });
     const descriptor = interior.descriptor;
     const geometry = descriptor.geometry;
-    const offset = descriptor.navigation.entryOffset ?? {x:0,y:0,z:geometry.entryRadius ?? 0.5};
-    const entry = {x:worldPosition.x+offset.x,y:worldPosition.y+offset.y,z:worldPosition.z+offset.z};
-    const inside = {x:worldPosition.x,y:worldPosition.y,z:worldPosition.z+(geometry.chamberDepth ? geometry.chamberDepth*0.28 : 0.4)};
-    const solids = interior.colliders.map(solid => ({
-      x:worldPosition.x+solid.x,y:worldPosition.y+solid.y,z:worldPosition.z+solid.z,radius:solid.radius,
-    }));
     const object = resolveCanonicalSceneObject(record.id);
     const worldScale = object?.getWorldScale ? object.getWorldScale(new THREE.Vector3()) : new THREE.Vector3(1,1,1);
+    const worldQuaternion = object?.getWorldQuaternion ? object.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+    interior.group.quaternion.copy(worldQuaternion);
+    interior.group.scale.copy(worldScale);
+    interior.group.updateMatrixWorld(true);
+    const offset = descriptor.navigation.entryOffset ?? {x:0,y:0,z:geometry.entryRadius ?? 0.5};
+    const entryLocal = new THREE.Vector3(offset.x,offset.y,offset.z);
+    const insideLocal = new THREE.Vector3(0,0,geometry.chamberDepth ? geometry.chamberDepth*0.28 : 0.4);
+    const entryWorld = interior.group.localToWorld(entryLocal);
+    const insideWorld = interior.group.localToWorld(insideLocal);
+    const entry = {x:entryWorld.x,y:entryWorld.y,z:entryWorld.z};
+    const inside = {x:insideWorld.x,y:insideWorld.y,z:insideWorld.z};
+    const scaleMagnitude = Math.max(worldScale.x,worldScale.y,worldScale.z);
+    const solids = interior.colliders.map(solid => {
+      const center = interior.group.localToWorld(new THREE.Vector3(solid.x,solid.y,solid.z));
+      return {x:center.x,y:center.y,z:center.z,radius:solid.radius*scaleMagnitude};
+    });
     return {
       entry, inside, target: worldPosition, solids, contentIndex:interior.contentIndex,
       clearanceRadius: descriptor.navigation.clearanceRadius ?? 0.18,
