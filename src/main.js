@@ -9250,9 +9250,10 @@ function animate(){
   const rawDt=Math.min(clock.getDelta(),.035),dt=rawDt*(reducedMotion?.22:1),t=clock.elapsedTime;
   if(window.__TUMBO_FREEZE_GUARD__?.getPaused())return;
   window.__TUMBO_FREEZE_GUARD__?.notifyFrame(rawDt*1000);
-  if (!realityAssembly?.active || worldMovement.isInsideObject) worldMovement.update(dt);
+  const movementOwnsCamera = worldMovement.isInsideObject || worldMovement.mode !== "orbit";
+  if (movementOwnsCamera) worldMovement.update(dt);
   auditAndRestoreHomeAnchors(dt);
-  if(realityAssembly?.active && !worldMovement.isInsideObject){
+  if(realityAssembly?.active && !movementOwnsCamera){
     realityAssembly.update(dt,t);
     if(!renderer.xr.isPresenting)controls.update();
     if(isMobile || renderer.xr.isPresenting || scene.userData?.__mf_postDisabled)renderer.render(scene,camera);else composer.render();
