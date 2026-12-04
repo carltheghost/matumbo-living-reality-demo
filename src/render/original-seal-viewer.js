@@ -242,7 +242,7 @@ export function createOriginalSealViewer({
     const region = regionById.get(regionId);
     if (!region) throw new Error("INTERIOR_REGION_NOT_FOUND");
     if (activeRegionId === regionId && currentView) return currentView;
-    if (!activeRegionId && region.parentRegionId !== null) {
+    if (!activeRegionId && region.parentRegionId != null) {
       throw new Error("ORIGINAL_SEAL_OUTER_RING_MUST_BE_ENTERED_FIRST");
     }
     if (activeRegionId && region.parentRegionId !== activeRegionId) {
