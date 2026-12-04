@@ -83,7 +83,7 @@ function countArtifacts(manifest){return new Set(manifest.nodes.flatMap(node=>(n
 export function createObjectSpaceRuntime({
  movement,resolveRecord,resolveChildren=()=>[],mountInterior,worldId="world:canonical",worldVersion="unversioned",
  reducedMotion=false,resolveSealSnapshot=null,gateRegistry=null,getSessionContext=()=>null,
- getDeviceCapabilities=()=>({}),getPresentationPublisher=()=>null,onSnapshot=null,
+ resolveContentItem=null,getDeviceCapabilities=()=>({}),getPresentationPublisher=()=>null,onSnapshot=null,
  maxCacheEntries=24,transitionTimeoutMs=5000,
 }={}) {
  if(!movement||typeof movement.enterInterior!=="function"||typeof movement.enterNestedInterior!=="function"||
@@ -244,7 +244,7 @@ export function createObjectSpaceRuntime({
   publish("open-content",{objectId:item.objectId,regionId:region.id,contentId,objectRevision:item.objectRevision});
   return result;
  }
- async async function loadContent(contentId,{regionId=current().regionId,objectRevision=current().objectRevision,worldVersion:requestedWorldVersion=worldVersion,sessionId:requestedSessionId=current().sessionId}={}) {
+ async function loadContent(contentId,{regionId=current().regionId,objectRevision=current().objectRevision,worldVersion:requestedWorldVersion=worldVersion,sessionId:requestedSessionId=current().sessionId}={}) {
   const item=current();
   if(typeof resolveContentItem!=="function")return openContent(contentId,{regionId,objectRevision,worldVersion:requestedWorldVersion,sessionId:requestedSessionId});
   for(const pending of contentAborters)pending.abort();
@@ -266,7 +266,7 @@ export function createObjectSpaceRuntime({
    return result;
   } finally {contentAborters.delete(controller);}
  }
- function enterNested(objectId) {
+ async function enterNested(objectId) {
   const existing=stack.findIndex(item=>item.objectId===objectId);
   if(existing>=0){
    while(stack.length-1>existing){const ok=await exitInside();if(!ok)throw new Error("OBJECT_SPACE_ANCESTOR_RETURN_REJECTED");}
