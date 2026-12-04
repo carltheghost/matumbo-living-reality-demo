@@ -144,7 +144,9 @@ export function createAuthenticatedHomeAnchorPersistence({
   return Object.freeze({
     async readAnchor({worldId,worldVersion,objectId}) {
       const remote=await request("/worlds/"+encodeURIComponent(worldId)+"/"+encodeURIComponent(worldVersion)+"/home-anchors/"+encodeURIComponent(objectId));
-      if (!remote?.anchor || remote.anchor.schema!==HOME_ANCHOR_SCHEMA) throw new Error("HOME_ANCHOR_REMOTE_RECORD_INVALID");
+      if (!remote?.anchor || remote.anchor.schema!==HOME_ANCHOR_SCHEMA ||
+          remote.anchor.worldId!==worldId || remote.anchor.worldVersion!==worldVersion || remote.anchor.objectId!==objectId)
+        throw new Error("HOME_ANCHOR_REMOTE_RECORD_INVALID");
       cacheWrite(remote.anchor);return freeze(remote.anchor);
     },
     async registerAnchor(anchor,{principalId}={}) {
@@ -152,7 +154,9 @@ export function createAuthenticatedHomeAnchorPersistence({
       const result=await request("/worlds/"+encodeURIComponent(anchor.worldId)+"/"+encodeURIComponent(anchor.worldVersion)+"/home-anchors/"+encodeURIComponent(anchor.objectId),{
         method:"PUT",body:{anchor,operation:"owner-register",principalId},expectedRevision:"absent",
       });
-      if (!result?.anchor) throw new Error("HOME_ANCHOR_REMOTE_RECORD_INVALID");
+      if (!result?.anchor || result.anchor.worldId!==anchor.worldId || result.anchor.worldVersion!==anchor.worldVersion ||
+          result.anchor.objectId!==anchor.objectId || result.anchor.ownerId!==anchor.ownerId || result.anchor.revision!==0)
+        throw new Error("HOME_ANCHOR_REMOTE_RECORD_INVALID");
       cacheWrite(result.anchor);return freeze(result.anchor);
     },
     async compareAndSwapAnchor(current,next,{principalId,expectedRevision}={}) {
@@ -160,7 +164,9 @@ export function createAuthenticatedHomeAnchorPersistence({
       const result=await request("/worlds/"+encodeURIComponent(current.worldId)+"/"+encodeURIComponent(current.worldVersion)+"/home-anchors/"+encodeURIComponent(current.objectId),{
         method:"PUT",body:{anchor:next,operation:"owner-relocate",principalId},expectedRevision,
       });
-      if (!result?.anchor || result.anchor.revision!==expectedRevision+1) throw new Error("HOME_ANCHOR_REMOTE_CAS_INVALID");
+      if (!result?.anchor || result.anchor.worldId!==current.worldId || result.anchor.worldVersion!==current.worldVersion ||
+          result.anchor.objectId!==current.objectId || result.anchor.ownerId!==current.ownerId ||
+          result.anchor.revision!==expectedRevision+1) throw new Error("HOME_ANCHOR_REMOTE_CAS_INVALID");
       cacheWrite(result.anchor);return freeze(result.anchor);
     },
     async authorizeSystemRecovery(correction,{policy,principalId}) {
