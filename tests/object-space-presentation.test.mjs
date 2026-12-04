@@ -199,11 +199,15 @@ test("artifact mount failure is transactional and never enters the camera",async
 });
 
 test("real browser bootstrap hook attaches the actual runtime when #219 signals ready",async()=>{
-  const target=new EventTarget(),scene={children:[],add(x){this.children.push(x);},remove(x){this.children=this.children.filter(y=>y!==x);}};
+  const target=new EventTarget(),THREE=fakeThree();
+  const contentRoot=new THREE.Group();contentRoot.userData={interiorContent:true};
+  const interiorRoot=new THREE.Group();interiorRoot.userData={objectInterior:true,canonicalObjectId:objectId};interiorRoot.add(contentRoot);
+  const scene={children:[interiorRoot],add(x){this.children.push(x);},remove(x){this.children=this.children.filter(y=>y!==x);},
+    traverse(fn){const walk=node=>{fn(node);for(const child of node.children??[])walk(child);};this.children.forEach(walk);}};
   const {runtime,movement}=fakeRuntime();
   target.__SIMFABRIC_PROJECTION__={entities:[record()]};
   target.__TUMBO_WORLD_MOVEMENT__=movement;
-  const bootstrap=installObjectSpacePresentationBootstrap({globalRoot:target,THREE:fakeThree(),scene});
+  const bootstrap=installObjectSpacePresentationBootstrap({globalRoot:target,THREE,scene});
   // #219's real bootstrap publishes this global after creating the runtime.
   target.__TUMBO_OBJECT_SPACE__=runtime;
   await new Promise(resolve=>queueMicrotask(resolve));
