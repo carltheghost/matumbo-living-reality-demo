@@ -34,12 +34,12 @@ export function createObjectSpacePresentationHost({
   let artifactMount=null,activeProjection=null,disposed=false;
   const publisherRef=publisher;
   const endpoints=[...endpointAdapters];
-  function project(record,{seal=false}={}) {
+  async function project(record,{seal=false}={}) {
     seal=seal||record?.originalSeal===true||record?.originalSeal?.enabled===true
       ||record?.seal?.enabled===true||record?.type==="original-seal";
     if(seal) {
       if(typeof resolveSealSnapshot!=="function")throw new Error("CANONICAL_SEAL_RESOLVER_UNAVAILABLE");
-      return {kind:"seal",regions:projectOriginalSealRegions(resolveSealSnapshot(record))};
+      return {kind:"seal",regions:projectOriginalSealRegions(await resolveSealSnapshot(record))};
     }
     return {kind:"object",projection:projectObjectInformation(record,{children:resolveChildren(objectIdOf(record))})};
   }
@@ -126,7 +126,7 @@ export function createObjectSpacePresentationHost({
     const objectId=snapshot.objectPath?.at(-1)?.objectId;
     if(!objectId||!current)throw new Error("CANONICAL_RUNTIME_INTERIOR_SNAPSHOT_MISSING");
     const record=resolveRecord(objectId);
-    const projection=activeProjection?.objectId===objectId?activeProjection.projection:project(record,{seal:activeProjection?.seal===true});
+    const projection=activeProjection?.objectId===objectId?activeProjection.projection:await project(record,{seal:activeProjection?.seal===true});
     const currentRegionId=artifactMount?.regionId??navigation?.currentNodeId??null;
     const regionData=itemsForRegion(projection,currentRegionId);
     const objectSpace=projection.kind==="object"?projection.projection.objectSpace:{
@@ -189,7 +189,7 @@ export function createObjectSpacePresentationHost({
     if(artifactMount)throw new Error("PRESENTATION_HOST_ALREADY_INSIDE");
     const record=resolveRecord(objectId);
     if(!record||objectIdOf(record)!==objectId)throw new Error("CANONICAL_OBJECT_NOT_FOUND");
-    const projection=project(record,{seal});
+    const projection=await project(record,{seal});
     const initialRegion=itemsForRegion(projection,regionId);
     if(!initialRegion.items.length)throw new Error("EMPTY_OBJECT_INTERIOR");
     // Pre-create all spatial artifacts off-scene before asking #219 to move.
@@ -245,7 +245,7 @@ export function createObjectSpacePresentationHost({
     if(!authorizedGate&&!allowedChildren.includes(objectId))throw new Error("NESTED_OBJECT_NOT_REFERENCED_BY_CANONICAL_PARENT");
     const record=resolveRecord(objectId);
     if(!record||objectIdOf(record)!==objectId)throw new Error("NESTED_OBJECT_NOT_FOUND");
-    const projection=project(record,{seal});
+    const projection=await project(record,{seal});
     const region=itemsForRegion(projection,options.regionId??null);
     const nextArtifacts=createInformationArtifacts({THREE,contentItems:region.items.map(item=>({...item,id:item.id,kind:typedVisualKind(item.kind)})),objectId,regionId:region.regionId,onInspect});
     // Keep the parent artifacts mounted until child movement completes.
