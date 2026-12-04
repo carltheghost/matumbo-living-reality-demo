@@ -146,6 +146,9 @@ export function createObjectSpacePresentationHost({
       const result=runtime.enterInside(objectId,regionId??undefined);
       if(result===false)throw new Error("CANONICAL_RUNTIME_ENTRY_REJECTED");
       entered=true;
+      // Attach source-backed artifacts to the exact #219 interior content root,
+      // never to a detached duplicate scene or the world origin.
+      if(typeof sceneAdapter.reparent==="function")sceneAdapter.reparent(artifacts.group,objectId);
       activeProjection={objectId,projection,seal};
       await publishCurrent();
       onState?.({state:"entered",objectId,regionId:initialRegion.region.regionId,snapshot:runtime.getInsideSnapshot()});
@@ -175,6 +178,7 @@ export function createObjectSpacePresentationHost({
       // nested camera stack without pre-pushing a second hierarchy breadcrumb.
       const result=runtime.enterInside(objectId);
       if(result===false)throw new Error("CANONICAL_NESTED_ENTRY_REJECTED");
+      if(typeof sceneAdapter.reparent==="function")sceneAdapter.reparent(childGroup,objectId);
       artifactMount={group:childGroup,artifacts:nextArtifacts,objectId,regionId:region.regionId,parentMount,projection,seal};
       activeProjection={objectId,projection,seal};
       await publishCurrent();
