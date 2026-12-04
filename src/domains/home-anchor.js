@@ -120,11 +120,11 @@ export function createAuthenticatedHomeAnchorPersistence({
 }={}) {
   if (typeof fetchImpl!=="function" || typeof getAccessToken!=="function") throw new TypeError("authenticated fetch and access-token provider required");
   const origin=globalThis.location?.origin ?? "http://localhost";
-  const base=new URL(baseUrl,origin);
+  const base=new URL(baseUrl.endsWith("/")?baseUrl:baseUrl+"/",origin);
   async function request(path,{method="GET",body,expectedRevision}={}) {
     const token=await getAccessToken();
     if (typeof token!=="string"||!token.trim()) throw new Error("HOME_ANCHOR_AUTH_REQUIRED");
-    const response=await fetchImpl(new URL(path,base),{
+    const response=await fetchImpl(new URL(path.replace(/^\\/+/, ""),base),{
       method,credentials:"include",headers:{
         Authorization:"Bearer "+token,Accept:"application/json",
         ...(body?{"Content-Type":"application/json"}:{}),
