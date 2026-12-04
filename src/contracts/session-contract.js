@@ -512,6 +512,14 @@ export function createSessionContract({
     return true;
   }
 
+  function assertCanRender(sessionId) {
+    if (endpointRole !== "receiver") throw new Error("Only the receiver endpoint gates protected presentation rendering");
+    const state = requireLocalSession(sessionId);
+    if (!state.handshakeComplete) throw new Error("HANDSHAKE_REQUIRED");
+    if (state.publicSession.permissions.view !== true) throw new Error("SESSION_VIEW_DENIED");
+    return state.publicSession;
+  }
+
   function getSession(sessionId) {
     const state = sessions.get(identifier(sessionId, "sessionId"));
     if (!state) return null;
@@ -535,6 +543,7 @@ export function createSessionContract({
     createRevocationNotice,
     applyRevocationNotice,
     revokeSession,
+    assertCanRender,
     getSession,
   });
 }
