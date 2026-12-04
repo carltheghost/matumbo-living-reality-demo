@@ -9353,7 +9353,14 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
     return instance.getSnapshot();
   },
   resolveContentItem: window.__MATUMBO_RESOLVE_OBJECT_SPACE_CONTENT__ ?? null,
-  getPresentationPublisher: () => window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__ ?? null,
+  getPresentationPublisher: () => {
+    if (window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__) return window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__;
+    if (typeof window.__MATUMBO_GET_VIEW_CONTEXT__ === "function" && Array.isArray(window.__MATUMBO_PRESENTATION_ENDPOINTS__) && window.__MATUMBO_PRESENTATION_ENDPOINTS__.length) {
+      window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__ = window.__TUMBO_CREATE_OBJECT_SPACE_PUBLISHER__(window.__MATUMBO_PRESENTATION_ENDPOINTS__);
+      return window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__;
+    }
+    return null;
+  },
   mountInterior(record, manifest, {regionId,staged = true,onContentTarget} = {}) {
     const worldPosition = resolveMovementObjectPosition(record.id);
     if (!worldPosition) throw new Error("CANONICAL_OBJECT_POSITION_UNAVAILABLE");
