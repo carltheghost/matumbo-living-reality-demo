@@ -210,3 +210,94 @@ test("coalesces rapid locomotion into bounded lens updates",async()=>{
   stop();
   movement.destroy();
 });
+
+test("enters and exits a canonical object interior with smooth camera transitions",()=>{
+  const {camera,controls,movement}=harness();
+  const exterior=[camera.position.x,camera.position.y,camera.position.z];
+  assert.equal(movement.enterInterior({
+    objectId:"object:verified",
+    entry:{x:0,y:2,z:1},
+    inside:{x:0,y:2,z:0.5},
+    solids:[],
+    durationMs:200,
+  }),true);
+  assert.equal(movement.isInsideObject,true);
+  assert.equal(movement.interiorObjectId,"object:verified");
+  for(let i=0;i<4;i++) movement.update(0.05);
+  assert.ok(Math.abs(camera.position.z-0.5)<1e-6);
+  assert.equal(controls.enabled,true);
+  assert.equal(movement.exitInterior({solids:[],durationMs:200}),true);
+  for(let i=0;i<4;i++) movement.update(0.05);
+  assert.deepEqual([camera.position.x,camera.position.y,camera.position.z],exterior);
+  assert.equal(movement.isInsideObject,false);
+  assert.equal(movement.interiorObjectId,null);
+  movement.destroy();
+});
+
+test("rejects entry through a solid ring while allowing the central aperture",()=>{
+  const {movement}=harness();
+  const ring=[{x:0,y:2,z:0.5,radius:0.4}];
+  assert.equal(movement.enterInterior({
+    objectId:"object:verified",
+    entry:{x:0,y:2,z:1},
+    inside:{x:0,y:2,z:0},
+    solids:ring,
+    clearanceRadius:0.18,
+  }),false);
+  assert.equal(movement.isInsideObject,false);
+  assert.equal(movement.enterInterior({
+    objectId:"object:verified",
+    entry:{x:0,y:2,z:1},
+    inside:{x:0,y:2,z:0},
+    solids:[{x:2.4,y:0,z:0.5,radius:0.24}],
+    clearanceRadius:0.18,
+  }),true);
+  movement.destroy();
+});
+
+test("rejects interior navigation for an object outside the pinned world",()=>{
+  const {movement}=harness();
+  assert.throws(()=>movement.enterInterior({
+    objectId:"object:foreign",
+    entry:{x:0,y:2,z:1},
+    inside:{x:0,y:2,z:0},
+  }),/pinned world version/);
+  movement.destroy();
+});
+
+test("interior orbit cannot cross declared solid ring geometry",()=>{
+  const {camera,controls,movement}=harness();
+  const solids=[{x:0,y:2,z:0.5,radius:0.35}];
+  assert.equal(movement.enterInterior({
+    objectId:"object:verified",
+    entry:{x:0,y:2,z:1},
+    inside:{x:0,y:2,z:0},
+    solids,
+    clearanceRadius:0.12,
+    durationMs:100,
+  }),true);
+  movement.update(0.05); movement.update(0.05);
+  const before=camera.position.clone();
+  camera.position.set(0,2,0.5);
+  controls.fire("change");
+  assert.deepEqual([camera.position.x,camera.position.y,camera.position.z],[before.x,before.y,before.z]);
+  movement.destroy();
+});
+
+test("failed interior exit through solid geometry keeps viewer inside",()=>{
+  const {movement}=harness();
+  assert.equal(movement.enterInterior({
+    objectId:"object:verified",
+    entry:{x:0,y:2,z:1},
+    inside:{x:0,y:2,z:0},
+    solids:[],
+    durationMs:100,
+  }),true);
+  movement.update(0.05); movement.update(0.05);
+  assert.equal(movement.exitInterior({
+    solids:[{x:0,y:2,z:0.5,radius:0.8}],
+    clearanceRadius:0.18,
+  }),false);
+  assert.equal(movement.isInsideObject,true);
+  movement.destroy();
+});
