@@ -104,6 +104,24 @@ export function createObjectSpacePresentationHost({
       depth:current.navigationDepth??snapshot.depth,navigationTarget:current.currentNode?.navigationTarget??null,content,
     },objectSpace);
   }
+  async function rollbackFailedEntry(depthBefore,nested=false) {
+    const current=runtime.getInsideSnapshot();
+    if((current?.depth??0)>depthBefore) {
+      const event=nested?"nested-interior-exited":(depthBefore>0?"nested-interior-exited":"interior-exited");
+      const completed=waitForMovement(movement,event).catch(()=>null);
+      runtime.exitInside();
+      await completed;
+      return;
+    }
+    // #219 may have started a camera transition before a later adapter throws.
+    if(movement.isInsideObject) {
+      const event=nested?"nested-interior-exited":(depthBefore>0?"nested-interior-exited":"interior-exited");
+      const completed=waitForMovement(movement,event).catch(()=>null);
+      if(nested||depthBefore>0) movement.exitNestedInterior?.();
+      else movement.exitInterior?.();
+      await completed;
+    }
+  }
   async function enterSelected(objectId,{seal=false,regionId=null,...options}={}) {
     if(disposed)throw new Error("PRESENTATION_HOST_CLOSED");
     if(artifactMount)throw new Error("PRESENTATION_HOST_ALREADY_INSIDE");
@@ -117,6 +135,7 @@ export function createObjectSpacePresentationHost({
       ...item,id:item.id,kind:typedVisualKind(item.kind),
     })),objectId,regionId:initialRegion.region.regionId,onInspect});
     let mounted=false,entered=false;
+    const depthBefore=runtime.getInsideSnapshot()?.depth??0;
     try {
       const group=artifacts.group;
       sceneAdapter.mount(group);mounted=true;
@@ -131,13 +150,7 @@ export function createObjectSpacePresentationHost({
       return runtime.getInsideSnapshot();
     } catch(error) {
       // Roll back both scene resources and any movement already started by #219.
-      if(entered||runtime.getInsideSnapshot()?.inside) {
-        const before=runtime.getInsideSnapshot();
-        const event=before.depth>1?"nested-interior-exited":"interior-exited";
-        const completed=waitForMovement(movement,event).catch(()=>null);
-        runtime.exitInside();
-        await completed;
-      }
+      if(entered||(movement.isInsideObject&&movement.interiorObjectId===objectId)) await rollbackFailedEntry(depthBefore,depthBefore>0);
       if(mounted)cleanupArtifacts();else artifacts.dispose();
       activeProjection=null;
       throw error;
@@ -154,8 +167,11 @@ export function createObjectSpacePresentationHost({
     const childGroup=nextArtifacts.group;
     sceneAdapter.mount(childGroup);
     const parentMount=artifactMount;
+    const depthBefore=runtime.getInsideSnapshot()?.depth??0;
     try {
-      const result=runtime.enterNested(objectId);
+      // Call #219's public enterInside facade directly. It invokes the same
+      // nested camera stack without pre-pushing a second hierarchy breadcrumb.
+      const result=runtime.enterInside(objectId);
       if(result===false)throw new Error("CANONICAL_NESTED_ENTRY_REJECTED");
       artifactMount={group:childGroup,artifacts:nextArtifacts,objectId,regionId:region.regionId,parentMount};
       activeProjection={objectId,projection,seal};
@@ -163,6 +179,7 @@ export function createObjectSpacePresentationHost({
       onState?.({state:"nested-entered",objectId,snapshot:runtime.getInsideSnapshot()});
       return runtime.getInsideSnapshot();
     } catch(error) {
+      await rollbackFailedEntry(depthBefore,true);
       sceneAdapter.unmount(childGroup);nextArtifacts.dispose();
       throw error;
     }
