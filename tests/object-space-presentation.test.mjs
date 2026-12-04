@@ -61,14 +61,18 @@ function fakeThree(){
 }
 function fakeRuntime(){
   const listeners=new Map(),stack=[];
+  let viewRevision=7,selectedObjectId=objectId;
   const movement={
     isInsideObject:false,interiorObjectId:null,
+    getSnapshot(){return {worldId:"world-1",worldVersion:"v1",sessionId:"phone-session",presenterId:"phone",viewRevision,viewContext:view(viewRevision)};},
+    getLivePose(){return {camera:view(viewRevision).camera,selectedObjectId,viewRevision};},
+    setSelectedObjectId(id){selectedObjectId=id;viewRevision++;this.emit("view");},
     subscribe(type,fn){const set=listeners.get(type)??new Set();set.add(fn);listeners.set(type,set);return()=>set.delete(fn);},
     emit(type){for(const fn of [...(listeners.get(type)??[])])fn({type});},
-    enterInterior({objectId}){this.isInsideObject=true;this.interiorObjectId=objectId;return true;},
-    enterNestedInterior({objectId}){this.isInsideObject=true;this.interiorObjectId=objectId;return true;},
-    exitInterior(){this.isInsideObject=false;this.interiorObjectId=null;this.emit("interior-exited");return true;},
-    exitNestedInterior(){this.isInsideObject=true;this.interiorObjectId=stack.at(-2)?.objectId??null;this.emit("nested-interior-exited");return true;},
+    enterInterior({objectId}){this.isInsideObject=true;this.interiorObjectId=objectId;viewRevision++;this.emit("view");return true;},
+    enterNestedInterior({objectId}){this.isInsideObject=true;this.interiorObjectId=objectId;viewRevision++;this.emit("view");return true;},
+    exitInterior(){this.isInsideObject=false;this.interiorObjectId=null;viewRevision++;this.emit("interior-exited");this.emit("view");return true;},
+    exitNestedInterior(){this.isInsideObject=true;this.interiorObjectId=stack.at(-2)?.objectId??null;viewRevision++;this.emit("nested-interior-exited");this.emit("view");return true;},
   };
   const runtime={
     enterInside(id){const parent=stack.at(-1);if(parent)movement.enterNestedInterior({objectId:id});else movement.enterInterior({objectId:id});stack.push({objectId:id});return this.getInsideSnapshot();},
