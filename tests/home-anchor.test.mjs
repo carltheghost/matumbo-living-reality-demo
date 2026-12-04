@@ -7,7 +7,7 @@ import {
 
 const record=(id="coin",revision=0)=>({id,worldId:"world:test",worldVersion:"v1",ownerId:"tumbo",parentObjectId:"gallery",
  homeAnchor:{provenance:ANCHOR_PROVENANCE.AUTHORED,localTransform:{position:{x:1,y:2,z:3},rotation:{x:0,y:0,z:0},scale:{x:2,y:1,z:1}},
- toleranceFraction:.05,ownerId:"tumbo",revision}});
+ toleranceFraction:.05,ownerId:"tumbo",recoveryPolicy:"system-recovery",revision}});
 const pose=(id,position={x:1,y:2,z:3})=>({id,parentObjectId:"gallery",localTransform:{position,rotation:{x:0,y:0,z:0},scale:{x:2,y:1,z:1}}});
 
 test("creates only authored or owner-approved parent-relative canonical anchors",()=>{
