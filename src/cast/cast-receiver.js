@@ -144,17 +144,17 @@ export function createCastReceiver({
               throw new Error("VIEW_CONTEXT_SESSION_BINDING_MISMATCH");
             }
           }
-          currentViewContext = snapshot;
           await rendererAdapter?.acceptSnapshot?.(snapshot, receipt);
+          currentViewContext = snapshot;
         } else if (command.action === "view.update") {
           let next = command.payload?.update;
           if (viewContextApi?.applyViewContextUpdate) {
             if (!currentViewContext) throw new Error("VIEW_CONTEXT_SNAPSHOT_REQUIRED");
             const objectIndex = await objectIndexProvider?.(session.worldVersion);
             next = viewContextApi.applyViewContextUpdate(currentViewContext, next, objectIndex ?? {});
-            currentViewContext = next;
           }
           await rendererAdapter?.applyViewUpdate?.(next, receipt);
+          if (viewContextApi?.applyViewContextUpdate) currentViewContext = next;
         } else if (command.action === "view.select") {
           let next = command.payload?.update ?? null;
           if (viewContextApi?.createViewContextUpdate && viewContextApi?.applyViewContextUpdate) {
@@ -163,9 +163,10 @@ export function createCastReceiver({
             next ??= viewContextApi.createViewContextUpdate(currentViewContext, {
               selectedObjectId: command.payload?.selectedObjectId ?? null,
             }, objectIndex ?? {});
-            currentViewContext = viewContextApi.applyViewContextUpdate(currentViewContext, next, objectIndex ?? {});
+            next = viewContextApi.applyViewContextUpdate(currentViewContext, next, objectIndex ?? {});
           }
           await rendererAdapter?.selectObject?.(command.payload?.selectedObjectId, receipt, next);
+          if (viewContextApi?.applyViewContextUpdate) currentViewContext = next;
         } else if (command.action === "view.inspect") {
           await rendererAdapter?.inspectObject?.(command.payload, receipt);
         }
