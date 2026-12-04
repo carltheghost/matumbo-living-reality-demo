@@ -63,6 +63,17 @@ test("one-original registry refuses a second original even for another Object-On
   assert.equal(registry.getSnapshot().editionCount, 1);
 });
 
+test("published seal schema requires non-empty content on every interior region", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const schema = JSON.parse(await readFile(new URL("../schemas/matumbo.object-seal.v1.schema.json", import.meta.url), "utf8"));
+  const region = schema.properties.interiorRegions.items;
+  assert.ok(region.required.includes("content"));
+  assert.ok(region.required.includes("contentCount"));
+  assert.ok(region.required.includes("empty"));
+  assert.equal(region.properties.content.minItems, 1);
+  assert.equal(region.properties.empty.const, false);
+});
+
 test("first holder can be claimed exactly once and is not replaceable", async () => {
   const objectRecord = await createObjectRecord();
   const seal = await newSeal({ objectRecord, createdAt: T0 });
