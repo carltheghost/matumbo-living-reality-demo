@@ -152,7 +152,7 @@ export function createInteriorContentIndex(record = {}) {
   const nested = asArray(record.contents ?? record.children ?? record.nestedObjects);
   const identity = {
     objectId: record.identity?.objectId ?? record.id,
-    label: record.name ?? record.title ?? record.label ?? record.id,
+    label: record.name ?? record.title ?? record.label ?? null,
     type: record.type ?? record.kind ?? null,
     lineageId: record.identity?.lineageId ?? record.lineageId ?? null,
     origin: record.origin ?? record.frozenCore?.origin ?? null,
@@ -161,10 +161,11 @@ export function createInteriorContentIndex(record = {}) {
   const information = { ...identity, ...(record.information && typeof record.information === "object" ? record.information : {}),
     ...(record.description ? { description:record.description } : {}),
     ...(record.metadata ? { metadata:record.metadata } : {}) };
+  const hasInformation = Object.entries(information).some(([key,value]) => key !== "objectId" && value !== null && value !== undefined && value !== "");
   const provenance = record.provenance ?? record.information?.provenance ?? null;
   const operations = asArray(record.operations ?? record.actions);
   const regions = [
-    { id: "information", label: "Identity & information", kind: "information", entries: [information] },
+    { id: "information", label: "Identity & information", kind: "information", entries: hasInformation ? [information] : [] },
     { id: "evidence", label: "Evidence", kind: "evidence", entries: evidence },
     { id: "history", label: "History", kind: "history", entries: history },
     { id: "nested", label: "Nested objects", kind: "nested", entries: nested },
