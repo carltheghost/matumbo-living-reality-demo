@@ -115,19 +115,21 @@ export function createObjectSpaceRuntime({
  function cachePut(key,value){manifestCache.delete(key);manifestCache.set(key,value);while(manifestCache.size>cacheLimit)manifestCache.delete(manifestCache.keys().next().value);}
  function resourceKey(item){return [item.objectId,item.objectRevision,item.regionId,item.sessionId].join("|");}
  function touchResource(item){resourceLru.delete(resourceKey(item));resourceLru.set(resourceKey(item),++resourceClock);}
- function evictResourcesFor(requiredCount){
+ async function evictResourcesFor(requiredCount){
   if(requiredCount>maxMountedArtifacts)throw new Error("OBJECT_SPACE_SINGLE_INTERIOR_EXCEEDS_DEVICE_BUDGET");
   const evicted=[];
   while(mountedArtifacts+requiredCount>maxMountedArtifacts){
    const candidate=[...resourceLru.keys()].map(key=>stack.find(item=>resourceKey(item)===key))
-    .find(item=>item&&item.geometry&&item!==stack.at(-1));
+    .find(item=>item&&item.geometry);
    if(!candidate)break;
    candidate.geometry.dispose?.();candidate.geometry=null;
    mountedArtifacts=Math.max(0,mountedArtifacts-candidate.artifactCount);
    resourceLru.delete(resourceKey(candidate));evicted.push(candidate);
   }
   if(mountedArtifacts+requiredCount>maxMountedArtifacts){
-   for(const item of evicted)resourceLru.set(resourceKey(item),++resourceClock);
+   for(const item of evicted.reverse()){
+    try{await remountEntry(item);}catch{}
+   }
    throw new Error("OBJECT_SPACE_MOUNTED_ARTIFACT_LIMIT");
   }
   return evicted;
@@ -218,7 +220,7 @@ export function createObjectSpaceRuntime({
    if(!selectedRegion)throw new Error("OBJECT_INTERIOR_REGION_NOT_FOUND");
    if(!Array.isArray(selectedRegion.content)||selectedRegion.content.length===0)throw new Error("EMPTY_OBJECT_INTERIOR_REGION");
    const predictedArtifacts=countArtifacts(context.manifest);
-   evictedResources.push(...evictResourcesFor(predictedArtifacts));
+   evictedResources.push(...await evictResourcesFor(predictedArtifacts));
    staged=await mountInterior(context.record,context.manifest,{signal:controller.signal,regionId:selectedRegion.id,staged:true,sessionId:context.sessionId,objectRevision:context.objectRevision});
    if(controller.signal.aborted||requestId!==generation)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
    if(!staged||!staged.entry||!staged.inside||typeof staged.dispose!=="function"||typeof staged.commit!=="function")throw new Error("OBJECT_INTERIOR_STAGING_INVALID");
