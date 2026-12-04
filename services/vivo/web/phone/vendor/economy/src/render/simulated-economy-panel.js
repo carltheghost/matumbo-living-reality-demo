@@ -501,7 +501,13 @@ export function mountSimulatedEconomyPanel({
         marketList.append(node);
       } else {
         const settled = record(documentRoot, market.title, `SETTLED IN LOCAL SIMULATION · ${market.settlement?.outcome ?? "recorded"} · user-entered outcome`);
-        settled.append(predictionTrustBlock(documentRoot, true));
+        const provenanceSource = market.settlement?.provenance?.source;
+        settled.append(
+          text(documentRoot, "span", provenanceSource
+            ? `explicit demo provenance · ${provenanceSource}`
+            : "Demo provenance · NOT RECORDED", "sim-economy-prediction-provenance"),
+          predictionTrustBlock(documentRoot, true),
+        );
         marketList.append(settled);
       }
     }
