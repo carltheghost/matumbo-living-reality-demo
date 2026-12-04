@@ -8,6 +8,7 @@ import { mountCenteredSurfaces } from './render/centered-surfaces.js?v=20260923-
 import { createImmersiveSession } from './render/immersive-session.js?v=20261011-xr-acceptance1';
 import { createWorldMovement } from './render/world-movement.js?v=20261204-view-context-movement1';
 import { createObjectInteriorScene } from './render/object-interior.js?v=20261204-object-interior1';
+import { createHomeAnchorRegistry } from './domains/home-anchor.js?v=20261204-home-anchor1';
 import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
 import { mountTokenTicker } from './render/token-ticker.js?v=20260920-ticker1';
 // Hibernation vault console — mounts the vault glass-cube chip.
@@ -9097,6 +9098,63 @@ const worldMovement = createWorldMovement({
   presenterId: "local:presenter",
 });
 window.__TUMBO_WORLD_MOVEMENT__ = worldMovement;
+function resolveCanonicalSceneObject(id) {
+  const organ = resolveOrganById(id);
+  if (organ?.root) return organ.root;
+  return raycastTargets.find((candidate) => {
+    let cursor = candidate;
+    while (cursor) {
+      const data = cursor.userData ?? {};
+      if ([data.blockWorldId, data.roomId, data.worldEvidenceRecordId,
+        data.sportsEvidenceRecordId, data.organ?.id, data.semantic?.id].includes(id)) return candidate;
+      cursor = cursor.parent;
+    }
+    return false;
+  }) ?? null;
+}
+const homeAnchorRegistry = createHomeAnchorRegistry({
+  worldId: "matumbo:living-reality",
+  worldVersion: `projection:${livingRealityEnvelope.projectedAt}:schema-${livingRealityWorld.schemaVersion}`,
+  tolerance: 0.08,
+});
+const canonicalPlacementRecords = [
+  ...livingRealityWorld.entities,
+  ...livingRealityWorld.evidence,
+  ...livingRealityWorld.capabilities,
+].filter((record) => record?.id);
+homeAnchorRegistry.seed(canonicalPlacementRecords, (record) => {
+  const object = resolveCanonicalSceneObject(record.id);
+  if (!object) return null;
+  const position = new THREE.Vector3();
+  object.getWorldPosition(position);
+  return position;
+});
+window.__TUMBO_HOME_ANCHORS__ = homeAnchorRegistry;
+window.__TUMBO_PLACEMENT_REPORT__ = null;
+let homeAnchorAuditElapsed = 0;
+function auditAndRestoreHomeAnchors(dt) {
+  homeAnchorAuditElapsed += Math.max(0, Math.min(0.1, dt || 0));
+  if (homeAnchorAuditElapsed < 1) return;
+  homeAnchorAuditElapsed = 0;
+  const report = homeAnchorRegistry.reconcile(canonicalPlacementRecords, (id) => {
+    const object = resolveCanonicalSceneObject(id);
+    if (!object) return null;
+    const position = new THREE.Vector3();
+    object.getWorldPosition(position);
+    return position;
+  });
+  window.__TUMBO_PLACEMENT_REPORT__ = report;
+  if (report.drifted.length) {
+    homeAnchorRegistry.restore(report, (id, anchor) => {
+      const object = resolveCanonicalSceneObject(id);
+      if (!object) return;
+      object.position.set(anchor.position.x, anchor.position.y, anchor.position.z);
+      object.rotation.set(anchor.rotation.x, anchor.rotation.y, anchor.rotation.z);
+      object.scale.set(anchor.scale.x, anchor.scale.y, anchor.scale.z);
+      object.updateMatrixWorld?.(true);
+    });
+  }
+}
 const activeObjectInteriors = new Map();
 window.__TUMBO_ENTER_OBJECT_INTERIOR__ = (record) => {
   if (!record?.id) throw new TypeError("A canonical object record is required");
@@ -9182,6 +9240,7 @@ function animate(){
     realityAssembly.update(dt,t);
     worldMovement.syncFromRenderer("reality-assembly-camera");
     worldMovement.update(dt);
+    auditAndRestoreHomeAnchors(dt);
     if(!renderer.xr.isPresenting)controls.update();
     if(isMobile || renderer.xr.isPresenting || scene.userData?.__mf_postDisabled)renderer.render(scene,camera);else composer.render();
     return;
@@ -9325,6 +9384,7 @@ function animate(){
   }
   worldMovement.syncFromRenderer("main-camera-motion");
   worldMovement.update(dt);
+  auditAndRestoreHomeAnchors(dt);
   if(!renderer.xr.isPresenting)controls.update();
   if(isMobile || renderer.xr.isPresenting || scene.userData?.__mf_postDisabled) renderer.render(scene,camera); else composer.render();
 }
@@ -9444,6 +9504,8 @@ addEventListener('pagehide',()=>{
   activeObjectInteriors.clear();
   delete window.__TUMBO_ENTER_OBJECT_INTERIOR__;
   delete window.__TUMBO_EXIT_OBJECT_INTERIOR__;
+  delete window.__TUMBO_HOME_ANCHORS__;
+  delete window.__TUMBO_PLACEMENT_REPORT__;
   personStudio.destroy();
   realityAssembly.destroy();
   cityJourney.destroy();
