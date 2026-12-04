@@ -277,3 +277,37 @@ test("Presentation API sender opens its independent receiver and sends the same 
   assert.equal(bound.receiverId,"presentation-projector");
   assert.equal(JSON.parse(sent).viewRevision,7);
 });
+
+
+test("host selects a canonical object, opens its real information and publishes identical content to an independent receiver",async()=>{
+  const {runtime,movement}=fakeRuntime(),THREE=fakeThree(),mounted=new Set(),received=[];
+  const endpoint={id:"tv-real",
+    async bindSnapshot(snapshot){return {...snapshot,sessionId:"cast-session-1",receiverId:"tv-real",
+      viewContext:{...snapshot.viewContext,sessionId:"cast-session-1",receiverId:"tv-real"}};},
+    async verifyBinding(){return true;},
+    async publishSnapshot(snapshot){received.push(snapshot);},
+    async publishUpdate(snapshot){received.push(snapshot);},
+  };
+  const publisher=createMultiEndpointObjectSpacePublisher({
+    getViewContext:async()=>({...view(),selectedObjectId:objectId}),
+    getObjectIndex:async()=>objectIndex,endpoints:[endpoint],
+  });
+  const host=createObjectSpacePresentationHost({
+    runtime,movement,THREE,resolveRecord:id=>id===objectId?record():record(childId,objectId),
+    resolveChildren:id=>id===objectId?[record(childId,objectId)]:[],
+    sceneAdapter:{mount:g=>mounted.add(g),unmount:g=>mounted.delete(g)},
+    publisher,
+  });
+  await host.enterSelected(objectId);
+  assert.equal(runtime.getInsideSnapshot().objectPath[0].objectId,objectId);
+  assert.equal(received.length,1);
+  assert.equal(received[0].interior.objectId,objectId);
+  assert.ok(received[0].interior.content.some(item=>item.sourcePath==="information.content[0]"));
+  assert.ok(received[0].interior.content.some(item=>item.sourcePath==="information.evidence.sixLenses.h2h"&&item.present===false));
+  const inspected=host.openContent("doc-1");
+  assert.equal(inspected.kind,"document");
+  assert.equal(inspected.sourcePath,"information.content[0]");
+  assert.equal(received[0].interior.content.find(item=>item.contentId==="doc-1").value.body,"Canonical document body");
+  await host.destroy();
+  assert.equal(mounted.size,0);
+});
