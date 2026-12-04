@@ -77,7 +77,7 @@ export function createWorldMovement({
   collisionRadius = 0.38,
   worldId = "world:canonical",
   worldVersion = "unversioned",
-  sessionId = "local:movement",
+  sessionId = null,
   presenterId = "local:presenter",
   speed = 5,
   flySpeed = 7,
@@ -114,7 +114,9 @@ export function createWorldMovement({
     flySpeed: clamp(finite(flySpeed, 7), 0.25, 30),
     worldId: String(worldId),
     worldVersion: String(worldVersion),
-    sessionId: String(sessionId),
+    sessionId: sessionId == null
+      ? `local:${globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`}`
+      : String(sessionId),
     presenterId: String(presenterId),
     receiverId: receiverId == null ? null : String(receiverId),
   };
