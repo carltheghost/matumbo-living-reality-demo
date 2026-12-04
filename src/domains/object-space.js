@@ -99,3 +99,46 @@ export function buildObjectSpaceRecord({ objectId, connection, content } = {}) {
   if (normalizedContent.objectId !== objectId) throw new Error("ObjectSpace content must belong to the same canonical object ID.");
   return Object.freeze({ objectId:id(objectId,"objectId"), connection:normalizedConnection, content:normalizedContent });
 }
+
+/** Scale-aware placement envelope: Dmax = toleranceFraction × max(local scale). */
+export function objectSpaceDriftLimit(scale = [1,1,1], toleranceFraction = 0.05) {
+  const normalized = nonnegative3(scale, "scale");
+  if (normalized.some(value => value <= 0)) throw new RangeError("scale components must be positive.");
+  if (!Number.isFinite(toleranceFraction) || toleranceFraction < 0) throw new RangeError("toleranceFraction must be non-negative.");
+  return toleranceFraction * Math.max(...normalized);
+}
+
+/** Build the converged parent-relative ObjectSpace connection contract. */
+export function createObjectSpaceConnection({
+  anchorId, parentObjectId = null, anchorPosition, position = anchorPosition,
+  scale = [1,1,1], toleranceFraction = 0.05, ownerId,
+  movePolicy = { mode: "owner" }, returnDestination = null, placementRevision = 0,
+} = {}) {
+  const dmax = objectSpaceDriftLimit(scale, toleranceFraction);
+  const connection = {
+    schema: OBJECT_SPACE_SCHEMA, anchorId, parentObjectId,
+    anchorPosition, position, allowedDrift: [dmax,dmax,dmax],
+    coordinateFrame: "object-local", movePolicy,
+    returnDestination: returnDestination ?? { kind: parentObjectId ? "object" : "world", ...(parentObjectId ? { id: parentObjectId } : {}) },
+    ownerId, placementRevision, toleranceFraction, scale,
+  };
+  return validateObjectConnection(connection);
+}
+
+/** Radial drift check against the scale-aware Dmax envelope. */
+export function isWithinScaleAwareDrift(connection, proposedPosition) {
+  const c = validateObjectConnection(connection);
+  const proposed = vector3(proposedPosition, "proposedPosition");
+  const distance = Math.hypot(...proposed.map((value, axis) => value - c.anchorPosition[axis]));
+  const scale = c.scale ?? [1,1,1];
+  const dmax = Number.isFinite(c.toleranceFraction)
+    ? objectSpaceDriftLimit(scale, c.toleranceFraction)
+    : Math.max(...c.allowedDrift);
+  return distance <= dmax;
+}
+
+/** Permanent relocation is stricter than temporary movement permission. */
+export function canCommitObjectRelocation(connection, principalId) {
+  const c = validateObjectConnection(connection);
+  return typeof c.ownerId === "string" && c.ownerId.length > 0 && principalId === c.ownerId;
+}
