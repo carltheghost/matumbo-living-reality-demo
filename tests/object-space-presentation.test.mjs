@@ -333,31 +333,50 @@ test("Google Cast sender performs one selected receiver session and publishes it
   assert.equal(sent[0].payload.snapshot.interior.regionId,"seal:ring:inner");
 });
 
-test("Google Cast receiver validates source-bound content before rendering it",async()=>{
-  let listener=null,started=false,accepted=null;
-  const receiverContext={addCustomMessageListener(namespace,fn){listener=fn;},start(){started=true;},removeCustomMessageListener(){}};
-  const adapter=createGoogleCastReceiverAdapter({receiverContext,validateSnapshot:async value=>value,onSnapshot:async value=>{accepted=value;}});
+test("Google Cast receiver authenticates and pins the actual sender session before rendering",async()=>{
+  let listener=null,started=false,accepted=null,metadata=null;
+  const receiverContext={
+    addCustomMessageListener(namespace,fn){listener=fn;},
+    getSenders(){return [{senderId:"sender-1"}];},
+    start(){started=true;},
+    removeCustomMessageListener(){},
+  };
+  const adapter=createGoogleCastReceiverAdapter({
+    receiverContext,
+    validateSnapshot:async(value,transport)=>{assert.equal(transport.senderId,"sender-1");return value;},
+    onSnapshot:async(value,transport)=>{accepted=value;metadata=transport;},
+  });
   adapter.start();
-  const snapshot={viewRevision:7,worldId:"world-1",interior:{regionId:"seal:ring:inner"}};
+  const snapshot={viewRevision:7,worldId:"world-1",sessionId:"cast-session-1",presenterId:"phone",
+    receiverId:"cast-receiver",viewContext:{sessionId:"cast-session-1",presenterId:"phone",receiverId:"cast-receiver"}};
   await listener({data:{type:"snapshot",snapshot},senderId:"sender-1"});
   assert.equal(started,true);
   assert.equal(accepted.viewRevision,7);
+  assert.equal(metadata.authenticated,true);
+  assert.equal(metadata.sessionId,"cast-session-1");
+  await listener({data:{type:"update",snapshot:{...snapshot,sessionId:"different-session",
+    viewContext:{...snapshot.viewContext,sessionId:"different-session"}}},senderId:"sender-1"});
+  assert.equal(adapter.getSnapshot().sessionId,"cast-session-1");
   adapter.destroy();
 });
 
 
-test("Presentation API receiver accepts validated browser display snapshots",async()=>{
-  let handler=null,accepted=null;
-  const connection={state:"connected",addEventListener(type,fn){if(type==="message")handler=fn;},send(){},terminate(){}};
+test("Presentation API receiver binds the snapshot to the browser connection ID",async()=>{
+  let handler=null,accepted=null,metadata=null;
+  const connection={id:"presentation-session-1",state:"connected",
+    addEventListener(type,fn){if(type==="message")handler=fn;},send(){},terminate(){}};
   const list={connections:[connection],addEventListener(type,fn){if(type==="connectionavailable")this.onAvailable=fn;}};
   const navigatorRoot={presentation:{receiver:{connectionList:Promise.resolve(list)}}};
   const receiver=await createPresentationApiReceiverAdapter({
     navigatorRoot,
-    validateSnapshot:async snapshot=>snapshot,
-    onSnapshot:async snapshot=>{accepted=snapshot;},
+    validateSnapshot:async(snapshot,transport)=>{assert.equal(transport.connectionId,connection.id);return snapshot;},
+    onSnapshot:async(snapshot,transport)=>{accepted=snapshot;metadata=transport;},
   });
-  await handler({data:JSON.stringify({viewRevision:8,worldId:"world-1"})});
+  await handler({data:JSON.stringify({viewRevision:8,worldId:"world-1",sessionId:connection.id,
+    receiverId:"presentation-projector",viewContext:{sessionId:connection.id,receiverId:"presentation-projector"}})});
   assert.equal(accepted.viewRevision,8);
+  assert.equal(metadata.authenticated,true);
+  assert.equal(metadata.connectionId,connection.id);
   receiver.destroy();
 });
 

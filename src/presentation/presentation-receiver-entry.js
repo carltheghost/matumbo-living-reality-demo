@@ -1,32 +1,77 @@
 import {validateObjectSpacePresentationSnapshot} from "./object-space-presentation.js";
 import {createPresentationApiReceiverAdapter} from "./platform-endpoint-adapters.js";
+import {createObjectSpaceReceiverFrame} from "./object-space-receiver-frame.js";
 
-const title=document.querySelector("#title"),status=document.querySelector("#status"),world=document.querySelector("#world");
-const objectIndexFor=snapshot=>({worldVersion:snapshot.worldVersion,objectIds:[snapshot.objectSpace.objectId]});
-function el(tag,className,text){const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined&&text!==null)node.textContent=String(text);return node;}
+const status=document.querySelector("#status");
+const title=document.querySelector("#title");
+const fallback=document.querySelector("#fallback");
+const frame=document.querySelector("#full-world");
+const frameBridge=createObjectSpaceReceiverFrame({
+  globalRoot:window,frame,fallback,receiverId:"presentation-projector",
+  onStatus:state=>{
+    if(!status)return;
+    if(state.state==="world-loading")status.textContent="Authenticated Presentation session · booting the production 3D world";
+    else if(state.state==="world-ready")status.textContent="Three.js renderer and canonical ObjectSpace runtime ready · applying snapshot";
+    else if(state.state==="world-waiting")status.textContent="3D scene loaded · waiting for the canonical ObjectSpace runtime from PR #219";
+    else if(state.state==="world-applied")status.textContent="Full Reality Lens world active · canonical snapshot applied";
+    else if(state.state==="fallback")status.textContent="Information fallback active · "+state.reason;
+  },
+});
+
 function render(snapshot){
-  title.textContent=snapshot.interior.content?.[0]?.label??snapshot.interior.regionId;
-  status.textContent="Verified · "+snapshot.worldId+" · revision "+snapshot.viewRevision+" · "+snapshot.interior.regionId;
-  const region=el("section","region");
-  region.append(el("small","",snapshot.interior.regionId),el("h2","",snapshot.objectSpace.objectId));
+  title.textContent=snapshot.objectSpace.label??snapshot.objectSpace.objectId;
+  fallback.replaceChildren();
+  const region=document.createElement("section");
+  region.className="region";
+  const heading=document.createElement("h2");
+  heading.textContent=snapshot.interior.regionId;
+  region.append(heading);
   for(const item of snapshot.interior.content){
-    const card=el("article","item");card.dataset.kind=String(item.kind??"record");
-    card.append(el("strong","",item.label??item.contentId));
-    card.append(el("div","meta","Source: "+(item.sourcePath??"unavailable")+" · Revision: "+(item.sourceRevision??"unspecified")));
-    card.append(el("div","meta",item.present===false?"SOURCE VALUE MISSING":"SOURCE PRESENT"));
-    if(item.present!==false&&item.value!==null&&item.value!==undefined)card.append(el("pre","value",typeof item.value==="string"?item.value:JSON.stringify(item.value,null,2)));
-    region.append(card);
+    const article=document.createElement("article");
+    article.className="item";
+    article.dataset.kind=item.kind;
+    const label=document.createElement("strong");
+    label.textContent=item.label??item.contentId;
+    const meta=document.createElement("div");
+    meta.className="meta";
+    meta.textContent=[item.kind,item.present?"present":"source value unavailable",item.sourcePath??"source path unavailable"].join(" · ");
+    const value=document.createElement("p");
+    value.className="value";
+    value.textContent=item.present?JSON.stringify(item.value??null,null,2):"Source explicitly unavailable; no value inferred.";
+    article.append(label,meta,value);
+    region.append(article);
   }
-  world.replaceChildren(region);
+  fallback.append(region);
 }
+
+function objectIndexForEnvelope(snapshot){
+  return {worldVersion:snapshot.worldVersion,objectIds:[snapshot.objectSpace?.objectId].filter(Boolean)};
+}
+function acceptSnapshot(snapshot,transport){
+  const session={
+    transport:"presentation",receiverId:"presentation-projector",
+    sessionId:transport.connectionId,presenterId:snapshot.presenterId,
+    connectionId:transport.connectionId,authenticated:true,readOnly:true,
+  };
+  render(snapshot);
+  frameBridge.present(snapshot,session);
+}
+
 try{
   const receiver=await createPresentationApiReceiverAdapter({
-    validateSnapshot:snapshot=>validateObjectSpacePresentationSnapshot(snapshot,{
-      objectIndex:objectIndexFor(snapshot),expectedSessionId:snapshot.sessionId,expectedReceiverId:"presentation-projector",
+    navigatorRoot:navigator,
+    validateSnapshot:(snapshot,transport)=>validateObjectSpacePresentationSnapshot(snapshot,{
+      objectIndex:objectIndexForEnvelope(snapshot),
+      expectedSessionId:transport.connectionId,
+      expectedReceiverId:"presentation-projector",
     }),
-    onSnapshot:render,
-    onStatus:state=>{status.textContent=state.state==="rejected"?"Rejected · "+state.reason:"Presentation receiver · "+state.state;},
+    onSnapshot:acceptSnapshot,
+    onStatus:state=>{
+      if(state.state==="rejected")status.textContent="Rejected Presentation message · "+state.reason;
+      else if(state.state==="snapshot-accepted")status.textContent="Authenticated Presentation connection · snapshot received";
+    },
   });
-  globalThis.__MATUMBO_PRESENTATION_RECEIVER__=receiver;
-  status.textContent="Presentation API receiver ready";
-}catch(error){status.textContent="Presentation receiver unavailable · "+String(error?.message??error);}
+  window.addEventListener("beforeunload",()=>{receiver.destroy();frameBridge.destroy();},{once:true});
+}catch(error){
+  status.textContent="Presentation receiver unavailable · "+String(error?.message??error);
+}

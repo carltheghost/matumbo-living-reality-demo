@@ -9,16 +9,21 @@ on:
       - 'src/presentation/object-space-presentation-bootstrap.js'
       - 'src/presentation/platform-endpoint-adapters.js'
       - 'src/presentation/cast-receiver-entry.js'
+      - 'src/presentation/presentation-receiver-entry.js'
+      - 'src/presentation/object-space-receiver-frame.js'
+      - 'src/presentation/object-space-world-receiver.js'
       - 'cast-receiver.html'
       - 'presentation-receiver.html'
-      - 'src/presentation/presentation-receiver-entry.js'
+      - 'index.html'
       - 'tests/object-space-presentation.test.mjs'
+      - 'tests/object-space-world-receiver.test.mjs'
       - 'src/main.js'
       - '.github/workflows/object-space-interior-presentation.yml'
   push:
     branches:
       - 'elia/stage3-stage5-objectspace-integration-2026-12-04'
       - 'elia/revise-stage3-stage5-rebased-2026-12-04'
+      - '6.2/projection-tv-full-world-2026-12-04'
     paths:
       - 'src/render/object-space-information.js'
       - 'src/render/object-space-artifacts.js'
@@ -26,7 +31,15 @@ on:
       - 'src/presentation/object-space-presentation-host.js'
       - 'src/presentation/object-space-presentation-bootstrap.js'
       - 'src/presentation/platform-endpoint-adapters.js'
+      - 'src/presentation/cast-receiver-entry.js'
+      - 'src/presentation/presentation-receiver-entry.js'
+      - 'src/presentation/object-space-receiver-frame.js'
+      - 'src/presentation/object-space-world-receiver.js'
+      - 'cast-receiver.html'
+      - 'presentation-receiver.html'
+      - 'index.html'
       - 'tests/object-space-presentation.test.mjs'
+      - 'tests/object-space-world-receiver.test.mjs'
       - 'src/main.js'
       - '.github/workflows/object-space-interior-presentation.yml'
 permissions:
@@ -40,7 +53,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
-      - name: Syntax-check Stage 3/5 host and platform modules
+      - name: Syntax-check Stage 3/5 host and receiver modules
         run: |
           node --check src/render/object-space-information.js
           node --check src/render/object-space-artifacts.js
@@ -50,6 +63,8 @@ jobs:
           node --check src/presentation/platform-endpoint-adapters.js
           node --check src/presentation/cast-receiver-entry.js
           node --check src/presentation/presentation-receiver-entry.js
+          node --check src/presentation/object-space-receiver-frame.js
+          node --check src/presentation/object-space-world-receiver.js
           node --check src/main.js
-      - name: Run full Stage 3/5 acceptance tests
-        run: node --test tests/object-space-presentation.test.mjs
+      - name: Run Stage 3/5 presentation and full-world receiver tests
+        run: node --test tests/object-space-presentation.test.mjs tests/object-space-world-receiver.test.mjs

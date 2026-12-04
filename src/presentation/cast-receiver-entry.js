@@ -1,61 +1,83 @@
 import {validateObjectSpacePresentationSnapshot} from "./object-space-presentation.js";
+import {createGoogleCastReceiverAdapter} from "./platform-endpoint-adapters.js";
+import {createObjectSpaceReceiverFrame} from "./object-space-receiver-frame.js";
 
-const namespace="urn:x-cast:com.matumbo.objectspace.v1";
-const title=document.querySelector("#title");
 const status=document.querySelector("#status");
-const world=document.querySelector("#world");
-const fullscreen=document.querySelector("#fullscreen");
-let latest=null;
+const title=document.querySelector("#title");
+const fallback=document.querySelector("#fallback");
+const frame=document.querySelector("#full-world");
+const frameBridge=createObjectSpaceReceiverFrame({
+  globalRoot:window,frame,fallback,receiverId:"cast-receiver",
+  onStatus:state=>{
+    if(!status)return;
+    if(state.state==="world-loading")status.textContent="Authenticated Cast session · booting the production 3D world";
+    else if(state.state==="world-ready")status.textContent="Three.js renderer and canonical ObjectSpace runtime ready · applying snapshot";
+    else if(state.state==="world-waiting")status.textContent="3D scene loaded · waiting for the canonical ObjectSpace runtime from PR #219";
+    else if(state.state==="world-applied")status.textContent="Full Reality Lens world active · canonical snapshot applied";
+    else if(state.state==="fallback")status.textContent="Information fallback active · "+state.reason;
+  },
+});
 
-function element(tag,className,text){
-  const node=document.createElement(tag);
-  if(className)node.className=className;
-  if(text!==undefined&&text!==null)node.textContent=String(text);
-  return node;
-}
 function render(snapshot){
-  latest=snapshot;
-  title.textContent=snapshot.interior.content?.[0]?.label??snapshot.interior.regionId;
-  status.textContent="Connected · "+snapshot.worldId+" · revision "+snapshot.viewRevision+" · "+snapshot.interior.regionId;
-  const fragment=document.createDocumentFragment();
-  const region=element("section","region");
-  region.append(element("small","",snapshot.interior.regionId));
-  region.append(element("h2","",snapshot.objectSpace.objectId));
+  title.textContent=snapshot.objectSpace.label??snapshot.objectSpace.objectId;
+  fallback.replaceChildren();
+  const region=document.createElement("section");
+  region.className="region";
+  const heading=document.createElement("h2");
+  heading.textContent=snapshot.interior.regionId;
+  region.append(heading);
   for(const item of snapshot.interior.content){
-    const card=element("article","item");
-    card.dataset.kind=String(item.kind??"record");
-    card.append(element("strong","",item.label??item.contentId));
-    card.append(element("div","meta","Source: "+(item.sourcePath??"unavailable")+" · Revision: "+(item.sourceRevision??"unspecified")));
-    card.append(element("div","meta",item.present===false?"SOURCE VALUE MISSING":"SOURCE PRESENT"));
-    if(item.present!==false&&item.value!==null&&item.value!==undefined){
-      const value=typeof item.value==="string"?item.value:JSON.stringify(item.value,null,2);
-      card.append(element("pre","value",value));
-    }
-    region.append(card);
+    const article=document.createElement("article");
+    article.className="item";
+    article.dataset.kind=item.kind;
+    const label=document.createElement("strong");
+    label.textContent=item.label??item.contentId;
+    const meta=document.createElement("div");
+    meta.className="meta";
+    meta.textContent=[item.kind,item.present?"present":"source value unavailable",item.sourcePath??"source path unavailable"].join(" · ");
+    const value=document.createElement("p");
+    value.className="value";
+    value.textContent=item.present?JSON.stringify(item.value??null,null,2):"Source explicitly unavailable; no value inferred.";
+    article.append(label,meta,value);
+    region.append(article);
   }
-  fragment.append(region);
-  world.replaceChildren(fragment);
+  fallback.append(region);
 }
-async function receive(message,senderId){
-  const snapshot=message?.snapshot;
-  if(!snapshot||!["snapshot","update"].includes(message.type))return;
-  try{
-    const verified=await validateObjectSpacePresentationSnapshot(snapshot,{
-      objectIndex:{worldVersion:snapshot.worldVersion,objectIds:[snapshot.objectSpace.objectId]},
-      expectedSessionId:snapshot.sessionId,expectedReceiverId:"cast-receiver",
-    });
-    render(verified);
-    status.textContent="Verified Cast session · sender "+String(senderId??"unknown")+" · revision "+verified.viewRevision;
-  }catch(error){
-    status.textContent="Rejected presentation · "+String(error?.message??error);
-  }
+
+function objectIndexForEnvelope(snapshot){
+  return {worldVersion:snapshot.worldVersion,objectIds:[snapshot.objectSpace?.objectId].filter(Boolean)};
 }
-fullscreen.addEventListener("click",()=>document.documentElement.requestFullscreen?.());
-const receiver=globalThis.cast?.framework?.CastReceiverContext?.getInstance?.();
-if(!receiver){
-  status.textContent="Cast receiver framework unavailable in this browser context";
+function acceptSnapshot(snapshot,transport){
+  const session={
+    transport:"cast",receiverId:"cast-receiver",sessionId:transport.sessionId,
+    presenterId:snapshot.presenterId,senderId:transport.senderId,
+    authenticated:true,readOnly:true,
+  };
+  render(snapshot);
+  frameBridge.present(snapshot,session);
+}
+
+const receiverContext=window.cast?.framework?.CastReceiverContext?.getInstance?.();
+if(!receiverContext){
+  status.textContent="Google Cast receiver framework unavailable · information fallback remains available";
 }else{
-  receiver.addCustomMessageListener(namespace,event=>receive(event.data,event.senderId));
+  const receiver=createGoogleCastReceiverAdapter({
+    receiverContext,
+    validateSnapshot:(snapshot,transport)=>validateObjectSpacePresentationSnapshot(snapshot,{
+      objectIndex:objectIndexForEnvelope(snapshot),
+      expectedSessionId:transport.sessionId,
+      expectedReceiverId:"cast-receiver",
+    }),
+    onSnapshot:acceptSnapshot,
+    onStatus:state=>{
+      if(state.state==="rejected")status.textContent="Rejected Cast message · "+state.reason;
+      else if(state.state==="receiver-ready")status.textContent="Waiting for an authenticated Cast sender";
+    },
+  });
   receiver.start();
-  status.textContent="Cast receiver ready · awaiting selected sender";
+  window.addEventListener("beforeunload",()=>{receiver.destroy();frameBridge.destroy();},{once:true});
 }
+
+document.querySelector("#fullscreen")?.addEventListener("click",()=>{
+  document.documentElement.requestFullscreen?.().catch(()=>{});
+});

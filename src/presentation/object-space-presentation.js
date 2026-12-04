@@ -65,7 +65,10 @@ export async function createObjectSpacePresentationSnapshot({viewContext,objectS
 export async function validateObjectSpacePresentationSnapshot(snapshot,{objectIndex,expectedSessionId,expectedReceiverId,validateViewContext=validatePinnedViewContext}={}){
   if(!snapshot||snapshot.schema!==OBJECT_SPACE_PRESENTATION_SCHEMA)throw new TypeError("OBJECT_SPACE_PRESENTATION_SCHEMA_REQUIRED");
   const view=validateViewContext(snapshot.viewContext,objectIndex);
-  if(snapshot.worldId!==view.worldId||snapshot.worldVersion!==view.worldVersion||snapshot.sessionId!==view.sessionId||snapshot.viewRevision!==view.viewRevision)throw new Error("OBJECT_SPACE_PRESENTATION_VIEW_BINDING_MISMATCH");
+  if(snapshot.worldId!==view.worldId||snapshot.worldVersion!==view.worldVersion||snapshot.sessionId!==view.sessionId
+    ||snapshot.presenterId!==view.presenterId||snapshot.receiverId!==view.receiverId
+    ||snapshot.viewRevision!==view.viewRevision)throw new Error("OBJECT_SPACE_PRESENTATION_VIEW_BINDING_MISMATCH");
+  if(snapshot.readOnly!==true||snapshot.canonicalMutation!==false)throw new Error("OBJECT_SPACE_PRESENTATION_RECEIVER_MUST_BE_READ_ONLY");
   if(expectedSessionId&&snapshot.sessionId!==expectedSessionId)throw new Error("OBJECT_SPACE_PRESENTATION_SESSION_MISMATCH");
   if(expectedReceiverId&&snapshot.receiverId!==expectedReceiverId)throw new Error("OBJECT_SPACE_PRESENTATION_RECEIVER_MISMATCH");
   const content=validateObjectSpaceContent(snapshot.objectSpace);

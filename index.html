@@ -3998,9 +3998,109 @@
       }, 30000) ?? null;
     })();
   </script>
-    <script type="module" src="./src/main.js?v=20260924-aspectus1" onerror="globalThis.__MATUMBO_RUNTIME__?.markFailed?.(event, 'module load')"></script>
-    <script type="module" src="./src/render/universal-reality-bridge.js?v=20260924-universal-live1"></script>
-    <script type="module" src="./src/render/reality-command-deck.js?v=20260922-commanddeck1"></script>
-    <script type="module" src="./mobile-chrome.js?v=20260924-mobile1"></script>
+    <script type="module">
+      (async () => {
+        const params = new URLSearchParams(location.search);
+        const receiverMode = params.get("object-space-receiver") === "1";
+        if (receiverMode) {
+          const receiverId = params.get("receiver-id");
+          const expectedTransport = receiverId === "cast-receiver" ? "cast"
+            : receiverId === "presentation-projector" ? "presentation" : null;
+          if (!expectedTransport) throw new Error("OBJECT_SPACE_RECEIVER_ID_INVALID");
+          if (parent === window) throw new Error("RECEIVER_WORLD_REQUIRES_AUTHENTICATED_PARENT");
+          const origin = location.origin;
+          const session = await new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => {
+              removeEventListener("message", receiveSession);
+              reject(new Error("OBJECT_SPACE_RECEIVER_SESSION_HANDSHAKE_TIMEOUT"));
+            }, 20000);
+            function receiveSession(event) {
+              if (event.source !== parent || event.origin !== origin
+                || event.data?.type !== "matumbo:receiver-session"
+                || event.data?.receiverId !== receiverId) return;
+              clearTimeout(timeout);
+              removeEventListener("message", receiveSession);
+              resolve(event.data.session);
+            }
+            addEventListener("message", receiveSession);
+            parent.postMessage({ type: "matumbo:receiver-world-request", receiverId }, origin);
+          });
+          if (!session || session.transport !== expectedTransport || session.receiverId !== receiverId
+            || session.authenticated !== true || session.readOnly !== true
+            || typeof session.sessionId !== "string" || !session.sessionId
+            || typeof session.presenterId !== "string" || !session.presenterId
+            || (expectedTransport === "cast" && (typeof session.senderId !== "string" || !session.senderId))
+            || (expectedTransport === "presentation" && session.connectionId !== session.sessionId)) {
+            throw new Error("OBJECT_SPACE_RECEIVER_SESSION_AUTHENTICATION_FAILED");
+          }
+          window.__MATUMBO_RECEIVER_SESSION__ = Object.freeze(session);
+          const initialAppSessionProvider = typeof window.__MATUMBO_GET_SESSION_CONTEXT__ === "function"
+            ? window.__MATUMBO_GET_SESSION_CONTEXT__.bind(window) : null;
+          window.__MATUMBO_GET_SESSION_CONTEXT__ = async () => {
+            const provider = initialAppSessionProvider
+              ?? (typeof window.__MATUMBO_GET_AUTH_SESSION_CONTEXT__ === "function"
+                ? window.__MATUMBO_GET_AUTH_SESSION_CONTEXT__.bind(window) : null);
+            const appSession = provider
+              ? await Promise.resolve().then(() => provider()).catch(() => null)
+              : null;
+            const appAuthenticated = appSession?.authenticated === true
+              && typeof appSession.principalId === "string" && appSession.principalId.trim()
+              && typeof appSession.sessionId === "string" && appSession.sessionId.trim()
+              && Number.isFinite(appSession.expiresAt) && appSession.expiresAt > Date.now();
+            if (appAuthenticated) {
+              return Object.freeze({
+                ...appSession,
+                receiverSessionId: session.sessionId,
+                receiverId: session.receiverId,
+                transport: session.transport,
+              });
+            }
+            return Object.freeze({
+              sessionId: session.sessionId,
+              presenterId: session.presenterId,
+              receiverId: session.receiverId,
+              receiverSessionId: session.sessionId,
+              transport: session.transport,
+              principalId: null,
+            });
+          };
+          const [THREE, controlsModule, receiverModule] = await Promise.all([
+            import("three"),
+            import("three/addons/controls/TransformControls.js"),
+            import("./src/presentation/object-space-world-receiver.js"),
+          ]);
+          window.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__ = receiverModule.installObjectSpaceWorldReceiver({
+            globalRoot: window,
+            THREE,
+            TransformControlsClass: controlsModule.TransformControls,
+          });
+          document.documentElement.dataset.objectSpaceReceiver = "true";
+        }
+        await import("./src/main.js?v=20260924-aspectus1");
+        if (receiverMode) {
+          window.dispatchEvent(new CustomEvent("matumbo:object-space-runtime-ready", {
+            detail: {
+              runtime: window.__TUMBO_OBJECT_SPACE__,
+              movement: window.__TUMBO_WORLD_MOVEMENT__,
+            },
+          }));
+        }
+        await import("./src/render/universal-reality-bridge.js?v=20260924-universal-live1");
+        await import("./src/render/reality-command-deck.js?v=20260922-commanddeck1");
+        await import("./mobile-chrome.js?v=20260924-mobile1");
+      })().catch(error => {
+        const session = window.__MATUMBO_RECEIVER_SESSION__;
+        if (session) {
+          parent.postMessage({
+            type: "matumbo:receiver-world-failed",
+            receiverId: session.receiverId,
+            sessionId: session.sessionId,
+            reason: String(error?.message ?? error),
+          }, location.origin);
+        }
+        globalThis.__MATUMBO_RUNTIME__?.markFailed?.(error, "receiver world bootstrap");
+        try { console.error("[object-space-receiver] production world bootstrap failed:", error); } catch {}
+      });
+    </script>
 </body>
 </html>
