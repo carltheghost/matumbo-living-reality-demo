@@ -205,12 +205,15 @@ test("endpoint cannot substitute canonical content while preserving object and r
 test("generic six-lens projection retains missing source addresses without inventing values",()=>{
  const objectId=viewContext.selectedObjectId;
  const projected=projectObjectInformation({
-  identity:{objectId},information:{evidence:{sixLenses:{writers:{value:"real writer source"},h2h:null}}},
+  identity:{objectId},information:{evidence:{sixLenses:{writers:{value:"real writer source"},h2h:null,form:{status:"missing"}}}},
  });
  const missing=projected.items.find(item=>item.id==="lens:h2h");
- assert.ok(missing);
+ const statusMissing=projected.items.find(item=>item.id==="lens:form");
+ assert.ok(missing&&statusMissing);
  assert.equal(missing.present,false);
- assert.equal(missing.value,undefined);
+ assert.equal(statusMissing.present,false);
  assert.equal(missing.sourcePath,"information.evidence.sixLenses.h2h");
+ assert.equal(statusMissing.sourcePath,"information.evidence.sixLenses.form");
  assert.match(missing.summary,/unavailable/);
+ assert.match(statusMissing.summary,/unavailable/);
 });
