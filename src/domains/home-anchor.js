@@ -64,7 +64,8 @@ function differs(anchor,observed) {
   if((anchor.parentObjectId??null)!==(observed.parentObjectId??null))return true;
   const a=anchor.localTransform,b=observed.localTransform;
   if(distance(a.position,b.position)>anchor.dmax)return true;
-  const angleDelta=Math.hypot(a.rotation.x-b.rotation.x,a.rotation.y-b.rotation.y,a.rotation.z-b.rotation.z);
+  const wrapAngle=value=>Math.atan2(Math.sin(value),Math.cos(value));
+  const angleDelta=Math.hypot(wrapAngle(a.rotation.x-b.rotation.x),wrapAngle(a.rotation.y-b.rotation.y),wrapAngle(a.rotation.z-b.rotation.z));
   if(angleDelta>Math.max(anchor.toleranceFraction,0.001))return true;
   return ["x","y","z"].some(k=>Math.abs(a.scale[k]-b.scale[k])/a.scale[k]>Math.max(anchor.toleranceFraction,0.001));
 }
@@ -130,7 +131,10 @@ export function createHomeAnchorRegistry({worldId="world:canonical",worldVersion
       if(!record.homeAnchor&&!record.anchor){
         const observed=resolveTransform(record);
         if(!observed)continue;
-        source={...record,homeAnchor:{localTransform:observed.localTransform??observed,parentObjectId:observed.parentObjectId??record.parentObjectId??null,
+        const observedTransform=observed.localTransform ?? (observed.position ? observed : {
+          position:observed,rotation:record.rotation??{x:0,y:0,z:0},scale:record.scale??{x:1,y:1,z:1},
+        });
+        source={...record,homeAnchor:{localTransform:observedTransform,parentObjectId:observed.parentObjectId??record.parentObjectId??null,
           toleranceFraction:tolerance,ownerId:record.ownerId??ownerId,source:"persisted-initial-projection"}};
       }
       try{anchors.set(record.id,createHomeAnchor(source,{worldId,worldVersion,tolerance,ownerId}));}catch{}
