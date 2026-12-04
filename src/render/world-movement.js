@@ -1,4 +1,5 @@
 import { createViewContextSnapshot, createViewContextUpdate } from "../domains/view-context.js";
+import { createInteriorTransition, isInteriorPathClear } from "../domains/object-interior.js";
 
 /**
  * Canonical world movement adapter.
@@ -108,6 +109,10 @@ export function createWorldMovement({
   let onControlsChange = null;
   let movePad = null;
   let modeButton = null;
+  let interiorFlight = null;
+  let savedExteriorPose = null;
+  let activeInteriorId = null;
+  let priorMode = "orbit";
 
   const options = {
     floorY: finite(floorY),
@@ -294,6 +299,59 @@ export function createWorldMovement({
     return true;
   }
 
+  function enterInterior({ objectId, entry, inside, exit = null, solids = [], clearanceRadius = 0.18, durationMs = 900, reducedMotion = false } = {}) {
+    if (destroyed || interiorFlight || activeInteriorId) return false;
+    const id = requiredInteriorId(objectId);
+    const index = getObjectIndex?.() ?? { worldVersion: options.worldVersion, objectIds: [] };
+    const ids = index.objectIds instanceof Set ? index.objectIds : new Set(index.objectIds ?? []);
+    if (index.worldVersion !== options.worldVersion || !ids.has(id)) {
+      throw new TypeError("interior object is not present in the pinned world version");
+    }
+    const from = point(camera.position, "exterior camera position");
+    const destination = point(entry, "interior entry");
+    const chamber = point(inside, "interior camera position");
+    const collisionSpheres = Array.isArray(solids) ? solids : [];
+    if (!isInteriorPathClear(from, destination, collisionSpheres, clearanceRadius) ||
+        !isInteriorPathClear(destination, chamber, collisionSpheres, clearanceRadius)) {
+      emit("interior-blocked", freeze({ objectId: id }));
+      return false;
+    }
+    savedExteriorPose = {
+      position: from,
+      target: point(controls.target, "exterior camera target"),
+      mode,
+    };
+    priorMode = mode;
+    activeInteriorId = id;
+    mode = "interior";
+    keys.clear();
+    controls.enabled = false;
+    const path = createInteriorTransition({ from, to: chamber, durationMs, reducedMotion });
+    interiorFlight = { kind: "enter", path, elapsed: 0, entry: destination, exit: exit ? point(exit, "interior exit") : from, objectId: id };
+    emit("interior-enter-start", freeze({ objectId: id }));
+    publish("interior-enter-start", true);
+    return true;
+  }
+
+  function exitInterior({ solids = [], clearanceRadius = 0.18, durationMs = 760, reducedMotion = false } = {}) {
+    if (destroyed || !activeInteriorId || interiorFlight || !savedExteriorPose) return false;
+    const from = point(camera.position, "interior camera position");
+    const destination = point(savedExteriorPose.position, "saved exterior camera position");
+    if (!isInteriorPathClear(from, destination, solids, clearanceRadius)) {
+      emit("interior-exit-blocked", freeze({ objectId: activeInteriorId }));
+      return false;
+    }
+    const path = createInteriorTransition({ from, to: destination, durationMs, reducedMotion });
+    interiorFlight = { kind: "exit", path, elapsed: 0, objectId: activeInteriorId };
+    emit("interior-exit-start", freeze({ objectId: activeInteriorId }));
+    return true;
+  }
+
+  function requiredInteriorId(value) {
+    if (typeof value !== "string" || !value.trim()) throw new TypeError("objectId must be a non-empty canonical ID");
+    return value.trim();
+  }
+
   function teleportToObject(objectId, resolver = resolveObjectPosition, teleportOptions = {}) {
     if (typeof resolver !== "function") {
       throw new TypeError("teleportToObject requires a canonical object-position resolver");
@@ -451,7 +509,35 @@ export function createWorldMovement({
     if (destroyed) return false;
     const now = globalThis.performance?.now?.() ?? Date.now();
     if (pendingReason && now - lastPublishAt >= 80) publish(pendingReason, true);
-    if (mode === "orbit" || !keys.size) return false;
+    if (interiorFlight) {
+      interiorFlight.elapsed += clamp(finite(dt, 0), 0, 0.05) * 1000;
+      const sample = interiorFlight.path.sample(interiorFlight.elapsed);
+      camera.position.set(sample.x, sample.y, sample.z);
+      controls.update?.();
+      publish(`interior-${interiorFlight.kind}`);
+      if (sample.complete) {
+        const completed = interiorFlight;
+        interiorFlight = null;
+        if (completed.kind === "enter") {
+          const entry = completed.entry;
+          controls.target.set(entry.x, entry.y, entry.z);
+          controls.enabled = true;
+          emit("interior-entered", freeze({ objectId: activeInteriorId }));
+        } else {
+          const saved = savedExteriorPose;
+          controls.target.set(saved.target.x, saved.target.y, saved.target.z);
+          camera.position.set(saved.position.x, saved.position.y, saved.position.z);
+          mode = saved.mode;
+          controls.enabled = mode === "orbit";
+          activeInteriorId = null;
+          savedExteriorPose = null;
+          emit("interior-exited", freeze({ objectId: completed.objectId }));
+        }
+        publish(`interior-${completed.kind}-complete`, true);
+      }
+      return true;
+    }
+    if (mode === "orbit" || mode === "interior" || !keys.size) return false;
     const x = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
     const z = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
     const y = (keys.has("KeyE") ? 1 : 0) - (keys.has("KeyQ") ? 1 : 0);
@@ -486,11 +572,13 @@ export function createWorldMovement({
   }
 
   return Object.freeze({
-    setMode, move, teleport, teleportToObject, orbit, update, syncFromRenderer, setSelectedObjectId,
+    setMode, move, teleport, teleportToObject, enterInterior, exitInterior, orbit, update, syncFromRenderer, setSelectedObjectId,
     subscribe, subscribeLens, getSnapshot,
     getLivePose: () => cameraSnapshot(camera, controls, avatarPosition, selectedObjectId, revision, mode),
     destroy,
     get mode() { return mode; },
+    get interiorObjectId() { return activeInteriorId; },
+    get isInsideObject() { return activeInteriorId !== null; },
   });
 }
 
