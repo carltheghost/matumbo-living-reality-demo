@@ -33,8 +33,17 @@ export function validateObjectConnection(connection) {
   const returnId = returnKind === "world" ? null : id(returnDestination.id, "returnDestination.id");
   const frame = connection.coordinateFrame ?? "world";
   if (!["world", "object-local"].includes(frame)) throw new TypeError("coordinateFrame must be world or object-local.");
+  const scale = connection.scale === undefined ? Object.freeze([1,1,1]) : nonnegative3(connection.scale, "scale");
+  if (scale.some(value => value <= 0)) throw new RangeError("scale components must be positive.");
+  const toleranceFraction = connection.toleranceFraction ?? 0.05;
+  if (!Number.isFinite(toleranceFraction) || toleranceFraction < 0) throw new RangeError("toleranceFraction must be non-negative.");
+  const ownerId = connection.ownerId == null ? null : id(connection.ownerId, "ownerId");
+  const parentObjectId = connection.parentObjectId == null ? null : id(connection.parentObjectId, "parentObjectId");
+  const placementRevision = connection.placementRevision ?? 0;
+  if (!Number.isSafeInteger(placementRevision) || placementRevision < 0) throw new RangeError("placementRevision must be a non-negative safe integer.");
   return Object.freeze({
-    schema: OBJECT_SPACE_SCHEMA, anchorId, anchorPosition, position, allowedDrift,
+    schema: OBJECT_SPACE_SCHEMA, anchorId, anchorPosition, position, allowedDrift, scale, toleranceFraction,
+    parentObjectId, ownerId, placementRevision,
     movePolicy: Object.freeze({ mode: movePolicy.mode, ...(movePolicy.mode==="delegated"?{mayMove:Object.freeze([...new Set(movePolicy.mayMove)])}:{}) }),
     returnDestination: Object.freeze({ kind:returnKind, ...(returnId?{id:returnId}:{}) }),
     coordinateFrame: frame,
