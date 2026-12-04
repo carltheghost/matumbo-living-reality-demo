@@ -110,7 +110,15 @@ export function createCastReceiver({
           mode: "presenter",
           readOnly: true,
         });
-        send("AUTHENTICATED", { sessionId: session.sessionId, receiverId });
+        const acknowledgment = await contract.createHandshakeAcknowledgment(session.sessionId, lastChallenge);
+        send("RECEIVER_ACKNOWLEDGMENT", { sessionId: session.sessionId, acknowledgment });
+        setState("receiver-proof-verified-awaiting-owner-ack");
+        return;
+      }
+      if (message.type === "OWNER_ACKNOWLEDGED") {
+        if (!session || payload.sessionId !== session.sessionId || !authenticated) {
+          throw new Error("CAST_OWNER_ACKNOWLEDGMENT_MISMATCH");
+        }
         setState("authenticated");
         return;
       }
