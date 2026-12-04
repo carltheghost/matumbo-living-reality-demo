@@ -9086,6 +9086,16 @@ const resolveMovementObjectPosition = (id) => {
   }
   return null;
 };
+window.__TUMBO_WORLD_RENDERER__ = renderer;
+window.__TUMBO_WORLD_CONTROLS__ = controls;
+window.__TUMBO_OBJECT_SPACE_SMOKE_CANDIDATES__ = canonicalObjectRecords
+  .filter(record => {
+    const hasContent = record.originalSeal === true || record.originalSeal?.enabled === true ||
+      record.seal?.enabled === true || record.type === "original-seal" ||
+      record.information?.evidence?.sixLenses || record.evidence || record.history || record.events ||
+      canonicalObjectRecords.some(child => (child.parentObjectId ?? child.identity?.parentObjectId) === record.id);
+    return hasContent && resolveMovementObjectPosition(record.id);
+  }).map(record => record.id);
 const worldMovement = createWorldMovement({
   THREE, camera, controls, domElement: renderer.domElement, documentRoot: document,
   getColliders: () => [
