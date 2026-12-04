@@ -73,6 +73,18 @@ test("commands are authenticated, permission-checked, pinned to the world and re
   assert.equal((await pair.receiver.authorizeCommand(second)).authorized, true);
 });
 
+test("concurrent command creation and authorization preserve one strict sequence", async () => {
+  const pair = makePair();
+  const issued = await pair.establish();
+  const commands = await Promise.all([
+    pair.owner.createCommand(issued.session.sessionId, { commandId: "parallel-a", action: "view.snapshot" }),
+    pair.owner.createCommand(issued.session.sessionId, { commandId: "parallel-b", action: "view.snapshot" }),
+  ]);
+  assert.deepEqual(commands.map(command => command.sequence), [1, 2]);
+  const receipts = await Promise.all(commands.map(command => pair.receiver.authorizeCommand(command)));
+  assert.deepEqual(receipts.map(receipt => receipt.sequence), [1, 2]);
+});
+
 test("viewer defaults are read-only and cannot create presenter commands", async () => {
   const pair = makePair({ role: "viewer", permissions: {} });
   const issued = await pair.establish();
