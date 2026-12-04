@@ -9192,7 +9192,8 @@ if (homeAnchorPersistence) {
       persistent: homeAnchorRegistry.persistent,
       unanchored: homeAnchorRegistry.unanchored,
       unavailable,
-      crossDeviceReady: results.length>0 && unavailable.length===0,
+      crossDeviceReady: results.length>0 && unavailable.length===0 &&
+        homeAnchorRegistry.unanchored.length===0 && homeAnchorRegistry.getAnchors().length===canonicalObjectRecords.length,
     };
   });
 }
@@ -9273,7 +9274,9 @@ function auditAndRestoreHomeAnchors(dt) {
     homeAnchorRefreshInFlight = true;
     homeAnchorRegistry.refresh(canonicalObjectRecords.map(record => record.id))
       .then(result => { window.__TUMBO_HOME_ANCHOR_STATUS__ = {
-        persistent:true,unanchored:result.unanchored,crossDeviceReady:result.refreshed>0 && result.unavailable.length===0,
+        persistent:true,unanchored:result.unanchored,
+        crossDeviceReady:result.refreshed>0 && result.unavailable.length===0 &&
+          result.unanchored.length===0 && result.anchors.length===canonicalObjectRecords.length,
         lastRefreshAt:Date.now(),unavailable:result.unavailable,
       }; })
       .catch(error => { window.__TUMBO_HOME_ANCHOR_REFRESH_ERROR__ = String(error?.message ?? error); })
@@ -9302,7 +9305,7 @@ function auditAndRestoreHomeAnchors(dt) {
       object.rotation.set(local.rotation.x,local.rotation.y,local.rotation.z);
       object.scale.set(local.scale.x,local.scale.y,local.scale.z);
       object.updateMatrixWorld?.(true);
-    }, context);
+    }, {recoveryPolicy:context.policy,principalId:context.principalId});
   }).catch(error => {
     window.__TUMBO_HOME_ANCHOR_RECOVERY_ERROR__ = String(error?.message ?? error);
   }).finally(() => { homeAnchorRecoveryInFlight = false; });
@@ -9346,20 +9349,27 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
     };
   },
   resolveSealSnapshot: async (record, context) => {
-    const provider = window.__MATUMBO_ORIGINAL_SEAL_PROVIDER__;
-    if (typeof provider === "function") return provider({ record, ...context });
-    const instance = record.originalSealInstance ?? record.originalSeal?.instance ?? record.seal?.instance;
-    if (!instance || typeof instance.getSnapshot !== "function") {
-      throw new Error("ORIGINAL_SEAL_AUTHENTICATED_SNAPSHOT_PROVIDER_REQUIRED");
-    }
+    // Every path, including an injected provider, passes the same four-region
+    // authenticated inspect gate before canonical Seal content is returned.
+    const session = window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
+    const sessionId = context.sessionId ?? session.sessionId;
+    const principalId = session.principalId ?? null;
     const authorize = window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__;
-    if (typeof authorize !== "function") throw new Error("ORIGINAL_SEAL_INSPECT_AUTHORIZER_REQUIRED");
+    if (typeof authorize !== "function" || !sessionId || !principalId) {
+      throw new Error("ORIGINAL_SEAL_INSPECT_AUTHORIZER_REQUIRED");
+    }
     for (const regionId of ["seal:ring:outer","seal:ring:inner","seal:chamber","seal:core"]) {
-      if (await authorize({sessionId:context.sessionId,principalId:context.principalId,objectId:record.id,regionId,action:"view.inspect"}) !== true) {
+      if (await authorize({sessionId,principalId,objectId:record.id,regionId,action:"view.inspect"}) !== true) {
         throw new Error("ORIGINAL_SEAL_INSPECT_DENIED");
       }
     }
-    return instance.getSnapshot();
+    const provider = window.__MATUMBO_ORIGINAL_SEAL_PROVIDER__;
+    const snapshot = typeof provider === "function"
+      ? await provider({record,...context,sessionId,principalId})
+      : await (record.originalSealInstance ?? record.originalSeal?.instance ?? record.seal?.instance)?.getSnapshot?.();
+    if (!snapshot || snapshot.objectId !== record.id || !Array.isArray(snapshot.interiorRegions) ||
+        snapshot.interiorRegions.length !== 4) throw new Error("ORIGINAL_SEAL_FOUR_REGION_SNAPSHOT_REQUIRED");
+    return snapshot;
   },
   resolveContentItem: window.__MATUMBO_RESOLVE_OBJECT_SPACE_CONTENT__ ?? null,
   getPresentationPublisher: () => {
