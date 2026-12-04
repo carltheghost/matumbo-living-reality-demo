@@ -94,9 +94,9 @@ try {
 
   const teardown=await page.evaluate(async()=>{
     window.dispatchEvent(new Event("pagehide"));
-    await Promise.resolve();
+    await window.__TUMBO_PAGE_TEARDOWN__;
     return {worldMovement:!!window.__TUMBO_WORLD_MOVEMENT__,objectSpace:!!window.__TUMBO_OBJECT_SPACE__,
-      camera:!!window.__TUMBO_WORLD_CAMERA__,blockWorld:!!window.__TUMBO_BLOCK_WORLD__,immersive:!!window.__TUMBO_IMMERSIVE_SESSION__};
+      camera:!!window.__TUMBO_WORLD_CAMERA__,blockWorld:!!window.__TUMBO_BLOCK_WORLD__,immersive:!!window.__TUMBO_IMMERSIVE_SESSION__,teardownPromise:!!window.__TUMBO_PAGE_TEARDOWN__};
   });
   assert.equal(teardown.worldMovement,false,"page teardown did not release canonical movement");
   assert.equal(teardown.objectSpace,false,"page teardown did not release ObjectSpace");
