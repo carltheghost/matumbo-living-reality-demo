@@ -87,7 +87,15 @@ class ObjectSpaceHomeAnchorApiTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.post(self.url+"/recovery",headers={**self.recovery,"If-Match":"0"},
             json={"policy":"system-recovery","expectedRevision":0,"parentObjectId":"gallery","principalId":"spoofed"})
         self.assertEqual(response.status,200)
-        self.assertFalse((await response.json())["canonicalAnchorChanged"])
+        permit=await response.json()
+        self.assertFalse(permit["canonicalAnchorChanged"])
+        moved=anchor(1,{"x":9,"y":9,"z":9})
+        blocked=await self.client.put(self.url,headers={**self.owner,"If-Match":"0"},
+            json={"operation":"owner-relocate","anchor":moved})
+        self.assertEqual(blocked.status,409)
+        completed=await self.client.post(self.url+"/recovery/complete",headers={**self.recovery,"If-Match":"0"},
+            json={"leaseId":permit["leaseId"],"expectedRevision":0})
+        self.assertEqual(completed.status,200)
         response = await self.client.get(self.url,headers=self.owner)
         self.assertEqual((await response.json())["anchor"]["revision"],0)
 
