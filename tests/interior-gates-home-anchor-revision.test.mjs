@@ -120,6 +120,18 @@ test("concurrent relocation requests serialize and only one CAS wins",async()=>{
  assert.equal(store.deeds.length,1);
 });
 
+test("successful return advances canonical registry and durable placement revisions together",async()=>{
+ const registry=anchorRegistry(),store=durable(registry.get()),applied=[];
+ const ops=createCanonicalHomeAnchorOperations({registry,durableStore:store,applyTransform:async value=>applied.push(value),restoreTransform:async()=>{}});
+ await ops.relocate({objectId:A,actorId:"tumbo",expectedRevision:0,proposed:{position:{x:2,y:0,z:0},rotation:{x:0,y:0,z:0},scale:{x:1,y:1,z:1}}});
+ const result=await ops.returnToHome({objectId:A,actorId:"tumbo",expectedRevision:1});
+ assert.equal(result.revision,2);
+ assert.equal(registry.get().revision,2);
+ assert.equal(store.getAnchor().revision,2);
+ assert.deepEqual(store.deeds.map(d=>d.kind),["home-anchor-relocated","home-anchor-returned"]);
+ assert.equal(applied.length,2);
+});
+
 test("failed deed append rolls back durable transaction and never moves renderer",async()=>{
  const registry=anchorRegistry(),store=durable(registry.get());let moved=0;
  store.transaction=async fn=>fn({getAnchor:async()=>store.getAnchor(),compareAndSwapAnchor:async()=>({revision:1}),appendMovementDeed:async()=>{throw Error("DEED_APPEND_FAILED");}});
