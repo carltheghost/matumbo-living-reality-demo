@@ -137,7 +137,7 @@ export function createHomeAnchorRegistry({worldId="world:canonical",worldVersion
         source={...record,homeAnchor:{localTransform:observedTransform,parentObjectId:observed.parentObjectId??record.parentObjectId??null,
           toleranceFraction:tolerance,ownerId:record.ownerId??ownerId,source:"persisted-initial-projection"}};
       }
-      try{anchors.set(record.id,createHomeAnchor(source,{worldId,worldVersion,tolerance,ownerId}));}catch{}
+      try{anchors.set(record.id,createHomeAnchor({...source,worldId,worldVersion},{worldId,worldVersion,tolerance,ownerId}));}catch{}
     }
     persist();return getAnchors();
   }
