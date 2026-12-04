@@ -158,7 +158,10 @@ test("all four interior regions surface canonical information, six evidence reco
   const seal = await newSeal({ objectRecord, createdAt: T0 });
   await seal.claimFirstHolder({ actor: "tumbo", at: T0 });
   await seal.unseal({ actor: "tumbo", at: T0 });
+  const sealSnapshot = await seal.getSnapshot();
   const interiors = await seal.getInteriorContent();
+  assert.equal(sealSnapshot.interiorRegions.length, 4);
+  assert.ok(sealSnapshot.interiorRegions.every(region => region.content.length > 0 && region.empty === false));
   assert.equal(interiors.length, 4);
   assert.ok(interiors.every(region => region.ownerObjectId === objectRecord.identity.objectId));
   assert.ok(interiors.every(region => region.contentCount > 0 && region.empty === false));
