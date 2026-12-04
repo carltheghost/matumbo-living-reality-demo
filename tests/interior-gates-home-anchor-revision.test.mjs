@@ -29,11 +29,12 @@ const makeWorld=()=>{
  const registry=createInteriorGateRegistry({worldId:"w",worldVersion:"v1",repository,resolveObject:async id=>objects.get(id),resolveRelationship:async({relationId})=>relations.get(relationId),authorizeDestination:async({sessionId})=>sessionId!=="revoked",sessionHistory,now:()=>100});
  return {registry,objects,relations,gates,history,repository,sessionHistory};
 };
+async function commitPrepared(registry,args){const prepared=await registry.prepareEntry(args);return registry.commitEntry(prepared);}
 const gateInput={gateId:"g1",sourceObjectId:A,sourceRegionId:"seal:chamber",destinationObjectId:B,destinationRegionId:"archive:inside",relationId:"deed-1",relationType:"documents",createdBy:"owner"};
 
 test("gate records persist through repository and navigation history is internal, not caller supplied",async()=>{
  const w=makeWorld();await w.registry.register(gateInput);
- const result=await w.registry.enter({gateId:"g1",sessionId:"s1",principalId:"viewer"});
+ const result=await commitPrepared(w.registry,{gateId:"g1",sessionId:"s1",principalId:"viewer"});
  assert.equal(result.destination.objectId,B);assert.equal(result.historySequence,1);
  assert.equal(w.gates.has("g1"),true);
  assert.ok(w.history.get("s1").stack.length===0);
@@ -43,7 +44,7 @@ test("gate records persist through repository and navigation history is internal
 test("durable gate survives registry reconstruction and caller returnPath is ignored",async()=>{
  const w=makeWorld();await w.registry.register(gateInput);
  const second=createInteriorGateRegistry({worldId:"w",worldVersion:"v1",repository:w.repository,resolveObject:async id=>w.objects.get(id),resolveRelationship:async({relationId})=>w.relations.get(relationId),authorizeDestination:async()=>true,sessionHistory:w.sessionHistory,now:()=>100});
- const result=await second.enter({gateId:"g1",sessionId:"s1",principalId:"viewer",returnPath:[{objectId:"obj_forged",regionId:"fake"}]});
+ const result=await commitPrepared(second,{gateId:"g1",sessionId:"s1",principalId:"viewer",returnPath:[{objectId:"obj_forged",regionId:"fake"}]});
  assert.equal(result.breadcrumbs.some(x=>x.objectId==="obj_forged"),false);
  assert.equal(result.destination.objectId,B);
 });
@@ -51,30 +52,30 @@ test("durable gate survives registry reconstruction and caller returnPath is ign
 test("gate revocation removes durable record and later entry is denied",async()=>{
  const w=makeWorld();await w.registry.register(gateInput);
  assert.equal(await w.registry.revoke("g1",{expectedRelationshipRevision:1}),true);
- await assert.rejects(w.registry.enter({gateId:"g1",sessionId:"s1",principalId:"viewer"}),/NOT_FOUND/);
+ await assert.rejects(commitPrepared(w.registry,{gateId:"g1",sessionId:"s1",principalId:"viewer"}),/NOT_FOUND/);
 });
 
 test("revoked or expired destination sessions are rejected",async()=>{
  const w=makeWorld();await w.registry.register(gateInput);
- await assert.rejects(w.registry.enter({gateId:"g1",sessionId:"revoked",principalId:"viewer"}),/DESTINATION_DENIED/);
+ await assert.rejects(commitPrepared(w.registry,{gateId:"g1",sessionId:"revoked",principalId:"viewer"}),/DESTINATION_DENIED/);
 });
 
 test("destination deletion or region changes are rejected at each entry",async()=>{
  const w=makeWorld();await w.registry.register(gateInput);
  w.objects.get(B).deleted=true;
- await assert.rejects(w.registry.enter({gateId:"g1",sessionId:"s1",principalId:"viewer"}),/OBJECT_DELETED/);
+ await assert.rejects(commitPrepared(w.registry,{gateId:"g1",sessionId:"s1",principalId:"viewer"}),/OBJECT_DELETED/);
 });
 
 test("stale relationship revision invalidates a previously registered gate",async()=>{
  const w=makeWorld();await w.registry.register(gateInput);
  w.relations.set("deed-1",{revision:2,targetObjectId:B,type:"documents",worldVersion:"v1",deleted:false});
- await assert.rejects(w.registry.enter({gateId:"g1",sessionId:"s1",principalId:"viewer"}),/RELATION_STALE/);
+ await assert.rejects(commitPrepared(w.registry,{gateId:"g1",sessionId:"s1",principalId:"viewer"}),/RELATION_STALE/);
 });
 
 test("deleted parent/source object invalidates gate",async()=>{
  const w=makeWorld();await w.registry.register(gateInput);
  w.objects.get(A).deleted=true;
- await assert.rejects(w.registry.enter({gateId:"g1",sessionId:"s1",principalId:"viewer"}),/OBJECT_DELETED/);
+ await assert.rejects(commitPrepared(w.registry,{gateId:"g1",sessionId:"s1",principalId:"viewer"}),/OBJECT_DELETED/);
 });
 
 test("gate graph rejects cycles",async()=>{
@@ -92,9 +93,9 @@ test("canonical #219 enterGate callback verifies gate then delegates nested came
   gateRegistry:w.registry,
   movement:{enterNestedInterior:args=>{calls.push(args);return true;}},
   getAuthenticatedSession:async()=>({sessionId:"s1",principalId:"viewer",worldVersion:"v1",expiresAt:9999999999999,revoked:false}),
-  resolveDestinationGeometry:async({objectId,regionId})=>({objectId,regionId,entry:{x:0,y:0,z:1},inside:{x:0,y:0,z:0},target:{x:0,y:0,z:0},solids:[]})
+  resolveDestinationGeometry:async({objectId,regionId})=>({objectId,regionId,worldVersion:"v1",entry:{x:0,y:0,z:1},inside:{x:0,y:0,z:0},target:{x:0,y:0,z:0},solids:[]})
  });
- const result=await handler({gateId:"g1"});
+ const result=await handler({gateId:"g1"},{enterDestination:async({transition,geometry,commit})=>{assert.equal(geometry.worldVersion,"v1");assert.equal(transition.destination.objectId,B);return await commit();}});
  assert.equal(result.destination.objectId,B);
  assert.equal(calls.length,1);
  assert.equal(calls[0].objectId,B);
