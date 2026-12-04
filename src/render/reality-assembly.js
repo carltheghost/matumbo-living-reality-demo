@@ -751,6 +751,20 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       if(bounds.isEmpty())throw new Error("Selected object has no measurable 3D interior.");
       return {min:bounds.min.toArray(),max:bounds.max.toArray()};
     },
+    getObjectSpaceRecord:(node)=>{
+      const feature=featureMap.get(node.id);
+      if(!feature)throw new Error("Object has no canonical feature record.");
+      const sourceItems=(feature.sources??[]).map((source,index)=>{
+        const sourceId=typeof source==="string"?source:(source?.id??source?.sourceId??source?.url);
+        const label=typeof source==="string"?source:(source?.label??source?.title??sourceId);
+        if(typeof sourceId!=="string"||!sourceId.trim())return null;
+        return {kind:"evidence",id:`evidence:${node.id}:${index}`,sourceId,label:String(label||sourceId),...(source?.summary?{summary:String(source.summary)}:{})};
+      }).filter(Boolean);
+      const childItems=[...featureMap.values()].filter(child=>child.parentId===node.id).map(child=>({kind:"object",id:`child:${child.id}`,objectRef:child.id,label:labelFor(child)}));
+      const content={schema:OBJECT_SPACE_CONTENT_SCHEMA,objectId:node.id,items:[...sourceItems,...childItems]};
+      const position=node.root.position.toArray();
+      return buildObjectSpaceRecord({objectId:node.id,connection:{schema:OBJECT_SPACE_SCHEMA,anchorId:`reality-lens:${node.id}`,anchorPosition:position,position,allowedDrift:[0,0,0],movePolicy:{mode:"fixed"},returnDestination:{kind:"world"},coordinateFrame:"object-local"},content});
+    },
     onChange:(event)=>{say(event.state==="inside"?`Inside ${event.objectId}. Press Escape to leave the object.`:`Returned outside ${event.objectId}.`);render();},
   });
   function open({lensMode=false,featureId=null}={}){
