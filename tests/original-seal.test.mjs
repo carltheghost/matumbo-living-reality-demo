@@ -3,7 +3,6 @@ import { webcrypto } from "node:crypto";
 import { test } from "node:test";
 import { createOriginalSeal, createObjectInteriorNavigation } from "../src/domains/original-seal.js";
 import { createSessionContract } from "../src/contracts/session-contract.js";
-import * as THREE from "../vendor/three-r179.1/build/three.module.js";
 import { GeometryArtifactStore, MemoryGeometryArtifactBackend } from "../src/domains/geometry-artifact-store.js";
 import { ensureUniversalFamilyGenerators } from "../src/universal/universal-object-renderer.js";
 import { createCanonicalUniversalEntity } from "../src/universal/universal-entity.js";
@@ -159,6 +158,7 @@ test("unauthorized interior commands, forged object IDs and empty-space targets 
     payload: { objectId: "obj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", regionId: "seal:core" },
   });
   await assert.rejects(navigation.enter({ command: forged, regionId: "seal:core" }), /INTERIOR_INSPECTION_COMMAND_REQUIRED/);
+  await assert.rejects(navigation.enter({ command: { ...forged, sessionId: "other-session" }, regionId: "seal:core" }), /INTERIOR_INSPECTION_COMMAND_REQUIRED/);
   await assert.rejects(navigation.enter({ command: forged, regionId: "empty-space" }), /INTERIOR_REGION_NOT_FOUND/);
 });
 
