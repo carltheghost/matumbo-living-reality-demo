@@ -188,12 +188,6 @@ export function buildOriginalSealInterior(relic) {
   const nodes = [{ id: "root", parentId: null, label: text(relic.name, "Original Seal"), content: freeze({ contentType: "seal-overview", items: [] }) }];
   for (const region of regions) {
     nodes.push({ id: region.id, parentId: "root", label: region.label, content: region });
-    region.items.forEach((item) => nodes.push({
-      id: region.id + ":" + item.id,
-      parentId: region.id,
-      label: item.label,
-      content: item,
-    }));
   }
   return freeze({
     schema: "matumbo.object-interior/v1",
