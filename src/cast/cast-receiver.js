@@ -35,6 +35,7 @@ export function createCastReceiver({
   let currentViewContext = null;
   let session = null;
   let senderId = null;
+  let helloSenderId = null;
   let authenticated = false;
   let expiryTimer = null;
   let started = false;
@@ -57,6 +58,7 @@ export function createCastReceiver({
     try { await rendererAdapter?.detach?.({ reason, session }); } catch { /* renderer teardown must not retain auth */ }
     session = null;
     senderId = null;
+    helloSenderId = null;
     currentViewContext = null;
     contract = null;
     setState("disconnected", reason);
@@ -68,12 +70,14 @@ export function createCastReceiver({
       const message = parseCastMessage(event?.data);
       const payload = message.payload;
       if (message.type === "HELLO_REQUEST") {
+        if (!session) helloSenderId = event.senderId;
         context.sendCustomMessage(CAST_NAMESPACE, event.senderId, createCastMessage("HELLO", {
           receiverId, receiverVersion: 1,
         }));
         return;
       }
       if (message.type === "SESSION_OFFER") {
+        if (!helloSenderId || helloSenderId !== event.senderId) throw new Error("CAST_HELLO_SENDER_NOT_SELECTED");
         if (senderId && senderId !== event.senderId) throw new Error("CAST_RECEIVER_ALREADY_BOUND");
         if (session) throw new Error("CAST_SESSION_ALREADY_BOUND");
         senderId = event.senderId;
