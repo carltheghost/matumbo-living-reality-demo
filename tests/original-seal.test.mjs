@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { webcrypto } from "node:crypto";
+import { test } from "node:test";
+import { createOriginalSeal, createObjectInteriorNavigation } from "../src/domains/original-seal.js";
+import { createSessionContract } from "../src/contracts/session-contract.js";
+
+const objectRecord = {
+  schema: "matumbo.living-object",
+  version: "3.1",
+  identity: { objectId: "obj_0123456789abcdef0123456789abcdef" },
+  semanticSurface: { ownerObjectId: "obj_0123456789abcdef0123456789abcdef" },
+};
+const T0 = "2026-12-04T09:00:00.000Z";
+
+test("Original Seal is one original and begins awaiting its first holder", async () => {
+  const seal = createOriginalSeal({ objectRecord, title: "Original Seal", creator: "Tumbo", createdAt: T0 });
+  const state = await seal.getSnapshot();
+  assert.equal(state.edition, "one-original");
+  assert.equal(state.editionCount, 1);
+  assert.equal(state.status, "awaiting-first-holder");
+  assert.equal(state.holder, null);
+  assert.equal(state.firstHolder, null);
+  assert.equal(state.objectId, objectRecord.identity.objectId);
+  assert.match(state.genesisHash, /^sha256:[a-f0-9]{64}$/);
+});
+
+test("first holder can be claimed exactly once and is not replaceable", async () => {
+  const seal = createOriginalSeal({ objectRecord, createdAt: T0 });
+  const claimed = await seal.claimFirstHolder({ actor: "tumbo", at: T0 });
+  assert.equal(claimed.status, "sealed");
+  assert.equal(claimed.firstHolder, "tumbo");
+  await assert.rejects(seal.claimFirstHolder({ actor: "mallory", at: T0 }), /ORIGINAL_ALREADY_HAS_FIRST_HOLDER/);
+  assert.equal((await seal.getSnapshot()).holder, "tumbo");
+});
+
+test("only current holder can unseal or reseal", async () => {
+  const seal = createOriginalSeal({ objectRecord, createdAt: T0 });
+  await seal.claimFirstHolder({ actor: "tumbo", at: T0 });
+  await assert.rejects(seal.unseal({ actor: "mallory", at: T0 }), /ONLY_CURRENT_HOLDER_CAN_UNSEAL/);
+  const open = await seal.unseal({ actor: "tumbo", at: T0 });
+  assert.equal(open.status, "unsealed");
+  await assert.rejects(seal.unseal({ actor: "tumbo", at: T0 }), /ALREADY_UNSEALED/);
+  const closed = await seal.seal({ actor: "tumbo", at: T0 });
+  assert.equal(closed.status, "sealed");
+});
+
+test("ownership transfers require current holder and sealed lifecycle", async () => {
+  const seal = createOriginalSeal({ objectRecord, createdAt: T0 });
+  await seal.claimFirstHolder({ actor: "tumbo", at: T0 });
+  await assert.rejects(seal.transfer({ actor: "mallory", toHolder: "alice", at: T0 }), /ONLY_CURRENT_HOLDER_CAN_TRANSFER/);
+  await seal.unseal({ actor: "tumbo", at: T0 });
+  await assert.rejects(seal.transfer({ actor: "tumbo", toHolder: "alice", at: T0 }), /SEAL_MUST_BE_CLOSED_BEFORE_TRANSFER/);
+  await seal.seal({ actor: "tumbo", at: T0 });
+  const moved = await seal.transfer({ actor: "tumbo", toHolder: "alice", at: T0 });
+  assert.deepEqual(moved.transfer, { from: "tumbo", to: "alice" });
+  assert.equal(moved.holder, "alice");
+  assert.equal(moved.firstHolder, "tumbo");
+  await assert.rejects(seal.transfer({ actor: "tumbo", toHolder: "bob", at: T0 }), /ONLY_CURRENT_HOLDER_CAN_TRANSFER/);
+});
+
+test("genesis identity and one-original title remain immutable and event chain verifies", async () => {
+  const seal = createOriginalSeal({ objectRecord, title: "The Original", creator: "Tumbo", createdAt: T0 });
+  await seal.claimFirstHolder({ actor: "tumbo", at: T0 });
+  await seal.unseal({ actor: "tumbo", at: T0 });
+  await seal.seal({ actor: "tumbo", at: T0 });
+  const snapshot = await seal.getSnapshot();
+  assert.equal(snapshot.title, "The Original");
+  assert.equal(snapshot.editionCount, 1);
+  assert.equal(snapshot.events.length, 3);
+  assert.equal((await seal.verify()).ok, true);
+  assert.throws(() => { snapshot.title = "Fake"; }, TypeError);
+  assert.throws(() => { snapshot.interiorRegions[0].label = "Fake"; }, TypeError);
+});
+
+test("seal requires a canonical Object-One 3.1 record", () => {
+  assert.throws(() => createOriginalSeal({ objectRecord: { schema: "other", version: 1 } }), /canonical Object-One/);
+  assert.throws(() => createOriginalSeal({ objectRecord: { ...objectRecord, semanticSurface: { ownerObjectId: "obj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } } }), /canonical Object-One/);
+});
+
+test("interior has addressable ring, chamber and core regions bound to the seal", async () => {
+  const seal = createOriginalSeal({ objectRecord, createdAt: T0 });
+  const regions = seal.getInteriorRegions();
+  assert.deepEqual(regions.map(region => region.regionId), ["seal:ring:outer", "seal:ring:inner", "seal:chamber", "seal:core"]);
+  assert.equal(new Set(regions.map(region => region.regionId)).size, regions.length);
+  assert.equal(regions.find(region => region.regionId === "seal:core").parentRegionId, "seal:chamber");
+  assert.equal(seal.getRegion("seal:core").navigationTarget, "volume:original-core");
+  assert.equal(seal.getRegion("empty-space"), null);
+});
+
+async function authorizedPair() {
+  let now = Date.parse(T0);
+  const owner = createSessionContract({ endpointRole: "owner", identity: "owner-1", cryptoProvider: webcrypto, now: () => now });
+  const receiver = createSessionContract({ endpointRole: "receiver", identity: "receiver-1", cryptoProvider: webcrypto, now: () => now });
+  const issued = await owner.issueSession({
+    worldId: "world-1", worldVersion: "v1", receiverId: "receiver-1",
+    endpoint: "google-cast", binding: { method: "cast-platform", assurance: "platform-session" },
+    role: "presenter", permissions: { inspect: true },
+  });
+  await receiver.acceptSession({ session: issued.session, pairingSecret: issued.pairingSecret });
+  const challenge = owner.createHandshakeChallenge(issued.session.sessionId);
+  const receiverProof = await receiver.createHandshakeProof(issued.session.sessionId, challenge);
+  await owner.verifyHandshakeProof(issued.session.sessionId, challenge, receiverProof);
+  const ownerProof = await owner.createHandshakeProof(issued.session.sessionId, challenge);
+  await receiver.verifyHandshakeProof(issued.session.sessionId, challenge, ownerProof);
+  const ack = await receiver.createHandshakeAcknowledgment(issued.session.sessionId, challenge);
+  await owner.verifyHandshakeAcknowledgment(issued.session.sessionId, challenge, ack);
+  return { owner, receiver, sessionId: issued.session.sessionId };
+}
+
+test("interior entry requires authenticated SessionContract inspect permission and emits a ViewContext snapshot", async () => {
+  const seal = createOriginalSeal({ objectRecord, createdAt: T0 });
+  const pair = await authorizedPair();
+  const navigation = createObjectInteriorNavigation({ seal, sessionContract: pair.receiver, sessionId: pair.sessionId });
+  const command = await pair.owner.createCommand(pair.sessionId, {
+    commandId: "inspect-core-1",
+    action: "view.inspect",
+    payload: { objectId: objectRecord.identity.objectId, regionId: "seal:core" },
+  });
+  const view = await navigation.enter({ command, regionId: "seal:core" });
+  assert.equal(view.objectId, objectRecord.identity.objectId);
+  assert.equal(view.regionId, "seal:core");
+  assert.equal(view.cameraMode, "independent-interior");
+  assert.equal(view.viewRevision, 1);
+  assert.equal(view.canonicalMutation, false);
+  assert.equal(navigation.getSnapshot().currentRegionId, "seal:core");
+  assert.equal(navigation.exit().exited, true);
+});
+
+test("unauthorized interior commands, forged object IDs and empty-space targets are rejected", async () => {
+  const seal = createOriginalSeal({ objectRecord, createdAt: T0 });
+  const pair = await authorizedPair();
+  const navigation = createObjectInteriorNavigation({ seal, sessionContract: pair.receiver, sessionId: pair.sessionId });
+  const forged = await pair.owner.createCommand(pair.sessionId, {
+    commandId: "inspect-other-object",
+    action: "view.inspect",
+    payload: { objectId: "obj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", regionId: "seal:core" },
+  });
+  await assert.rejects(navigation.enter({ command: forged, regionId: "seal:core" }), /INTERIOR_INSPECTION_COMMAND_REQUIRED/);
+  await assert.rejects(navigation.enter({ command: forged, regionId: "empty-space" }), /INTERIOR_REGION_NOT_FOUND/);
+});
+
+test("interior entry fails closed without an authorized SessionContract receiver", () => {
+  assert.throws(() => createObjectInteriorNavigation({ seal: { getInteriorRegions() { return []; } } }), /SessionContract receiver authorization required/);
+});
