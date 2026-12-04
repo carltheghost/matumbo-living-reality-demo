@@ -36,7 +36,7 @@ def anchor(revision=0, position=None):
             "position":position or {"x":1,"y":2,"z":3},
             "rotation":{"x":0,"y":0,"z":0},"scale":{"x":2,"y":2,"z":2},
         },"toleranceFraction":0.05,"dmax":0.1,"revision":revision,"placementRevision":revision,
-        "provenance":"owner-approved","source":"owner-approved","movePolicy":"owner","recoveryPolicy":"system-recovery",
+        "provenance":"owner-approved","source":"owner-approved","movePolicy":"owner","recoveryPolicy":"system-recovery","recoveryPolicy":"system-recovery",
     }
 
 class ObjectSpaceHomeAnchorApiTests(unittest.IsolatedAsyncioTestCase):
