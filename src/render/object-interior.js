@@ -1,4 +1,4 @@
-import { createObjectInteriorDescriptor, SEAL_INTERIOR_SPEC } from "../domains/object-interior.js";
+import { createObjectInteriorDescriptor, createInteriorContentIndex, SEAL_INTERIOR_SPEC } from "../domains/object-interior.js";
 
 /**
  * Builds disposable interior presentation geometry around an existing
@@ -7,6 +7,7 @@ import { createObjectInteriorDescriptor, SEAL_INTERIOR_SPEC } from "../domains/o
 export function createObjectInteriorScene({ THREE, scene, record, position, accent = 0xd7b46a } = {}) {
   if (!THREE?.Group || !THREE?.Mesh || !scene?.add) throw new TypeError("Three.js scene and geometry constructors are required");
   const descriptor = createObjectInteriorDescriptor(record);
+  const contentIndex = createInteriorContentIndex(record);
   if (!position || ![position.x, position.y, position.z].every(Number.isFinite)) {
     throw new TypeError("canonical object world position is required");
   }
@@ -112,10 +113,60 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
       colliders.push(Object.freeze({ x: Math.cos(a) * radius, y: height / 2, z: Math.sin(a) * radius, radius: 0.16 }));
     }
   }
+  // Information is spatialized into four inspectable regions. Each marker
+  // carries the original read-only canonical entry in userData; no placeholder
+  // content is invented when the record has no data.
+  const contentRoot = new THREE.Group();
+  contentRoot.name = `interior-content:${record.id}`;
+  contentRoot.userData = { interiorContent: true, canonicalObjectId: record.id, schema: contentIndex.schema };
+  const contentRegions = [];
+  const regionRadius = descriptor.archetype === "seal" || descriptor.archetype === "seal-coin"
+    ? Math.max(0.55, g.chamberRadius * 0.72)
+    : Math.max(0.8, (g.radius ?? 2.5) * 0.62);
+  contentIndex.regions.forEach((region, regionIndex) => {
+    const angle = (Math.PI * 2 * regionIndex) / 4 - Math.PI / 2;
+    const anchor = new THREE.Group();
+    anchor.name = `interior-region:${region.id}`;
+    anchor.position.set(Math.cos(angle) * regionRadius, Math.sin(angle) * regionRadius, 0.22);
+    anchor.userData = {
+      interiorRegion: region.id,
+      label: region.label,
+      kind: region.kind,
+      count: region.count,
+      canonicalObjectId: record.id,
+      entries: region.entries,
+      readOnly: true,
+    };
+    const marker = addMesh(
+      new THREE.SphereGeometry(region.count ? 0.13 : 0.07, 10, 8),
+      makeMaterial(region.count ? 0xe4c27b : 0x52636a, region.count ? 1 : 0.38),
+      `interior-region-marker:${region.id}`,
+      false,
+    );
+    marker.position.copy(anchor.position);
+    marker.userData = {
+      ...marker.userData,
+      interiorRegion: region.id,
+      label: region.label,
+      count: region.count,
+      entries: region.entries,
+      canonicalObjectId: record.id,
+      readOnly: true,
+    };
+    contentRegions.push(Object.freeze({
+      id: region.id, label: region.label, kind: region.kind,
+      count: region.count, entries: region.entries,
+      position: Object.freeze({x:anchor.position.x,y:anchor.position.y,z:anchor.position.z}),
+    }));
+    contentRoot.add(anchor);
+  });
+  group.add(contentRoot);
   scene.add(group);
   let disposed = false;
   return Object.freeze({
     descriptor,
+    contentIndex,
+    contentRegions: Object.freeze(contentRegions),
     group,
     colliders: Object.freeze(colliders),
     dispose() {
