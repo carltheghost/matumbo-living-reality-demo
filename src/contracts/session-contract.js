@@ -421,6 +421,7 @@ export function createSessionContract({
     timestamp(session.issuedAt, "session.issuedAt");
     timestamp(session.expiresAt, "session.expiresAt");
     if (session.issuedAt > now() || session.expiresAt <= now()
+        || session.expiresAt <= session.issuedAt
         || session.expiresAt - session.issuedAt > maxTtlMs) throw new Error("SESSION_EXPIRED_OR_INVALID");
     const permissions = normalizePermissions(session.role, session.permissions);
     const normalized = publicSession({ ...session, permissions });
