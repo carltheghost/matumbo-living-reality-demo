@@ -21,6 +21,8 @@ on:
       - "src/render/object-interior*.js"
       - "src/render/interior-navigation-safety.js"
       - "services/vivo/server/app.py"
+      - "services/vivo/tests/**"
+      - "services/vivo/requirements.txt"
       - "tests/**"
       - "schemas/**"
       - ".github/workflows/converged-objectspace.yml"
@@ -61,3 +63,11 @@ jobs:
         run: npm test
       - name: Application entry syntax
         run: npm run check
+      - name: Install Python service test dependencies
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Authenticated durable anchor API tests
+        run: |
+          python -m pip install -r services/vivo/requirements.txt
+          python -m unittest services.vivo.tests.test_objectspace_home_anchor_api
