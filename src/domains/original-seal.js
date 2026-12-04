@@ -235,7 +235,115 @@ export async function createOriginalSeal({
     },
     getInteriorRegions() { return REGIONS; },
     getRegion(regionId) { return REGIONS.find(region => region.regionId === regionId) ?? null; },
+    getCanonicalRecord() { return objectRecord; },
+    async getInteriorContent() {
+      await ensureReady();
+      return buildOriginalSealInteriorContent({ objectRecord, sealSnapshot: snapshot() });
+    },
   });
+}
+
+const SIX_LENS_REGIONS = Object.freeze([
+  ["lens:writers", "writers"],
+  ["lens:h2h", "h2h"],
+  ["lens:form", "form"],
+  ["lens:transitive", "transitive"],
+  ["lens:own-read", "ownRead"],
+  ["lens:possession", "possession"],
+]);
+
+function contentItem(id, kind, label, value, sourcePath, objectId) {
+  return freeze({
+    contentId: id,
+    kind,
+    label,
+    value: value ?? null,
+    sourcePath,
+    ownerObjectId: objectId,
+    present: value !== undefined && value !== null,
+  });
+}
+
+/**
+ * Materialize non-empty, source-addressed content for the four physical
+ * interior regions. Values are projections of canonical Object-One fields
+ * and the seal's append-only deed/event history, not duplicated authority.
+ */
+export function buildOriginalSealInteriorContent({ objectRecord, sealSnapshot } = {}) {
+  const boundId = assertObjectOneShape(objectRecord);
+  if (!sealSnapshot || sealSnapshot.objectId !== boundId) {
+    throw new Error("SEAL_INTERIOR_OBJECT_BINDING_MISMATCH");
+  }
+  const information = objectRecord.information ?? {};
+  const six = information.evidence?.sixLenses ?? {};
+  const deeds = [
+    ...(Array.isArray(information.provenance) ? information.provenance : []),
+    ...(Array.isArray(information.transformations) ? information.transformations : []),
+    ...sealSnapshot.events,
+  ];
+  const nested = (Array.isArray(information.content) ? information.content : [])
+    .filter(item => item && typeof item === "object")
+    .map((item, index) => contentItem(
+      String(item.id ?? item.objectId ?? "nested:" + index),
+      item.objectId ? "nested-object-reference" : "embedded-content",
+      String(item.label ?? item.title ?? item.kind ?? "Nested content"),
+      item,
+      "information.content[" + index + "]",
+      boundId,
+    ));
+  const lensContent = SIX_LENS_REGIONS.map(([regionId, key]) => {
+    const evidence = six[key];
+    const canonicalRegion = objectRecord.semanticSurface.regions.find(region => region.regionId === regionId);
+    const value = evidence ?? canonicalRegion ?? null;
+    return contentItem(regionId, "evidence", canonicalRegion?.label ?? regionId, value,
+      evidence ? "information.evidence.sixLenses." + key : "semanticSurface.regions[" + regionId + "]", boundId);
+  });
+  const regionContent = {
+    "seal:ring:outer": [
+      contentItem("seal:title", "collectible-title", sealSnapshot.title, {
+        title: sealSnapshot.title, edition: sealSnapshot.edition, editionCount: sealSnapshot.editionCount,
+        creator: sealSnapshot.creator, createdAt: sealSnapshot.createdAt,
+      }, "OriginalSeal.genesis", boundId),
+      contentItem("seal:identity", "canonical-identity", "Object-One identity", objectRecord.identity, "identity", boundId),
+      contentItem("seal:deeds", "deed-index", "Deeds and provenance", deeds, "information.provenance+transformations+OriginalSeal.events", boundId),
+      contentItem("seal:live-state", "lifecycle", "Current seal state", {
+        status: sealSnapshot.status, holder: sealSnapshot.holder, firstHolder: sealSnapshot.firstHolder,
+      }, "OriginalSeal.lifecycle", boundId),
+    ],
+    "seal:ring:inner": lensContent,
+    "seal:chamber": [
+      contentItem("seal:ownership-history", "ownership-history", "Ownership and transfer history", sealSnapshot.events, "OriginalSeal.events", boundId),
+      contentItem("seal:nested-objects", "nested-object-index", "Nested objects and embedded information", nested, "information.content", boundId),
+      contentItem("seal:transformations", "transformation-deeds", "Object transformations", information.transformations ?? [], "information.transformations", boundId),
+      contentItem("seal:provenance", "provenance-deeds", "Evidence provenance", information.provenance ?? [], "information.provenance", boundId),
+    ],
+    "seal:core": [
+      contentItem("seal:genesis", "immutable-genesis", "Original genesis record", {
+        sealId: sealSnapshot.sealId, lineageId: sealSnapshot.lineageId, objectId: boundId,
+        title: sealSnapshot.title, edition: sealSnapshot.edition, editionCount: sealSnapshot.editionCount,
+        creator: sealSnapshot.creator, createdAt: sealSnapshot.createdAt, genesisHash: sealSnapshot.genesisHash,
+      }, "OriginalSeal.genesis", boundId),
+      contentItem("seal:integrity", "integrity-commitment", "Object integrity commitment", objectRecord.integrity, "integrity", boundId),
+      contentItem("seal:settlement", "deed-commitments", "Canonical deed and entitlement commitments", objectRecord.settlementCapsule, "settlementCapsule", boundId),
+      contentItem("seal:regions", "interior-index", "Interior region directory", REGIONS, "OriginalSeal.interiorRegions", boundId),
+    ],
+  };
+  return freeze(REGIONS.map(region => ({
+    ...region,
+    ownerObjectId: boundId,
+    content: regionContent[region.regionId],
+    contentCount: regionContent[region.regionId].length,
+    empty: false,
+  })));
+}
+
+function assertObjectOneShape(record) {
+  if (!record || record.schema !== "matumbo.living-object" || record.version !== "3.1"
+      || !record.identity || !record.semanticSurface
+      || record.semanticSurface.ownerObjectId !== record.identity.objectId) {
+    throw new TypeError("A canonical Object-One 3.1 record is required");
+  }
+  return objectId(record.identity.objectId);
 }
 
 export function createObjectInteriorNavigation({ seal, sessionContract, sessionId, viewContext = null } = {}) {
@@ -256,8 +364,14 @@ export function createObjectInteriorNavigation({ seal, sessionContract, sessionI
     if (!authorization.authorized || authorization.permission !== "inspect") throw new Error("INTERIOR_INSPECTION_DENIED");
     currentRegionId = region.regionId;
     viewRevision += 1;
+    const sealState = await seal.getSnapshot();
+    const interior = await seal.getInteriorContent();
+    const regionContent = interior.find(item => item.regionId === region.regionId);
+    if (!regionContent || regionContent.empty || regionContent.contentCount < 1) {
+      throw new Error("INTERIOR_CONTENT_MISSING");
+    }
     const snapshot = freeze({
-      objectId: (await seal.getSnapshot()).objectId,
+      objectId: sealState.objectId,
       regionId: region.regionId,
       parentRegionId: region.parentRegionId,
       depth: region.depth,
@@ -266,6 +380,8 @@ export function createObjectInteriorNavigation({ seal, sessionContract, sessionI
       cameraMode: "independent-interior",
       viewRevision,
       selectedObjectId: region.regionId,
+      content: regionContent.content,
+      contentCount: regionContent.contentCount,
       canonicalMutation: false,
     });
     if (typeof viewContext?.applyInteriorSnapshot === "function") viewContext.applyInteriorSnapshot(snapshot);
