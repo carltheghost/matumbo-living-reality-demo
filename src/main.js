@@ -9291,6 +9291,12 @@ function auditAndRestoreHomeAnchors(dt) {
     return homeAnchorRegistry.restore(report, async (id, anchor) => {
       const object = resolveCanonicalSceneObject(id);
       if (!object) throw new Error("HOME_ANCHOR_RENDERER_OBJECT_MISSING");
+      const parent = anchor.parentObjectId ? resolveCanonicalSceneObject(anchor.parentObjectId) : scene;
+      if (!parent) throw new Error("HOME_ANCHOR_PARENT_RENDERER_OBJECT_MISSING");
+      if (object.parent !== parent) {
+        object.parent?.remove?.(object);
+        parent.add(object);
+      }
       const local = anchor.localTransform;
       object.position.set(local.position.x,local.position.y,local.position.z);
       object.rotation.set(local.rotation.x,local.rotation.y,local.rotation.z);
