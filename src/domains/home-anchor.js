@@ -146,7 +146,7 @@ export function createAuthenticatedHomeAnchorPersistence({
       const path="/worlds/"+encodeURIComponent(worldId)+"/"+encodeURIComponent(worldVersion)+"/home-anchors/"+encodeURIComponent(objectId);
       const token=await getAccessToken();
       if(typeof token!=="string"||!token.trim())throw new Error("HOME_ANCHOR_AUTH_REQUIRED");
-      const response=await fetchImpl(new URL(path.replace(/^\\/+/, ""),base),{method:"GET",credentials:"include",
+      const response=await fetchImpl(new URL(path.replace(/^\/+/, ""),base),{method:"GET",credentials:"include",
         headers:{Authorization:"Bearer "+token,Accept:"application/json"}});
       if(response.status===401||response.status===403)throw new Error("HOME_ANCHOR_AUTH_DENIED");
       if(response.status===404){
