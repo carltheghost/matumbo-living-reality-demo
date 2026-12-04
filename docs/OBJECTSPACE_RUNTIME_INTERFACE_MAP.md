@@ -36,7 +36,7 @@ Directly inspected at the baseline:
 
 ## One-runtime interface
 
-The only runtime allowed to mutate observer/camera state is Eli's `world-movement.js` / ViewContext v1 integration on the existing Three.js renderer.
+The only runtime allowed to mutate observer/camera state is Eli's `src/render/world-movement.js` / ViewContext v1 integration on the existing Three.js renderer. Direct inspection of PR #205 head `d23b52f147c9ec5c24ffbcd20f4207e10b879caa` confirms it already exposes `enterInterior` / `exitInterior`, pinned-object checks, transition state, collision rejection and exterior-pose restoration. It also owns the canonical movement modes and ViewContext publication.
 
 The interior navigator is a subordinate strategy consumed by that runtime:
 - `enter(objectId, regionId)`
@@ -53,15 +53,15 @@ Content projection consumes canonical ObjectSpace / Object-One / Original Seal r
 ## Integration branch strategy
 
 - PR #205 remains the runtime owner. Do not copy its camera or movement implementation into another branch.
-- PR #208 contributes local-space bounds, clearance, occluder handling, exact restore and edge-case tests. Extract these into the #205 runtime's subordinate interior strategy.
-- PR #209 contributes canonical content manifests, four Seal regions, nested-object traversal and content-aware snapshots. Adapt these to ObjectSpace v1 and Elisa's authenticated inspect contract.
+- PR #208 contributes local-space bounds, clearance, designated occluder handling, exact restore and edge-case tests. Extract only those safety guarantees into #205's existing `enterInterior` / `exitInterior` path; do not ship a second controller. PR #205 already has its own interior transition and collision path, so equivalence must be demonstrated before replacing anything.
+- PR #209 contributes canonical content manifests, four Seal regions, nested-object traversal and content-aware snapshots. Adapt these to ObjectSpace v1 and Elisa's authenticated inspect contract. Its `object-interior-navigation.js` state machine is not another runtime owner; consume its content/hierarchy outputs through the Stage 1 adapter.
 - PR #211 remains authority and Seal record owner; its region IDs and source-path contracts are authoritative for the Seal.
 - PR #212 contributes the home-anchor verifier and information projection. Permanent correction must be owner-authorized CAS; verifier alone does not move objects.
-- PR #210 is deprecated. Keep its restoration/bounds tests as regression fixtures; remove its duplicate controller only after equivalent tests pass against the consolidated implementation.
-- PR #213 remains closed as superseded. Its remaining Reality Assembly wiring, docs and FL-007 work are compared against this baseline and selectively ported here; no reopening.
+- PR #210 is deprecated but not yet retired. Its `inside-navigation.js` and Reality Assembly controller are not copied. Preserve its restoration/bounds test requirements and port equivalent assertions to the #205 runtime before deleting/deprecating its duplicate controller.
+- PR #213 remains closed as superseded. Direct comparison found its `reality-assembly.js` integration is based on an older assembly surface (906 lines on its branch versus 868 lines on the approved baseline) and adds a second `createInsideNavigation` camera controller; do not cherry-pick it. Its `OBJECT_SPACE_V1.md` documentation and FL-007 ledger finding are ported here. Its old camera wiring is replaced by `object-space-interior-adapter.js`, which delegates to #205. The old inside-navigation tests are not copied verbatim; their restoration/bounds assertions remain explicit equivalence gates.
 - Elias's new PR #214 carries Stage 0 interface map, failure-ledger reconciliation and only the compatible integration deltas. It must not create a second navigation controller.
 
-## Required equivalence gates before retiring #210
+## Stage 1 implementation delivered on this branch\n\n- `src/domains/object-space-placement.js`: separate versioned parent-relative placement record, scale-aware 0.05 × parent reference scale envelope, owner-only permanent relocation and placementRevision compare-and-swap. This avoids silently changing main's ObjectSpace v1 semantics.\n- `src/render/object-space-interior-adapter.js`: validates canonical ObjectSpace identity/content and delegates all camera transitions to an injected canonical movement runtime. Empty content fails before movement is called.\n- Tests cover the placement envelope, owner/CAS rejection, and adapter delegation/empty-content rejection.\n- `docs/OBJECT_SPACE_V1.md` and `docs/ENGINEERING_FAILURE_LEDGER.md` carry forward the compatible #213 documentation and FL-007. FL-009 records the risk that #205's renderer restore callback must not be mistaken for owner-authorized permanent relocation.\n\n## Required equivalence gates before retiring #210
 
 - Same enter/move/exit API behavior.
 - Local bounds and clearance validation.
@@ -75,4 +75,4 @@ Content projection consumes canonical ObjectSpace / Object-One / Original Seal r
 
 ## Current evidence boundary
 
-This PR freezes the public interface and integration strategy only. It does not claim that PR #205/#208/#209/#211/#212 have merged, that a physical Seal coin mesh is connected, or that a deployed nested experience works. All seal CI must be completed green before merge; queued runs are not green.
+This PR delivers the Stage 0 interface map and Stage 1 ObjectSpace-to-runtime placement/content adapters. It does not claim that PR #205/#208/#209/#211/#212 have merged, that their CI is green, that a physical Seal coin mesh is connected, or that a deployed nested experience works. #205 remains the runtime owner; its direct integration with this adapter and the #208/#209 safety/content modules remains a coordinated follow-up. All seal CI must be completed green before merge; queued runs are not green.
