@@ -12,6 +12,8 @@ on:
       - "src/domains/original-seal.js"
       - "src/domains/object-interior-content-contract.js"
       - "src/domains/interior-gates.js"
+      - "src/domains/interior-content-status.js"
+      - "src/domains/canonical-home-anchor-operations.js"
       - "src/domains/home-anchor.js"
       - "src/render/object-space-information.js"
       - "src/render/object-space-artifacts.js"
@@ -19,6 +21,7 @@ on:
       - "src/render/world-movement.js"
       - "src/render/object-space-runtime.js"
       - "src/render/object-interior*.js"
+      - "src/render/object-space-gate-handler.js"
       - "src/render/interior-navigation-safety.js"
       - "services/vivo/server/app.py"
       - "services/vivo/tests/**"
@@ -51,6 +54,8 @@ jobs:
           node --check src/domains/original-seal.js
           node --check src/domains/object-interior-content-contract.js
           node --check src/domains/interior-gates.js
+          node --check src/domains/interior-content-status.js
+          node --check src/domains/canonical-home-anchor-operations.js
           node --check src/render/object-space-information.js
           node --check src/render/object-space-artifacts.js
           node --check src/presentation/object-space-presentation.js
@@ -59,6 +64,7 @@ jobs:
           node --check src/render/object-interior.js
           node --check src/render/object-interior-content.js
           node --check src/render/object-interior-hierarchy.js
+          node --check src/render/object-space-gate-handler.js
           node --check src/render/interior-navigation-safety.js
       - name: Full Node regression suite
         run: npm test
