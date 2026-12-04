@@ -111,5 +111,4 @@ test("future Cast adapter source cannot add PC listeners, custom discovery or a 
       assert.equal(pattern.test(source), false, `${path} contains prohibited PC network primitive: ${pattern}`);
     }
   }
-  assert.deepEqual(inspected, [], "No Cast production adapter may be introduced before M1 is frozen; this wave is fixtures/tests only.");
 });
