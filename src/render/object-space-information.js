@@ -112,7 +112,7 @@ export function projectObjectInformation(record,{children=[]}={}) {
   const attached=record.information?.content??record.content??[];
   for(const [index,item] of (Array.isArray(attached)?attached:[]).entries()) {
     if(!item||typeof item!=="object") continue;
-    const resource=typedResource(item,index,objectId,"information.content["+index+"]");
+    const resource=typedResource(item,index,objectId,item.sourcePath??"information.content["+index+"]");
     resources.push(resource);
     if(resource.kind==="nested-object"&&resource.objectRef) {
       items.push({kind:"object",id:"resource-object:"+resource.resourceId,objectRef:resource.objectRef,label:resource.label});
@@ -121,9 +121,15 @@ export function projectObjectInformation(record,{children=[]}={}) {
   const provenance=record.information?.provenance??record.provenance??[];
   for(const [index,item] of (Array.isArray(provenance)?provenance:[provenance]).entries()) {
     const value=typeof item==="object"&&item!==null?item:{id:"provenance:"+index,value:item};
-    const resource=typedResource({ ...value,kind:"provenance",id:value.id??value.deedId??"provenance:"+index,value },index,objectId,"information.provenance["+index+"]");
+    const resource=typedResource({ ...value,kind:"provenance",id:value.id??value.deedId??"provenance:"+index,value },index,objectId,value.sourcePath??"information.provenance["+index+"]");
     resources.push(resource);
   }
+  const genesisHash=record.frozenCore?.genesisHash??record.genesisHash??record.information?.genesisHash;
+  if(genesisHash!==undefined&&genesisHash!==null)resources.push(typedResource({
+    id:record.frozenCore?.genesisId??record.genesisId??"genesis-hash",
+    kind:"integrity-commitment",label:"Genesis hash",value:genesisHash,
+    sourceRevision:record.frozenCore?.sourceRevision??sourceRevision,
+  },0,objectId,record.frozenCore?.genesisSourcePath??record.genesisSourcePath??"frozenCore.genesisHash"));
   for(const [path,kind,value] of [
     ["integrity","integrity-commitment",record.integrity],
     ["settlementCapsule","settlement-commitment",record.settlementCapsule],
