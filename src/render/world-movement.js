@@ -385,6 +385,7 @@ export function createWorldMovement({
 
   function onControlsChanged() {
     if (destroyed || mode !== "orbit") return;
+    avatarPosition.copy(camera.position);
     publish("orbit");
   }
 
@@ -432,6 +433,17 @@ export function createWorldMovement({
   addMovePad();
   publish("initial", true);
 
+  function syncFromRenderer(reason = "external-camera") {
+    if (destroyed) return false;
+    const dx = camera.position.x - avatarPosition.x;
+    const dy = camera.position.y - avatarPosition.y;
+    const dz = camera.position.z - avatarPosition.z;
+    if (dx * dx + dy * dy + dz * dz < 1e-8) return false;
+    avatarPosition.copy(camera.position);
+    publish(reason);
+    return true;
+  }
+
   function update(dt) {
     if (destroyed) return false;
     const now = globalThis.performance?.now?.() ?? Date.now();
@@ -471,7 +483,7 @@ export function createWorldMovement({
   }
 
   return Object.freeze({
-    setMode, move, teleport, teleportToObject, orbit, update, setSelectedObjectId,
+    setMode, move, teleport, teleportToObject, orbit, update, syncFromRenderer, setSelectedObjectId,
     subscribe, subscribeLens, getSnapshot,
     getLivePose: () => cameraSnapshot(camera, controls, avatarPosition, selectedObjectId, revision, mode),
     destroy,
