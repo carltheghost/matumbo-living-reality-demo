@@ -333,7 +333,7 @@ export function createSessionContract({
   async function createHandshakeAcknowledgment(sessionId, challenge) {
     if (endpointRole !== "receiver") throw new Error("Only the receiver endpoint acknowledges the owner proof");
     const state = requireLocalSession(sessionId);
-    if (state.handshakeComplete || state.peerAcknowledgmentCreated) throw new Error("HANDSHAKE_ACK_REPLAY_REJECTED");
+    if (state.peerAcknowledgmentCreated) throw new Error("HANDSHAKE_ACK_REPLAY_REJECTED");
     const bound = validateChallenge(state, challenge);
     if (!state.localProofCreated || !state.peerProofVerified) throw new Error("HANDSHAKE_PROOFS_REQUIRED");
     const signature = await crypto.subtle.sign(
