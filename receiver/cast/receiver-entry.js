@@ -21,11 +21,17 @@ async function boot() {
     // Elisa's parallel M1 branch owns this contract. Dynamic import keeps the
     // receiver shell parseable while that file is still being integrated.
     const contractModule = await import("../../src/contracts/session-contract.js");
+    let viewContextApi = null;
+    try { viewContextApi = await import("../../src/domains/view-context.js"); } catch { /* M1 ViewContext may still be landing */ }
     const context = globalThis.cast.framework.CastReceiverContext.getInstance();
     const rendererAdapter = globalThis.__MATUMBO_LENS_STAGE_ADAPTER__ ?? null;
     const receiver = createCastReceiver({
       context,
       createSessionContract: contractModule.createSessionContract,
+      viewContextApi,
+      objectIndexProvider: (worldVersion) => globalThis.__MATUMBO_WORLD_OBJECT_INDEX__?.worldVersion === worldVersion
+        ? globalThis.__MATUMBO_WORLD_OBJECT_INDEX__
+        : null,
       rendererAdapter,
       onState: (snapshot) => {
         const ready = snapshot.state === "authenticated" && Boolean(rendererAdapter);
