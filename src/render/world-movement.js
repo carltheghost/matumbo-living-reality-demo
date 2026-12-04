@@ -235,6 +235,7 @@ export function createWorldMovement({
 
   function setMode(nextMode) {
     if (!WORLD_MOVEMENT_MODES.includes(nextMode)) throw new TypeError("unsupported movement mode");
+    if (activeInteriorId || interiorFlight) return false;
     if (mode === nextMode) return getSnapshot();
     mode = nextMode;
     keys.clear();
@@ -254,7 +255,7 @@ export function createWorldMovement({
   }
 
   function move(input = {}, dt = 1 / 60) {
-    if (destroyed || mode === "orbit") return false;
+    if (destroyed || mode === "orbit" || mode === "interior" || activeInteriorId || interiorFlight) return false;
     const safeDt = clamp(finite(dt, 1 / 60), 0, 0.05);
     const x = clamp(finite(input.x), -1, 1);
     const y = clamp(finite(input.y), -1, 1);
@@ -276,7 +277,7 @@ export function createWorldMovement({
   }
 
   function teleport(destination, { target = null, mode: destinationMode = mode } = {}) {
-    if (destroyed) return false;
+    if (destroyed || activeInteriorId || interiorFlight) return false;
     if (!WORLD_MOVEMENT_MODES.includes(destinationMode)) throw new TypeError("unsupported destination mode");
     const next = point(destination, "destination");
     const from = camera.position.clone();
@@ -381,7 +382,7 @@ export function createWorldMovement({
   }
 
   function orbit({ azimuth = 0, elevation = 0, zoom = 0, panX = 0, panY = 0 } = {}) {
-    if (destroyed) return false;
+    if (destroyed || activeInteriorId || interiorFlight) return false;
     camera.updateMatrixWorld?.(true);
     const sphericalOffset = camera.position.clone().sub(controls.target);
     const spherical = new THREE.Spherical().setFromVector3(sphericalOffset);
