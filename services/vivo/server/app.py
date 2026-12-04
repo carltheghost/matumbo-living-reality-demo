@@ -161,7 +161,7 @@ class Hub:
             response.headers['Vary']='Origin'
         response.headers['Cache-Control']='no-store'
         return response
-    def objectspace_auth(self,request,system=False):
+    def objectspace_auth(self,request,system=False,read_only=False):
         header=request.headers.get('Authorization','')
         if not header.startswith('Bearer '): raise web.HTTPUnauthorized(text='ObjectSpace capability required')
         token_value=header[7:]
@@ -184,7 +184,12 @@ class Hub:
         scopes=claims.get('scope',[])
         if isinstance(scopes,str):scopes=scopes.split()
         required='objectspace:recovery' if system else 'objectspace:owner'
-        if required not in scopes: raise web.HTTPForbidden(text='ObjectSpace capability scope denied')
+        if system and required not in scopes:
+            raise web.HTTPForbidden(text='ObjectSpace capability scope denied')
+        if read_only and not any(scope in scopes for scope in ('objectspace:read','objectspace:owner','objectspace:recovery')):
+            raise web.HTTPForbidden(text='ObjectSpace read capability scope denied')
+        if not system and not read_only and required not in scopes:
+            raise web.HTTPForbidden(text='ObjectSpace owner capability scope denied')
         principal=claims.get('sub')
         if not isinstance(principal,str) or not principal: raise web.HTTPUnauthorized(text='ObjectSpace capability subject missing')
         world=request.match_info.get('world_id')
@@ -205,12 +210,11 @@ class Hub:
     async def objectspace_anchor_get(self,request):
         require(self.objectspace_origin(request),'Origin not allowed')
         self.check_rate('objectspace-read:'+(request.remote or '?'),120,60)
-        principal=self.objectspace_auth(request,False)
+        self.objectspace_auth(request,False,read_only=True)
         world,version,object_id=self.objectspace_path(request)
-        row=self.store.db.execute('SELECT owner_id,record FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
+        row=self.store.db.execute('SELECT record FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
         if row is None: return self.objectspace_cors(request,web.json_response({'error':'HOME_ANCHOR_NOT_FOUND'},status=404))
-        if row[0]!=principal: raise web.HTTPForbidden(text='Home anchor owner mismatch')
-        return self.objectspace_cors(request,web.json_response({'anchor':json.loads(row[1])}))
+        return self.objectspace_cors(request,web.json_response({'anchor':json.loads(row[0])}))
     async def objectspace_anchor_put(self,request):
         require(self.objectspace_origin(request),'Origin not allowed')
         self.check_rate('objectspace-write:'+(request.remote or '?'),30,60)
