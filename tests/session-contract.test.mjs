@@ -44,6 +44,7 @@ test("SessionContract v1 completes a two-endpoint authenticated handshake withou
   assert.equal("pairingSecret" in issued.session, false);
   assert.equal(pair.owner.getSession(issued.session.sessionId).handshakeComplete, true);
   assert.equal(pair.receiver.getSession(issued.session.sessionId).handshakeComplete, true);
+  assert.equal(pair.receiver.assertCanRender(issued.session.sessionId).worldVersion, "version-7");
 });
 
 test("commands are authenticated, permission-checked, pinned to the world and receiver, and sequence-bound", async () => {
@@ -120,7 +121,7 @@ test("tampered handshake proofs fail and challenges expire", async () => {
   await receiver.acceptSession({ session: issued.session, pairingSecret: issued.pairingSecret });
   const challenge = owner.createHandshakeChallenge(issued.session.sessionId);
   const proof = await receiver.createHandshakeProof(issued.session.sessionId, challenge);
-  const tampered = { ...proof, proof: proof.proof.slice(0, -1) + (proof.proof.endsWith("A") ? "B" : "A") };
+  const tampered = { ...proof, proof: (proof.proof.startsWith("A") ? "B" : "A") + proof.proof.slice(1) };
   await assert.rejects(owner.verifyHandshakeProof(issued.session.sessionId, challenge, tampered), /HANDSHAKE_PROOF_INVALID/);
   clock += 31_000;
   await assert.rejects(receiver.createHandshakeProof(issued.session.sessionId, challenge), /HANDSHAKE_CHALLENGE_EXPIRED_OR_INVALID/);
