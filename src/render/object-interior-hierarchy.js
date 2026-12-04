@@ -36,8 +36,8 @@ export function validateObjectInteriorManifest(manifest,{objectId,worldId,worldV
 }
 
 export function createObjectInteriorHierarchy({
- movement,objectId,worldId,worldVersion,objectRevision=0,sessionId,manifest,
- onChange=null,onEnterNested=null,gateRegistry=null,
+ movement,objectId,worldId,worldVersion,objectRevision=0,sourceRevision=objectRevision,sessionId,manifest,
+ onChange=null,onEnterNested=null,onEnterGate=null,gateRegistry=null,
 }={}) {
  if(!movement||typeof movement.moveInside!=="function"||typeof movement.enterInterior!=="function"||
     typeof movement.exitInterior!=="function")throw new TypeError("Canonical #205 movement runtime is required");
@@ -56,14 +56,15 @@ export function createObjectInteriorHierarchy({
   breadcrumbs[breadcrumbs.length-1]=freeze({objectId,regionId,label:region.label??regionId});
   return notify("select-region",{regionId});
  }
- function openContent(contentId,{expectedObjectRevision=objectRevision,expectedWorldVersion=worldVersion,expectedSessionId=sessionId}={}){
-  if(expectedObjectRevision!==objectRevision||expectedWorldVersion!==worldVersion||expectedSessionId!==sessionId)
+ function openContent(contentId,{expectedObjectRevision=objectRevision,expectedSourceRevision=sourceRevision,expectedWorldVersion=worldVersion,expectedSessionId=sessionId}={}){
+  if(expectedObjectRevision!==objectRevision||expectedSourceRevision!==sourceRevision||expectedWorldVersion!==worldVersion||expectedSessionId!==sessionId)
     throw new Error("STALE_INTERIOR_CONTENT_CONTEXT");
   const region=current();
   const content=Array.isArray(region.content)?region.content:[];
   const item=content.find(entry=>(entry.contentId??entry.id)===contentId);
   if(!item)throw new Error("OBJECT_INTERIOR_CONTENT_NOT_FOUND");
-  return freeze({objectId,objectRevision,worldId,worldVersion,sessionId,regionId:region.id,contentId,
+  if(item.sourceRevision!==undefined&&item.sourceRevision!==sourceRevision)throw new Error("STALE_INTERIOR_CONTENT_REVISION");
+  return freeze({objectId,objectRevision,sourceRevision,worldId,worldVersion,sessionId,regionId:region.id,contentId,
     content:item,sourcePath:item.sourcePath??item.sourceId??null,readOnly:true});
  }
  function moveInside(delta){return movement.moveInside(delta);}
@@ -77,23 +78,25 @@ export function createObjectInteriorHierarchy({
  }
  function getGates(){
   if(!gateRegistry||typeof gateRegistry.listFor!=="function")return Object.freeze([]);
-  return freeze(gateRegistry.listFor(objectId));
+  const result=gateRegistry.listFor(objectId);
+  return Array.isArray(result)?freeze(result):Object.freeze([]);
+ }
+ async function getGatesAsync(){
+  if(!gateRegistry||typeof gateRegistry.listFor!=="function")return Object.freeze([]);
+  return freeze(await gateRegistry.listFor(objectId));
  }
  async function enterGate(gateId,{principalId,sessionId:requestedSessionId=sessionId}={}){
-  if(!gateRegistry||typeof gateRegistry.enter!=="function")throw new Error("AUTHENTICATED_INTERIOR_GATE_REGISTRY_REQUIRED");
+  if(typeof onEnterGate!=="function")throw new Error("AUTHENTICATED_INTERIOR_GATE_HANDLER_REQUIRED");
   if(!principalId||!requestedSessionId)throw new Error("INTERIOR_GATE_SESSION_REQUIRED");
-  const route=await gateRegistry.enter({gateId,sessionId:requestedSessionId,principalId,returnPath:breadcrumbs});
-  if(!route?.destination?.objectId||!route?.destination?.regionId)throw new Error("INTERIOR_GATE_ROUTE_INVALID");
-  if(typeof onEnterNested!=="function")throw new Error("INTERIOR_GATE_HOST_UNAVAILABLE");
-  return onEnterNested({sourceObjectId:objectId,targetObjectId:route.destination.objectId,
-    targetRegionId:route.destination.regionId,gateRoute:route,breadcrumbs:route.breadcrumbs});
+  return onEnterGate({gateId,sourceObjectId:objectId,sourceRegionId:current().id,principalId,sessionId:requestedSessionId,
+   worldId,worldVersion});
  }
  function getSnapshot(){
   const region=current();
-  return freeze({schema:OBJECT_INTERIOR_SCHEMA,objectId,objectRevision,worldId,worldVersion,sessionId,
+  return freeze({schema:OBJECT_INTERIOR_SCHEMA,objectId,objectRevision,sourceRevision,worldId,worldVersion,sessionId,
    currentRegionId,region,children:children.get(currentRegionId)??[],breadcrumbs:[...breadcrumbs],
    gates:getGates(),movementOwner:"world-movement"});
  }
  function destroy(){closed=true;breadcrumbs.length=0;}
- return Object.freeze({selectRegion,openContent,moveInside,enterNested,enterGate,getGates,getBreadcrumbs:()=>freeze([...breadcrumbs]),getSnapshot,destroy});
+ return Object.freeze({selectRegion,openContent,moveInside,enterNested,enterGate,getGates,getGatesAsync,getBreadcrumbs:()=>freeze([...breadcrumbs]),getSnapshot,destroy});
 }
