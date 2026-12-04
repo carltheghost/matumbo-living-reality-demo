@@ -213,6 +213,7 @@ export function createObjectSpacePresentationHost({
       const targetDisposers=registerArtifactTargets(artifacts);
       artifactMount={group:artifacts.group,artifacts,objectId,regionId:initialRegion.region.regionId,projection,seal,targetDisposers};
       activeProjection={objectId,projection,seal};
+      movement.setSelectedObjectId?.(objectId);
       await publishCurrent();
       onState?.({state:"entered",objectId,regionId:initialRegion.region.regionId,snapshot:runtime.getInsideSnapshot()});
       return runtime.getInsideSnapshot();
@@ -263,6 +264,7 @@ export function createObjectSpacePresentationHost({
       const targetDisposers=registerArtifactTargets(nextArtifacts);
       artifactMount={group:childGroup,artifacts:nextArtifacts,objectId,regionId:region.regionId,parentMount,projection,seal,targetDisposers};
       activeProjection={objectId,projection,seal};
+      movement.setSelectedObjectId?.(objectId);
       await publishCurrent();
       onState?.({state:"nested-entered",objectId,snapshot:runtime.getInsideSnapshot()});
       return runtime.getInsideSnapshot();
@@ -352,6 +354,7 @@ export function createObjectSpacePresentationHost({
     const child=artifactMount;
     artifactMount=child.parentMount??null;
     disposeMount(child);
+    movement.setSelectedObjectId?.(artifactMount?.objectId??null);
     activeProjection=artifactMount?{objectId:artifactMount.objectId,projection:artifactMount.projection,seal:artifactMount.seal}:null;
     await publishCurrent().catch(()=>null);
     onState?.({state:"exited",snapshot:runtime.getInsideSnapshot()});
