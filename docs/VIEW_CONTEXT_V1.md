@@ -57,3 +57,7 @@ The adapter publishes an initial ViewContext snapshot to subscribers, then order
 - Walking currently uses a configured floor plane and fixed-height movement; gravity, stairs, ramps and a visible avatar mesh remain later refinements.
 - Six-lens adapters must subscribe to context updates and fetch/compute only relevant data; no per-render-frame network polling is permitted.
 - Physical phone, TV, projector and headset acceptance is not implied by these source-level contracts.
+
+## Separation from the sports prediction engine
+
+The TumboAgent sports-prediction six-lens pipeline is a separate analytical system. ViewContext does not feed camera coordinates into sports-model features or change predictions. This movement adapter supplies independent read-only presentation subscriptions; domain-specific adapters must explicitly decide which existing evidence belongs in the current view. The six presentation subscriptions are not a claim that the six sports-model consumers have already been wired.
