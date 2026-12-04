@@ -1,4 +1,4 @@
-import { createViewContextSnapshot } from "../domains/view-context.js";
+import { createViewContextSnapshot, createViewContextUpdate } from "../domains/view-context.js";
 
 /**
  * Canonical world movement adapter.
@@ -156,6 +156,12 @@ export function createWorldMovement({
       camera: view.camera,
       selectedObjectId,
     }, objectIndex);
+    const viewUpdate = lastSnapshot?.viewContext
+      ? createViewContextUpdate(lastSnapshot.viewContext, {
+          camera: view.camera,
+          selectedObjectId,
+        }, objectIndex)
+      : null;
     const context = freeze({
       schema: "matumbo.movement-context/v1",
       worldId: options.worldId,
@@ -166,6 +172,7 @@ export function createWorldMovement({
       reason,
       view,
       viewContext,
+      viewUpdate,
     });
     lastSnapshot = context;
     onViewContext?.(context);
@@ -315,6 +322,7 @@ export function createWorldMovement({
     const bucket = lensListeners.get(id) ?? new Set();
     bucket.add(callback);
     lensListeners.set(id, bucket);
+    if (lastSnapshot) callback(freeze({ lensId: id, context: lastSnapshot }));
     return () => {
       bucket.delete(callback);
       if (!bucket.size) lensListeners.delete(id);
@@ -385,6 +393,7 @@ export function createWorldMovement({
   documentRoot?.addEventListener?.("keyup", onKeyUp);
   globalThis.addEventListener?.("blur", onBlur);
   addMovePad();
+  publish("initial", true);
 
   function update(dt) {
     if (destroyed) return false;
