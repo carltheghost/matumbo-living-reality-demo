@@ -631,7 +631,7 @@ export function createWorldMovement({
           interiorClearanceRadius = parent.clearanceRadius;
           controls.target.set(parent.target.x, parent.target.y, parent.target.z);
           camera.position.set(parent.cameraPosition.x, parent.cameraPosition.y, parent.cameraPosition.z);
-          controls.enabled = false;
+          controls.enabled = true;
           priorInteriorCameraPosition = point(camera.position);
           emit("nested-interior-exited", freeze({ objectId: completed.objectId, parentObjectId: activeInteriorId }));
         } else {
