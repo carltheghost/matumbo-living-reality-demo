@@ -353,6 +353,10 @@ export function createWorldMovement({
 
   function onKeyDown(event) {
     if (destroyed || event.defaultPrevented || event.repeat) return;
+    const target = event.target;
+    const editing = target?.isContentEditable === true ||
+      ["INPUT", "TEXTAREA", "SELECT"].includes(String(target?.tagName ?? "").toUpperCase());
+    if (editing) return;
     const key = event.code;
     if (["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key)) {
       if (mode !== "orbit") {
