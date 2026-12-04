@@ -19,8 +19,9 @@ export function createGoogleCastSenderAdapter({
   let session=null,sessionId=null,connected=false;
   const identity=createEndpointIdentity(receiverId);
   async function connect(){
-    await context.requestSession();
+    if(connected&&session)return true;
     session=context.getCurrentSession();
+    if(!session){await context.requestSession();session=context.getCurrentSession();}
     if(!session)throw new Error("GOOGLE_CAST_SESSION_NOT_ESTABLISHED");
     sessionId=String(session.getSessionId?.()??"");
     if(!sessionId)throw new Error("GOOGLE_CAST_SESSION_ID_MISSING");
@@ -82,6 +83,7 @@ export function createPresentationApiSenderAdapter({url,PresentationRequestRoot=
   if(typeof url!=="string"||!url.startsWith("https://")||typeof PresentationRequestRoot!=="function")throw new Error("PRESENTATION_API_OR_SECURE_RECEIVER_URL_UNAVAILABLE");
   let request=null,connection=null,sessionId=null;
   async function connect(){
+    if(connection?.state==="connected")return true;
     request=new PresentationRequestRoot([url]);
     connection=await request.start();
     sessionId=String(connection.id??"");
@@ -134,7 +136,7 @@ export function createQrRelayEndpointAdapter({relayClient,id="qr-browser-receive
   let session=null,ticket=null;
   return Object.freeze({
     id,
-    async connect(){const pairing=await relayClient.createOneTimePairing({ttlSeconds:90,uses:1});ticket=pairing.ticket;session=await relayClient.connectWithOneTimeTicket(ticket);return pairing;},
+    async connect(){if(session)return true;const pairing=await relayClient.createOneTimePairing({ttlSeconds:90,uses:1});ticket=pairing.ticket;session=await relayClient.connectWithOneTimeTicket(ticket);return pairing;},
     async bindSnapshot(snapshot){if(!session)await this.connect();const bound=await session.bind(snapshot);return freeze(bound);},
     async verifyBinding(_base,bound){return session?.verifyBinding?await session.verifyBinding(bound):false;},
     publishSnapshot:snapshot=>relayClient.publishSnapshot(session,snapshot),
