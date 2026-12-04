@@ -69,10 +69,18 @@ export function installObjectSpacePresentationBootstrap({
         onInspect,onState:detail.onState,
       });
       globalRoot.__TUMBO_OBJECT_SPACE_PRESENTATION__=host;
+      globalRoot.__TUMBO_OPEN_OBJECT_INFORMATION__=(objectId,options)=>host.enterSelected(objectId,options);
+      globalRoot.__TUMBO_ENTER_NESTED_INFORMATION__=(objectId,options)=>host.enterNested(objectId,options);
+      globalRoot.__TUMBO_INSPECT_INFORMATION__=contentId=>host.openContent(contentId);
+      globalRoot.__TUMBO_EXIT_INFORMATION__=()=>host.exit();
       globalRoot.dispatchEvent(new CustomEvent("matumbo:object-space-presentation-ready",{detail:{host}}));
       onStatus({state:"ready",runtime:"object-space-runtime",movement:"world-movement"});
     } catch(error) {
       globalRoot.__TUMBO_OBJECT_SPACE_PRESENTATION__=null;
+      globalRoot.__TUMBO_OPEN_OBJECT_INFORMATION__=null;
+      globalRoot.__TUMBO_ENTER_NESTED_INFORMATION__=null;
+      globalRoot.__TUMBO_INSPECT_INFORMATION__=null;
+      globalRoot.__TUMBO_EXIT_INFORMATION__=null;
       onStatus({state:"unavailable",reason:String(error?.message??error)});
     }
   };
@@ -83,6 +91,10 @@ export function installObjectSpacePresentationBootstrap({
       globalRoot.removeEventListener("matumbo:object-space-runtime-ready",mountEvent);
       await host?.destroy?.();host=null;
       globalRoot.__TUMBO_OBJECT_SPACE_PRESENTATION__=null;
+      globalRoot.__TUMBO_OPEN_OBJECT_INFORMATION__=null;
+      globalRoot.__TUMBO_ENTER_NESTED_INFORMATION__=null;
+      globalRoot.__TUMBO_INSPECT_INFORMATION__=null;
+      globalRoot.__TUMBO_EXIT_INFORMATION__=null;
       if(priorDescriptor)Object.defineProperty(globalRoot,"__TUMBO_OBJECT_SPACE__",priorDescriptor);
       else delete globalRoot.__TUMBO_OBJECT_SPACE__;
     },
