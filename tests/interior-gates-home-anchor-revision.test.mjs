@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {createInteriorGateRegistry} from "../src/domains/interior-gates.js";
 import {createCanonicalHomeAnchorOperations} from "../src/domains/canonical-home-anchor-operations.js";
+import {createObjectSpaceGateHandler} from "../src/render/object-space-gate-handler.js";
 
 const A="obj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",B="obj_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const makeWorld=()=>{
@@ -74,6 +75,21 @@ test("gate graph rejects cycles",async()=>{
  w.objects.get(B).resolveRelation=()=>({revision:1,targetObjectId:A,type:"returns",worldVersion:"v1"});
  w.relations.set("back",{revision:1,targetObjectId:A,type:"returns",worldVersion:"v1"});
  await assert.rejects(w.registry.register({...gateInput,gateId:"g2",sourceObjectId:B,sourceRegionId:"archive:inside",destinationObjectId:A,destinationRegionId:"seal:chamber",relationId:"back",relationType:"returns"}),/CYCLE/);
+});
+
+test("canonical #219 enterGate callback verifies gate then delegates nested camera entry",async()=>{
+ const w=makeWorld();await w.registry.register(gateInput);
+ const calls=[];
+ const handler=createObjectSpaceGateHandler({
+  gateRegistry:w.registry,
+  movement:{enterNestedInterior:args=>{calls.push(args);return true;}},
+  getAuthenticatedSession:async()=>({sessionId:"s1",principalId:"viewer",worldVersion:"v1",expiresAt:9999999999999,revoked:false}),
+  resolveDestinationGeometry:async({objectId,regionId})=>({objectId,regionId,entry:{x:0,y:0,z:1},inside:{x:0,y:0,z:0},target:{x:0,y:0,z:0},solids:[]})
+ });
+ const result=await handler({gateId:"g1"});
+ assert.equal(result.destination.objectId,B);
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].objectId,B);
 });
 
 function anchorRegistry(){
