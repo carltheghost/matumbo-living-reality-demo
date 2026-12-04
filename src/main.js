@@ -8980,6 +8980,10 @@ addEventListener('pointerdown',event=>{
   updateMouseFromPointer(event);
   raycaster.setFromCamera(mouse,camera);
   const hitObject = raycastVisibleTargets()?.object;
+  if (worldMovement.isInsideObject && hitObject?.userData?.interiorRegion) {
+    window.__TUMBO_LAST_INTERIOR_REGION__ = objectSpaceRuntime.selectRegion(hitObject.userData.interiorRegion);
+    event.preventDefault?.(); event.stopPropagation?.(); return;
+  }
   if (worldMovement.isInsideObject && hitObject?.userData?.interiorContentItem === true) {
     const item = hitObject.userData;
     window.__TUMBO_LAST_INTERIOR_CONTENT__ = objectSpaceRuntime.openContent(item.contentId);
@@ -9375,10 +9379,10 @@ function animate(){
   // Cube Dive Transport drives the camera itself while a flight is active.
   // The generic tweens below are zeroed when a dive starts, so they never
   // fight the flight.
-  if (!worldMovement.isInsideObject) cubeDive?.update(dt);
-  if(!worldMovement.isInsideObject && !renderer.xr.isPresenting && cameraTween>0){cameraTween=Math.max(0,cameraTween-dt*1.5);controls.target.lerp(desiredTarget,1-Math.pow(.001,dt));}
-  if(!worldMovement.isInsideObject && !renderer.xr.isPresenting && cameraPositionTween>0){cameraPositionTween=Math.max(0,cameraPositionTween-dt*1.5);camera.position.lerp(desiredCameraPosition,1-Math.pow(.001,dt));}
-  if(!worldMovement.isInsideObject && !renderer.xr.isPresenting && (cameraInput?.getSnapshot().active || gestureInput?.getSnapshot?.().active) && cameraMotion.magnitude>0.001){
+  if (!movementOwnsCamera) cubeDive?.update(dt);
+  if(!movementOwnsCamera && !renderer.xr.isPresenting && cameraTween>0){cameraTween=Math.max(0,cameraTween-dt*1.5);controls.target.lerp(desiredTarget,1-Math.pow(.001,dt));}
+  if(!movementOwnsCamera && !renderer.xr.isPresenting && cameraPositionTween>0){cameraPositionTween=Math.max(0,cameraPositionTween-dt*1.5);camera.position.lerp(desiredCameraPosition,1-Math.pow(.001,dt));}
+  if(!movementOwnsCamera && !renderer.xr.isPresenting && (cameraInput?.getSnapshot().active || gestureInput?.getSnapshot?.().active) && cameraMotion.magnitude>0.001){
     cameraMotionOffset.copy(camera.position).sub(controls.target);
     cameraMotionSpherical.setFromVector3(cameraMotionOffset);
     cameraMotionSpherical.theta-=cameraMotion.dx*dt*1.8;
