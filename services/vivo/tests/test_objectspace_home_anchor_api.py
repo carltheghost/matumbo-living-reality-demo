@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -117,12 +118,45 @@ class ObjectSpaceHomeAnchorApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status,200)
         self.assertEqual((await response.json())["anchor"]["objectId"],"coin")
 
-    async def test_viewer_scope_cannot_read_or_relocate_and_bad_origin_is_rejected(self):
-        viewer={"Authorization":"Bearer "+jwt("viewer",["view:read"]),"Origin":ORIGIN}
-        response=await self.client.get(self.url,headers=viewer)
+    async def test_scoped_read_only_receiver_can_read_but_cannot_relocate(self):
+        await self.client.put(self.url,headers={**self.owner,"If-Match":"absent"},
+            json={"operation":"owner-register","anchor":anchor()})
+        receiver={"Authorization":"Bearer "+jwt("tv-receiver",["objectspace:read"]),"Origin":ORIGIN}
+        response=await self.client.get(self.url,headers=receiver)
+        self.assertEqual(response.status,200)
+        self.assertEqual((await response.json())["anchor"]["objectId"],"coin")
+        moved=anchor(1,{"x":4,"y":5,"z":6})
+        response=await self.client.put(self.url,headers={**receiver,"If-Match":"0"},
+            json={"operation":"owner-relocate","anchor":moved})
+        self.assertEqual(response.status,403)
+        legacy_viewer={"Authorization":"Bearer "+jwt("viewer",["view:read"]),"Origin":ORIGIN}
+        response=await self.client.get(self.url,headers=legacy_viewer)
         self.assertEqual(response.status,403)
         response=await self.client.get(self.url,headers={**self.owner,"Origin":"https://evil.example"})
         self.assertEqual(response.status,400)
+
+    async def test_anchor_survives_full_server_restart_on_the_same_durable_database(self):
+        await self.client.put(self.url,headers={**self.owner,"If-Match":"absent"},
+            json={"operation":"owner-register","anchor":anchor()})
+        await self.client.close()
+        self.client=TestClient(TestServer(make_app(db=self.db,origin=ORIGIN)))
+        await self.client.start_server()
+        response=await self.client.get(self.url,headers=self.owner)
+        self.assertEqual(response.status,200)
+        self.assertEqual((await response.json())["anchor"]["revision"],0)
+
+    async def test_concurrent_owner_compare_and_swap_has_exactly_one_winner(self):
+        await self.client.put(self.url,headers={**self.owner,"If-Match":"absent"},
+            json={"operation":"owner-register","anchor":anchor()})
+        async def relocate(x):
+            moved=anchor(1,{"x":x,"y":5,"z":6})
+            return await self.client.put(self.url,headers={**self.owner,"If-Match":"0"},
+                json={"operation":"owner-relocate","anchor":moved})
+        responses=await asyncio.gather(relocate(4),relocate(8),return_exceptions=True)
+        statuses=sorted(response.status for response in responses if hasattr(response,"status"))
+        self.assertEqual(statuses,[200,409])
+        response=await self.client.get(self.url,headers=self.owner)
+        self.assertEqual((await response.json())["anchor"]["revision"],1)
 
 if __name__ == "__main__":
     unittest.main()
