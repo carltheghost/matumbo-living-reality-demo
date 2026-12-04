@@ -172,3 +172,12 @@ test("ViewContext selection follows the active nested object and restores its pa
  await f.runtime.exitInside();
  assert.equal(f.selectedObjectId,null);
 });
+
+test("self-referential nested entry is rejected while ancestor links unwind safely",async()=>{
+ const f=fixture();await f.runtime.enterInside("root");
+ await assert.rejects(f.runtime.enterNested("root"),/NESTED_CYCLE/);
+ await f.runtime.enterNested("child");
+ await f.runtime.enterNested("root");
+ assert.equal(f.runtime.depth,1);
+ assert.equal(f.runtime.getInsideSnapshot().current.objectId,"root");
+});
