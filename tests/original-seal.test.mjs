@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import { test } from "node:test";
-import { createOriginalSeal, createObjectInteriorNavigation } from "../src/domains/original-seal.js";
+import { createOriginalSeal, createOriginalSealRegistry, createObjectInteriorNavigation } from "../src/domains/original-seal.js";
 import { createSessionContract } from "../src/contracts/session-contract.js";
 import { GeometryArtifactStore, MemoryGeometryArtifactBackend } from "../src/domains/geometry-artifact-store.js";
 import { ensureUniversalFamilyGenerators } from "../src/universal/universal-object-renderer.js";
@@ -23,10 +23,11 @@ async function createObjectRecord() {
   }, artifact);
 }
 const T0 = "2026-12-04T09:00:00.000Z";
+const newSeal = options => createOriginalSeal({ ...options, registry: createOriginalSealRegistry() });
 
 test("Original Seal is one original and begins awaiting its first holder", async () => {
   const objectRecord = await createObjectRecord();
-  const seal = await createOriginalSeal({ objectRecord, title: "Original Seal", creator: "Tumbo", createdAt: T0 });
+  const seal = await newSeal({ objectRecord, title: "Original Seal", creator: "Tumbo", createdAt: T0 });
   const state = await seal.getSnapshot();
   assert.equal(state.edition, "one-original");
   assert.equal(state.editionCount, 1);
@@ -37,9 +38,21 @@ test("Original Seal is one original and begins awaiting its first holder", async
   assert.match(state.genesisHash, /^sha256:[a-f0-9]{64}$/);
 });
 
+test("one-original registry refuses a second original even for another Object-One record", async () => {
+  const registry = createOriginalSealRegistry();
+  const firstObject = await createObjectRecord();
+  const secondObject = await createObjectRecord();
+  await createOriginalSeal({ objectRecord: firstObject, registry, createdAt: T0 });
+  await assert.rejects(
+    createOriginalSeal({ objectRecord: secondObject, registry, createdAt: T0 }),
+    /ORIGINAL_SEAL_ALREADY_REGISTERED/,
+  );
+  assert.equal(registry.getSnapshot().editionCount, 1);
+});
+
 test("first holder can be claimed exactly once and is not replaceable", async () => {
   const objectRecord = await createObjectRecord();
-  const seal = await createOriginalSeal({ objectRecord, createdAt: T0 });
+  const seal = await newSeal({ objectRecord, createdAt: T0 });
   const claimed = await seal.claimFirstHolder({ actor: "tumbo", at: T0 });
   assert.equal(claimed.status, "sealed");
   assert.equal(claimed.firstHolder, "tumbo");
@@ -49,7 +62,7 @@ test("first holder can be claimed exactly once and is not replaceable", async ()
 
 test("only current holder can unseal or reseal", async () => {
   const objectRecord = await createObjectRecord();
-  const seal = await createOriginalSeal({ objectRecord, createdAt: T0 });
+  const seal = await newSeal({ objectRecord, createdAt: T0 });
   await seal.claimFirstHolder({ actor: "tumbo", at: T0 });
   await assert.rejects(seal.unseal({ actor: "mallory", at: T0 }), /ONLY_CURRENT_HOLDER_CAN_UNSEAL/);
   const open = await seal.unseal({ actor: "tumbo", at: T0 });
@@ -61,7 +74,7 @@ test("only current holder can unseal or reseal", async () => {
 
 test("ownership transfers require current holder and sealed lifecycle", async () => {
   const objectRecord = await createObjectRecord();
-  const seal = await createOriginalSeal({ objectRecord, createdAt: T0 });
+  const seal = await newSeal({ objectRecord, createdAt: T0 });
   await seal.claimFirstHolder({ actor: "tumbo", at: T0 });
   await assert.rejects(seal.transfer({ actor: "mallory", toHolder: "alice", at: T0 }), /ONLY_CURRENT_HOLDER_CAN_TRANSFER/);
   await seal.unseal({ actor: "tumbo", at: T0 });
@@ -76,7 +89,7 @@ test("ownership transfers require current holder and sealed lifecycle", async ()
 
 test("genesis identity and one-original title remain immutable and event chain verifies", async () => {
   const objectRecord = await createObjectRecord();
-  const seal = await createOriginalSeal({ objectRecord, title: "The Original", creator: "Tumbo", createdAt: T0 });
+  const seal = await newSeal({ objectRecord, title: "The Original", creator: "Tumbo", createdAt: T0 });
   await seal.claimFirstHolder({ actor: "tumbo", at: T0 });
   await seal.unseal({ actor: "tumbo", at: T0 });
   await seal.seal({ actor: "tumbo", at: T0 });
@@ -98,7 +111,7 @@ test("seal requires a fully validated canonical Object-One 3.1 record", async ()
 
 test("interior has addressable ring, chamber and core regions bound to the seal", async () => {
   const objectRecord = await createObjectRecord();
-  const seal = await createOriginalSeal({ objectRecord, createdAt: T0 });
+  const seal = await newSeal({ objectRecord, createdAt: T0 });
   const regions = seal.getInteriorRegions();
   assert.deepEqual(regions.map(region => region.regionId), ["seal:ring:outer", "seal:ring:inner", "seal:chamber", "seal:core"]);
   assert.equal(new Set(regions.map(region => region.regionId)).size, regions.length);
@@ -129,7 +142,7 @@ async function authorizedPair() {
 
 test("interior entry requires authenticated SessionContract inspect permission and emits a ViewContext snapshot", async () => {
   const objectRecord = await createObjectRecord();
-  const seal = await createOriginalSeal({ objectRecord, createdAt: T0 });
+  const seal = await newSeal({ objectRecord, createdAt: T0 });
   const pair = await authorizedPair();
   const navigation = createObjectInteriorNavigation({ seal, sessionContract: pair.receiver, sessionId: pair.sessionId });
   const command = await pair.owner.createCommand(pair.sessionId, {
@@ -149,7 +162,7 @@ test("interior entry requires authenticated SessionContract inspect permission a
 
 test("unauthorized interior commands, forged object IDs and empty-space targets are rejected", async () => {
   const objectRecord = await createObjectRecord();
-  const seal = await createOriginalSeal({ objectRecord, createdAt: T0 });
+  const seal = await newSeal({ objectRecord, createdAt: T0 });
   const pair = await authorizedPair();
   const navigation = createObjectInteriorNavigation({ seal, sessionContract: pair.receiver, sessionId: pair.sessionId });
   const forged = await pair.owner.createCommand(pair.sessionId, {
