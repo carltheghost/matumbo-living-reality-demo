@@ -43,7 +43,7 @@ test("restore requires explicit system-recovery and rejects stale report revisio
  let applied=0;
  const persistence={
   readAnchor:async()=>({...a,revision:1,placementRevision:1}),
-  authorizeSystemRecovery:async()=>({authorized:true,expectedRevision:0,leaseId:"lease-1",expiresAt:Date.now()+10000}),
+  authorizeSystemRecovery:async()=>({authorized:true,expectedRevision:0,leaseId:"lease-1",expiresAt:Date.now()/1000+10}),
   completeSystemRecovery:async()=>({completed:true}),
  };
  const result=await restoreHomeAnchors(report,{persistence,applyTransform:async()=>{applied++;},recoveryPolicy:"system-recovery",principalId:"system:recovery"});
@@ -54,7 +54,7 @@ test("system recovery requires explicit policy and a server-issued revision perm
  const a=createHomeAnchor(record());
  const report=reconcileHomeAnchors([record()],[pose("coin",{x:5,y:2,z:3})]);
  let applied=null;
- const persistence={readAnchor:async()=>a,authorizeSystemRecovery:async(c,{policy})=>({authorized:policy==="system-recovery",expectedRevision:c.expectedRevision,leaseId:"lease-2",expiresAt:Date.now()+10000}),
+ const persistence={readAnchor:async()=>a,authorizeSystemRecovery:async(c,{policy})=>({authorized:policy==="system-recovery",expectedRevision:c.expectedRevision,leaseId:"lease-2",expiresAt:Date.now()/1000+10}),
   completeSystemRecovery:async()=>({completed:true})};
  const result=await restoreHomeAnchors(report,{persistence,applyTransform:async(id,anchor)=>{applied={id,anchor};},recoveryPolicy:"system-recovery",principalId:"system:recovery"});
  assert.equal(result.restored,1);assert.equal(applied.id,"coin");assert.equal(result.canonicalAnchorChanged,false);
