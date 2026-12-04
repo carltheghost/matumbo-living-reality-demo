@@ -245,8 +245,8 @@ test("source boundary contains no PC listener, custom discovery daemon or PC Web
     assert.equal(pattern.test(receiver), false, `Cast receiver introduced prohibited network primitive: ${pattern}`);
   }
   assert.match(receiver, /createCastReceiver/);
-  assert.doesNotMatch(receiver, /Tailscale|tailnet|receiverCredential|privateKey|refreshToken|DOCKER_HOST|docker\\.sock|2375|wss?:\\/\\//i);
-  assert.doesNotMatch(source, /DOCKER_HOST|docker\\.sock|2375|wss?:\\/\\//i);
+  assert.doesNotMatch(receiver, /Tailscale|tailnet|receiverCredential|privateKey|refreshToken|DOCKER_HOST|docker\.sock|2375|wss?:\/\//i);
+  assert.doesNotMatch(source, /DOCKER_HOST|docker\.sock|2375|wss?:\/\//i);
 });
 
 test("receiver shell loads the official CAF receiver SDK and does not embed secrets", () => {
