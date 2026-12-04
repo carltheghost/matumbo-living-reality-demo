@@ -10,7 +10,10 @@ const makeWorld=()=>{
   [B,{objectId:B,worldId:"w",worldVersion:"v1",deleted:false,hasRegion:r=>r==="archive:inside"}],
  ]);
  const relations=new Map([["deed-1",{revision:1,targetObjectId:B,type:"documents",worldVersion:"v1",deleted:false}]]);
- const gates=new Map(),history=new Map();
+ const gates=new Map(),history=new Map([
+  ["s1",{sessionId:"s1",worldId:"w",worldVersion:"v1",expiresAt:9999999999999,revoked:false,sequence:0,current:{objectId:A,regionId:"seal:chamber"},stack:[]}],
+  ["revoked",{sessionId:"revoked",worldId:"w",worldVersion:"v1",expiresAt:9999999999999,revoked:false,sequence:0,current:{objectId:A,regionId:"seal:chamber"},stack:[]}]
+ ]);
  const repository={
   async get(k){return gates.get(k)??null;},
   async putIfAbsent(k,v){if(gates.has(k))return false;gates.set(k,v);return true;},
