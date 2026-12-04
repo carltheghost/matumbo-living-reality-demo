@@ -9331,6 +9331,7 @@ if (!window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__ &&
 const objectSpaceRuntime = createObjectSpaceRuntime({
   movement: worldMovement,
   resolveRecord: id => canonicalObjectRecords.find(record => record.id === id) ?? null,
+  resolveConnection: record => record.objectSpace?.connection ?? record.connection ?? null,
   resolveChildren: parentId => canonicalObjectRecords.filter(record =>
     (record.parentObjectId ?? record.identity?.parentObjectId) === parentId),
   worldId: "matumbo:living-reality",
