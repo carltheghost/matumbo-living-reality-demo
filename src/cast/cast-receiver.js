@@ -35,6 +35,7 @@ export function createCastReceiver({
   let session = null;
   let senderId = null;
   let authenticated = false;
+  let expiryTimer = null;
   let started = false;
   let closed = false;
 
@@ -49,6 +50,8 @@ export function createCastReceiver({
   }
 
   async function detach(reason = "disconnected") {
+    if (expiryTimer) clearTimeout(expiryTimer);
+    expiryTimer = null;
     authenticated = false;
     try { await rendererAdapter?.detach?.({ reason, session }); } catch { /* renderer teardown must not retain auth */ }
     session = null;
@@ -79,6 +82,7 @@ export function createCastReceiver({
           throw new Error("CAST_RECEIVER_SESSION_BINDING_MISMATCH");
         }
         session = accepted;
+        expiryTimer = setTimeout(() => { void detach("session-expired"); }, Math.max(0, session.expiresAt - now()));
         send("SESSION_ACCEPTED", { sessionId: session.sessionId });
         setState("handshaking");
         return;
@@ -119,7 +123,7 @@ export function createCastReceiver({
         } else if (command.action === "view.inspect") {
           await rendererAdapter?.inspectObject?.(command.payload, receipt);
         }
-        send("COMMAND_RESULT", { ...receipt, applied: true });
+        send("COMMAND_RESULT", { ...receipt, applied: Boolean(rendererAdapter), presentationReady: Boolean(rendererAdapter), reason: rendererAdapter ? null : "lens-stage-not-mounted-m3" });
         return;
       }
       if (message.type === "REVOKE") {
