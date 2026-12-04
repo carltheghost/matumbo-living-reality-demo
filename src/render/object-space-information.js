@@ -103,6 +103,12 @@ export function projectObjectInformation(record,{children=[]}={}) {
     items.push(entry);return [entry];
   });
   const resources=[];
+  const identityValue=record.identity??{
+    objectId,label:record.label??record.name??record.title??objectId,
+    kind:record.kind??record.type??null,origin:record.origin??null,
+    creator:record.creator??null,createdAt:record.createdAt??record.mintedAt??null,
+  };
+  resources.push(typedResource({id:"canonical-identity",kind:"record",label:"Canonical identity",value:identityValue,sourceRevision},0,objectId,"identity"));
   const attached=record.information?.content??record.content??[];
   for(const [index,item] of (Array.isArray(attached)?attached:[]).entries()) {
     if(!item||typeof item!=="object") continue;
