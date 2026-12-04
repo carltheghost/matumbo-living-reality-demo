@@ -248,8 +248,10 @@ test("shared immersive session starts AR on the canonical renderer and restores 
   assert.equal(active.localOnly, true);
   assert.equal(active.externalExecution, false);
 
-  harness.controllers[0].dispatchEvent?.({ type: "select" });
-  assert.equal(selected.length, 0);
+  harness.controllers[0].dispatchEvent({ type: "select" });
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].object, harness.target);
+  assert.equal(selected[0].metadata.source, "xr");
 
   await session.destroy();
   assert.equal(harness.ended, true);
