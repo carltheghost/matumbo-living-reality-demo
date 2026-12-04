@@ -52,17 +52,17 @@ function receiverHarness(now = () => 1_000) {
 
 function senderHarness(now = () => 1_000) {
   const sent = [], listeners = new Map();
-  const castSession = {
+  const makeCastSession = () => ({
     addMessageListener(namespace, callback) { assert.equal(namespace, CAST_NAMESPACE); this.listener = callback; },
     removeMessageListener() {},
     sendMessage(namespace, message) { assert.equal(namespace, CAST_NAMESPACE); sent.push(message); },
     endSession() { this.ended = true; },
-  };
+  });
   const context = {
     setOptions(options) { this.options = options; },
     addEventListener(type, callback) { listeners.set(type, callback); },
     removeEventListener(type) { listeners.delete(type); },
-    async requestSession() { this.current = castSession; },
+    async requestSession() { this.current = makeCastSession(); },
     getCurrentSession() { return this.current ?? null; },
   };
   const root = { framework: {
@@ -77,7 +77,7 @@ function senderHarness(now = () => 1_000) {
     world, presenterId, cryptoRoot, now, ttlMs: 30_000,
     onState: (state) => states.push(state), onError: (error) => errors.push(error),
   });
-  return { sender, context, castSession, sent, states, errors, listeners };
+  return { sender, context, get castSession() { return context.current; }, sent, states, errors, listeners };
 }
 
 test("message envelope rejects wrong protocol, unknown shape and oversized payloads", () => {
