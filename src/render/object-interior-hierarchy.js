@@ -294,7 +294,11 @@ export function createObjectInteriorHierarchy({
   }
   return Object.freeze({
     enter: navigator.enter,
-    exit: navigator.exit,
+    exit() {
+      const result = navigator.exit();
+      breadcrumbs.splice(1);
+      return result;
+    },
     next: navigator.next,
     previous: navigator.previous,
     showReverse: navigator.showReverse,
@@ -316,7 +320,14 @@ export function createObjectInteriorHierarchy({
       if (typeof onEnterNested !== "function") throw new Error("NESTED_OBJECT_HOST_UNAVAILABLE");
       const crumb = Object.freeze({ objectId: targetObjectId, regionId: "root", label: targetObjectId });
       breadcrumbs.push(crumb);
-      return onEnterNested({ sourceObjectId: objectId, targetObjectId, breadcrumbs: Object.freeze([...breadcrumbs]) });
+      try { return onEnterNested({ sourceObjectId: objectId, targetObjectId, breadcrumbs: Object.freeze([...breadcrumbs]) }); }
+      catch (error) { breadcrumbs.pop(); throw error; }
+    },
+    exitNested(options) {
+      if (breadcrumbs.length <= 1) return false;
+      const result = movement.exitNestedInterior?.(options);
+      if (result) breadcrumbs.pop();
+      return result;
     },
     getGates: gates,
     enterGate(gateId) {
@@ -324,7 +335,8 @@ export function createObjectInteriorHierarchy({
       if (!gate) throw new Error("INTERIOR_GATE_NOT_FOUND");
       if (typeof onEnterGate !== "function") throw new Error("INTERIOR_GATE_HOST_UNAVAILABLE");
       breadcrumbs.push(Object.freeze({ objectId: gate.targetObjectId, regionId: gate.targetRegionId ?? "root", label: gate.relation }));
-      return onEnterGate({ ...gate, breadcrumbs: Object.freeze([...breadcrumbs]) });
+      try { return onEnterGate({ ...gate, breadcrumbs: Object.freeze([...breadcrumbs]) }); }
+      catch (error) { breadcrumbs.pop(); throw error; }
     },
     getBreadcrumbs() { return Object.freeze([...breadcrumbs]); },
     getSnapshot() { return Object.freeze({ navigation: navigator.getSnapshot(), movement: movement.getSnapshot(), breadcrumbs: Object.freeze([...breadcrumbs]), gates: gates() }); },
