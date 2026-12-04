@@ -9184,13 +9184,13 @@ window.__TUMBO_HOME_ANCHOR_STATUS__ = {
   crossDeviceReady: false,
 };
 if (homeAnchorPersistence) {
-  Promise.allSettled(canonicalObjectRecords.map(record =>
-    homeAnchorRegistry.load(record.id).catch(() => null)
-  )).then(() => {
+  Promise.allSettled(canonicalObjectRecords.map(record => homeAnchorRegistry.load(record.id))).then(results => {
+    const unavailable=results.map((result,index)=>result.status==="rejected"?canonicalObjectRecords[index].id:null).filter(Boolean);
     window.__TUMBO_HOME_ANCHOR_STATUS__ = {
       persistent: homeAnchorRegistry.persistent,
       unanchored: homeAnchorRegistry.unanchored,
-      crossDeviceReady: homeAnchorRegistry.persistent,
+      unavailable,
+      crossDeviceReady: results.length>0 && unavailable.length===0,
     };
   });
 }
