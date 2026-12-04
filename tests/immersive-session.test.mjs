@@ -272,3 +272,19 @@ test("reset without an XR attempt leaves the active Reality Lens presentation al
   assert.equal(harness.scene.background, lensBackground);
   assert.equal(harness.renderer.getClearAlpha(), 0.6);
 });
+
+test("XR session end restores desktop controls and observer presentation",async()=>{
+ const harness=createHarness();
+ const session=createImmersiveSession({
+  THREE:FakeThree,renderer:harness.renderer,scene:harness.scene,camera:harness.camera,
+  controls:harness.controls,documentRoot:harness.documentRoot,navigatorRoot:harness.navigatorRoot,
+ });
+ const background={id:"desktop-background"};harness.scene.background=background;harness.renderer.setClearAlpha(.6);
+ assert.equal(await session.start("immersive-ar"),true);
+ assert.equal(session.active,true);assert.equal(harness.controls.enabled,false);
+ await session.session.end();
+ assert.equal(session.active,false);assert.equal(session.mode,null);
+ assert.equal(harness.controls.enabled,true);
+ assert.equal(harness.scene.background,background);assert.equal(harness.renderer.getClearAlpha(),.6);
+ await session.destroy();
+});
