@@ -214,7 +214,7 @@ export function createObjectSpacePresentationHost({
       throw error;
     }
   }
-  async function enterNested(objectId,{seal=false,...options}={}) {
+  async function enterNested(objectId,{seal=false,authorizedGate=false,...options}={}) {
     if(!runtime.getInsideSnapshot()?.inside)throw new Error("OBJECT_SPACE_NOT_INSIDE");
     const parentId=runtime.getInsideSnapshot().objectPath?.at(-1)?.objectId;
     const parentRecord=resolveRecord(parentId);
@@ -230,7 +230,7 @@ export function createObjectSpacePresentationHost({
       if(Array.isArray(value))return value.map(entry=>entry?.objectId??entry?.objectRef).filter(Boolean);
       return [item?.objectRef??item?.objectId??value?.objectId??value?.objectRef].filter(Boolean);
     });
-    if(!allowedChildren.includes(objectId))throw new Error("NESTED_OBJECT_NOT_REFERENCED_BY_CANONICAL_PARENT");
+    if(!authorizedGate&&!allowedChildren.includes(objectId))throw new Error("NESTED_OBJECT_NOT_REFERENCED_BY_CANONICAL_PARENT");
     const record=resolveRecord(objectId);
     if(!record||objectIdOf(record)!==objectId)throw new Error("NESTED_OBJECT_NOT_FOUND");
     const projection=project(record,{seal});
@@ -324,7 +324,10 @@ export function createObjectSpacePresentationHost({
     const route=await gateRegistry.enter({
       gateId,sessionId:context.sessionId,principalId:context.principalId,
     });
-    return enterNested(route.destination.objectId,{regionId:route.destination.regionId});
+    const sourceFrame=route.breadcrumbs?.at(-2);
+    const currentObjectId=runtime.getInsideSnapshot().objectPath?.at(-1)?.objectId;
+    if(sourceFrame?.objectId!==currentObjectId)throw new Error("INTERIOR_GATE_SOURCE_CONTEXT_MISMATCH");
+    return enterNested(route.destination.objectId,{regionId:route.destination.regionId,authorizedGate:true});
   }
   async function exit() {
     if(!artifactMount)return false;
