@@ -464,3 +464,15 @@ test("cancelled exit restores the exact inside observer and keeps hierarchy acti
  assert.deepEqual(controls.target.toArray(),inside.target.toArray());
  movement.destroy();
 });
+
+test("silent selection commit advances ViewContext revision without publishing a competing frame",()=>{
+ const {movement}=harness();let views=0;
+ movement.subscribe("view",()=>views++);
+ const before=movement.getSnapshot().viewRevision;
+ movement.setSelectedObjectId("object:child",{publishChange:false});
+ const after=movement.getSnapshot();
+ assert.equal(after.viewRevision,before+1);
+ assert.equal(after.viewContext.selectedObjectId,"object:child");
+ assert.equal(views,0);
+ movement.destroy();
+});
