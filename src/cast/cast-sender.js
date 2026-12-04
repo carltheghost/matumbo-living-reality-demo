@@ -91,6 +91,7 @@ export function createCastSender({
   let ownerProofSent = false;
   let acknowledgmentVerified = false;
   let currentViewContext = null;
+  let viewUpdateQueue = Promise.resolve();
   let receiverId = null;
   let helloResolve = null;
   let helloTimer = null;
@@ -122,6 +123,7 @@ export function createCastSender({
     ownerProofSent = false;
     acknowledgmentVerified = false;
     currentViewContext = null;
+    viewUpdateQueue = Promise.resolve();
     receiverId = null;
     contract = null;
     if (castSession && listenerInstalled) {
@@ -314,43 +316,52 @@ export function createCastSender({
     }
   }
 
-  async function sendViewUpdate(update) {
-    if (state !== SESSION_STATES.AUTHENTICATED || !issued) throw new Error("CAST_SESSION_NOT_AUTHENTICATED");
-    let next = update;
-    if (viewContextApi?.applyViewContextUpdate) {
-      if (!currentViewContext) throw new Error("VIEW_CONTEXT_SNAPSHOT_REQUIRED");
-      const objectIndex = await objectIndexProvider?.(issued.session.worldVersion);
-      next = viewContextApi.applyViewContextUpdate(currentViewContext, update, objectIndex ?? {});
-    }
-    const command = await contract.createCommand(issued.session.sessionId, {
-      commandId: cryptoProvider.randomUUID?.() ?? ("view-" + String(now())),
-      action: "view.update",
-      payload: { update: next },
-    });
-    await sendCommand(command);
-    if (viewContextApi?.applyViewContextUpdate) currentViewContext = next;
-    return command.sequence;
+  function enqueueViewUpdate(operation) {
+    const task = viewUpdateQueue.then(operation);
+    viewUpdateQueue = task.catch(() => {});
+    return task;
   }
 
-  async function selectObject(selectedObjectId) {
-    if (state !== SESSION_STATES.AUTHENTICATED || !issued) throw new Error("CAST_SESSION_NOT_AUTHENTICATED");
-    let update = null;
-    if (viewContextApi?.createViewContextUpdate && viewContextApi?.applyViewContextUpdate) {
-      if (!currentViewContext) throw new Error("VIEW_CONTEXT_SNAPSHOT_REQUIRED");
-      const objectIndex = await objectIndexProvider?.(issued.session.worldVersion);
-      update = viewContextApi.createViewContextUpdate(currentViewContext, { selectedObjectId }, objectIndex ?? {});
-    }
-    const command = await contract.createCommand(issued.session.sessionId, {
-      commandId: cryptoProvider.randomUUID?.() ?? ("select-" + String(now())),
-      action: "view.select",
-      payload: { selectedObjectId, update },
+  function sendViewUpdate(update) {
+    return enqueueViewUpdate(async () => {
+      if (state !== SESSION_STATES.AUTHENTICATED || !issued) throw new Error("CAST_SESSION_NOT_AUTHENTICATED");
+      let next = update;
+      if (viewContextApi?.applyViewContextUpdate) {
+        if (!currentViewContext) throw new Error("VIEW_CONTEXT_SNAPSHOT_REQUIRED");
+        const objectIndex = await objectIndexProvider?.(issued.session.worldVersion);
+        next = viewContextApi.applyViewContextUpdate(currentViewContext, update, objectIndex ?? {});
+      }
+      const command = await contract.createCommand(issued.session.sessionId, {
+        commandId: cryptoProvider.randomUUID?.() ?? ("view-" + String(now())),
+        action: "view.update",
+        payload: { update: next },
+      });
+      await sendCommand(command);
+      if (viewContextApi?.applyViewContextUpdate) currentViewContext = next;
+      return command.sequence;
     });
-    await sendCommand(command);
-    if (update && viewContextApi?.applyViewContextUpdate) {
-      const objectIndex = await objectIndexProvider?.(issued.session.worldVersion);
-      currentViewContext = viewContextApi.applyViewContextUpdate(currentViewContext, update, objectIndex ?? {});
-    }
-    return command.sequence;
+  }
+
+  function selectObject(selectedObjectId) {
+    return enqueueViewUpdate(async () => {
+      if (state !== SESSION_STATES.AUTHENTICATED || !issued) throw new Error("CAST_SESSION_NOT_AUTHENTICATED");
+      let update = null;
+      let next = null;
+      if (viewContextApi?.createViewContextUpdate && viewContextApi?.applyViewContextUpdate) {
+        if (!currentViewContext) throw new Error("VIEW_CONTEXT_SNAPSHOT_REQUIRED");
+        const objectIndex = await objectIndexProvider?.(issued.session.worldVersion);
+        update = viewContextApi.createViewContextUpdate(currentViewContext, { selectedObjectId }, objectIndex ?? {});
+        next = viewContextApi.applyViewContextUpdate(currentViewContext, update, objectIndex ?? {});
+      }
+      const command = await contract.createCommand(issued.session.sessionId, {
+        commandId: cryptoProvider.randomUUID?.() ?? ("select-" + String(now())),
+        action: "view.select",
+        payload: { selectedObjectId, update },
+      });
+      await sendCommand(command);
+      if (next) currentViewContext = next;
+      return command.sequence;
+    });
   }
 
   async function disconnect() {
