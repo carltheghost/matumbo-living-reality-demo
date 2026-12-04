@@ -14,6 +14,24 @@ export const ORIGINAL_SEAL_VERSION = 1;
 export const ORIGINAL_SEAL_BOUNDARY =
   "One-original collectible title rehearsal bound to a canonical Object-One identity. First-holder and transfer events are local simulated records, not legal title, a wallet, chain ownership, custody, sale, or real-world value.";
 
+export function createOriginalSealRegistry() {
+  let originalSealId = null;
+  let objectId = null;
+  return Object.freeze({
+    claim(candidateObjectId, candidateSealId) {
+      if (originalSealId !== null) throw new Error("ORIGINAL_SEAL_ALREADY_REGISTERED");
+      objectId = candidateObjectId;
+      originalSealId = candidateSealId;
+      return true;
+    },
+    getSnapshot() {
+      return freeze({ originalSealId, objectId, editionCount: originalSealId === null ? 0 : 1 });
+    },
+  });
+}
+
+const defaultOriginalSealRegistry = createOriginalSealRegistry();
+
 const REGIONS = Object.freeze([
   Object.freeze({
     regionId: "seal:ring:outer",
@@ -87,6 +105,7 @@ export async function createOriginalSeal({
   creator = "maTumbo",
   createdAt = new Date().toISOString(),
   cryptoProvider = globalThis.crypto,
+  registry = defaultOriginalSealRegistry,
 } = {}) {
   if (!cryptoProvider?.getRandomValues || !cryptoProvider?.subtle?.digest) {
     throw new Error("Secure Web Crypto is required; Original Seal creation fails closed");
@@ -95,6 +114,8 @@ export async function createOriginalSeal({
   const boundObjectId = objectId(objectRecord.identity.objectId);
   const sealId = createObjectId({ cryptoProvider });
   const lineageId = createLineageId("matumbo.original-seal", sealId);
+  if (!registry || typeof registry.claim !== "function") throw new TypeError("Original Seal uniqueness registry required");
+  registry.claim(boundObjectId, sealId);
   const genesisAt = timestamp(createdAt);
   const collectibleTitle = text(title, "title", 96);
   const originator = text(creator, "creator", 128);
