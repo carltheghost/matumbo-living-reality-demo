@@ -17,7 +17,8 @@
     "permissions",
     "issuedAt",
     "expiresAt",
-    "protocolVersion"
+    "protocolVersion",
+    "binding"
   ],
   "properties": {
     "schema": {
@@ -107,6 +108,83 @@
     "expiresAt": {
       "type": "integer",
       "minimum": 1
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "assurance"
+      ],
+      "properties": {
+        "method": {
+          "enum": [
+            "cast-platform",
+            "qr-relay"
+          ]
+        },
+        "assurance": {
+          "enum": [
+            "platform-session",
+            "ephemeral-key-possession"
+          ]
+        },
+        "relayAudience": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "cast-platform"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "properties": {
+              "assurance": {
+                "const": "platform-session"
+              }
+            },
+            "not": {
+              "required": [
+                "relayAudience"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "qr-relay"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "properties": {
+              "assurance": {
+                "const": "ephemeral-key-possession"
+              },
+              "relayAudience": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "relayAudience"
+            ]
+          }
+        }
+      ]
     }
   },
   "allOf": [
