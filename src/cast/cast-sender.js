@@ -239,7 +239,7 @@ export function createCastSender({
       castContext = windowRoot.cast.framework.CastContext.getInstance();
       castContext.setOptions({
         receiverApplicationId,
-        autoJoinPolicy: windowRoot.chrome.cast.AutoJoinPolicy.PAGE_SCOPED,
+        autoJoinPolicy: windowRoot.chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED,
       });
       castContext.addEventListener(
         windowRoot.cast.framework.CastContextEventType.SESSION_STATE_CHANGED,
