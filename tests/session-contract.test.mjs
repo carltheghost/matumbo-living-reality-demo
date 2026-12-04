@@ -128,6 +128,23 @@ test("receiver binding and pinned world identity are checked during import and h
   await assert.rejects(receiver.createHandshakeProof(issued.session.sessionId, { ...challenge, worldVersion: "other" }), /HANDSHAKE_BINDING_MISMATCH/);
 });
 
+test("handshake cryptographically binds role and permissions against transit tampering", async () => {
+  const owner = createSessionContract({ endpointRole: "owner", identity: "owner-1", cryptoProvider: webcrypto });
+  const receiver = createSessionContract({ endpointRole: "receiver", identity: "receiver-1", cryptoProvider: webcrypto });
+  const issued = await owner.issueSession({
+    worldId: "world-1", worldVersion: "v1", receiverId: "receiver-1",
+    role: "viewer", permissions: {},
+  });
+  const escalated = {
+    ...issued.session,
+    role: "presenter",
+    permissions: { view: true, controlView: true, independentView: false, select: false, inspect: true, editWorld: false, executeMission: false },
+  };
+  await receiver.acceptSession({ session: escalated, pairingSecret: issued.pairingSecret });
+  const challenge = owner.createHandshakeChallenge(issued.session.sessionId);
+  await assert.rejects(receiver.createHandshakeProof(issued.session.sessionId, challenge), /HANDSHAKE_BINDING_MISMATCH/);
+});
+
 test("tampered handshake proofs fail and challenges expire", async () => {
   let clock = 1_800_000_000_000;
   const owner = createSessionContract({ endpointRole: "owner", identity: "owner-1", cryptoProvider: webcrypto, now: () => clock });
