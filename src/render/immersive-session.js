@@ -25,6 +25,31 @@ function modeLabel(mode) {
   return mode === "immersive-ar" ? "AR" : "VR";
 }
 
+function freezePresentation(value) {
+  if (Array.isArray(value)) return Object.freeze(value.map(freezePresentation));
+  if (value && typeof value === "object") return Object.freeze(Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, freezePresentation(item)]),
+  ));
+  return value;
+}
+
+function validatePresentationSnapshot(snapshot) {
+  const view=snapshot?.viewContext,interior=snapshot?.interior,objectSpace=snapshot?.objectSpace;
+  if(!snapshot||snapshot.schema!=="matumbo.object-space-presentation/1"||snapshot.readOnly!==true||snapshot.canonicalMutation!==false)
+   throw new Error("XR_PRESENTATION_READ_ONLY_SNAPSHOT_REQUIRED");
+  if(!view||!snapshot.sessionId||!snapshot.receiverId||snapshot.worldId!==view.worldId||
+     snapshot.worldVersion!==view.worldVersion||snapshot.sessionId!==view.sessionId||
+     snapshot.presenterId!==view.presenterId||snapshot.receiverId!==view.receiverId||
+     snapshot.viewRevision!==view.viewRevision||!Number.isSafeInteger(snapshot.viewRevision)||snapshot.viewRevision<0)
+   throw new Error("XR_PRESENTATION_VIEW_BINDING_MISMATCH");
+  if(!interior||!objectSpace||interior.objectId!==objectSpace.objectId||interior.objectId!==view.selectedObjectId||
+     !Array.isArray(objectSpace.items)||objectSpace.items.length<1||!Array.isArray(interior.content)||
+     interior.content.length<1||interior.contentCount!==interior.content.length||
+     typeof interior.regionId!=="string"||!interior.regionId)
+   throw new Error("XR_PRESENTATION_CONTENT_BINDING_MISMATCH");
+  return freezePresentation(snapshot);
+}
+
 function capabilityMessage(capabilities) {
   if (!capabilities?.webxr) return "XR unavailable · desktop field retained";
   const available = capabilities.availableModes ?? [];
@@ -46,6 +71,9 @@ export function createImmersiveSession({
   targets = [],
   onSelect = null,
   onStatus = null,
+  onPresentationSnapshot = null,
+  onSessionStarted = null,
+  onSessionEnded = null,
   documentRoot = globalThis.document,
   navigatorRoot = globalThis.navigator,
 } = {}) {
@@ -60,6 +88,9 @@ export function createImmersiveSession({
   let controlsEnabledBeforeSession = null;
   let capabilities = null;
   let capabilityPromise = null;
+  let presentationSnapshot = null;
+  let presentationAppliedRevision = null;
+  const presentationObservers = new Set();
 
   const ray = new THREE.Raycaster();
   const rotation = new THREE.Matrix4();
@@ -255,20 +286,44 @@ export function createImmersiveSession({
     }
   }
 
+  function notifyPresentation(snapshot) {
+    presentationAppliedRevision=snapshot?.viewRevision??null;
+    const detail=Object.freeze({source:IMMERSIVE_SESSION_SOURCE,active:Boolean(session),mode:activeMode,viewRevision:snapshot?.viewRevision??null});
+    try{onPresentationSnapshot?.(snapshot,detail);}catch(error){try{emitStatus("presentation-observer-error",safeText(error?.message,"XR presentation observer failed"));}catch{}}
+    for(const observer of [...presentationObservers]){try{observer(snapshot,detail);}catch{}}
+  }
+  function applyPresentationSnapshot(snapshot){
+    const next=validatePresentationSnapshot(snapshot);presentationSnapshot=next;
+    if(!session)return Object.freeze({queued:true,active:false,viewRevision:next.viewRevision});
+    notifyPresentation(next);return Object.freeze({queued:false,applied:true,active:true,viewRevision:next.viewRevision});
+  }
+  function clearPresentationSnapshot(){
+    presentationSnapshot=null;
+    if(session)notifyPresentation(null);else presentationAppliedRevision=null;
+    return Object.freeze({cleared:true,active:Boolean(session)});
+  }
+  function subscribePresentation(observer){
+    if(typeof observer!=="function")throw new TypeError("XR presentation observer callback required");
+    presentationObservers.add(observer);
+    if(session&&presentationSnapshot){try{observer(presentationSnapshot,Object.freeze({active:true,mode:activeMode,viewRevision:presentationSnapshot.viewRevision}));}catch{}}
+    return ()=>presentationObservers.delete(observer);
+  }
+  function getPresentationSnapshot(){
+    return Object.freeze({snapshot:presentationSnapshot,applied:Boolean(session&&presentationSnapshot&&
+      presentationAppliedRevision===presentationSnapshot.viewRevision),viewRevision:presentationSnapshot?.viewRevision??null});
+  }
+
   async function start(mode = "immersive-vr") {
     if (destroyed || session || starting) return false;
     if (mode !== "immersive-vr" && mode !== "immersive-ar") {
       throw new TypeError("XR mode must be immersive-vr or immersive-ar");
     }
-
-    const supported = capabilities?.modes?.[mode]?.supported === false
-      ? false
-      : await supports(mode);
-    if (!supported) {
+    // requestSession must be called while the initiating click still has
+    // transient user activation; capability probes are advisory only.
+    if(capabilities?.modes?.[mode]?.supported===false||typeof navigatorRoot?.xr?.requestSession!=="function"){
       emitStatus("unsupported", `${modeLabel(mode)} unavailable · desktop field retained`);
       return false;
     }
-
     starting = true;
     activeMode = mode;
     visualStateBeforeSession = {
@@ -279,14 +334,12 @@ export function createImmersiveSession({
     emitStatus("starting", "Starting " + (mode === "immersive-ar" ? "AR" : "VR") + " session…");
 
     try {
-      const requestOptions = {
-        optionalFeatures: [...XR_SESSION_OPTIONS.optionalFeatures],
-      };
-      if (documentRoot?.body) {
-        requestOptions.domOverlay = { root: documentRoot.body };
-      }
-
-      const nextSession = await navigatorRoot.xr.requestSession(mode, requestOptions);
+      const requestOptions = { optionalFeatures: [...XR_SESSION_OPTIONS.optionalFeatures] };
+      if (documentRoot?.body) requestOptions.domOverlay = { root: documentRoot.body };
+      // Deliberately before the first await in start(): preserve transient activation.
+      const requestPromise = navigatorRoot.xr.requestSession(mode, requestOptions);
+      const nextSession = await requestPromise;
+      if (!nextSession) throw new Error("XR_SESSION_UNAVAILABLE");
       session = nextSession;
 
       if (mode === "immersive-ar") {
@@ -313,6 +366,8 @@ export function createImmersiveSession({
         "active",
         `${modeLabel(mode)} active · ${sessionInfo.handTracking ? "point + pinch" : "trigger / gaze"} · same world retained`,
       );
+      try{await onSessionStarted?.(Object.freeze({session:nextSession,mode,presentation:presentationSnapshot}));}
+      catch(error){emitStatus("presentation-sync-pending", `${modeLabel(mode)} active · presentation sync pending`);}
       return true;
     } catch (error) {
       try {
@@ -329,6 +384,7 @@ export function createImmersiveSession({
   }
 
   function reset() {
+    const endedSession=session,endedMode=activeMode;
     session = null;
     activeMode = null;
     starting = false;
@@ -340,6 +396,8 @@ export function createImmersiveSession({
     if (controls && controlsEnabledBeforeSession !== null) controls.enabled = controlsEnabledBeforeSession;
     controlsEnabledBeforeSession = null;
     setButtonState(false);
+    if(endedSession){try{onSessionEnded?.(Object.freeze({session:endedSession,mode:endedMode,presentation:presentationSnapshot}));}catch{}}
+    presentationAppliedRevision=null;
     emitStatus("desktop", "Desktop · same world retained");
   }
 
@@ -357,6 +415,8 @@ export function createImmersiveSession({
       externalNetwork: false,
       externalExecution: false,
       capabilities,
+      presentationRevision:presentationSnapshot?.viewRevision??null,
+      presentationApplied:Boolean(session&&presentationSnapshot&&presentationAppliedRevision===presentationSnapshot.viewRevision),
     });
   }
 
@@ -396,6 +456,10 @@ export function createImmersiveSession({
       return session;
     },
     getSnapshot,
+    applyPresentationSnapshot,
+    clearPresentationSnapshot,
+    subscribePresentation,
+    getPresentationSnapshot,
   });
 }
 

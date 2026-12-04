@@ -113,7 +113,7 @@ export function createMultiEndpointObjectSpacePublisher({
   }
   const active = new Map();
   const endpointBindings = new Map();
-  for (const endpoint of endpoints) {
+  function addEndpoint(endpoint) {
     if (!endpoint || typeof endpoint.id !== "string"
         || typeof endpoint.publishSnapshot !== "function"
         || typeof endpoint.publishUpdate !== "function"
@@ -121,9 +121,18 @@ export function createMultiEndpointObjectSpacePublisher({
         || typeof endpoint.bindUpdate !== "function") {
       throw new TypeError("Each endpoint requires an ID and snapshot/update adapters");
     }
-    if (active.has(endpoint.id)) throw new Error("DUPLICATE_PRESENTATION_ENDPOINT");
+    if (active.has(endpoint.id)) {
+      if (active.get(endpoint.id) === endpoint) return false;
+      throw new Error("DUPLICATE_PRESENTATION_ENDPOINT");
+    }
     active.set(endpoint.id, endpoint);
+    return true;
   }
+  function removeEndpoint(endpointId) {
+    endpointBindings.delete(endpointId);
+    return active.delete(endpointId);
+  }
+  for (const endpoint of endpoints) addEndpoint(endpoint);
   let lastRevision = -1;
 
   async function publish(interior, objectSpace) {
@@ -209,7 +218,63 @@ export function createMultiEndpointObjectSpacePublisher({
   }
 
   return Object.freeze({
-    publish, publishUpdate, clear,
+    publish, publishUpdate, clear, addEndpoint, removeEndpoint,
     getSnapshot: () => Object.freeze({ endpointIds: Object.freeze([...active.keys()]), lastRevision }),
+  });
+}
+
+/**
+ * Local read-only XR endpoint. It never starts WebXR; connect() only binds
+ * presentation after the user-gesture-driven immersiveSession.start() succeeds.
+ */
+export function createXrObserverAdapter({immersiveSession,applySnapshot,id="local-xr-observer"}={}) {
+  if(!immersiveSession||typeof immersiveSession.start!=="function"||typeof applySnapshot!=="function")
+   throw new TypeError("XR observer requires the shared immersive session and snapshot applier");
+  if(typeof id!=="string"||!id.trim()||id.length>128)throw new TypeError("XR observer ID required");
+  let connected=false,lastSnapshot=null,pendingClear=false,lastAppliedRevision=null;
+  async function bindSnapshot(snapshot){
+   if(!snapshot||snapshot.schema!==OBJECT_SPACE_PRESENTATION_SCHEMA||!snapshot.viewContext||!snapshot.sessionId||!snapshot.interior||!snapshot.objectSpace)
+    throw new Error("XR_PRESENTATION_SNAPSHOT_REQUIRED");
+   const viewContext=freeze({...snapshot.viewContext,receiverId:id});
+   lastSnapshot=freeze({...snapshot,receiverId:id,viewContext});pendingClear=false;return lastSnapshot;
+  }
+  async function bindUpdate(update){
+   if(!lastSnapshot)throw new Error("XR_PRESENTATION_FULL_SNAPSHOT_REQUIRED");
+   const viewContext=freeze({...lastSnapshot.viewContext,sessionId:lastSnapshot.sessionId,receiverId:id,
+    viewRevision:update.viewRevision,selectedObjectId:update.objectId??null});
+   return freeze({...update,sessionId:lastSnapshot.sessionId,receiverId:id,viewContext});
+  }
+  async function deliver(snapshot){
+   if(!connected||!immersiveSession.active)return Object.freeze({queued:true,viewRevision:snapshot?.viewRevision??null});
+   await applySnapshot(snapshot);lastAppliedRevision=snapshot?.viewRevision??null;
+   return Object.freeze({applied:true,viewRevision:lastAppliedRevision});
+  }
+  return Object.freeze({
+   id,bindSnapshot,bindUpdate,
+   verifyBinding:async(_base,bound)=>Boolean(connected&&immersiveSession.active&&bound?.receiverId===id&&bound.sessionId===lastSnapshot?.sessionId),
+   publishSnapshot:async snapshot=>{lastSnapshot=freeze(snapshot);pendingClear=false;return deliver(lastSnapshot);},
+   publishUpdate:async update=>{
+    if(update?.clearInterior===true){
+     lastSnapshot=null;pendingClear=true;
+     if(connected&&immersiveSession.active){await applySnapshot(null);pendingClear=false;lastAppliedRevision=null;return Object.freeze({cleared:true});}
+     return Object.freeze({queued:true,cleared:true});
+    }
+    if(!lastSnapshot||!Array.isArray(update?.content)||update.objectId!==lastSnapshot.interior.objectId||
+       update.regionId!==lastSnapshot.interior.regionId)throw new Error("XR_PRESENTATION_FULL_SNAPSHOT_REQUIRED");
+    lastSnapshot=freeze({...lastSnapshot,viewRevision:update.viewRevision,
+     viewContext:{...lastSnapshot.viewContext,viewRevision:update.viewRevision},
+     interior:{...lastSnapshot.interior,content:update.content,contentCount:update.content.length}});
+    return deliver(lastSnapshot);
+   },
+   async connect(){
+    if(!immersiveSession.active)throw new Error("XR_SESSION_START_REQUIRES_USER_GESTURE");
+    connected=true;
+    if(pendingClear){await applySnapshot(null);pendingClear=false;lastAppliedRevision=null;}
+    else if(lastSnapshot)await deliver(lastSnapshot);
+    return true;
+   },
+   async disconnect(){connected=false;return true;},
+   getSnapshot(){return freeze({id,connected,active:Boolean(immersiveSession.active),pending:Boolean(lastSnapshot||pendingClear),
+    viewRevision:lastSnapshot?.viewRevision??null,lastAppliedRevision,localOnly:true,readOnly:true});},
   });
 }

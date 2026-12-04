@@ -107,22 +107,37 @@ export function createObjectSpaceRuntime({
  if(typeof resolveRecord!=="function"||typeof mountInterior!=="function")throw new TypeError("canonical record resolver and staged interior resource factory required");
  const stack=[],aborters=new Set(),contentAborters=new Set(),manifestCache=new Map(),resourceLru=new Map();
  let destroyed=false,generation=0,mountedArtifacts=0,transitionBusy=false,resourceClock=0;
+ let gatePresentationSuppressed=false;
  const capabilities=getDeviceCapabilities?.()??{};
  const maxDepth=Math.max(1,Math.min(32,capabilities.maxObjectSpaceDepth??8));
  const maxMountedArtifacts=Math.max(8,Math.min(2048,capabilities.maxMountedArtifacts??256));
  const cacheLimit=Math.max(1,Math.min(128,maxCacheEntries));
- const publish=(reason,detail={})=>{
-  const snapshot=getInsideSnapshot();
-  try{onSnapshot?.(freeze({reason,detail,snapshot}));}catch{}
+ const publishPresentation=async()=>{
   const publisher=getPresentationPublisher?.();
   if(publisher&&stack.length){
    const current=stack.at(-1);
-   Promise.resolve(publisher.publish({objectId:current.objectId,regionId:current.regionId??"root",
+   return publisher.publish({objectId:current.objectId,regionId:current.regionId??"root",
     depth:stack.length,navigationTarget:current.regionId??"root",content:current.manifest.nodes.find(n=>n.id===current.regionId)?.content??[]},
-    current.manifest.objectSpace)).catch(error=>onSnapshot?.(freeze({reason:"presentation-error",error:String(error?.message??error)})));
-  } else if(publisher&&typeof publisher.clear==="function") {
-   Promise.resolve(publisher.clear()).catch(error=>onSnapshot?.(freeze({reason:"presentation-clear-error",error:String(error?.message??error)})));
+    current.manifest.objectSpace);
   }
+  if(publisher&&typeof publisher.clear==="function")return publisher.clear();
+  return null;
+ };
+ const publish=(reason,detail={})=>{
+  const snapshot=getInsideSnapshot();
+  try{onSnapshot?.(freeze({reason,detail,snapshot}));}catch{}
+  if(!gatePresentationSuppressed)Promise.resolve(publishPresentation()).catch(error=>{
+   try{onSnapshot?.(freeze({reason:"presentation-error",error:String(error?.message??error)}));}catch{}
+  });
+  return snapshot;
+ };
+ const publishCommitted=async(reason,detail={})=>{
+  const snapshot=getInsideSnapshot();
+  try{onSnapshot?.(freeze({reason,detail,snapshot}));}catch{}
+  try{
+   const delivery=await publishPresentation();
+   if(delivery)try{onSnapshot?.(freeze({reason:"presentation-published",detail,delivery}));}catch{}
+  }catch(error){try{onSnapshot?.(freeze({reason:"presentation-error",detail,error:String(error?.message??error)}));}catch{}}
   return snapshot;
  };
  function cacheGet(key){if(!manifestCache.has(key))return null;const value=manifestCache.get(key);manifestCache.delete(key);manifestCache.set(key,value);return value;}
@@ -249,6 +264,7 @@ export function createObjectSpaceRuntime({
   const onAbort=()=>controller.abort(externalSignal?.reason);
   externalSignal?.addEventListener?.("abort",onAbort,{once:true});
   let staged=null,hierarchy=null,movementStarted=false,committed=false,gateCommitted=false,previousSelectedObjectId=null,selectionChanged=false;
+  let stackEntry=null,stackPushed=false;
   try {
    if(stack.length>=maxDepth)throw new Error("OBJECT_SPACE_MAX_DEPTH");
    const targetId=String(objectId);
@@ -266,6 +282,16 @@ export function createObjectSpaceRuntime({
    if(!staged||!staged.entry||!staged.inside||typeof staged.dispose!=="function"||typeof staged.commit!=="function")throw new Error("OBJECT_INTERIOR_STAGING_INVALID");
    const artifactCount=staged.artifactCount??predictedArtifacts;
    if(artifactCount>predictedArtifacts||mountedArtifacts+artifactCount>maxMountedArtifacts)throw new Error("OBJECT_SPACE_MOUNTED_ARTIFACT_LIMIT");
+   if(gateTransaction){
+    if(typeof gateTransaction.commit!=="function"||typeof gateTransaction.abort!=="function"||!gateTransaction.geometry)
+     throw new Error("INTERIOR_GATE_TRANSACTION_CONTRACT_REQUIRED");
+    const preparedGeometry=gateTransaction.geometry,target=preparedGeometry.target,actualTarget=staged.target??staged.inside;
+    if(preparedGeometry.objectId!==targetId||preparedGeometry.regionId!==selectedRegion.id||
+       String(preparedGeometry.worldVersion)!==String(worldVersion)||!target||!actualTarget||
+       ![target.x,target.y,target.z,actualTarget.x,actualTarget.y,actualTarget.z].every(Number.isFinite)||
+       Math.hypot(target.x-actualTarget.x,target.y-actualTarget.y,target.z-actualTarget.z)>0.01)
+     throw new Error("INTERIOR_GATE_PREPARED_GEOMETRY_STALE");
+   }
    const parent=stack.at(-1)??null;
    const durationMs=scaleAwareDiveDuration({baseMs:staged.durationMs??850,fromScale:parent?.scale??1,toScale:staged.scale??1,reducedMotion});
    const eventType=parent?"nested-interior-entered":"interior-entered";
@@ -289,19 +315,29 @@ export function createObjectSpaceRuntime({
    if(regionId)hierarchy.selectRegion(selectedRegion.id);
    previousSelectedObjectId=movement.getSnapshot()?.selectedObjectId??null;
    movement.setSelectedObjectId?.(targetId,{publishChange:false});selectionChanged=true;
-   // Gate history commits only after geometry, camera movement and hierarchy staging succeed.
-   await gateTransaction?.commit?.();gateCommitted=!!gateTransaction;
-   const entry={objectId:targetId,record:context.record,objectRevision:context.objectRevision,
+   // Stage local navigation before the durable history append. If that append
+   // rejects, the catch path removes this frame and restores the previous camera.
+   stackEntry={objectId:targetId,record:context.record,objectRevision:context.objectRevision,
     sourceRevision:context.manifest.sourceRevision??context.objectRevision,sessionId:context.sessionId,
     previousSelectedObjectId,manifest:context.manifest,geometry:staged,hierarchy,scale:staged.scale??1,
     regionId:selectedRegion.id,artifactCount,viaGate};
-   stack.push(entry);mountedArtifacts+=artifactCount;touchResource(entry);
+   stack.push(stackEntry);stackPushed=true;mountedArtifacts+=artifactCount;touchResource(stackEntry);
+   await gateTransaction?.commit?.();gateCommitted=!!gateTransaction;
    committed=true;
-   return publish(parent?"nested-enter":"enter",{objectId:targetId,regionId:selectedRegion.id,objectRevision:context.objectRevision});
+   const detail={objectId:targetId,regionId:selectedRegion.id,objectRevision:context.objectRevision};
+   return gateTransaction?await publishCommitted(parent?"nested-enter":"enter",detail):publish(parent?"nested-enter":"enter",detail);
   } catch(error) {
    controller.abort();
    if(gateTransaction&&!gateCommitted){try{await gateTransaction.abort?.();}catch{}}
-   if(movementStarted&&!committed)movement.rollbackInteriorEntry();
+   if(stackPushed&&!committed){
+    const index=stack.lastIndexOf(stackEntry);
+    if(index>=0)stack.splice(index,1);
+    mountedArtifacts=Math.max(0,mountedArtifacts-(stackEntry?.artifactCount??0));
+    if(stackEntry)resourceLru.delete(resourceKey(stackEntry));
+   }
+   if(movementStarted&&!committed){try{movement.rollbackInteriorEntry?.();}catch(rollbackError){
+    try{onSnapshot?.(freeze({reason:"movement-rollback-error",error:String(rollbackError?.message??rollbackError)}));}catch{}
+   }}
    if(selectionChanged&&!committed)movement.setSelectedObjectId?.(previousSelectedObjectId,{publishChange:false});
    try{await staged?.dispose?.();}catch{}
    if(!committed){
@@ -386,30 +422,37 @@ export function createObjectSpaceRuntime({
   if(sourceObjectId!==item.objectId||sourceRegionId!==item.regionId)throw new Error("INTERIOR_GATE_SOURCE_CONTEXT_MISMATCH");
   const route=await onEnterGate({gateId,sourceObjectId:item.objectId,sourceRegionId:item.regionId,
    sessionId:session.sessionId??item.sessionId,principalId:session.principalId,worldId,worldVersion},{
-   enterDestination:async({transition,geometry,session:gateSession,commit,abort})=>{
+   enterDestination:async({transition,geometry,commit,abort})=>{
     if(stack.at(-1)!==item||item.regionId!==sourceRegionId)throw new Error("STALE_INTERIOR_GATE_CONTEXT");
     if(!transition?.destination?.objectId||!transition.destination.regionId)throw new Error("INTERIOR_GATE_ROUTE_INVALID");
-    const destination=transition.destination;
-    const ancestorIndex=stack.findIndex(entry=>entry.objectId===destination.objectId);
-    if(ancestorIndex>=0){
-     const savedPath=stack.slice(ancestorIndex+1).map(entry=>({objectId:entry.objectId,regionId:entry.regionId,viaGate:entry.viaGate}));
-     while(stack.length-1>ancestorIndex){const returned=await exitInside();if(!returned)throw new Error("INTERIOR_GATE_ANCESTOR_RETURN_REJECTED");}
-     const ancestor=current(),previousRegion=ancestor.regionId;
-     ancestor.hierarchy.selectRegion(destination.regionId);ancestor.regionId=destination.regionId;
-     try{await commit?.();ancestor.viaGate=transition;return publish("gate-ancestor-return",{gateId,route:transition});}
-     catch(error){
-      ancestor.hierarchy.selectRegion(previousRegion);ancestor.regionId=previousRegion;
-      for(const saved of savedPath)await enterInside(saved.objectId,saved.regionId,{viaGate:saved.viaGate});
-      await abort?.();throw error;
+    const destination=transition.destination,target=geometry?.target;
+    if(geometry?.objectId!==destination.objectId||geometry?.regionId!==destination.regionId||
+       String(geometry?.worldVersion)!==String(worldVersion)||!target||![target.x,target.y,target.z].every(Number.isFinite)||
+       typeof commit!=="function"||typeof abort!=="function")throw new Error("INTERIOR_GATE_DESTINATION_GEOMETRY_MISMATCH");
+    const previousSuppression=gatePresentationSuppressed;gatePresentationSuppressed=true;
+    try{
+     const ancestorIndex=stack.findIndex(entry=>entry.objectId===destination.objectId);
+     if(ancestorIndex>=0){
+      const savedPath=stack.slice(ancestorIndex+1).map(entry=>({objectId:entry.objectId,regionId:entry.regionId,viaGate:entry.viaGate}));
+      while(stack.length-1>ancestorIndex){const returned=await exitInside();if(!returned)throw new Error("INTERIOR_GATE_ANCESTOR_RETURN_REJECTED");}
+      const ancestor=current(),previousRegion=ancestor.regionId;
+      ancestor.hierarchy.selectRegion(destination.regionId);ancestor.regionId=destination.regionId;
+      try{await commit();ancestor.viaGate=transition;return await publishCommitted("gate-ancestor-return",{gateId,route:transition});}
+      catch(error){
+       ancestor.hierarchy.selectRegion(previousRegion);ancestor.regionId=previousRegion;
+       for(const saved of savedPath)await enterInside(saved.objectId,saved.regionId,{viaGate:saved.viaGate});
+       await abort();throw error;
+      }
      }
-    }
-    if(destination.objectId===item.objectId){
-     const previousRegion=item.regionId;
-     item.hierarchy.selectRegion(destination.regionId);item.regionId=destination.regionId;
-     try{await commit?.();item.viaGate=transition;return publish("gate-region-travel",{gateId,route:transition});}
-     catch(error){item.hierarchy.selectRegion(previousRegion);item.regionId=previousRegion;await abort?.();throw error;}
-    }
-    return enterInside(destination.objectId,destination.regionId,{viaGate:transition,gateTransaction:{commit,abort}});
+     if(destination.objectId===item.objectId){
+      const previousRegion=item.regionId;item.hierarchy.selectRegion(destination.regionId);item.regionId=destination.regionId;
+      try{await commit();item.viaGate=transition;return await publishCommitted("gate-region-travel",{gateId,route:transition});}
+      catch(error){item.hierarchy.selectRegion(previousRegion);item.regionId=previousRegion;await abort();throw error;}
+     }
+     return await enterInside(destination.objectId,destination.regionId,{viaGate:transition,gateTransaction:{commit,abort,geometry}});
+    }catch(error){
+     await publishCommitted("gate-rollback",{gateId,error:String(error?.message??error)});throw error;
+    }finally{gatePresentationSuppressed=previousSuppression;}
    }
   });
   return route?.result??getInsideSnapshot();
