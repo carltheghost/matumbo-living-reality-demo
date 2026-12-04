@@ -165,14 +165,14 @@ export function createXrObserverAdapter({immersiveSession,applySnapshot,id="loca
 export function mountOneTapPresentationControl({
   container,castAdapter,presentationAdapter,qrAdapter=null,onStatus=()=>{},onConnected=async()=>{},
 }={}) {
-  if(!container?.ownerDocument||!castAdapter?.connect||!presentationAdapter?.connect)throw new TypeError("Cast and Presentation API adapters required");
+  if(!container?.ownerDocument||![castAdapter,presentationAdapter,qrAdapter].some(adapter=>typeof adapter?.connect==="function"))throw new TypeError("At least one real presentation endpoint adapter required");
   const button=container.ownerDocument.createElement("button");
   button.type="button";button.textContent="Present world";button.setAttribute("aria-label","Present world on TV or projector");
   button.addEventListener("click",async()=>{
     button.disabled=true;button.textContent="Connecting…";
     const attempts=[
-      ["cast",castAdapter],
-      ["presentation",presentationAdapter],
+      ...(castAdapter?[["cast",castAdapter]]:[]),
+      ...(presentationAdapter?[["presentation",presentationAdapter]]:[]),
       ...(qrAdapter?[["qr-relay",qrAdapter]]:[]),
     ];
     const failures=[];
