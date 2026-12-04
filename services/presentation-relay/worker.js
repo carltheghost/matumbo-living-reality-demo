@@ -75,6 +75,7 @@ export class PresentationRoom {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === "/init" && request.method === "POST") {
+      if (await this.state.storage.get("config")) return new Response("room already initialized", { status: 409 });
       const input = await request.json();
       if (!input?.room || !input.presenterHash || !input.receiverHash
           || !Number.isSafeInteger(input.expiresAt) || input.expiresAt <= Date.now()) {
@@ -93,6 +94,8 @@ export class PresentationRoom {
     server.accept();
     let role = null;
     let authenticated = false;
+    let messageWindowStarted = Date.now();
+    let messageCount = 0;
     server.addEventListener("message", async (event) => {
       try {
         const message = JSON.parse(event.data);
@@ -115,6 +118,15 @@ export class PresentationRoom {
           authenticated = true;
           this.sockets.set(role, server);
           server.send(JSON.stringify({ type: "authenticated", role }));
+          return;
+        }
+        if (Date.now() - messageWindowStarted >= 1000) {
+          messageWindowStarted = Date.now();
+          messageCount = 0;
+        }
+        messageCount += 1;
+        if (messageCount > 40) {
+          server.close(1008, "rate limit");
           return;
         }
         if (typeof event.data !== "string" || event.data.length > 48 * 1024) {
