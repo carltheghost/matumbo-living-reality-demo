@@ -7,6 +7,7 @@ if(resolveCityRoute(location.search).status==='rejected'){
 import { mountCenteredSurfaces } from './render/centered-surfaces.js?v=20260923-reality-lens-controls4';
 import { createImmersiveSession } from './render/immersive-session.js?v=20261011-xr-acceptance1';
 import { createWorldMovement } from './render/world-movement.js?v=20261204-view-context-movement1';
+import { createObjectInteriorScene } from './render/object-interior.js?v=20261204-object-interior1';
 import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
 import { mountTokenTicker } from './render/token-ticker.js?v=20260920-ticker1';
 // Hibernation vault console — mounts the vault glass-cube chip.
@@ -9094,6 +9095,39 @@ const worldMovement = createWorldMovement({
   presenterId: "local:presenter",
 });
 window.__TUMBO_WORLD_MOVEMENT__ = worldMovement;
+const activeObjectInteriors = new Map();
+window.__TUMBO_ENTER_OBJECT_INTERIOR__ = (record) => {
+  if (!record?.id) throw new TypeError("A canonical object record is required");
+  const worldPosition = worldMovementOptions.resolveObjectPosition?.(record.id);
+  if (!worldPosition) throw new Error("Canonical object position is unavailable");
+  const interior = createObjectInteriorScene({
+    THREE, scene, record, position: worldPosition,
+    accent: record.interior?.accent ?? 0xd7b46a,
+  });
+  const descriptor = interior.descriptor;
+  const g = descriptor.geometry;
+  const offset = descriptor.navigation.entryOffset ?? { x: 0, y: 0, z: g.entryRadius ?? 0.5 };
+  const entry = { x: worldPosition.x + offset.x, y: worldPosition.y + offset.y, z: worldPosition.z + offset.z };
+  const inside = { x: worldPosition.x, y: worldPosition.y, z: worldPosition.z + (g.chamberDepth ? g.chamberDepth * 0.28 : 0.4) };
+  const solids = interior.colliders.map((solid) => ({
+    x: worldPosition.x + solid.x, y: worldPosition.y + solid.y,
+    z: worldPosition.z + solid.z, radius: solid.radius,
+  }));
+  const entered = worldMovement.enterInterior({
+    objectId: record.id, entry, inside, solids,
+    clearanceRadius: descriptor.navigation.clearanceRadius ?? 0.18,
+    durationMs: descriptor.navigation.transitionMs ?? 900,
+  });
+  if (!entered) { interior.dispose(); return false; }
+  activeObjectInteriors.set(record.id, interior);
+  return descriptor;
+};
+window.__TUMBO_EXIT_OBJECT_INTERIOR__ = () => {
+  const id = worldMovement.interiorObjectId;
+  const interior = id ? activeObjectInteriors.get(id) : null;
+  if (!worldMovement.exitInterior({ solids: interior?.colliders ?? [] })) return false;
+  return true;
+};
 const mediaPreview = createMediaPreview();
 // Narrow viewports: one floating panel at a time; collapses the camera/audio
 // preview and city dropdown when a console opens, and hides the bottom hint
@@ -9399,6 +9433,10 @@ addEventListener('pagehide',()=>{
   mediaPreview.destroy();
   immersiveSession.destroy();
   worldMovement.destroy();
+  for (const interior of activeObjectInteriors.values()) interior.dispose();
+  activeObjectInteriors.clear();
+  delete window.__TUMBO_ENTER_OBJECT_INTERIOR__;
+  delete window.__TUMBO_EXIT_OBJECT_INTERIOR__;
   personStudio.destroy();
   realityAssembly.destroy();
   cityJourney.destroy();
