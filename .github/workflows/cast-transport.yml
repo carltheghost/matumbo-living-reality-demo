@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'src/cast/**'
+      - 'src/presentation/**'
+      - 'services/presentation-relay/**'
+      - 'tests/presentation-relay.test.mjs'
       - 'receiver/cast/**'
       - 'tests/cast-*.test.mjs'
       - 'tests/fixtures/cast-preparation-scenarios.json'
@@ -31,8 +34,8 @@ jobs:
         run: npm run check
       - name: Check Cast module and receiver entry syntax
         run: |
-          for file in src/cast/*.js receiver/cast/receiver-entry.js; do
+          for file in src/cast/*.js src/presentation/*.js receiver/cast/receiver-entry.js services/presentation-relay/worker.js; do
             node --check "$file"
           done
       - name: Run Cast transport, adapter and preparation tests
-        run: node --test tests/cast-preparation-contract.test.mjs tests/cast-session.test.mjs tests/cast-test-adapter.test.mjs
+        run: node --test tests/cast-preparation-contract.test.mjs tests/cast-session.test.mjs tests/cast-test-adapter.test.mjs tests/presentation-relay.test.mjs
