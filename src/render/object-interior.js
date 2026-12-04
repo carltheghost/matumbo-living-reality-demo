@@ -50,8 +50,8 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
       "seal-inner-ring",
       true,
     );
-    outer.rotation.x = Math.PI / 2;
-    inner.rotation.x = Math.PI / 2;
+    // Torus plane is XY; its normal is +Z, leaving the central aperture
+    // aligned with the Z-axis entry corridor.
     const chamber = addMesh(
       new THREE.CylinderGeometry(g.chamberRadius, g.chamberRadius, g.chamberDepth, 64, 1, true),
       makeMaterial(0x3a6e72, 0.28, THREE.DoubleSide),
