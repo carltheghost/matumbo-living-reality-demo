@@ -88,3 +88,33 @@ Each paired endpoint gets its own authenticated `sessionId` and `receiverId`, wh
 Implement both. **Google Cast is the primary one-tap TV path** where a supported receiver is available. **QR + hosted relay is the universal browser path and the projector path**, including TVs without Cast support. The browser path is not a fallback with reduced view semantics: it renders the same canonical world through the same Lens Stage.
 
 Security boundaries remain unchanged: no PC listener, no custom PC discovery daemon, no exposed Docker, no unauthenticated TV-to-PC WebSocket, no persistent credentials in receiver JavaScript, and no Cast traffic routed into Tailscale. The relay is hosted and both clients connect out; relay deployment, access controls, message confidentiality/integrity, abuse controls and retention need their own reviewed implementation and acceptance tests before claiming it is secure or production-ready.
+
+## Object interiors and inside-navigation
+
+`src/domains/object-interior.js` defines transport-independent interior descriptors. A canonical record opts in with `interior.archetype` and may override `interior.geometry` and `interior.navigation`. The renderer derives disposable geometry from that descriptor; it never writes geometry back to the canonical object record.
+
+### Seal / collectible coin reference geometry
+
+No canonical seal/coin record or title-viewer implementation was found in the inspected demo repository at the time this extension was added. The following is therefore a proposed geometry specification, not a claim that the collectible already exists:
+
+- Two concentric toroidal rings, outer radius 2.40 / tube 0.24 and inner radius 1.62 / tube 0.18.
+- A translucent inner cylindrical chamber, radius 1.38 and depth 1.15.
+- A central entry aperture aligned with the Z axis (entry radius 0.46).
+- Twelve inset inner details around the inner ring.
+- A central relief disk, offset into the chamber.
+- Camera entry through the open center, never through the solid torus sections.
+
+Elisa should attach this descriptor to the eventual canonical seal record, including its stable object ID and pinned world version. The proposed renderer can also create interiors for canonical room, relic and arena records using their declared archetype and geometry overrides.
+
+### Navigation contract
+
+- `enterInterior` requires an object ID in the exact pinned world index, a validated entry point, an inside camera pose and a collision-solid set.
+- Entry and chamber segments are swept against the declared solid geometry before the transition starts.
+- A smooth eased camera transition enters the interior; reduced-motion mode shortens the transition.
+- Interior camera orbit uses a bounded distance range and rechecks every camera movement against the solid set. A blocked movement is rolled back.
+- Exterior walking, flying and teleportation are disabled while inside.
+- `exitInterior` validates the route back to the saved exterior pose. If a solid blocks the route, the viewer remains inside.
+- Successful exit restores the previous camera target, movement mode and OrbitControls distance limits.
+- Interior geometry is disposed after exit or page teardown.
+
+The current collision model uses swept point/sphere approximations around ring and wall segments, not a complete triangle-mesh physics engine. Real-device camera clipping and every canonical object's custom geometry still require acceptance tests.
