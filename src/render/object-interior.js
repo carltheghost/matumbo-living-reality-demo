@@ -146,11 +146,15 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
       ...marker.userData, interiorRegion: region.id, label: region.label, count: region.count,
       entries: region.entries, canonicalObjectId: record.id, readOnly: true,
     };
+    contentTargets.push(marker);
+    const disposeMarkerTarget = onContentTarget?.(marker);
+    if (typeof disposeMarkerTarget === "function") contentTargetDisposers.push(disposeMarkerTarget);
     const contentIds = [];
     region.entries.slice(0, 32).forEach((entry, entryIndex) => {
       const item = entry && typeof entry === "object" ? entry : { value: entry };
       const contentId = String(item.id ?? item.contentId ?? `${region.id}:${entryIndex}`);
       const artifactGeometry = new THREE.OctahedronGeometry(0.055 + Math.min(entryIndex, 8) * 0.004, 0);
+      geometries.push(artifactGeometry);
       const artifactMaterial = makeMaterial(regionColors[region.id] ?? 0xd7b46a, 0.96);
       const artifact = new THREE.Mesh(artifactGeometry, artifactMaterial);
       artifact.name = `interior-artifact:${region.id}:${contentId}`;
