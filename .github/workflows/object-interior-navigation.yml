@@ -4,6 +4,7 @@ on:
     paths:
       - 'src/render/object-interior-navigation.js'
       - 'src/render/original-seal-viewer.js'
+      - 'src/render/object-interior-controls.js'
       - 'src/presentation/interior-view-bridge.js'
       - 'tests/object-interior-navigation.test.mjs'
       - '.github/workflows/object-interior-navigation.yml'
@@ -25,6 +26,7 @@ jobs:
         run: |
           node --check src/render/object-interior-navigation.js
           node --check src/render/original-seal-viewer.js
+          node --check src/render/object-interior-controls.js
           node --check src/presentation/interior-view-bridge.js
       - name: Run object interior and Original Seal tests
         run: node --test tests/object-interior-navigation.test.mjs
