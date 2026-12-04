@@ -9175,14 +9175,14 @@ window.__TUMBO_HOME_ANCHORS__ = homeAnchorRegistry;
 window.__TUMBO_REGISTER_HOME_ANCHOR__ = async (objectId, {recoveryPolicy="manual"}={}) => {
   const record=canonicalObjectRecords.find(item=>item.id===objectId);
   if(!record)throw new Error("CANONICAL_OBJECT_NOT_FOUND");
-  const session=window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
+  const session=await window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
   const observed=observedLocalPlacement(resolveCanonicalSceneObject(objectId));
   if(!observed)throw new Error("HOME_ANCHOR_RENDERER_OBJECT_MISSING");
   const anchor=await homeAnchorRegistry.registerOwnerAnchor({...record,ownerId:record.ownerId??session.principalId},observed.localTransform,{principalId:session.principalId,recoveryPolicy});
   updateHomeAnchorStatus();return anchor;
 };
 window.__TUMBO_RELOCATE_HOME_ANCHOR__ = async (objectId,localTransform,expectedRevision) => {
-  const session=window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
+  const session=await window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
   const anchor=await homeAnchorRegistry.relocate(objectId,{localTransform},{expectedRevision,principalId:session.principalId});
   updateHomeAnchorStatus();return anchor;
 };
@@ -9350,7 +9350,7 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
   worldVersion: objectSpaceWorldVersion,
   reducedMotion,
   gateRegistry: interiorGateRegistry,
-  getSessionContext: () => window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {
+  getSessionContext: async () => await window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {
     sessionId: worldMovement.getSessionContext()?.sessionId ?? worldMovement.getSnapshot()?.sessionId ?? null,
     principalId: null,
   },
@@ -9373,7 +9373,7 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
       throw new Error("ORIGINAL_SEAL_INSPECT_AUTHORIZER_REQUIRED");
     }
     for (const regionId of ["seal:ring:outer","seal:ring:inner","seal:chamber","seal:core"]) {
-      if (await authorize({sessionId,principalId,objectId:record.id,regionId,action:"view.inspect"}) !== true) {
+      if (await authorize({sessionId,principalId,objectId:record.identity?.objectId??record.id,regionId,action:"view.inspect"}) !== true) {
         throw new Error("ORIGINAL_SEAL_INSPECT_DENIED");
       }
     }
@@ -9381,7 +9381,7 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
     const snapshot = typeof provider === "function"
       ? await provider({record,...context,sessionId,principalId})
       : await (record.originalSealInstance ?? record.originalSeal?.instance ?? record.seal?.instance)?.getSnapshot?.();
-    if (!snapshot || snapshot.objectId !== record.id || !Array.isArray(snapshot.interiorRegions) ||
+    if (!snapshot || snapshot.objectId !== (record.identity?.objectId??record.id) || !Array.isArray(snapshot.interiorRegions) ||
         snapshot.interiorRegions.length !== 4) throw new Error("ORIGINAL_SEAL_FOUR_REGION_SNAPSHOT_REQUIRED");
     return snapshot;
   },
