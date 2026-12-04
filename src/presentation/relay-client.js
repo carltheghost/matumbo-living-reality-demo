@@ -34,6 +34,8 @@ export function createPresentationRelayClient({
   let socket = null;
   let closed = false;
   let authenticated = false;
+  const subscribers = new Set();
+  if (typeof onMessage === "function") subscribers.add(onMessage);
 
   function state(value, detail = null) {
     try { onState?.(Object.freeze({ state: value, detail, authenticated })); } catch {}
@@ -71,7 +73,8 @@ export function createPresentationRelayClient({
       try {
         const envelope = parseRelayEnvelope(event.data);
         const plaintext = await codec.open(envelope.payload.ciphertext);
-        try { onMessage?.(Object.freeze({ type: envelope.type, payload: plaintext })); } catch {}
+        const message = Object.freeze({ type: envelope.type, payload: plaintext });
+        for (const subscriber of subscribers) { try { subscriber(message); } catch {} }
       } catch (error) {
         try { onError?.(error); } catch {}
         close("invalid-or-unauthenticated-message");
@@ -101,6 +104,11 @@ export function createPresentationRelayClient({
 
   return Object.freeze({
     connect, send, close,
+    subscribe(callback) {
+      if (typeof callback !== "function") throw new TypeError("Relay subscriber must be a function");
+      subscribers.add(callback);
+      return () => subscribers.delete(callback);
+    },
     getSnapshot: () => Object.freeze({ authenticated, closed, role, room }),
   });
 }
