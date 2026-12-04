@@ -282,6 +282,25 @@ export function createWorldMovement({
     return true;
   }
 
+  function teleportToObject(objectId, resolveObjectPosition, teleportOptions = {}) {
+    if (typeof resolveObjectPosition !== "function") {
+      throw new TypeError("teleportToObject requires a canonical object-position resolver");
+    }
+    const id = String(objectId ?? "");
+    const index = getObjectIndex?.() ?? { worldVersion: options.worldVersion, objectIds: [] };
+    const ids = index.objectIds instanceof Set ? index.objectIds : new Set(index.objectIds ?? []);
+    if (index.worldVersion !== options.worldVersion || !ids.has(id)) {
+      throw new TypeError("teleport target is not present in the pinned world version");
+    }
+    const destination = point(resolveObjectPosition(id), "object destination");
+    const offset = teleportOptions.offset ? point(teleportOptions.offset, "teleport offset") : { x: 0, y: 1.2, z: 3 };
+    return teleport({
+      x: destination.x + offset.x,
+      y: destination.y + offset.y,
+      z: destination.z + offset.z,
+    }, teleportOptions);
+  }
+
   function orbit({ azimuth = 0, elevation = 0, zoom = 0, panX = 0, panY = 0 } = {}) {
     if (destroyed) return false;
     const sphericalOffset = camera.position.clone().sub(controls.target);
@@ -437,7 +456,7 @@ export function createWorldMovement({
   }
 
   return Object.freeze({
-    setMode, move, teleport, orbit, update, setSelectedObjectId,
+    setMode, move, teleport, teleportToObject, orbit, update, setSelectedObjectId,
     subscribe, subscribeLens, getSnapshot,
     getLivePose: () => cameraSnapshot(camera, controls, avatarPosition, selectedObjectId, revision, mode),
     destroy,
