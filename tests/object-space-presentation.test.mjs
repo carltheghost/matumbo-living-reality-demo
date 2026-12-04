@@ -308,6 +308,9 @@ test("host selects a canonical object, opens its real information and publishes 
   assert.equal(received[0].interior.objectId,objectId);
   assert.ok(received[0].interior.content.some(item=>item.sourcePath==="information.content[0]"));
   assert.ok(received[0].interior.content.some(item=>item.sourcePath==="information.evidence.sixLenses.h2h"&&item.present===false));
+  await host.selectRegion("evidence");
+  assert.equal(received.at(-1).interior.regionId,"evidence");
+  assert.ok(received.at(-1).interior.content.every(item=>item.kind==="evidence"));
   const inspected=host.openContent("doc-1");
   assert.equal(inspected.kind,"document");
   assert.equal(inspected.sourcePath,"information.content[0]");
