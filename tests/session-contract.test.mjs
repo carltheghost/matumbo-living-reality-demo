@@ -85,6 +85,21 @@ test("viewer defaults are read-only and cannot create presenter commands", async
   }), /Unknown or invalid permission|Role cannot be granted permission/);
 });
 
+test("owner may grant a viewer bounded inspection without granting camera control", async () => {
+  const pair = makePair({ role: "viewer", permissions: { inspect: true, select: true } });
+  const issued = await pair.establish();
+  assert.equal(issued.session.permissions.inspect, true);
+  assert.equal(issued.session.permissions.select, true);
+  assert.equal(issued.session.permissions.controlView, false);
+  const inspect = await pair.owner.createCommand(issued.session.sessionId, {
+    commandId: "inspect-1", action: "view.inspect", payload: { selectedObjectId: "object-1" },
+  });
+  assert.equal((await pair.receiver.authorizeCommand(inspect)).permission, "inspect");
+  await assert.rejects(pair.owner.createCommand(issued.session.sessionId, {
+    commandId: "camera-1", action: "view.update",
+  }), /COMMAND_PERMISSION_DENIED/);
+});
+
 test("a receiver cannot render or authorize commands before both handshake proofs verify", async () => {
   let clock = 1_800_000_000_000;
   const owner = createSessionContract({ endpointRole: "owner", identity: "owner-1", cryptoProvider: webcrypto, now: () => clock });
