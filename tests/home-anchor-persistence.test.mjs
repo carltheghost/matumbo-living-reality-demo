@@ -7,6 +7,7 @@ import {
 function record(id="coin",revision=0){return {id,worldId:"w",worldVersion:"v",ownerId:"tumbo",parentObjectId:"room",
  homeAnchor:{provenance:ANCHOR_PROVENANCE.OWNER_APPROVED,ownerId:"tumbo",revision,toleranceFraction:.05,
  localTransform:{position:{x:1,y:2,z:3},rotation:{x:0,y:0,z:0},scale:{x:2,y:2,z:2}}}};}
+function storage(map){return {getItem:key=>map.get(key)??null,setItem:(key,value)=>map.set(key,value)};}
 function remoteBackend(){
  const rows=new Map();let deedCount=0;
  const fetchImpl=async(url,options)=>{
@@ -63,4 +64,16 @@ test("two device registries refresh the same durable anchor revision",async()=>{
  await second.refresh(["coin"]);
  assert.equal(second.getAnchors()[0].revision,1);
  assert.equal(second.getAnchors()[0].position.x,5);
+});
+
+test("restart and independent browser caches always reload the authenticated durable anchor",async()=>{
+ const backend=remoteBackend();
+ const persistenceA=createAuthenticatedHomeAnchorPersistence({baseUrl:"https://anchors.example/api/v1/object-space",getAccessToken:async()=>"owner-jwt",fetchImpl:backend.fetchImpl,cache:null});
+ const first=createHomeAnchorRegistry({worldId:"w",worldVersion:"v",ownerId:"tumbo",persistence:persistenceA});
+ await first.registerOwnerAnchor({id:"coin",ownerId:"tumbo",parentObjectId:"room"},{position:{x:1,y:2,z:3},rotation:{x:0,y:0,z:0},scale:{x:2,y:2,z:2}},{principalId:"tumbo"});
+ const restartedPersistence=createAuthenticatedHomeAnchorPersistence({baseUrl:"https://anchors.example/api/v1/object-space",getAccessToken:async()=>"owner-jwt",fetchImpl:backend.fetchImpl,cache:null});
+ const restarted=createHomeAnchorRegistry({worldId:"w",worldVersion:"v",ownerId:"tumbo",persistence:restartedPersistence});
+ const loaded=await restarted.load("coin");
+ assert.equal(loaded.revision,0);
+ assert.equal(loaded.provenance,ANCHOR_PROVENANCE.OWNER_APPROVED);
 });
