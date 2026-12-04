@@ -1,4 +1,5 @@
 import { createObjectInteriorNavigator } from "./object-interior-navigation.js";
+import { buildOriginalSealInterior } from "./object-interior-content.js";
 
 /**
  * Original Seal collectible viewer presentation.
@@ -21,11 +22,15 @@ export function createOriginalSealViewer({
   worldId,
   worldVersion,
   cameraAdapter,
-  interiorManifest,
+  interiorManifest = null,
+  relic = null,
   onChange = null,
 } = {}) {
+  const resolvedManifest = interiorManifest ?? (relic ? buildOriginalSealInterior(relic) : null);
+  if (!resolvedManifest) throw new TypeError("Supply the actual Frozen Relic record or its information-backed interior manifest");
+  const sealObjectId = resolvedManifest.objectId;
   const navigator = createObjectInteriorNavigator({
-    objectId: ORIGINAL_SEAL_ID,
+    objectId: sealObjectId,
     worldId,
     worldVersion,
     manifest: interiorManifest,
@@ -43,6 +48,7 @@ export function createOriginalSealViewer({
     return Object.freeze({
       ...navigator.getSnapshot(),
       collectible: ORIGINAL_SEAL_PRESENTATION,
+      actualRelic: relic ? Object.freeze({ id: relic.id, name: relic.name, frozenCore: relic.frozenCore, life: relic.life }) : null,
       presentation,
       titleLine: presentation === "sealed"
         ? "Original Seal · Sealed"
