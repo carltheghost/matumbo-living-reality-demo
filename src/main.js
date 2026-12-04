@@ -9116,7 +9116,7 @@ window.__TUMBO_ENTER_OBJECT_INTERIOR__ = (record) => {
     z: worldPosition.z + solid.z, radius: solid.radius,
   }));
   const entered = worldMovement.enterInterior({
-    objectId: record.id, entry, inside, solids,
+    objectId: record.id, entry, inside, target: worldPosition, solids,
     clearanceRadius: descriptor.navigation.clearanceRadius ?? 0.18,
     durationMs: descriptor.navigation.transitionMs ?? 900,
   });
