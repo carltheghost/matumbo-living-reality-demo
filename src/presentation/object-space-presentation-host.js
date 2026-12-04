@@ -73,9 +73,18 @@ export function createObjectSpacePresentationHost({
     if(kind==="embedded-content")return "document";
     throw new Error("UNSUPPORTED_CANONICAL_RESOURCE_KIND:"+kind);
   }
+  function registerArtifactTargets(artifacts) {
+    if(typeof sceneAdapter.registerTarget!=="function")return [];
+    return artifacts.meshes.map(mesh=>sceneAdapter.registerTarget(mesh)).filter(fn=>typeof fn==="function");
+  }
+  function disposeMount(mount) {
+    if(!mount)return;
+    for(const dispose of mount.targetDisposers??[])try{dispose()}catch{}
+    try{sceneAdapter.unmount(mount.group)}finally{mount.artifacts.dispose();}
+  }
   function cleanupArtifacts() {
     if(!artifactMount)return;
-    try{sceneAdapter.unmount(artifactMount.group)}finally{artifactMount.artifacts.dispose();artifactMount=null;}
+    const current=artifactMount;artifactMount=null;disposeMount(current);
   }
   async function publishCurrent() {
     if(!publisherRef)return null;
@@ -151,6 +160,8 @@ export function createObjectSpacePresentationHost({
       // Attach source-backed artifacts to the exact #219 interior content root,
       // never to a detached duplicate scene or the world origin.
       if(typeof sceneAdapter.reparent==="function")sceneAdapter.reparent(artifacts.group,objectId);
+      const targetDisposers=registerArtifactTargets(artifacts);
+      artifactMount={group:artifacts.group,artifacts,objectId,regionId:initialRegion.region.regionId,projection,seal,targetDisposers};
       activeProjection={objectId,projection,seal};
       await publishCurrent();
       onState?.({state:"entered",objectId,regionId:initialRegion.region.regionId,snapshot:runtime.getInsideSnapshot()});
@@ -182,7 +193,8 @@ export function createObjectSpacePresentationHost({
       const result=runtime.enterInside(objectId);
       if(result===false)throw new Error("CANONICAL_NESTED_ENTRY_REJECTED");
       if(typeof sceneAdapter.reparent==="function")sceneAdapter.reparent(childGroup,objectId);
-      artifactMount={group:childGroup,artifacts:nextArtifacts,objectId,regionId:region.regionId,parentMount,projection,seal};
+      const targetDisposers=registerArtifactTargets(nextArtifacts);
+      artifactMount={group:childGroup,artifacts:nextArtifacts,objectId,regionId:region.regionId,parentMount,projection,seal,targetDisposers};
       activeProjection={objectId,projection,seal};
       await publishCurrent();
       onState?.({state:"nested-entered",objectId,snapshot:runtime.getInsideSnapshot()});
@@ -202,8 +214,8 @@ export function createObjectSpacePresentationHost({
     if(!started){completed.catch(()=>{});return false;}
     await completed;
     const child=artifactMount;
-    sceneAdapter.unmount(child.group);child.artifacts.dispose();
     artifactMount=child.parentMount??null;
+    disposeMount(child);
     activeProjection=artifactMount?{objectId:artifactMount.objectId,projection:artifactMount.projection,seal:artifactMount.seal}:null;
     await publishCurrent().catch(()=>null);
     onState?.({state:"exited",snapshot:runtime.getInsideSnapshot()});
