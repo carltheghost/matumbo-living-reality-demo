@@ -9048,7 +9048,6 @@ const worldMovement = createWorldMovement({
   onViewContext: (context) => { window.__TUMBO_MOVEMENT_CONTEXT__ = context; },
   worldId: "matumbo:living-reality",
   worldVersion: `projection:${livingRealityEnvelope.projectedAt}:schema-${livingRealityWorld.schemaVersion}`,
-  sessionId: "local:movement",
   presenterId: "local:presenter",
 });
 window.__TUMBO_WORLD_MOVEMENT__ = worldMovement;
