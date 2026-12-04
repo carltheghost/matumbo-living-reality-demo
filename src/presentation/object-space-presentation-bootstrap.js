@@ -105,6 +105,7 @@ export function installObjectSpacePresentationBootstrap({
       globalRoot.__TUMBO_OPEN_OBJECT_INFORMATION__=(objectId,options)=>host.enterSelected(objectId,options);
       globalRoot.__TUMBO_ENTER_NESTED_INFORMATION__=(objectId,options)=>host.enterNested(objectId,options);
       globalRoot.__TUMBO_INSPECT_INFORMATION__=contentId=>host.openContent(contentId);
+      globalRoot.__TUMBO_SELECT_INFORMATION_REGION__=regionId=>host.selectRegion(regionId);
       globalRoot.__TUMBO_EXIT_INFORMATION__=()=>host.exit();
       globalRoot.dispatchEvent(new CustomEvent("matumbo:object-space-presentation-ready",{detail:{host}}));
       onStatus({state:"ready",runtime:"object-space-runtime",movement:"world-movement"});
@@ -114,6 +115,7 @@ export function installObjectSpacePresentationBootstrap({
       globalRoot.__TUMBO_OPEN_OBJECT_INFORMATION__=null;
       globalRoot.__TUMBO_ENTER_NESTED_INFORMATION__=null;
       globalRoot.__TUMBO_INSPECT_INFORMATION__=null;
+      globalRoot.__TUMBO_SELECT_INFORMATION_REGION__=null;
       globalRoot.__TUMBO_EXIT_INFORMATION__=null;
       onStatus({state:"unavailable",reason:String(error?.message??error)});
     }
