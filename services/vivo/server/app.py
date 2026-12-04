@@ -159,30 +159,30 @@ class Hub:
         return response
     def objectspace_auth(self,request,system=False):
         header=request.headers.get('Authorization','')
-        require(header.startswith('Bearer '),'ObjectSpace capability required')
+        if not header.startswith('Bearer '): raise web.HTTPUnauthorized(text='ObjectSpace capability required')
         token_value=header[7:]
         parts=token_value.split('.')
         secret=os.getenv('VIVA_OBJECTSPACE_JWT_SECRET','')
-        require(len(parts)==3 and len(secret)>=32,'ObjectSpace session capability is not configured')
+        if len(parts)!=3 or len(secret)<32: raise web.HTTPServiceUnavailable(text='ObjectSpace session capability is not configured')
         signing_input=(parts[0]+'.'+parts[1]).encode()
         expected=base64.urlsafe_b64encode(hmac.new(secret.encode(),signing_input,hashlib.sha256).digest()).rstrip(b'=').decode()
-        require(hmac.compare_digest(parts[2],expected),'ObjectSpace capability signature invalid')
+        if not hmac.compare_digest(parts[2],expected): raise web.HTTPUnauthorized(text='ObjectSpace capability signature invalid')
         try:
             decode=lambda value:base64.urlsafe_b64decode(value+'='*((-len(value))%4))
             header_data=json.loads(decode(parts[0]));claims=json.loads(decode(parts[1]))
         except Exception as exc:raise ValueError('ObjectSpace capability malformed') from exc
-        require(header_data.get('alg')=='HS256' and header_data.get('typ','JWT')=='JWT','ObjectSpace capability algorithm invalid')
+        if header_data.get('alg')!='HS256' or header_data.get('typ','JWT')!='JWT': raise web.HTTPUnauthorized(text='ObjectSpace capability algorithm invalid')
         now=time.time()
-        require(type(claims.get('exp')) in (int,float) and claims['exp']>now,'ObjectSpace capability expired')
-        require(claims.get('nbf',0)<=now,'ObjectSpace capability not active')
-        require(claims.get('iss')==os.getenv('VIVA_OBJECTSPACE_ISSUER','matumbo-auth'),'ObjectSpace capability issuer invalid')
-        require(claims.get('aud')==os.getenv('VIVA_OBJECTSPACE_AUDIENCE','matumbo-living-reality'),'ObjectSpace capability audience invalid')
+        if type(claims.get('exp')) not in (int,float) or claims['exp']<=now: raise web.HTTPUnauthorized(text='ObjectSpace capability expired')
+        if claims.get('nbf',0)>now: raise web.HTTPUnauthorized(text='ObjectSpace capability not active')
+        if claims.get('iss')!=os.getenv('VIVA_OBJECTSPACE_ISSUER','matumbo-auth'): raise web.HTTPUnauthorized(text='ObjectSpace capability issuer invalid')
+        if claims.get('aud')!=os.getenv('VIVA_OBJECTSPACE_AUDIENCE','matumbo-living-reality'): raise web.HTTPUnauthorized(text='ObjectSpace capability audience invalid')
         scopes=claims.get('scope',[])
         if isinstance(scopes,str):scopes=scopes.split()
         required='objectspace:recovery' if system else 'objectspace:owner'
-        require(required in scopes,'ObjectSpace capability scope denied')
+        if required not in scopes: raise web.HTTPForbidden(text='ObjectSpace capability scope denied')
         principal=claims.get('sub')
-        require(isinstance(principal,str) and principal,'ObjectSpace capability subject missing')
+        if not isinstance(principal,str) or not principal: raise web.HTTPUnauthorized(text='ObjectSpace capability subject missing')
         return principal
     def objectspace_path(self,request):
         world=request.match_info['world_id'];version=request.match_info['world_version'];object_id=request.match_info['object_id']
@@ -210,7 +210,7 @@ class Hub:
         require(anchor.get('schema')=='matumbo.home-anchor/v1' and anchor.get('worldId')==world and
                 anchor.get('worldVersion')==version and anchor.get('objectId')==object_id,'Anchor identity mismatch')
         owner=anchor.get('ownerId')
-        require(bool(owner) and principal==owner,'Only the canonical owner may change this anchor')
+        if not owner or principal!=owner: raise web.HTTPForbidden(text='Only the canonical owner may change this anchor')
         require(anchor.get('coordinateFrame')=='parent-local','Parent-relative anchor required')
         transform=anchor.get('localTransform') or {}
         for field in ('position','rotation','scale'):
@@ -248,7 +248,7 @@ class Hub:
         principal=self.objectspace_auth(request,True)
         world,version,object_id=self.objectspace_path(request)
         data=await request.json()
-        require(data.get('policy')=='system-recovery','Explicit system-recovery policy required')
+        if data.get('policy')!='system-recovery': raise web.HTTPForbidden(text='Explicit system-recovery policy required')
         expected=request.headers.get('If-Match','')
         if not expected.isdigit(): raise web.HTTPConflict(text='Expected anchor revision required')
         now=time.time()
