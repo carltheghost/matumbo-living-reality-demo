@@ -9174,28 +9174,36 @@ window.__TUMBO_REGISTER_HOME_ANCHOR__ = async (objectId, {recoveryPolicy="manual
   const session=window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
   const observed=observedLocalPlacement(resolveCanonicalSceneObject(objectId));
   if(!observed)throw new Error("HOME_ANCHOR_RENDERER_OBJECT_MISSING");
-  return homeAnchorRegistry.registerOwnerAnchor({...record,ownerId:record.ownerId??session.principalId},observed.localTransform,{principalId:session.principalId,recoveryPolicy});
+  const anchor=await homeAnchorRegistry.registerOwnerAnchor({...record,ownerId:record.ownerId??session.principalId},observed.localTransform,{principalId:session.principalId,recoveryPolicy});
+  updateHomeAnchorStatus();return anchor;
 };
 window.__TUMBO_RELOCATE_HOME_ANCHOR__ = async (objectId,localTransform,expectedRevision) => {
   const session=window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
-  return homeAnchorRegistry.relocate(objectId,{localTransform},{expectedRevision,principalId:session.principalId});
+  const anchor=await homeAnchorRegistry.relocate(objectId,{localTransform},{expectedRevision,principalId:session.principalId});
+  updateHomeAnchorStatus();return anchor;
 };
 window.__TUMBO_PLACEMENT_REPORT__ = null;
-window.__TUMBO_HOME_ANCHOR_STATUS__ = {
-  persistent: homeAnchorRegistry.persistent,
-  unanchored: homeAnchorRegistry.unanchored,
-  crossDeviceReady: false,
+function updateHomeAnchorStatus(unavailable=[]) {
+  window.__TUMBO_HOME_ANCHOR_STATUS__ = {
+    persistent: homeAnchorRegistry.persistent,
+    unanchored: homeAnchorRegistry.unanchored,
+    unavailable,
+    crossDeviceReady: homeAnchorRegistry.persistent && canonicalObjectRecords.length>0 &&
+      unavailable.length===0 && homeAnchorRegistry.unanchored.length===0 &&
+      homeAnchorRegistry.getAnchors().length===canonicalObjectRecords.length,
+  };
+}
+updateHomeAnchorStatus();
+window.__TUMBO_REFRESH_HOME_ANCHORS__ = async () => {
+  if (!homeAnchorPersistence) throw new Error("HOME_ANCHOR_DURABLE_PERSISTENCE_UNAVAILABLE");
+  const result=await homeAnchorRegistry.refresh(canonicalObjectRecords.map(record=>record.id));
+  updateHomeAnchorStatus(result.unavailable);
+  return result;
 };
 if (homeAnchorPersistence) {
   Promise.allSettled(canonicalObjectRecords.map(record => homeAnchorRegistry.load(record.id))).then(results => {
     const unavailable=results.map((result,index)=>result.status==="rejected"?canonicalObjectRecords[index].id:null).filter(Boolean);
-    window.__TUMBO_HOME_ANCHOR_STATUS__ = {
-      persistent: homeAnchorRegistry.persistent,
-      unanchored: homeAnchorRegistry.unanchored,
-      unavailable,
-      crossDeviceReady: results.length>0 && unavailable.length===0 &&
-        homeAnchorRegistry.unanchored.length===0 && homeAnchorRegistry.getAnchors().length===canonicalObjectRecords.length,
-    };
+    updateHomeAnchorStatus(unavailable);
   });
 }
 
