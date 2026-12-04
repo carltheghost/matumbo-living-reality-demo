@@ -1,0 +1,30 @@
+name: Seal inside navigation
+
+on:
+  pull_request:
+    paths:
+      - "src/render/object-interior-navigation.js"
+      - "tests/object-interior-navigation.test.mjs"
+      - ".github/workflows/seal-inside-navigation.yml"
+  push:
+    branches:
+      - "eliana/seal-inside-navigation-2026-12-04"
+    paths:
+      - "src/render/object-interior-navigation.js"
+      - "tests/object-interior-navigation.test.mjs"
+      - ".github/workflows/seal-inside-navigation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inside-navigation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run bounded interior navigation tests
+        run: node --test tests/object-interior-navigation.test.mjs
