@@ -1,0 +1,36 @@
+name: ObjectSpace Stage 1 reconciliation
+on:
+  pull_request:
+    paths:
+      - 'src/domains/object-space-placement.js'
+      - 'src/render/object-space-interior-adapter.js'
+      - 'tests/object-space-placement.test.mjs'
+      - 'tests/object-space-interior-adapter.test.mjs'
+      - '.github/workflows/objectspace-stage1.yml'
+  push:
+    branches:
+      - 'elias/objectspace-stage1-reconcile-2026-12-04'
+    paths:
+      - 'src/domains/object-space-placement.js'
+      - 'src/render/object-space-interior-adapter.js'
+      - 'tests/object-space-placement.test.mjs'
+      - 'tests/object-space-interior-adapter.test.mjs'
+      - '.github/workflows/objectspace-stage1.yml'
+permissions:
+  contents: read
+jobs:
+  objectspace-stage1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Syntax checks
+        run: |
+          node --check src/domains/object-space.js
+          node --check src/domains/object-space-placement.js
+          node --check src/render/object-space-interior-adapter.js
+      - name: Contract and adapter tests
+        run: node --test tests/object-space.test.mjs tests/object-space-placement.test.mjs tests/object-space-interior-adapter.test.mjs
