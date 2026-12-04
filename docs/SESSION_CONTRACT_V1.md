@@ -23,12 +23,26 @@ The normative public record schema is `schemas/matumbo.session-contract.v1.schem
 - owner identity;
 - exactly one paired receiver identity;
 - endpoint kind;
+- path-specific binding method and assurance level;
 - receiver role and explicit permission set;
 - issue and expiry timestamps.
 
 A receiver must reject an import unless the receiver identity matches exactly. A session cannot be transferred to another receiver by changing a field.
 
 Supported endpoint labels are `google-cast`, `presentation-api`, `webxr`, `projector`, and `test`. These labels identify the intended presentation endpoint; they do not claim the endpoint exists or is connected.
+
+### One contract, two transport bindings
+
+The same SessionContract v1 permission, world pinning, handshake, command authentication, replay fence, expiry and revocation rules cover both delivery paths. The public schema has one required `binding` object:
+
+- `cast-platform` + `platform-session`: the Cast integration supplies the selected platform receiver/session context. The receiver still completes the SessionContract challenge-response; platform session context is an additional path-specific binding, not a replacement for the contract handshake.
+- `qr-relay` + `ephemeral-key-possession` + `relayAudience`: the browser receiver proves possession of the one-time pairing secret and the receiver-local ephemeral key through the same challenge-response. It does not claim hardware attestation. The relay audience is pinned into the session and handshake transcript.
+
+The QR path therefore has a different assurance statement, not weaker command permissions. A QR code is a short-lived pairing bootstrap, not proof of a TV's physical identity. The receiver identity names the paired browser instance, not a serial-numbered TV. The hosted relay must authenticate each outbound connection, scope every message to this session/audience, enforce expiry/revocation, and never trust a receiver-supplied identity without the proof. Pairing payloads are single-use and short-lived; the receiver key is generated locally and held in memory. Do not put a reusable credential in the QR, URL, browser storage or receiver bundle.
+
+Where a TV browser cannot scan the phone-displayed QR, the product needs a one-time short code entered into the phone or a supported scan path; do not pretend every TV has a camera. The phone-to-relay and TV-to-relay connections are outbound. No PC listener, custom discovery daemon, direct TV-to-PC socket or Tailscale Cast route is added.
+
+The Cast path may rely on platform-managed discovery and selected-receiver context for its transport binding. The QR path relies on one-time secret possession plus the authenticated relay audience. In both cases the contract's two-endpoint proof, command HMAC, monotonic sequence, receiver binding and per-session isolation remain mandatory.
 
 ## 3. Roles and permissions
 
@@ -123,7 +137,7 @@ This module deliberately contains no:
 - persistent storage, cookies, local/session storage, IndexedDB, or credential file;
 - receiver-side persistent credential or private key.
 
-Device discovery and receiver transport belong to platform-managed phone-to-selected-receiver APIs. No Cast traffic is routed through Tailscale. No TV-to-PC WebSocket is introduced.
+Device discovery and receiver transport belong to platform-managed phone-to-selected-receiver APIs for Cast, or to the hosted outbound relay for QR pairing. No Cast traffic is routed through Tailscale. No TV-to-PC WebSocket is introduced.
 
 ## 9. Verification scope
 
