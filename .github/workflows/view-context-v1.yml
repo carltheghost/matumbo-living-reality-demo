@@ -5,10 +5,13 @@ on:
     paths:
       - 'src/domains/view-context.js'
       - 'src/render/world-movement.js'
+      - 'src/render/object-interior.js'
+      - 'src/domains/object-interior.js'
       - 'src/main.js'
       - 'schemas/matumbo.view-context.v1.schema.json'
       - 'tests/view-context.test.mjs'
       - 'tests/world-movement.test.mjs'
+      - 'tests/object-interior.test.mjs'
       - '.github/workflows/view-context-v1.yml'
   workflow_dispatch:
 
@@ -32,4 +35,4 @@ jobs:
       - name: Check canonical application entry syntax
         run: npm run check
       - name: Run ViewContext v1 and movement regression tests
-        run: node --test tests/view-context.test.mjs tests/world-movement.test.mjs
+        run: node --test tests/view-context.test.mjs tests/world-movement.test.mjs tests/object-interior.test.mjs
