@@ -79,7 +79,7 @@ test("viewer defaults are read-only and cannot create presenter commands", async
   await assert.rejects(pair.owner.createCommand(issued.session.sessionId, {
     commandId: "select-object", action: "view.select",
   }), /COMMAND_PERMISSION_DENIED/);
-  await assert.rejects(pair.owner.issueSession({
+  assert.throws(() => pair.owner.issueSession({
     worldId: "world-1", worldVersion: "version-7", receiverId: "receiver-1",
     role: "viewer", permissions: { editWorld: true },
   }), /Unknown or invalid permission|Role cannot be granted permission/);
