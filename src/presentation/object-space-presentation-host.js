@@ -79,11 +79,13 @@ export function createObjectSpacePresentationHost({
     if(!publisherRef)return null;
     const snapshot=runtime.getInsideSnapshot();
     const current=snapshot.current;
+    const navigation=current?.navigation??current;
     const objectId=snapshot.objectPath?.at(-1)?.objectId;
     if(!objectId||!current)throw new Error("CANONICAL_RUNTIME_INTERIOR_SNAPSHOT_MISSING");
     const record=resolveRecord(objectId);
     const projection=activeProjection?.objectId===objectId?activeProjection.projection:project(record,{seal:activeProjection?.seal===true});
-    const regionData=itemsForRegion(projection,current.currentNodeId);
+    const currentRegionId=navigation?.currentNodeId??artifactMount?.regionId??null;
+    const regionData=itemsForRegion(projection,currentRegionId);
     const objectSpace=projection.kind==="object"?projection.projection.objectSpace:{
       schema:"matumbo.object-space-content/1",objectId,
       items:regionData.items.map(item=>item.kind==="history"
@@ -100,8 +102,8 @@ export function createObjectSpacePresentationHost({
       ownerObjectId:objectId,present:item.present??true,
     }));
     return publisherRef.publish({
-      objectId,regionId:current.currentNodeId,parentRegionId:current.parentNodeId??null,
-      depth:current.navigationDepth??snapshot.depth,navigationTarget:current.currentNode?.navigationTarget??null,content,
+      objectId,regionId:currentRegionId,parentRegionId:navigation?.parentNodeId??null,
+      depth:navigation?.navigationDepth??snapshot.depth,navigationTarget:navigation?.currentNode?.navigationTarget??null,content,
     },objectSpace);
   }
   async function rollbackFailedEntry(depthBefore,nested=false) {
@@ -139,7 +141,7 @@ export function createObjectSpacePresentationHost({
     try {
       const group=artifacts.group;
       sceneAdapter.mount(group);mounted=true;
-      artifactMount={group,artifacts,objectId,regionId:initialRegion.region.regionId};
+      artifactMount={group,artifacts,objectId,regionId:initialRegion.region.regionId,projection,seal};
       // #219 performs canonical object geometry mount and owns camera transitions.
       const result=runtime.enterInside(objectId,regionId??undefined);
       if(result===false)throw new Error("CANONICAL_RUNTIME_ENTRY_REJECTED");
@@ -173,7 +175,7 @@ export function createObjectSpacePresentationHost({
       // nested camera stack without pre-pushing a second hierarchy breadcrumb.
       const result=runtime.enterInside(objectId);
       if(result===false)throw new Error("CANONICAL_NESTED_ENTRY_REJECTED");
-      artifactMount={group:childGroup,artifacts:nextArtifacts,objectId,regionId:region.regionId,parentMount};
+      artifactMount={group:childGroup,artifacts:nextArtifacts,objectId,regionId:region.regionId,parentMount,projection,seal};
       activeProjection={objectId,projection,seal};
       await publishCurrent();
       onState?.({state:"nested-entered",objectId,snapshot:runtime.getInsideSnapshot()});
@@ -195,7 +197,7 @@ export function createObjectSpacePresentationHost({
     const child=artifactMount;
     sceneAdapter.unmount(child.group);child.artifacts.dispose();
     artifactMount=child.parentMount??null;
-    activeProjection=artifactMount?{objectId:artifactMount.objectId,projection:project(resolveRecord(artifactMount.objectId),{seal:false}),seal:false}:null;
+    activeProjection=artifactMount?{objectId:artifactMount.objectId,projection:artifactMount.projection,seal:artifactMount.seal}:null;
     await publishCurrent().catch(()=>null);
     onState?.({state:"exited",snapshot:runtime.getInsideSnapshot()});
     return true;
