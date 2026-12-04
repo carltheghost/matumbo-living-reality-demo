@@ -32,10 +32,17 @@ class FakeObject {
     this.userData = {};
     this.matrixWorld = {};
     this.scale = new FakeVector3(1, 1, 1);
+    this.listeners = new Map();
   }
   add(child) { this.children.push(child); child.parent = this; return child; }
-  addEventListener() {}
-  removeEventListener() {}
+  addEventListener(type, handler) {
+    if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+    this.listeners.get(type).add(handler);
+  }
+  removeEventListener(type, handler) { this.listeners.get(type)?.delete(handler); }
+  dispatchEvent(event) {
+    for (const handler of this.listeners.get(event.type) ?? []) handler(event);
+  }
   remove(child) {
     this.children = this.children.filter((entry) => entry !== child);
     if (child.parent === this) child.parent = null;
@@ -271,4 +278,87 @@ test("reset without an XR attempt leaves the active Reality Lens presentation al
 
   assert.equal(harness.scene.background, lensBackground);
   assert.equal(harness.renderer.getClearAlpha(), 0.6);
+});
+
+
+test("VR-first production mode defers AR and routes controller selection through the canonical target", async () => {
+  const harness = createHarness();
+  let requestedMode = null;
+  let ended = false;
+  harness.navigatorRoot.xr.requestSession = async (mode) => {
+    requestedMode = mode;
+    return {
+      inputSources: [],
+      addEventListener(type, handler) { this.endHandler = type === "end" ? handler : this.endHandler; },
+      async end() { ended = true; this.endHandler?.(); },
+    };
+  };
+  const selected = [];
+  const session = createImmersiveSession({
+    THREE: FakeThree,
+    allowedModes: ["immersive-vr"],
+    renderer: harness.renderer,
+    scene: harness.scene,
+    camera: harness.camera,
+    controls: harness.controls,
+    targets: [harness.target],
+    onSelect: (object, metadata) => selected.push({ object, metadata }),
+    documentRoot: harness.documentRoot,
+    navigatorRoot: harness.navigatorRoot,
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const toolbar = harness.body.children[0];
+  assert.equal(toolbar.children[0].disabled, false, "VR is available");
+  assert.equal(toolbar.children[1].disabled, true, "AR is deferred until VR acceptance");
+  assert.match(toolbar.children.at(-1).textContent, /VR ready.*AR deferred/);
+  assert.equal(await session.start("immersive-ar"), false);
+  assert.equal(requestedMode, null, "deferred AR must not request a session");
+
+  assert.equal(await session.start(), true, "default entry is VR");
+  assert.equal(requestedMode, "immersive-vr");
+  harness.controllers[0].dispatchEvent({ type: "select" });
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].object, harness.target);
+  assert.equal(selected[0].metadata.source, "xr");
+  assert.equal(harness.controls.enabled, false);
+
+  await session.destroy();
+  assert.equal(ended, true);
+  assert.equal(harness.controls.enabled, true);
+});
+
+test("destroy during a pending VR handshake cancels the late session before renderer binding", async () => {
+  const harness = createHarness();
+  let resolveRequest;
+  let ended = false;
+  let rendererSessionCalls = 0;
+  harness.renderer.xr.setSession = async () => { rendererSessionCalls += 1; };
+  harness.navigatorRoot.xr.requestSession = () => new Promise(resolve => { resolveRequest = resolve; });
+
+  const session = createImmersiveSession({
+    THREE: FakeThree,
+    allowedModes: ["immersive-vr"],
+    renderer: harness.renderer,
+    scene: harness.scene,
+    camera: harness.camera,
+    controls: harness.controls,
+    documentRoot: harness.documentRoot,
+    navigatorRoot: harness.navigatorRoot,
+  });
+
+  const pendingStart = session.start("immersive-vr");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(typeof resolveRequest, "function", "XR request should be awaiting the browser handshake");
+  await session.destroy();
+
+  resolveRequest({
+    inputSources: [],
+    addEventListener() {},
+    async end() { ended = true; },
+  });
+  assert.equal(await pendingStart, false);
+  assert.equal(ended, true, "late browser session is immediately ended");
+  assert.equal(rendererSessionCalls, 0, "destroyed bootstrap must not attach a late session");
+  assert.equal(session.active, false);
 });
