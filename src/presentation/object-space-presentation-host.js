@@ -191,11 +191,16 @@ export function createObjectSpacePresentationHost({
     const parentRecord=resolveRecord(parentId);
     const parentProjection=activeProjection?.projection;
     const allowedChildren=[
-      ...(parentProjection?.nestedObjects??[]),
-      ...(parentProjection?.resources??[]).filter(item=>item.kind==="nested-object"),
+      ...(parentProjection?.projection?.nestedObjects??[]),
+      ...(parentProjection?.projection?.resources??[]).filter(item=>item.kind==="nested-object"),
+      ...(parentProjection?.regions??[]).flatMap(region=>region.content??[]),
       ...(parentRecord?.relationships??[]).filter(item=>item?.relationType==="contains"||item?.type==="contains"),
       ...(parentRecord?.information?.content??[]),
-    ].map(item=>item.objectRef??item.objectId??item.value?.objectId??item.value?.objectRef).filter(Boolean);
+    ].flatMap(item=>{
+      const value=item?.value;
+      if(Array.isArray(value))return value.map(entry=>entry?.objectId??entry?.objectRef).filter(Boolean);
+      return [item?.objectRef??item?.objectId??value?.objectId??value?.objectRef].filter(Boolean);
+    });
     if(!allowedChildren.includes(objectId))throw new Error("NESTED_OBJECT_NOT_REFERENCED_BY_CANONICAL_PARENT");
     const record=resolveRecord(objectId);
     if(!record||objectIdOf(record)!==objectId)throw new Error("NESTED_OBJECT_NOT_FOUND");
