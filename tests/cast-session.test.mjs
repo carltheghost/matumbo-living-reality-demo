@@ -43,6 +43,19 @@ function createContractFactory(now = () => Date.now()) {
         assert.equal(proof.sessionId, sessionId);
         assert.equal(proof.challengeId, challenge.challengeId);
         const state = sessions.get(sessionId);
+        if (state && endpointRole === "receiver") state.authenticated = true;
+        return { authenticated: true, handshakeComplete: endpointRole === "receiver" };
+      },
+      async createHandshakeAcknowledgment(sessionId, challenge) {
+        const state = sessions.get(sessionId);
+        assert.ok(state);
+        state.authenticated = true;
+        return { sessionId, challengeId: challenge.challengeId, endpointRole: "receiver-ack" };
+      },
+      async verifyHandshakeAcknowledgment(sessionId, challenge, acknowledgment) {
+        assert.equal(acknowledgment.sessionId, sessionId);
+        assert.equal(acknowledgment.challengeId, challenge.challengeId);
+        const state = sessions.get(sessionId);
         if (state) state.authenticated = true;
         return { authenticated: true, handshakeComplete: true };
       },
