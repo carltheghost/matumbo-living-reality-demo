@@ -204,6 +204,11 @@ test("main world registers exactly one canonical Original Seal record and instan
   assert.equal(snapshot.geometry.generatorId, ORIGINAL_SEAL_GEOMETRY_GENERATOR);
   assert.equal(snapshot.geometry.generatorVersion, 1);
   assert.equal((await runtime.verify()).ok, true);
+  const secondRuntime = await createRuntime();
+  assert.equal(secondRuntime.getSnapshot().objectId, snapshot.objectId);
+  assert.equal(secondRuntime.getSnapshot().sealId, snapshot.sealId);
+  assert.equal(secondRuntime.getSnapshot().genesis.genesisHash, snapshot.genesis.genesisHash);
+  secondRuntime.destroy();
   runtime.destroy();
 });
 
