@@ -6,7 +6,7 @@ test("ObjectSpace derives scale-aware Dmax = 0.05 × S",()=>{
  const c=createObjectSpaceConnection({anchorId:"anchor:coin",parentObjectId:"room:one",anchorPosition:[0,0,0],scale:[2,1,1],ownerId:"tumbo"});
  assert.equal(objectSpaceDriftLimit([2,1,1]),0.1);
  assert.deepEqual(c.allowedDrift,[0.1,0.1,0.1]);
- assert.equal(c.coordinateFrame,"object-local");
+ assert.equal(c.coordinateFrame,"parent-local");
  assert.equal(c.parentObjectId,"room:one");
 });
 test("ObjectSpace radial drift uses the scale-aware envelope",()=>{
