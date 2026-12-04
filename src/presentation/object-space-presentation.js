@@ -251,7 +251,7 @@ export function createXrObserverAdapter({immersiveSession,applySnapshot,id="loca
   }
   return Object.freeze({
    id,bindSnapshot,bindUpdate,
-   verifyBinding:async(_base,bound)=>Boolean(connected&&immersiveSession.active&&bound?.receiverId===id&&bound.sessionId===lastSnapshot?.sessionId),
+   verifyBinding:async(_base,bound)=>Boolean(bound?.receiverId===id&&bound?.viewContext?.receiverId===id&&bound?.sessionId&&bound.sessionId===lastSnapshot?.sessionId&&bound.viewContext?.sessionId===bound.sessionId),
    publishSnapshot:async snapshot=>{lastSnapshot=freeze(snapshot);pendingClear=false;return deliver(lastSnapshot);},
    publishUpdate:async update=>{
     if(update?.clearInterior===true){

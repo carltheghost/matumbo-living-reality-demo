@@ -14,7 +14,7 @@ export function createObjectSpaceGateHandler({gateRegistry,getAuthenticatedSessi
      typeof session.principalId!=="string"||!session.principalId||!Number.isFinite(session.expiresAt)||
      session.expiresAt<=Date.now())throw new Error("INTERIOR_GATE_SESSION_INVALID");
   if(gate?.sessionId&&gate.sessionId!==session.sessionId)throw new Error("INTERIOR_GATE_SESSION_MISMATCH");
-  if(gate?.worldVersion&&session.worldVersion!==gate.worldVersion)throw new Error("INTERIOR_GATE_WORLD_VERSION_MISMATCH");
+  if(gate?.worldVersion&&session.worldVersion&&session.worldVersion!==gate.worldVersion)throw new Error("INTERIOR_GATE_WORLD_VERSION_MISMATCH");
   const worldVersion=session.worldVersion??gate?.worldVersion;
   if(typeof worldVersion!=="string"||!worldVersion)throw new Error("INTERIOR_GATE_WORLD_VERSION_REQUIRED");
   const transition=await gateRegistry.prepareEntry({gateId:gate.gateId,sessionId:session.sessionId,principalId:session.principalId});
