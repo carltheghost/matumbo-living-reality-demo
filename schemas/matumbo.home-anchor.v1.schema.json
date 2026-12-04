@@ -18,6 +18,18 @@
     "ownerId": { "type": "string", "minLength": 1, "maxLength": 256 },
     "parentObjectId": { "type": ["string", "null"], "maxLength": 256 },
     "coordinateFrame": { "const": "parent-local" },
+    "position": { "$ref": "#/$defs/vector3" },
+    "rotation": { "$ref": "#/$defs/vector3" },
+    "scale": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "z"],
+      "properties": {
+        "x": { "type": "number", "exclusiveMinimum": 0 },
+        "y": { "type": "number", "exclusiveMinimum": 0 },
+        "z": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
     "localTransform": {
       "type": "object",
       "additionalProperties": false,
