@@ -27,16 +27,19 @@ export function createHomeAnchor(record={},defaults={}) {
   const dmax=toleranceFraction*scaleMagnitude(localTransform.scale);
   const revision=declared.revision??declared.placementRevision??0;
   if(!Number.isSafeInteger(revision)||revision<0)throw new TypeError("placement revision must be a non-negative safe integer");
+  const ownerId=declared.ownerId??record.ownerId??defaults.ownerId??null;
+  if(ownerId!==null&&(typeof ownerId!=="string"||!ownerId.trim()))throw new TypeError("anchor ownerId must be a non-empty string");
+  const movePolicy=declared.movePolicy??record.movePolicy??"owner";
+  if(!["fixed","owner","delegated","system"].includes(movePolicy))throw new TypeError("unsupported home-anchor move policy");
   return freeze({
     schema:HOME_ANCHOR_SCHEMA,objectId:record.id,worldId:String(record.worldId??defaults.worldId??"world:canonical"),
     worldVersion:String(record.worldVersion??defaults.worldVersion??""),
     parentObjectId:declared.parentObjectId??record.parentObjectId??null,
     coordinateFrame:"parent-local",localTransform,
     position:localTransform.position,rotation:localTransform.rotation,scale:localTransform.scale,
-    toleranceFraction,dmax,ownerId:declared.ownerId??record.ownerId??defaults.ownerId??null,
-    movePolicy:declared.movePolicy??record.movePolicy??"owner",
+    toleranceFraction,dmax,ownerId,movePolicy,
     returnDestination:declared.returnDestination??{kind:"parent-home",id:declared.parentObjectId??record.parentObjectId??null},
-    revision,source:declared.source??"canonical-record",
+    revision,placementRevision:revision,source:declared.source??"canonical-record",
   });
 }
 
@@ -101,7 +104,7 @@ export function compareAndSwapHomeAnchor(current,proposed,{expectedRevision,prin
   if([nextTransform.scale.x,nextTransform.scale.y,nextTransform.scale.z].some(v=>v<=0))throw new TypeError("home anchor scale must be positive");
   return freeze({...current,parentObjectId:proposed.parentObjectId??current.parentObjectId,localTransform:nextTransform,
     position:nextTransform.position,rotation:nextTransform.rotation,scale:nextTransform.scale,
-    dmax:current.toleranceFraction*scaleMagnitude(nextTransform.scale),revision:current.revision+1,source:"owner-authorized-relocation"});
+    dmax:current.toleranceFraction*scaleMagnitude(nextTransform.scale),revision:current.revision+1,placementRevision:current.revision+1,source:"owner-authorized-relocation"});
 }
 
 export function createHomeAnchorRegistry({worldId="world:canonical",worldVersion="",tolerance=0.05,ownerId=null,storage=globalThis.localStorage,storageKey="matumbo.home-anchor/v1"}={}) {
