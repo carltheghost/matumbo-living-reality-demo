@@ -49,3 +49,18 @@ test("remote authentication failure prevents reading or writing",async()=>{
  const persistence=createAuthenticatedHomeAnchorPersistence({baseUrl:"https://anchors.example",getAccessToken:async()=>null,fetchImpl:async()=>{throw Error("network must not be reached")},cache:null});
  await assert.rejects(persistence.readAnchor({worldId:"w",worldVersion:"v",objectId:"coin"}),/AUTH_REQUIRED/);
 });
+
+test("two device registries refresh the same durable anchor revision",async()=>{
+ const backend=remoteBackend(),storageA=new Map(),storageB=new Map();
+ const persistenceA=createAuthenticatedHomeAnchorPersistence({baseUrl:"https://anchors.example/api/v1/object-space",getAccessToken:async()=>"owner-jwt",fetchImpl:backend,cache:storage(storageA)});
+ const persistenceB=createAuthenticatedHomeAnchorPersistence({baseUrl:"https://anchors.example/api/v1/object-space",getAccessToken:async()=>"owner-jwt",fetchImpl:backend,cache:storage(storageB)});
+ const first=createHomeAnchorRegistry({worldId:"world",worldVersion:"v1",ownerId:"tumbo",persistence:persistenceA,storage:storage(storageA)});
+ const second=createHomeAnchorRegistry({worldId:"world",worldVersion:"v1",ownerId:"tumbo",persistence:persistenceB,storage:storage(storageB)});
+ await first.registerOwnerAnchor({id:"coin",ownerId:"tumbo"},{position:{x:1,y:2,z:3},rotation:{x:0,y:0,z:0},scale:{x:2,y:2,z:2}},{principalId:"tumbo"});
+ await second.refresh(["coin"]);
+ assert.equal(second.getAnchors()[0].revision,0);
+ await first.relocate("coin",{position:{x:5,y:2,z:3}},{expectedRevision:0,principalId:"tumbo"});
+ await second.refresh(["coin"]);
+ assert.equal(second.getAnchors()[0].revision,1);
+ assert.equal(second.getAnchors()[0].position.x,5);
+});
