@@ -267,6 +267,7 @@ export function createObjectSpacePresentationHost({
         ??p.resources.find(entry=>entry.resourceId===contentId);
     }
     if(!item)throw new Error("CANONICAL_INFORMATION_ITEM_NOT_FOUND");
+    movement.setSelectedObjectId?.(artifactMount.objectId);
     const result=Object.freeze({objectId:artifactMount.objectId,contentId,content:item,sourcePath:item.sourcePath??null,
       sourceRevision:item.sourceRevision??null,present:item.present??true,kind:item.kind??"record",readOnly:true});
     try{onInspect?.(result)}catch{}
@@ -291,6 +292,7 @@ export function createObjectSpacePresentationHost({
         regionId:region.region.regionId,parentMount:previous.parentMount,projection:previous.projection,
         seal:previous.seal,targetDisposers};
       disposeMount(previous);
+      movement.setSelectedObjectId?.(artifactMount.objectId);
       await publishCurrent();
       onState?.({state:"region-selected",objectId:record?.id,regionId});
       return snapshot();
