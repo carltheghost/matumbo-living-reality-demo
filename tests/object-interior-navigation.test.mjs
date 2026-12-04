@@ -54,9 +54,11 @@ test("exit restores camera orientation, target, controls and distance limits exa
 });
 
 test("tiny interiors and clearance-collapsed interiors fail closed",()=>{
- const tiny=fixture({size:.05});
- assert.throws(()=>tiny.nav.enter(),/Interior is too small/);
- assert.throws(()=>createObjectInteriorNavigation({THREE,camera:tiny.camera,controls:tiny.controls,objectRoot:tiny.objectRoot,interiorRoot:tiny.interiorRoot,bounds:tiny.bounds,clearance:1}),/clearance consumes/);
+ const objectRoot=new THREE.Group(),interiorRoot=new THREE.Group(),camera=new THREE.PerspectiveCamera(),controls={target:new THREE.Vector3(),enabled:true};
+ const tinyBounds=new THREE.Box3(new THREE.Vector3(-.025,-.025,-.025),new THREE.Vector3(.025,.025,.025));
+ assert.throws(()=>createObjectInteriorNavigation({THREE,camera,controls,objectRoot,interiorRoot,bounds:tinyBounds}),/Interior is too small/);
+ const normalBounds=new THREE.Box3(new THREE.Vector3(-1,-1,-1),new THREE.Vector3(1,1,1));
+ assert.throws(()=>createObjectInteriorNavigation({THREE,camera,controls,objectRoot,interiorRoot,bounds:normalBounds,clearance:1}),/clearance consumes/);
 });
 
 test("repeated enter and exit are idempotent and destroy restores geometry",()=>{
