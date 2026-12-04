@@ -171,7 +171,7 @@ export function createObjectSpaceRuntime({
    if(!Array.isArray(selectedRegion.content)||selectedRegion.content.length===0)throw new Error("EMPTY_OBJECT_INTERIOR_REGION");
    staged=await mountInterior(context.record,context.manifest,{signal:controller.signal,regionId:selectedRegion.id,staged:true,sessionId:context.sessionId,objectRevision:context.objectRevision});
    if(controller.signal.aborted||requestId!==generation)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
-   if(!staged||!staged.entry||!staged.inside||typeof staged.dispose!=="function")throw new Error("OBJECT_INTERIOR_STAGING_INVALID");
+   if(!staged||!staged.entry||!staged.inside||typeof staged.dispose!=="function"||typeof staged.commit!=="function")throw new Error("OBJECT_INTERIOR_STAGING_INVALID");
    const artifactCount=staged.artifactCount??countArtifacts(context.manifest);
    if(mountedArtifacts+artifactCount>maxMountedArtifacts)throw new Error("OBJECT_SPACE_MOUNTED_ARTIFACT_LIMIT");
    const parent=stack.at(-1)??null;
@@ -193,12 +193,12 @@ export function createObjectSpaceRuntime({
     onEnterNested:({targetObjectId})=>enterInside(targetObjectId),
    });
    if(regionId)hierarchy.selectRegion(selectedRegion.id);
-   const entry=freeze({objectId:targetId,record:context.record,objectRevision:context.objectRevision,sessionId:context.sessionId,
-    manifest:context.manifest,geometry:staged,hierarchy,scale:staged.scale??1,regionId:selectedRegion.id,artifactCount});
+   const entry={objectId:targetId,record:context.record,objectRevision:context.objectRevision,sessionId:context.sessionId,
+    manifest:context.manifest,geometry:staged,hierarchy,scale:staged.scale??1,regionId:selectedRegion.id,artifactCount};
    stack.push(entry);mountedArtifacts+=artifactCount;committed=true;
    return publish(parent?"nested-enter":"enter",{objectId:targetId,regionId:selectedRegion.id,objectRevision:context.objectRevision});
   } catch(error) {
-   if(movementStarted&&!committed)movement.rollbackInteriorEntry({reducedMotion});
+   if(movementStarted&&!committed)movement.rollbackInteriorEntry();
    try{await staged?.dispose?.();}catch{}
    throw error;
   } finally {
@@ -238,6 +238,8 @@ export function createObjectSpaceRuntime({
  async function enterGate(gateId) {
   const item=current(),session=getSessionContext?.()??{};
   if(!gateRegistry||typeof gateRegistry.enter!=="function")throw new Error("AUTHENTICATED_INTERIOR_GATE_REGISTRY_REQUIRED");
+  const gate=gateRegistry.get?.(gateId);
+  if(!gate||gate.sourceObjectId!==item.objectId||gate.sourceRegionId!==item.regionId)throw new Error("INTERIOR_GATE_SOURCE_CONTEXT_MISMATCH");
   const route=await gateRegistry.enter({gateId,sessionId:session.sessionId??item.sessionId,principalId:session.principalId,returnPath:stack.map(x=>({objectId:x.objectId,regionId:x.regionId}))});
   if(!route?.destination?.objectId||!route?.destination?.regionId)throw new Error("INTERIOR_GATE_ROUTE_INVALID");
   return enterInside(route.destination.objectId,route.destination.regionId);
@@ -255,6 +257,9 @@ export function createObjectSpaceRuntime({
    stack.pop();mountedArtifacts=Math.max(0,mountedArtifacts-item.artifactCount);
    item.hierarchy.destroy();await item.geometry.dispose?.();
    return publish(nested?"nested-exit":"exit",{objectId:item.objectId});
+  } catch(error) {
+   movement.cancelInteriorTransition();
+   throw error;
   } finally {releaseController(controller);}
  }
  function getInsideSnapshot(){
