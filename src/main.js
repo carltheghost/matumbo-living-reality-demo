@@ -8873,7 +8873,12 @@ renderer.domElement.addEventListener('pointerdown',event=>{
   }
   if (worldMovement.isInsideObject && hitObject?.userData?.interiorContentItem === true) {
     const item = hitObject.userData;
-    window.__TUMBO_LAST_INTERIOR_CONTENT__ = objectSpaceRuntime.openContent(item.contentId);
+    const active = objectSpaceRuntime.getInsideSnapshot();
+    objectSpaceRuntime.selectRegion(item.regionId);
+    window.__TUMBO_LAST_INTERIOR_CONTENT__ = objectSpaceRuntime.openContent(item.contentId, {
+      regionId:item.regionId, objectRevision:item.objectRevision ?? active.objectPath.at(-1)?.objectRevision,
+      worldVersion:item.worldVersion ?? objectSpaceWorldVersion, sessionId:item.sessionId ?? active.current?.sessionId,
+    });
     window.dispatchEvent(new CustomEvent("matumbo:object-space-content-selected", { detail:window.__TUMBO_LAST_INTERIOR_CONTENT__ }));
     event.preventDefault?.(); event.stopPropagation?.(); return;
   }
@@ -8989,7 +8994,12 @@ addEventListener('pointerdown',event=>{
   }
   if (worldMovement.isInsideObject && hitObject?.userData?.interiorContentItem === true) {
     const item = hitObject.userData;
-    window.__TUMBO_LAST_INTERIOR_CONTENT__ = objectSpaceRuntime.openContent(item.contentId);
+    const active = objectSpaceRuntime.getInsideSnapshot();
+    objectSpaceRuntime.selectRegion(item.regionId);
+    window.__TUMBO_LAST_INTERIOR_CONTENT__ = objectSpaceRuntime.openContent(item.contentId, {
+      regionId:item.regionId, objectRevision:item.objectRevision ?? active.objectPath.at(-1)?.objectRevision,
+      worldVersion:item.worldVersion ?? objectSpaceWorldVersion, sessionId:item.sessionId ?? active.current?.sessionId,
+    });
     event.preventDefault?.(); event.stopPropagation?.(); return;
   }
   const sportsEvidence = sportsEvidenceLayer?.visible ? resolveSportsEvidenceTarget(hitObject) : null;
@@ -9255,7 +9265,7 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
   gateRegistry: interiorGateRegistry,
   getSessionContext: () => window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {
     sessionId: worldMovement.getSnapshot()?.sessionId ?? null,
-    principalId: window.__MATUMBO_OWNER_ID__ ?? null,
+    principalId: null,
   },
   getDeviceCapabilities: () => {
     const mobile = window.matchMedia?.("(max-width: 700px)")?.matches === true;
