@@ -34,7 +34,7 @@ export function createHomeAnchor(record={},defaults={}) {
   if (!isRecord(record) || typeof record.id!=="string" || !record.id.trim()) throw new TypeError("canonical object requires a stable id");
   const declared = record.homeAnchor ?? record.anchor ?? null;
   if (!isRecord(declared) || !declared.localTransform) throw new Error("HOME_ANCHOR_NOT_AUTHORED");
-  const provenance = declared.provenance ?? (declared.source==="canonical-record" ? ANCHOR_PROVENANCE.AUTHORED : declared.source);
+  const provenance = declared.provenance ?? (declared.source === "owner-approved" ? ANCHOR_PROVENANCE.OWNER_APPROVED : (declared.source === undefined || declared.source === "canonical-record") ? ANCHOR_PROVENANCE.AUTHORED : declared.source);
   if (![ANCHOR_PROVENANCE.AUTHORED,ANCHOR_PROVENANCE.OWNER_APPROVED].includes(provenance)) {
     throw new Error("HOME_ANCHOR_PROVENANCE_NOT_AUTHORITATIVE");
   }
