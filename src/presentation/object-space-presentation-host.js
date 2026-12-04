@@ -106,6 +106,10 @@ export function createObjectSpacePresentationHost({
   }
   async function publishCurrent() {
     if(!publisherRef)return null;
+    const movementSnapshot=movement.getSnapshot?.()??{};
+    const currentViewRevision=movementSnapshot.viewContext?.viewRevision??movementSnapshot.viewRevision??-1;
+    if(Number.isSafeInteger(publisherRef.getSnapshot?.().lastRevision)
+      &&publisherRef.getSnapshot().lastRevision>=currentViewRevision)return null;
     const snapshot=runtime.getInsideSnapshot();
     const current=snapshot.current;
     const navigation=current?.navigation??current;
