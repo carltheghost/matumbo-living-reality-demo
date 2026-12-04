@@ -5,6 +5,8 @@ on:
       - 'src/render/object-interior-navigation.js'
       - 'src/render/object-interior-content.js'
       - 'src/render/object-interior-content-panel.js'
+      - 'src/render/object-interior-experience.js'
+      - 'src/render/original-seal-experience.js'
       - 'src/render/original-seal-viewer.js'
       - 'src/render/object-interior-controls.js'
       - 'src/presentation/interior-view-bridge.js'
@@ -29,6 +31,8 @@ jobs:
           node --check src/render/object-interior-navigation.js
           node --check src/render/object-interior-content.js
           node --check src/render/object-interior-content-panel.js
+          node --check src/render/object-interior-experience.js
+          node --check src/render/original-seal-experience.js
           node --check src/render/original-seal-viewer.js
           node --check src/render/object-interior-controls.js
           node --check src/presentation/interior-view-bridge.js
