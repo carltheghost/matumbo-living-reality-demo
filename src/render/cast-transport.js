@@ -351,7 +351,7 @@ export function createCastReceiver({
   function start() {
     if (started) return snapshot();
     bus.onMessage = onMessage;
-    context.addEventListener?.(receiverFramework system?.EventType?.SENDER_DISCONNECTED || "senderdisconnected", onSenderDisconnected);
+    context.addEventListener?.(receiverFramework.EventType?.SENDER_DISCONNECTED || "senderdisconnected", onSenderDisconnected);
     context.start();
     started = true;
     safeCall(onState, Object.freeze({ state: "receiver-ready", receiverId }));
