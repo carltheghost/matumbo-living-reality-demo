@@ -124,7 +124,7 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
   const contentTargets = [];
   const contentTargetDisposers = [];
   const pendingContentTargets = [];
-  let activeRegion = "information";
+  let activeRegion = contentIndex.regions[0]?.id ?? "information";
   const regionRadius = descriptor.archetype === "seal" || descriptor.archetype === "seal-coin"
     ? Math.max(0.55, g.chamberRadius * 0.72)
     : Math.max(0.8, (g.radius ?? 2.5) * 0.62);
@@ -172,6 +172,7 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
         contentId, kind: String(item.kind ?? region.kind), label: String(item.label ?? item.title ?? contentId),
         value: item.value ?? item.summary ?? item.detail ?? item,
         sourcePath: item.sourcePath ?? item.source ?? null, readOnly: true,
+        objectRevision: contentIndex.objectRevision ?? null, worldVersion: contentIndex.worldVersion ?? null, sessionId: contentIndex.sessionId ?? null,
       };
       contentRoot.add(artifact);
       contentTargets.push(artifact);
