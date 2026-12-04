@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { webcrypto } from "node:crypto";
 import { createCastSender } from "../src/cast/cast-sender.js";
 import { createCastReceiver } from "../src/cast/cast-receiver.js";
 import { CAST_NAMESPACE } from "../src/cast/cast-protocol.js";
@@ -250,4 +251,62 @@ test("Cast source contains no PC listener, custom discovery daemon, persistent s
       assert.equal(forbidden.test(source), false, path + " contains forbidden capability " + forbidden);
     }
   }
+});
+
+
+const m1Contract = await import("../src/contracts/session-contract.js").catch(() => null);
+const m1ViewContext = await import("../src/domains/view-context.js").catch(() => null);
+
+test("Cast sender and receiver interoperate with Elisa's real SessionContract and Eli's real ViewContext when M1 files are present", {
+  skip: !m1Contract || !m1ViewContext ? "Parallel M1 modules are not yet on this branch; this integration test activates when they land." : false,
+}, async () => {
+  const harness = makeCastHarness();
+  const receiver = createCastReceiver({
+    context: harness.context,
+    createSessionContract: m1Contract.createSessionContract,
+    viewContextApi: m1ViewContext,
+    objectIndexProvider: (worldVersion) => ({ worldVersion, objectIds: [] }),
+    cryptoProvider: webcrypto,
+  });
+  receiver.start();
+  const sender = createCastSender({
+    ...harness,
+    createSessionContract: m1Contract.createSessionContract,
+    viewContextApi: m1ViewContext,
+    objectIndexProvider: (worldVersion) => ({ worldVersion, objectIds: [] }),
+    cryptoProvider: webcrypto,
+    ownerIdentity: "owner-tumbo",
+    receiverApplicationId: "A1B2C3D4",
+    worldProvider: async ({ phase, session, receiverId } = {}) => {
+      const result = { worldId: "world-matumbo", worldVersion: "world-v1" };
+      if (phase === "presentation") {
+        result.viewContext = {
+          schema: m1ViewContext.VIEW_CONTEXT_SCHEMA,
+          worldId: result.worldId,
+          worldVersion: result.worldVersion,
+          sessionId: session.sessionId,
+          presenterId: "owner-tumbo",
+          receiverId,
+          cameraAuthority: "owner-tumbo",
+          cameraMode: "presenter",
+          viewRevision: 0,
+          camera: {
+            position: { x: 0, y: 10, z: 30 },
+            quaternion: { x: 0, y: 0, z: 0, w: 1 },
+            target: { x: 0, y: 1, z: 0 },
+          },
+          selectedObjectId: null,
+        };
+      }
+      return result;
+    },
+  });
+  await sender.initialize();
+  await sender.connect();
+  await waitFor(() => sender.state === "authenticated");
+  assert.equal(receiver.getSnapshot().authenticated, true);
+  assert.equal(sender.getSnapshot().authenticated, true);
+  await sender.disconnect();
+  assert.equal(receiver.getSnapshot().authenticated, false);
+  await receiver.destroy();
 });
