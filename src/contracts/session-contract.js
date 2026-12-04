@@ -294,7 +294,6 @@ export function createSessionContract({
     const bound = validateChallenge(state, challenge);
     const signature = await crypto.subtle.sign("HMAC", state.key, new TextEncoder().encode(proofPayload(bound, endpointRole)));
     state.localProofCreated = true;
-    state.handshakeComplete = state.localProofCreated && state.peerProofVerified;
     return freeze({
       schema: "matumbo.session-proof/1",
       sessionId,
@@ -323,8 +322,52 @@ export function createSessionContract({
     );
     if (!valid) throw new Error("HANDSHAKE_PROOF_INVALID");
     state.peerProofVerified = true;
-    state.handshakeComplete = state.localProofCreated && state.peerProofVerified;
+    // The receiver can render after verifying the owner's proof. The owner
+    // waits for the receiver's authenticated acknowledgement of that proof.
+    state.handshakeComplete = endpointRole === "receiver" && state.localProofCreated && state.peerProofVerified;
     return freeze({ authenticated: true, handshakeComplete: state.handshakeComplete });
+  }
+
+  async function createHandshakeAcknowledgment(sessionId, challenge) {
+    if (endpointRole !== "receiver") throw new Error("Only the receiver endpoint acknowledges the owner proof");
+    const state = requireLocalSession(sessionId);
+    const bound = validateChallenge(state, challenge);
+    if (!state.localProofCreated || !state.peerProofVerified) throw new Error("HANDSHAKE_PROOFS_REQUIRED");
+    const signature = await crypto.subtle.sign(
+      "HMAC", state.key, new TextEncoder().encode(proofPayload(bound, "receiver-ack")),
+    );
+    state.handshakeComplete = true;
+    return freeze({
+      schema: "matumbo.session-ack/1",
+      sessionId,
+      challengeId: bound.challengeId,
+      endpointRole: "receiver-ack",
+      proof: encodeBytes(new Uint8Array(signature)),
+    });
+  }
+
+  async function verifyHandshakeAcknowledgment(sessionId, challenge, acknowledgment) {
+    if (endpointRole !== "owner") throw new Error("Only the owner endpoint verifies the receiver acknowledgement");
+    const state = requireLocalSession(sessionId);
+    const bound = validateChallenge(state, challenge);
+    if (!state.localProofCreated || !state.peerProofVerified) throw new Error("HANDSHAKE_PROOFS_REQUIRED");
+    record(acknowledgment, "acknowledgment");
+    if (acknowledgment.schema !== "matumbo.session-ack/1"
+        || acknowledgment.sessionId !== sessionId
+        || acknowledgment.challengeId !== bound.challengeId
+        || acknowledgment.endpointRole !== "receiver-ack") {
+      throw new Error("HANDSHAKE_ACKNOWLEDGMENT_MISMATCH");
+    }
+    let signature;
+    try { signature = decodeBytes(acknowledgment.proof); } catch { throw new Error("HANDSHAKE_ACKNOWLEDGMENT_INVALID"); }
+    const valid = await crypto.subtle.verify(
+      "HMAC", state.key, signature,
+      new TextEncoder().encode(proofPayload(bound, "receiver-ack")),
+    );
+    if (!valid) throw new Error("HANDSHAKE_ACKNOWLEDGMENT_INVALID");
+    state.peerAcknowledgmentVerified = true;
+    state.handshakeComplete = true;
+    return freeze({ authenticated: true, handshakeComplete: true });
   }
 
   function issueSession({
@@ -579,6 +622,8 @@ export function createSessionContract({
     createHandshakeChallenge,
     createHandshakeProof,
     verifyHandshakeProof,
+    createHandshakeAcknowledgment,
+    verifyHandshakeAcknowledgment,
     createCommand,
     authorizeCommand,
     createRevocationNotice,
