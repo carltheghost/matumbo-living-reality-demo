@@ -33,6 +33,31 @@ function makePair({ role = "presenter", permissions = { controlView: true, selec
   };
 }
 
+test("issueSession preserves the supplied Cast binding in the public session", async () => {
+  const owner = createSessionContract({
+    endpointRole: "owner",
+    identity: "owner-1",
+    cryptoProvider: webcrypto,
+  });
+  const binding = {
+    method: "cast-platform",
+    assurance: "platform-session",
+  };
+
+  const issued = await owner.issueSession({
+    worldId: "world-1",
+    worldVersion: "version-7",
+    receiverId: "receiver-1",
+    endpoint: "google-cast",
+    binding,
+    role: "viewer",
+  });
+
+  assert.deepEqual(issued.session.binding, binding);
+  assert.equal(issued.session.endpoint, "google-cast");
+  assert.equal(issued.session.receiverId, "receiver-1");
+});
+
 test("SessionContract v1 completes a two-endpoint authenticated handshake without exposing pairing material in the session", async () => {
   const pair = makePair();
   const issued = await pair.establish();
