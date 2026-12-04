@@ -73,8 +73,9 @@ These tests exist on #219 head `a6424f3460da0ff070aa00244e08deea25fff745`; they 
 - This branch is rebased on the requested main checkpoint `22480b6b07e2da117855ae0b2b81e14207373341`.
 - The accidental parallel `object-space-placement.js` schema/module is retired in favor of #219 `home-anchor.js`.
 - The independent `object-space-interior-adapter.js` is retired in favor of #219 `object-space-runtime.js`; it is not retained as another public API.
-- The temporary placement and adapter test files are retired with those duplicate modules. Their behavioral acceptance is assigned to #219's canonical tests, with the missing combined integration test explicitly required above.
+- The temporary placement and adapter test files are retired with those duplicate modules. Their behavioral acceptance is assigned to #219's canonical tests, with the missing combined integration test explicitly required in `docs/OBJECTSPACE_STAGE1_EQUIVALENCE_TESTS.md`.
 - `docs/OBJECT_SPACE_V1.md` documents the public contract and #219 placement extension.
+- `docs/OBJECTSPACE_STAGE1_EQUIVALENCE_TESTS.md` maps #210's bounds/restoration invariants to #219's existing tests and specifies the missing complete journey test.
 - `docs/ENGINEERING_FAILURE_LEDGER.md` retains FL-008 and FL-009.
 
 ## Required fixes before integration is complete
