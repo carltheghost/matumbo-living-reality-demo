@@ -117,6 +117,51 @@ export function createWorldMovement({
   let interiorClearanceRadius = 0.18;
   let priorInteriorCameraPosition = null;
   const interiorStack = [];
+  let activeInteriorOccluders = [];
+
+  function captureObserverPose() {
+    const quaternion = camera.quaternion ?? {x:0,y:0,z:0,w:1};
+    const up = camera.up ?? {x:0,y:1,z:0};
+    const controlKeys = ["enabled","minDistance","maxDistance","minZoom","maxZoom","enableRotate","enablePan","enableZoom",
+      "enableDamping","dampingFactor","screenSpacePanning","autoRotate","autoRotateSpeed"];
+    const controlState = {};
+    for (const key of controlKeys) if (key in controls) controlState[key] = controls[key];
+    return {
+      position:point(camera.position,"camera position"),
+      quaternion:freeze({x:quaternion.x,y:quaternion.y,z:quaternion.z,w:quaternion.w}),
+      up:point(up,"camera up"),
+      zoom:camera.zoom,near:camera.near,far:camera.far,fov:camera.fov,aspect:camera.aspect,
+      target:point(controls.target,"camera target"),mode,
+      controls:controlState,
+    };
+  }
+  function restoreObserverPose(saved) {
+    if (!saved) return;
+    camera.position.set(saved.position.x,saved.position.y,saved.position.z);
+    if (camera.quaternion?.set) camera.quaternion.set(saved.quaternion.x,saved.quaternion.y,saved.quaternion.z,saved.quaternion.w);
+    else if (camera.quaternion) Object.assign(camera.quaternion,saved.quaternion);
+    if (camera.up?.set) camera.up.set(saved.up.x,saved.up.y,saved.up.z);
+    else if (camera.up) Object.assign(camera.up,saved.up);
+    for (const key of ["zoom","near","far","fov","aspect"]) if (saved[key] !== undefined) camera[key] = saved[key];
+    camera.updateProjectionMatrix?.();
+    controls.target.set(saved.target.x,saved.target.y,saved.target.z);
+    for (const [key,value] of Object.entries(saved.controls??{})) controls[key]=value;
+    mode=saved.mode;
+    controls.update?.();
+  }
+  function hideDesignatedOccluders(occluders=[]) {
+    if (!Array.isArray(occluders)) throw new TypeError("interior occluders must be an array");
+    const changed=[];
+    for (const object of occluders) {
+      if (!object || typeof object.visible!=="boolean") throw new TypeError("designated occluder must expose visibility");
+      changed.push({object,visible:object.visible});
+      object.visible=false;
+    }
+    return changed;
+  }
+  function restoreDesignatedOccluders(entries=[]) {
+    for (const entry of entries) if (entry?.object) entry.object.visible=entry.visible;
+  }
 
   const options = {
     floorY: finite(floorY),
@@ -304,7 +349,7 @@ export function createWorldMovement({
     return true;
   }
 
-  function enterInterior({ objectId, entry, inside, target = null, exit = null, solids = [], clearanceRadius = 0.18, durationMs = 900, reducedMotion = false } = {}) {
+  function enterInterior({ objectId, entry, inside, target = null, exit = null, solids = [], occluders = [], clearanceRadius = 0.18, durationMs = 900, reducedMotion = false } = {}) {
     if (destroyed || interiorFlight || activeInteriorId) return false;
     const id = requiredInteriorId(objectId);
     const index = getObjectIndex?.() ?? { worldVersion: options.worldVersion, objectIds: [] };
@@ -322,13 +367,11 @@ export function createWorldMovement({
       emit("interior-blocked", freeze({ objectId: id }));
       return false;
     }
-    savedExteriorPose = {
-      position: from,
-      target: point(controls.target, "exterior camera target"),
-      mode,
-      minDistance: controls.minDistance,
-      maxDistance: controls.maxDistance,
-    };
+    const observerPose = captureObserverPose();
+    const transition = createInteriorTransition({ from, to: chamber, durationMs, reducedMotion });
+    savedExteriorPose = {...observerPose, hiddenOccluders:null};
+    activeInteriorOccluders = hideDesignatedOccluders(occluders);
+    savedExteriorPose.hiddenOccluders = activeInteriorOccluders;
     interiorSolids = collisionSpheres;
     interiorClearanceRadius = clearanceRadius;
     priorInteriorCameraPosition = from;
@@ -337,15 +380,14 @@ export function createWorldMovement({
     mode = "interior";
     keys.clear();
     controls.enabled = false;
-    const path = createInteriorTransition({ from, to: chamber, durationMs, reducedMotion });
-    interiorFlight = { kind: "enter", path, elapsed: 0, entry: destination, insideTarget: chamberTarget, exit: exit ? point(exit, "interior exit") : from, objectId: id };
+    interiorFlight = { kind: "enter", path: transition, elapsed: 0, entry: destination, insideTarget: chamberTarget, exit: exit ? point(exit, "interior exit") : from, objectId: id };
     emit("interior-enter-start", freeze({ objectId: id }));
     publish("interior-enter-start", true);
     return true;
   }
 
   /** Continuous nested dive: preserve the exterior pose and push the parent interior observer. */
-  function enterNestedInterior({ objectId, entry, inside, target = null, solids = [], clearanceRadius = 0.18, durationMs = 760, reducedMotion = false } = {}) {
+  function enterNestedInterior({ objectId, entry, inside, target = null, solids = [], occluders = [], clearanceRadius = 0.18, durationMs = 760, reducedMotion = false } = {}) {
     if (destroyed || interiorFlight || !activeInteriorId) return false;
     const id = requiredInteriorId(objectId);
     const index = getObjectIndex?.() ?? { worldVersion: options.worldVersion, objectIds: [] };
@@ -361,13 +403,17 @@ export function createWorldMovement({
       emit("nested-interior-blocked", freeze({ objectId: id, parentObjectId: activeInteriorId }));
       return false;
     }
+    const parentPose = captureObserverPose();
     interiorStack.push(freeze({
       objectId: activeInteriorId,
       cameraPosition: from,
       target: point(controls.target, "parent interior target"),
+      observerPose: parentPose,
+      hiddenOccluders: activeInteriorOccluders,
       solids: interiorSolids,
       clearanceRadius: interiorClearanceRadius,
     }));
+    activeInteriorOccluders = hideDesignatedOccluders(occluders);
     activeInteriorId = id;
     interiorSolids = collisionSpheres;
     interiorClearanceRadius = clearanceRadius;
@@ -611,13 +657,9 @@ export function createWorldMovement({
     camera.position.set(from.x,from.y,from.z);
     if (flight.kind === "enter") {
       const saved = savedExteriorPose;
-      if (saved) {
-        controls.target.set(saved.target.x,saved.target.y,saved.target.z);
-        controls.minDistance = saved.minDistance;
-        controls.maxDistance = saved.maxDistance;
-        mode = saved.mode;
-        controls.enabled = mode === "orbit";
-      }
+      restoreDesignatedOccluders(activeInteriorOccluders);
+      activeInteriorOccluders = [];
+      restoreObserverPose(saved);
       activeInteriorId = null;
       savedExteriorPose = null;
       interiorSolids = [];
@@ -625,13 +667,13 @@ export function createWorldMovement({
     } else if (flight.kind === "nested-enter") {
       const parent = interiorStack.pop();
       if (parent) {
+        restoreDesignatedOccluders(activeInteriorOccluders);
+        activeInteriorOccluders = parent.hiddenOccluders ?? [];
         activeInteriorId = parent.objectId;
         interiorSolids = parent.solids;
         interiorClearanceRadius = parent.clearanceRadius;
-        controls.target.set(parent.target.x,parent.target.y,parent.target.z);
-        camera.position.set(parent.cameraPosition.x,parent.cameraPosition.y,parent.cameraPosition.z);
+        restoreObserverPose(parent.observerPose);
       }
-      controls.enabled = true;
     } else if (flight.kind === "nested-exit") {
       // Parent remains on the stack until the exit transition completes.
       controls.enabled = true;
@@ -661,14 +703,9 @@ export function createWorldMovement({
       controls.enabled = true;
     } else {
       const saved = savedExteriorPose;
-      if (saved) {
-        camera.position.set(saved.position.x,saved.position.y,saved.position.z);
-        controls.target.set(saved.target.x,saved.target.y,saved.target.z);
-        controls.minDistance = saved.minDistance;
-        controls.maxDistance = saved.maxDistance;
-        mode = saved.mode;
-        controls.enabled = mode === "orbit";
-      }
+      restoreDesignatedOccluders(activeInteriorOccluders);
+      activeInteriorOccluders = [];
+      restoreObserverPose(saved);
       activeInteriorId = null;
       savedExteriorPose = null;
       interiorSolids = [];
@@ -706,22 +743,19 @@ export function createWorldMovement({
         } else if (completed.kind === "nested-exit") {
           const parent = completed.parent;
           interiorStack.pop();
+          restoreDesignatedOccluders(activeInteriorOccluders);
+          activeInteriorOccluders = parent.hiddenOccluders ?? [];
           activeInteriorId = parent.objectId;
           interiorSolids = parent.solids;
           interiorClearanceRadius = parent.clearanceRadius;
-          controls.target.set(parent.target.x, parent.target.y, parent.target.z);
-          camera.position.set(parent.cameraPosition.x, parent.cameraPosition.y, parent.cameraPosition.z);
-          controls.enabled = true;
+          restoreObserverPose(parent.observerPose);
           priorInteriorCameraPosition = point(camera.position);
           emit("nested-interior-exited", freeze({ objectId: completed.objectId, parentObjectId: activeInteriorId }));
         } else {
           const saved = savedExteriorPose;
-          controls.target.set(saved.target.x, saved.target.y, saved.target.z);
-          camera.position.set(saved.position.x, saved.position.y, saved.position.z);
-          mode = saved.mode;
-          controls.enabled = mode === "orbit";
-          if (typeof saved.minDistance === "number") controls.minDistance = saved.minDistance;
-          if (typeof saved.maxDistance === "number") controls.maxDistance = saved.maxDistance;
+          restoreDesignatedOccluders(activeInteriorOccluders);
+          activeInteriorOccluders = [];
+          restoreObserverPose(saved);
           activeInteriorId = null;
           interiorStack.length = 0;
           savedExteriorPose = null;
