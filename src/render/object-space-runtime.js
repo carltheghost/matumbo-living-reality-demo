@@ -1,4 +1,4 @@
-import { validateObjectSpaceContent, OBJECT_SPACE_CONTENT_SCHEMA } from "../domains/object-space.js";
+import { validateObjectSpaceContent, buildObjectSpaceRecord, OBJECT_SPACE_SCHEMA, OBJECT_SPACE_CONTENT_SCHEMA } from "../domains/object-space.js";
 import { projectObjectInformation, projectOriginalSealRegions } from "./object-space-information.js";
 import { buildCanonicalObjectInterior } from "../domains/object-interior-content-contract.js";
 import { createObjectInteriorHierarchy } from "./object-interior-hierarchy.js";
@@ -194,6 +194,16 @@ export function createObjectSpaceRuntime({
   const record=recordFor(objectId,raw),objectRevision=revisionOf(record);
   const manifest=await manifestFor(record,{signal:controller.signal,sessionId,objectRevision});
   if(controller.signal.aborted)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
+  // Elias's #218 adapter contract is absorbed here: when a canonical v1
+  // connection exists, validate it against the same object/content record.
+  // Missing anchors remain unanchored and do not invent a connection.
+  const connection=resolveConnection?.(record);
+  if(connection?.schema===OBJECT_SPACE_SCHEMA){
+   buildObjectSpaceRecord({objectId:objectIdOf(record),connection,content:manifest.objectSpace});
+  }
+  const latestRaw=await resolveRecord(objectId,{signal:controller.signal,worldId,worldVersion,sessionId});
+  if(controller.signal.aborted)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
+  if(revisionOf(recordFor(objectId,latestRaw))!==objectRevision)throw new Error("OBJECT_SPACE_OBJECT_REVISION_CHANGED_DURING_RESOLUTION");
   return {record,objectRevision,manifest,sessionId,principalId};
  }
  function makeController(){const controller=new AbortController();aborters.add(controller);return controller;}
@@ -299,9 +309,14 @@ export function createObjectSpaceRuntime({
    const active=stack.at(-1);
    if(controller.signal.aborted||active!==item||active.objectRevision!==expected.objectRevision||active.regionId!==expected.regionId||
       active.sessionId!==expected.sessionId||worldVersion!==expected.worldVersion)throw new Error("STALE_INTERIOR_CONTENT_REQUEST");
-   if(!resolved||(resolved.contentId??resolved.id)!==contentId)throw new Error("OBJECT_INTERIOR_CONTENT_NOT_FOUND");
+   if(!resolved||resolved.objectId!==expected.objectId||resolved.objectRevision!==expected.objectRevision||
+      resolved.regionId!==expected.regionId||resolved.worldVersion!==expected.worldVersion||resolved.sessionId!==expected.sessionId)
+    throw new Error("STALE_INTERIOR_CONTENT_RESPONSE_BINDING");
+   const resolvedContent=resolved.content??resolved;
+   if((resolved.contentId??resolved.id)!==contentId && (resolvedContent.contentId??resolvedContent.id)!==contentId)
+    throw new Error("OBJECT_INTERIOR_CONTENT_NOT_FOUND");
    const result=freeze({objectId:expected.objectId,objectRevision:expected.objectRevision,worldId,worldVersion,sessionId:expected.sessionId,
-    regionId:expected.regionId,contentId,content:resolved,readOnly:true});
+    regionId:expected.regionId,contentId,content:resolvedContent,readOnly:true});
    publish("open-content",{objectId:expected.objectId,regionId:expected.regionId,contentId,objectRevision:expected.objectRevision});
    return result;
   } finally {contentAborters.delete(controller);}
