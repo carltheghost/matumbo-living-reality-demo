@@ -125,8 +125,8 @@ test("partial endpoint failure is isolated and never reported as successful deli
     contentId:x.id,kind:x.kind,label:x.label,value:x.value,sourcePath:x.sourcePath,
     sourceRevision:x.sourceRevision,ownerObjectId:objectId,present:x.present,
   }))};
-  const good={id:"tv-good",async bindSnapshot(s){return {...s,sessionId:"session-tv-good",receiverId:"tv-good",viewContext:{...s.viewContext,sessionId:"session-tv-good",receiverId:"tv-good"}};},async publishSnapshot(){},async publishUpdate(){}};
-  const bad={id:"tv-bad",async bindSnapshot(){throw new Error("receiver offline");},async publishSnapshot(){},async publishUpdate(){}};
+  const good={id:"tv-good",async bindSnapshot(s){return {...s,sessionId:"session-tv-good",receiverId:"tv-good",viewContext:{...s.viewContext,sessionId:"session-tv-good",receiverId:"tv-good"}};},async verifyBinding(){return true;},async publishSnapshot(){},async publishUpdate(){}};
+  const bad={id:"tv-bad",async bindSnapshot(){throw new Error("receiver offline");},async verifyBinding(){return false;},async publishSnapshot(){},async publishUpdate(){}};
   const publisher=createMultiEndpointObjectSpacePublisher({getViewContext:async()=>view(),getObjectIndex:async()=>objectIndex,endpoints:[good,bad]});
   const result=await publisher.publish(interior,p.objectSpace);
   assert.deepEqual(result.deliveries.map(x=>x.delivered),[true,false]);
@@ -139,7 +139,7 @@ test("stale view revisions are rejected; full updates revalidate endpoint sessio
     sourceRevision:x.sourceRevision,ownerObjectId:objectId,present:x.present,
   }))};
   let revision=7;
-  const endpoint={id:"tv-1",async bindSnapshot(s){return {...s,sessionId:"tv-session",receiverId:"tv-1",viewContext:{...s.viewContext,sessionId:"tv-session",receiverId:"tv-1"}};},async publishSnapshot(){},async publishUpdate(){}};
+  const endpoint={id:"tv-1",async bindSnapshot(s){return {...s,sessionId:"tv-session",receiverId:"tv-1",viewContext:{...s.viewContext,sessionId:"tv-session",receiverId:"tv-1"}};},async verifyBinding(){return true;},async publishSnapshot(){},async publishUpdate(){}};
   const publisher=createMultiEndpointObjectSpacePublisher({getViewContext:async()=>view(revision),getObjectIndex:async()=>objectIndex,endpoints:[endpoint]});
   await publisher.publish(interior,p.objectSpace);
   await assert.rejects(publisher.publish(interior,p.objectSpace),/STALE_REVISION/);
@@ -157,7 +157,7 @@ test("disconnect/reconnect performs a fresh endpoint handshake and republishes l
     sourceRevision:x.sourceRevision,ownerObjectId:objectId,present:x.present,
   }))};
   let connects=0,publishes=0;
-  const endpoint={id:"tv-1",async connect(){connects++;},async bindSnapshot(s){return {...s,sessionId:"session-"+connects,receiverId:"tv-1",viewContext:{...s.viewContext,sessionId:"session-"+connects,receiverId:"tv-1"}};},async publishSnapshot(){publishes++;},async publishUpdate(){},async disconnect(){}};
+  const endpoint={id:"tv-1",async connect(){connects++;},async bindSnapshot(s){return {...s,sessionId:"session-"+connects,receiverId:"tv-1",viewContext:{...s.viewContext,sessionId:"session-"+connects,receiverId:"tv-1"}};},async verifyBinding(){return true;},async publishSnapshot(){publishes++;},async publishUpdate(){},async disconnect(){}};
   const publisher=createMultiEndpointObjectSpacePublisher({getViewContext:async()=>view(),getObjectIndex:async()=>objectIndex,endpoints:[endpoint]});
   await publisher.publish(interior,p.objectSpace);
   await publisher.disconnect("tv-1");
