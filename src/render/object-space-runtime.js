@@ -1,208 +1,276 @@
-import { buildObjectInformationInterior } from "./object-interior-content.js";
+import { validateObjectSpaceContent, OBJECT_SPACE_CONTENT_SCHEMA } from "../domains/object-space.js";
+import { projectObjectInformation, projectOriginalSealRegions } from "./object-space-information.js";
 import { createObjectInteriorHierarchy } from "./object-interior-hierarchy.js";
 
-/**
- * Public ObjectSpace facade. It never owns a camera: every transition and
- * movement operation is delegated to the #205 world-movement instance.
- */
-export function scaleAwareDiveDuration({ baseMs = 850, fromScale = 1, toScale = 1, reducedMotion = false } = {}) {
-  if (![baseMs, fromScale, toScale].every(Number.isFinite) || baseMs <= 0 || fromScale <= 0 || toScale <= 0) {
-    throw new TypeError("dive duration and scales must be positive finite numbers");
-  }
-  if (reducedMotion) return Math.min(160, baseMs);
-  const scaleRatio = Math.max(fromScale, toScale) / Math.min(fromScale, toScale);
-  return Math.max(420, Math.min(1800, baseMs * (1 + Math.log2(scaleRatio) * 0.22)));
+/** Scale-aware transition duration; the movement runtime remains the only camera owner. */
+export function scaleAwareDiveDuration({baseMs=850,fromScale=1,toScale=1,reducedMotion=false}={}) {
+ if (![baseMs,fromScale,toScale].every(Number.isFinite)||baseMs<=0||fromScale<=0||toScale<=0) throw new TypeError("dive duration and scales must be positive finite numbers");
+ if(reducedMotion)return Math.min(160,baseMs);
+ const ratio=Math.max(fromScale,toScale)/Math.min(fromScale,toScale);
+ return Math.max(420,Math.min(1800,baseMs*(1+Math.log2(ratio)*0.22)));
 }
+const freeze=value=>{
+ if(Array.isArray(value))return Object.freeze(value.map(freeze));
+ if(value&&typeof value==="object")return Object.freeze(Object.fromEntries(Object.entries(value).map(([k,v])=>[k,freeze(v)])));
+ return value;
+};
+const objectIdOf=record=>record?.identity?.objectId??record?.objectId??record?.id;
+const revisionOf=record=>{
+ const value=record?.revision?.aggregate??record?.revision??record?.contentRevision??0;
+ return Number.isSafeInteger(value)&&value>=0?value:0;
+};
+const waitForMovement=(movement,eventType,{timeoutMs=5000,signal}={})=>new Promise((resolve,reject)=>{
+ let settled=false,timer=null,unsubscribe=null;
+ const finish=(error,value)=>{if(settled)return;settled=true;if(timer)clearTimeout(timer);unsubscribe?.();signal?.removeEventListener?.("abort",onAbort);error?reject(error):resolve(value);};
+ const onAbort=()=>finish(new Error("OBJECT_SPACE_TRANSITION_ABORTED"));
+ if(signal?.aborted)return onAbort();
+ unsubscribe=movement.subscribe(eventType,event=>finish(null,event));
+ timer=setTimeout(()=>finish(new Error("OBJECT_SPACE_TRANSITION_TIMEOUT:"+eventType)),timeoutMs);
+ signal?.addEventListener?.("abort",onAbort,{once:true});
+});
+const normalizeContentItem=item=>{
+ const sourceKind=String(item.kind??"evidence");
+ const kind=sourceKind==="history"||/history|ownership|transfer|event|deed/i.test(sourceKind)?"history":
+   sourceKind==="object"||/nested-object|object-reference/i.test(sourceKind)?"object":"evidence";
+ if(kind==="history"){
+  const occurredAt=item.occurredAt??item.at??item.timestamp??item.value?.occurredAt??item.value?.at;
+  if(typeof occurredAt==="string"&&occurredAt.trim())return {kind,id:item.contentId??item.id,eventId:item.eventId??item.contentId??item.id,
+    occurredAt,label:String(item.label??item.contentId??item.id),summary:item.present===false?"Canonical source unavailable":String(item.summary??item.value?.summary??"")};
+  return {kind:"evidence",id:item.contentId??item.id,sourceId:item.sourcePath??item.sourceId??item.contentId??item.id,
+    label:String(item.label??item.contentId??item.id),summary:item.present===false?"Canonical source unavailable":String(item.summary??"")};
+ }
+ if(kind==="object"){
+  const objectRef=item.objectRef??item.value?.objectId??item.value?.objectRef;
+  if(typeof objectRef==="string"&&objectRef)return {kind:"object",id:item.contentId??item.id,objectRef,label:String(item.label??objectRef)};
+  return null;
+ }
+ return {kind:"evidence",id:item.contentId??item.id,sourceId:item.sourcePath??item.sourceId??item.contentId??item.id,
+   label:String(item.label??item.contentId??item.id),...(item.present===false?{summary:"Canonical source unavailable"}:
+   item.value!==undefined&&item.value!==null?{summary:typeof item.value==="string"?item.value:JSON.stringify(item.value)}:{})};
+};
+function buildSealManifest(record,sealSnapshot,{worldId,worldVersion,objectRevision,sessionId}) {
+ const regions=projectOriginalSealRegions(sealSnapshot);
+ const nodes=regions.map(region=>({
+  id:region.regionId,parentId:region.parentRegionId,label:region.label,regionId:region.regionId,
+  depth:region.depth,navigationTarget:region.navigationTarget,content:region.content.map(item=>({
+   ...item,id:item.contentId,kind:item.kind,value:item.value,sourcePath:item.sourcePath,present:item.present,
+  })),contentCount:region.contentCount,empty:false,
+ }));
+ const items=regions.flatMap(region=>region.content.map(normalizeContentItem).filter(Boolean));
+ const objectSpace=validateObjectSpaceContent({schema:OBJECT_SPACE_CONTENT_SCHEMA,objectId:sealSnapshot.objectId,items});
+ return freeze({schema:"matumbo.object-interior/v1",objectId:sealSnapshot.objectId,worldId,worldVersion,objectRevision,sessionId,
+  source:"canonical-original-seal-snapshot",sealRevision:sealSnapshot.revision,nodes,objectSpace});
+}
+function buildGenericManifest(record,{children,worldId,worldVersion,objectRevision,sessionId}) {
+ const projection=projectObjectInformation(record,{children});
+ const objectSpace=validateObjectSpaceContent(projection);
+ const evidence=objectSpace.items.filter(item=>item.kind==="evidence");
+ const history=objectSpace.items.filter(item=>item.kind==="history");
+ const nested=objectSpace.items.filter(item=>item.kind==="object");
+ const nodes=[
+  {id:"information",parentId:null,label:"Object information",regionId:"information",depth:1,content:objectSpace.items,contentCount:objectSpace.items.length},
+  ...evidence.map(item=>({id:item.id,parentId:"information",label:item.label,regionId:item.id,depth:2,content:[item],contentCount:1})),
+  ...(history.length?[{id:"history",parentId:"information",label:"History",regionId:"history",depth:2,content:history,contentCount:history.length}]:[]),
+  ...(nested.map(item=>({id:item.id,parentId:"information",label:item.label,regionId:item.id,depth:2,objectRef:item.objectRef,content:[item],contentCount:1}))),
+ ];
+ return freeze({schema:"matumbo.object-interior/v1",objectId:objectSpace.objectId,worldId,worldVersion,objectRevision,sessionId,
+  source:"canonical-objectspace-projection",nodes,objectSpace});
+}
+function countArtifacts(manifest){return manifest.nodes.reduce((total,node)=>total+(node.content?.length??0),0);}
 
 export function createObjectSpaceRuntime({
-  movement,
-  resolveRecord,
-  resolveChildren = () => [],
-  mountInterior,
-  worldId = "world:canonical",
-  worldVersion = "unversioned",
-  reducedMotion = false,
-  onSnapshot = null,
-} = {}) {
-  if (!movement || typeof movement.enterInterior !== "function" ||
-      typeof movement.enterNestedInterior !== "function" ||
-      typeof movement.exitInterior !== "function" ||
-      typeof movement.exitNestedInterior !== "function" ||
-      typeof movement.moveInside !== "function") {
-    throw new TypeError("ObjectSpace requires the canonical #205 movement runtime");
+ movement,resolveRecord,resolveChildren=()=>[],mountInterior,worldId="world:canonical",worldVersion="unversioned",
+ reducedMotion=false,resolveSealSnapshot=null,gateRegistry=null,getSessionContext=()=>null,
+ getDeviceCapabilities=()=>({}),getPresentationPublisher=()=>null,onSnapshot=null,
+ maxCacheEntries=24,transitionTimeoutMs=5000,
+}={}) {
+ if(!movement||typeof movement.enterInterior!=="function"||typeof movement.enterNestedInterior!=="function"||
+    typeof movement.exitInterior!=="function"||typeof movement.exitNestedInterior!=="function"||
+    typeof movement.moveInside!=="function"||typeof movement.subscribe!=="function"||
+    typeof movement.getSnapshot!=="function"||typeof movement.rollbackInteriorEntry!=="function") {
+  throw new TypeError("ObjectSpace requires the canonical #205 movement runtime with rollback support");
+ }
+ if(typeof resolveRecord!=="function"||typeof mountInterior!=="function")throw new TypeError("canonical record resolver and staged interior resource factory required");
+ const stack=[],aborters=new Set(),manifestCache=new Map();
+ let destroyed=false,generation=0,mountedArtifacts=0;
+ const capabilities=getDeviceCapabilities?.()??{};
+ const maxDepth=Math.max(1,Math.min(32,capabilities.maxObjectSpaceDepth??8));
+ const maxMountedArtifacts=Math.max(8,Math.min(2048,capabilities.maxMountedArtifacts??256));
+ const cacheLimit=Math.max(1,Math.min(128,maxCacheEntries));
+ const publish=(reason,detail={})=>{
+  const snapshot=getInsideSnapshot();
+  try{onSnapshot?.(freeze({reason,detail,snapshot}));}catch{}
+  const publisher=getPresentationPublisher?.();
+  if(publisher&&stack.length){
+   const current=stack.at(-1);
+   Promise.resolve(publisher.publish({objectId:current.objectId,regionId:current.regionId??"root",
+    depth:stack.length,navigationTarget:current.regionId??"root",content:current.manifest.nodes.find(n=>n.id===current.regionId)?.content??[]},
+    current.manifest.objectSpace)).catch(error=>onSnapshot?.(freeze({reason:"presentation-error",error:String(error?.message??error)})));
   }
-  if (typeof resolveRecord !== "function" || typeof mountInterior !== "function") {
-    throw new TypeError("canonical record and interior presentation adapters are required");
+  return snapshot;
+ };
+ function cacheGet(key){if(!manifestCache.has(key))return null;const value=manifestCache.get(key);manifestCache.delete(key);manifestCache.set(key,value);return value;}
+ function cachePut(key,value){manifestCache.delete(key);manifestCache.set(key,value);while(manifestCache.size>cacheLimit)manifestCache.delete(manifestCache.keys().next().value);}
+ function recordFor(objectId,record){
+  if(!record||objectIdOf(record)!==objectId)throw new Error("CANONICAL_OBJECT_NOT_FOUND");
+  if(record.worldVersion!=null&&String(record.worldVersion)!==String(worldVersion))throw new Error("CANONICAL_OBJECT_WORLD_VERSION_MISMATCH");
+  return record;
+ }
+ async function manifestFor(record,{signal,sessionId,objectRevision}={}) {
+  const key=[worldId,worldVersion,objectIdOf(record),objectRevision].join("|");
+  const cached=cacheGet(key);if(cached)return cached;
+  let manifest;
+  const seal=record.originalSeal===true||record.seal?.enabled===true||record.type==="original-seal";
+  if(seal){
+   if(typeof resolveSealSnapshot!=="function")throw new Error("ORIGINAL_SEAL_AUTHENTICATED_SNAPSHOT_PROVIDER_REQUIRED");
+   const snapshot=await resolveSealSnapshot(record,{signal,worldId,worldVersion,sessionId});
+   if(signal?.aborted)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
+   if(!snapshot||snapshot.objectId!==objectIdOf(record))throw new Error("ORIGINAL_SEAL_OBJECT_BINDING_MISMATCH");
+   manifest=buildSealManifest(record,snapshot,{worldId,worldVersion,objectRevision,sessionId});
+  }else{
+   const children=await resolveChildren(record.id,{signal,worldVersion});
+   if(signal?.aborted)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
+   manifest=buildGenericManifest(record,{children,worldId,worldVersion,objectRevision,sessionId});
   }
-  const stack = [];
-  const disposers = [];
-  let destroyed = false;
-  const publish = (reason) => {
-    const snapshot = getInsideSnapshot();
-    onSnapshot?.(Object.freeze({ reason, snapshot }));
-    return snapshot;
-  };
-  function recordFor(objectId) {
-    const record = resolveRecord(objectId);
-    if (!record || record.id !== objectId) throw new Error("CANONICAL_OBJECT_NOT_FOUND");
-    return record;
+  if(manifest.objectId!==objectIdOf(record)||manifest.worldVersion!==worldVersion||manifest.objectRevision!==objectRevision||manifest.sessionId!==sessionId)
+   throw new Error("OBJECT_INTERIOR_CONTEXT_BINDING_MISMATCH");
+  cachePut(key,manifest);return manifest;
+ }
+ async function resolveContext(objectId,controller) {
+  const index=movement.getSnapshot();
+  if(index?.worldVersion&&String(index.worldVersion)!==String(worldVersion))throw new Error("MOVEMENT_WORLD_VERSION_MISMATCH");
+  const session=getSessionContext?.()??{};
+  const sessionId=session.sessionId??movement.getSnapshot()?.sessionId;
+  const principalId=session.principalId??null;
+  if(typeof sessionId!=="string"||!sessionId)throw new Error("OBJECT_SPACE_SESSION_REQUIRED");
+  const raw=await resolveRecord(objectId,{signal:controller.signal,worldId,worldVersion,sessionId});
+  if(controller.signal.aborted)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
+  const record=recordFor(objectId,raw),objectRevision=revisionOf(record);
+  const manifest=await manifestFor(record,{signal:controller.signal,sessionId,objectRevision});
+  if(controller.signal.aborted)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
+  return {record,objectRevision,manifest,sessionId,principalId};
+ }
+ function makeController(){const controller=new AbortController();aborters.add(controller);return controller;}
+ function releaseController(controller){aborters.delete(controller);}
+ function current(){if(!stack.length)throw new Error("OBJECT_SPACE_NOT_INSIDE");return stack.at(-1);}
+ function findRegion(manifest,regionId){return manifest.nodes.find(node=>node.id===regionId||node.regionId===regionId)||null;}
+ async function waitFor(type,signal){return waitForMovement(movement,type,{timeoutMs:transitionTimeoutMs,signal});}
+ async function enterInside(objectId,regionId=null,{signal:externalSignal=null}={}) {
+  if(destroyed)throw new Error("OBJECT_SPACE_CLOSED");
+  const controller=makeController(),requestId=++generation;
+  const onAbort=()=>controller.abort(externalSignal?.reason);
+  externalSignal?.addEventListener?.("abort",onAbort,{once:true});
+  let staged=null,movementStarted=false,committed=false;
+  try {
+   if(stack.length>=maxDepth)throw new Error("OBJECT_SPACE_MAX_DEPTH");
+   const targetId=String(objectId);
+   if(stack.some(item=>item.objectId===targetId))throw new Error("OBJECT_SPACE_NESTED_CYCLE");
+   const context=await resolveContext(targetId,controller);
+   const selectedRegion=regionId?findRegion(context.manifest,regionId):context.manifest.nodes[0];
+   if(!selectedRegion)throw new Error("OBJECT_INTERIOR_REGION_NOT_FOUND");
+   if(!Array.isArray(selectedRegion.content)||selectedRegion.content.length===0)throw new Error("EMPTY_OBJECT_INTERIOR_REGION");
+   staged=await mountInterior(context.record,context.manifest,{signal:controller.signal,regionId:selectedRegion.id,staged:true,sessionId:context.sessionId,objectRevision:context.objectRevision});
+   if(controller.signal.aborted||requestId!==generation)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
+   if(!staged||!staged.entry||!staged.inside||typeof staged.dispose!=="function")throw new Error("OBJECT_INTERIOR_STAGING_INVALID");
+   const artifactCount=staged.artifactCount??countArtifacts(context.manifest);
+   if(mountedArtifacts+artifactCount>maxMountedArtifacts)throw new Error("OBJECT_SPACE_MOUNTED_ARTIFACT_LIMIT");
+   const parent=stack.at(-1)??null;
+   const durationMs=scaleAwareDiveDuration({baseMs:staged.durationMs??850,fromScale:parent?.scale??1,toScale:staged.scale??1,reducedMotion});
+   const eventType=parent?"nested-interior-entered":"interior-entered";
+   const transition=waitFor(eventType,controller.signal);
+   const started=parent?movement.enterNestedInterior({objectId:targetId,entry:staged.entry,inside:staged.inside,target:staged.target??staged.inside,
+      solids:staged.solids??[],clearanceRadius:staged.clearanceRadius??.18,durationMs,reducedMotion}):
+    movement.enterInterior({objectId:targetId,entry:staged.entry,inside:staged.inside,target:staged.target??staged.inside,
+      solids:staged.solids??[],clearanceRadius:staged.clearanceRadius??.18,durationMs,reducedMotion});
+   if(!started)throw new Error("WORLD_MOVEMENT_REJECTED_INTERIOR_ENTRY");
+   movementStarted=true;
+   await transition;
+   if(controller.signal.aborted||requestId!==generation)throw new Error("OBJECT_SPACE_ENTRY_CANCELLED");
+   await staged.commit?.();
+   const hierarchy=createObjectInteriorHierarchy({
+    movement,objectId:targetId,worldId,worldVersion,objectRevision:context.objectRevision,sessionId:context.sessionId,
+    manifest:context.manifest,gateRegistry,onChange:()=>publish("hierarchy-change"),
+    onEnterNested:({targetObjectId})=>enterInside(targetObjectId),
+   });
+   if(regionId)hierarchy.selectRegion(selectedRegion.id);
+   const entry=freeze({objectId:targetId,record:context.record,objectRevision:context.objectRevision,sessionId:context.sessionId,
+    manifest:context.manifest,geometry:staged,hierarchy,scale:staged.scale??1,regionId:selectedRegion.id,artifactCount});
+   stack.push(entry);mountedArtifacts+=artifactCount;committed=true;
+   return publish(parent?"nested-enter":"enter",{objectId:targetId,regionId:selectedRegion.id,objectRevision:context.objectRevision});
+  } catch(error) {
+   if(movementStarted&&!committed)movement.rollbackInteriorEntry({reducedMotion});
+   try{await staged?.dispose?.();}catch{}
+   throw error;
+  } finally {
+   releaseController(controller);externalSignal?.removeEventListener?.("abort",onAbort);
   }
-  function manifestFor(record) {
-    const indexedChildren = resolveChildren(record.id) ?? [];
-    const children = indexedChildren.length ? indexedChildren : (record.children ?? record.contents ?? record.nestedObjects ?? []);
-    const sixLenses = record.information?.evidence?.sixLenses ?? record.semanticSurface?.regions ?? null;
-    const evidence = record.evidence ?? record.evidenceRecords ??
-      (sixLenses && typeof sixLenses === "object" && !Array.isArray(sixLenses)
-        ? Object.entries(sixLenses).map(([id,value]) => ({id,label:id,value,sourcePath:`information.evidence.sixLenses.${id}`}))
-        : sixLenses);
-    const history = record.history ?? record.events ?? record.revisions ?? record.life?.history ?? record.information?.history;
-    const manifest = buildObjectInformationInterior(record, { children, evidence, history, provenance:record.provenance ?? record.information?.provenance ?? null });
-    const links = [
-      ...(Array.isArray(record.relationships) ? record.relationships : []),
-      ...(Array.isArray(record.deeds) ? record.deeds : []),
-      ...(Array.isArray(record.portals) ? record.portals : []),
-    ].filter(item => item && typeof item.targetObjectId === "string");
-    const nodes = manifest.nodes.map((node,index) => index === 0
-      ? Object.freeze({ ...node, content: Object.freeze({ ...(node.content ?? {}), gates: Object.freeze(links) }) })
-      : node);
-    return Object.freeze({ ...manifest, nodes: Object.freeze(nodes) });
+ }
+ function moveInside(delta){const item=current();const moved=movement.moveInside(delta);if(moved)publish("move",{objectId:item.objectId});return moved;}
+ function selectRegion(regionId){
+  const item=current(),region=findRegion(item.manifest,regionId);
+  if(!region)throw new Error("OBJECT_INTERIOR_REGION_NOT_FOUND");
+  item.hierarchy.selectRegion(region.id);item.regionId=region.id;
+  return publish("select-region",{objectId:item.objectId,regionId:region.id,objectRevision:item.objectRevision});
+ }
+ function openContent(contentId,{regionId=current().regionId,objectRevision=current().objectRevision,worldVersion:requestedWorldVersion=worldVersion,sessionId:requestedSessionId=current().sessionId}={}) {
+  const item=current();
+  if(objectRevision!==item.objectRevision||requestedWorldVersion!==worldVersion||requestedSessionId!==item.sessionId)
+   throw new Error("STALE_INTERIOR_CONTENT_CONTEXT");
+  const region=findRegion(item.manifest,regionId);
+  if(!region||region.id!==item.regionId)throw new Error("STALE_INTERIOR_REGION");
+  const content=region.content?.find(entry=>(entry.contentId??entry.id)===contentId);
+  if(!content)throw new Error("OBJECT_INTERIOR_CONTENT_NOT_FOUND");
+  const result=freeze({objectId:item.objectId,objectRevision:item.objectRevision,worldId,worldVersion,sessionId:item.sessionId,
+   regionId:region.id,contentId,content,sourcePath:content.sourcePath??content.sourceId??null,readOnly:true});
+  publish("open-content",{objectId:item.objectId,regionId:region.id,contentId,objectRevision:item.objectRevision});
+  return result;
+ }
+ async function enterNested(objectId) {
+  const existing=stack.findIndex(item=>item.objectId===objectId);
+  if(existing>=0){
+   while(stack.length-1>existing){const ok=await exitInside();if(!ok)throw new Error("OBJECT_SPACE_ANCESTOR_RETURN_REJECTED");}
+   return getInsideSnapshot();
   }
-  function enterInside(objectId, regionId = null) {
-    if (destroyed) throw new Error("OBJECT_SPACE_CLOSED");
-    const record = recordFor(objectId);
-    const manifest = manifestFor(record);
-    const regionAlias = { information:"identity", nested:"nested-objects" };
-    if (regionId && !manifest.nodes.some(node => node.id === (regionAlias[regionId] ?? regionId))) {
-      throw new Error("OBJECT_INTERIOR_REGION_NOT_FOUND");
-    }
-    const geometry = mountInterior(record);
-    if (!geometry || !geometry.entry || !geometry.inside) throw new Error("OBJECT_INTERIOR_GEOMETRY_UNAVAILABLE");
-    const parent = stack.at(-1) ?? null;
-    const durationMs = scaleAwareDiveDuration({
-      baseMs: geometry.durationMs ?? 850,
-      fromScale: parent?.scale ?? 1,
-      toScale: geometry.scale ?? 1,
-      reducedMotion,
-    });
-    const movementOptions = {
-      objectId, entry: geometry.entry, inside: geometry.inside, target: geometry.target ?? geometry.inside,
-      solids: geometry.solids ?? [], clearanceRadius: geometry.clearanceRadius ?? 0.18,
-      durationMs, reducedMotion,
-    };
-    const entered = parent
-      ? movement.enterNestedInterior(movementOptions)
-      : movement.enterInterior(movementOptions);
-    if (!entered) {
-      geometry.dispose?.();
-      return false;
-    }
-    const hierarchy = createObjectInteriorHierarchy({
-      movement, objectId, worldId, worldVersion, manifest,
-      enterRoot: () => {},
-      exitRoot: () => {},
-      onChange: () => publish("hierarchy-change"),
-      onEnterNested: ({ targetObjectId }) => enterInside(targetObjectId),
-      onEnterGate: ({ targetObjectId, targetRegionId }) => enterInside(targetObjectId, targetRegionId),
-    });
-    const context = Object.freeze({ objectId, record, geometry, hierarchy, scale: geometry.scale ?? 1, regionId });
-    stack.push(context);
-    hierarchy.enter();
-    if (regionId && !hierarchy.selectRegion(regionId)) throw new Error("OBJECT_INTERIOR_REGION_NOT_FOUND");
-    return publish(parent ? "nested-enter" : "enter");
-  }
-  function moveInside(delta) {
-    if (!stack.length) throw new Error("OBJECT_SPACE_NOT_INSIDE");
-    const moved = movement.moveInside(delta);
-    if (moved) publish("move");
-    return moved;
-  }
-  function selectRegion(regionId) {
-    const current = stack.at(-1);
-    if (!current) throw new Error("OBJECT_SPACE_NOT_INSIDE");
-    const region = current.geometry.contentIndex?.regions?.find(item => item.id === regionId);
-    if (!region) throw new Error("OBJECT_INTERIOR_REGION_NOT_FOUND");
-    if (!current.hierarchy.selectRegion(regionId)) throw new Error("OBJECT_INTERIOR_REGION_NOT_NAVIGABLE");
-    const result = Object.freeze({ objectId:current.objectId, regionId, label:region.label, count:region.count,
-      contentIds:Object.freeze(region.entries.map(entry=>entry.id)), entries:region.entries, readOnly:true });
-    publish("select-region");
-    return result;
-  }
-  function openContent(contentId) {
-    const current = stack.at(-1);
-    if (!current) throw new Error("OBJECT_SPACE_NOT_INSIDE");
-    const region = current.geometry.contentIndex?.regions?.find(item => item.entries.some(entry => entry.id === contentId));
-    const item = region?.entries?.find(entry => entry.id === contentId);
-    const result = item
-      ? Object.freeze({ objectId:current.objectId, contentId, regionId:region.id, content:item, readOnly:true, selected:true })
-      : current.hierarchy.openContent(contentId);
-    publish("open-content");
-    return result;
-  }
-  function enterNested(objectId) {
-    const current = stack.at(-1);
-    if (!current) throw new Error("OBJECT_SPACE_NOT_INSIDE");
-    return current.hierarchy.enterNested(objectId);
-  }
-  function enterGate(gateId) {
-    const current = stack.at(-1);
-    if (!current) throw new Error("OBJECT_SPACE_NOT_INSIDE");
-    return current.hierarchy.enterGate(gateId);
-  }
-  function exitInside() {
-    const current = stack.at(-1);
-    if (!current) return false;
-    if (stack.length > 1) {
-      const ok = movement.exitNestedInterior({ reducedMotion });
-      if (!ok) return false;
-      current.hierarchy.exit();
-      const disposeOnReturn = ({ type }) => {
-        if (type !== "nested-interior-exited") return;
-        movementUnsub?.();
-        current.geometry.dispose?.();
-        stack.pop();
-        publish("nested-exit");
-      };
-      const movementUnsub = movement.subscribe("nested-interior-exited", disposeOnReturn);
-      disposers.push(movementUnsub);
-      return true;
-    }
-    const ok = movement.exitInterior({ solids: current.geometry.solids ?? [], reducedMotion });
-    if (!ok) return false;
-    current.hierarchy.exit();
-    const disposeOnReturn = ({ type }) => {
-      if (type !== "interior-exited") return;
-      movementUnsub?.();
-      current.geometry.dispose?.();
-      stack.pop();
-      publish("exit");
-    };
-    const movementUnsub = movement.subscribe("interior-exited", disposeOnReturn);
-    disposers.push(movementUnsub);
-    return true;
-  }
-  function getInsideSnapshot() {
-    return Object.freeze({
-      schema: "matumbo.object-space-snapshot/1",
-      inside: stack.length > 0,
-      depth: stack.length,
-      objectPath: Object.freeze(stack.map(item => Object.freeze({ objectId: item.objectId, regionId: item.regionId ?? null }))),
-      breadcrumbs: Object.freeze(stack.map(item => Object.freeze({ objectId: item.objectId, label: item.record.label ?? item.record.name ?? item.objectId }))),
-      current: stack.at(-1)?.hierarchy.getSnapshot() ?? null,
-      movementOwner: "world-movement",
-      readOnlyContentProjection: true,
-    });
-  }
-  function destroy() {
-    if (destroyed) return;
-    destroyed = true;
-    for (const unsubscribe of disposers) unsubscribe?.();
-    for (const item of stack.splice(0)) {
-      item.hierarchy.destroy?.();
-      item.geometry.dispose?.();
-    }
-  }
-  return Object.freeze({
-    enterInside, moveInside, selectRegion, openContent, enterNested, enterGate, exitInside, getInsideSnapshot, destroy,
-    get depth() { return stack.length; },
-  });
+  const parent=current(),node=parent.manifest.nodes.find(item=>item.objectRef===objectId||item.content?.objectRef===objectId);
+  if(!node)throw new Error("NESTED_OBJECT_NOT_IN_CANONICAL_INTERIOR");
+  return enterInside(objectId);
+ }
+ async function enterGate(gateId) {
+  const item=current(),session=getSessionContext?.()??{};
+  if(!gateRegistry||typeof gateRegistry.enter!=="function")throw new Error("AUTHENTICATED_INTERIOR_GATE_REGISTRY_REQUIRED");
+  const route=await gateRegistry.enter({gateId,sessionId:session.sessionId??item.sessionId,principalId:session.principalId,returnPath:stack.map(x=>({objectId:x.objectId,regionId:x.regionId}))});
+  if(!route?.destination?.objectId||!route?.destination?.regionId)throw new Error("INTERIOR_GATE_ROUTE_INVALID");
+  return enterInside(route.destination.objectId,route.destination.regionId);
+ }
+ async function exitInside() {
+  const item=current(),nested=stack.length>1;
+  const controller=makeController(),requestId=++generation;
+  try{
+   const type=nested?"nested-interior-exited":"interior-exited";
+   const transition=waitFor(type,controller.signal);
+   const started=nested?movement.exitNestedInterior({reducedMotion}):movement.exitInterior({solids:item.geometry.solids??[],reducedMotion});
+   if(!started)return false;
+   await transition;
+   if(requestId!==generation||destroyed)throw new Error("OBJECT_SPACE_EXIT_INTERRUPTED");
+   stack.pop();mountedArtifacts=Math.max(0,mountedArtifacts-item.artifactCount);
+   item.hierarchy.destroy();await item.geometry.dispose?.();
+   return publish(nested?"nested-exit":"exit",{objectId:item.objectId});
+  } finally {releaseController(controller);}
+ }
+ function getInsideSnapshot(){
+  return freeze({schema:"matumbo.object-space-snapshot/1",inside:stack.length>0,depth:stack.length,
+   objectPath:stack.map(item=>({objectId:item.objectId,regionId:item.regionId,objectRevision:item.objectRevision})),
+   breadcrumbs:stack.map(item=>({objectId:item.objectId,label:item.record.label??item.record.name??item.objectId,regionId:item.regionId})),
+   current:stack.at(-1)?.hierarchy.getSnapshot()??null,movementOwner:"world-movement",readOnlyContentProjection:true,
+   mountedArtifactCount:mountedArtifacts,maxMountedArtifacts,maxDepth,manifestCacheEntries:manifestCache.size});
+ }
+ function destroy(){
+  if(destroyed)return;destroyed=true;generation++;
+  for(const controller of aborters)controller.abort();
+  aborters.clear();
+  for(const item of stack.splice(0)){item.hierarchy.destroy();item.geometry.dispose?.();}
+  mountedArtifacts=0;manifestCache.clear();
+ }
+ return Object.freeze({enterInside,moveInside,selectRegion,openContent,enterNested,enterGate,exitInside,getInsideSnapshot,destroy,
+  get depth(){return stack.length;},get mountedArtifactCount(){return mountedArtifacts;}});
 }
