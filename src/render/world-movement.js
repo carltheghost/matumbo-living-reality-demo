@@ -678,7 +678,6 @@ export function createWorldMovement({
     } else if (flight.kind === "nested-exit" || flight.kind === "exit") {
       restoreObserverPose(flight.observerPose);
     }
-    }
     interiorFlight = null;
     priorInteriorCameraPosition = point(camera.position);
     controls.update?.();
