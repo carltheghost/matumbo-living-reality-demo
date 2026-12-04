@@ -43,3 +43,8 @@ Resolution: the #219 presentation publisher now supports dynamic endpoint regist
 ## FL-012 — Gate presentation publication was fire-and-forget
 Failure: the runtime could return from a gate transition without awaiting the presentation publisher, and intermediate ancestor exits could publish partial navigation snapshots before durable gate history committed.
 Resolution: gate transitions suppress intermediate endpoint publication and await one final snapshot attempt after durable history and local navigation commit. Endpoint delivery failures are reported without pretending a remote receiver accepted the snapshot; they do not roll back a durable history append after commit.
+
+
+## FL-013 — XR observer binding verification incorrectly required an active session
+Failure: the publisher's endpoint verification was coupled to the immersive session already being active. That made it impossible to queue a presentation snapshot before XR entry, even though queuing is required to bridge the user's gesture-driven start.
+Resolution: receiver, session and ViewContext identity are verified independently of XR active/connected state. Delivery remains queued until the immersive session is active; then the observer applies the latest bound snapshot.
