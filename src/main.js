@@ -471,7 +471,9 @@ blockWorld = createBlockWorldLayer({
   TransformControlsClass: TransformControls,
   camera,
   domElement: renderer.domElement,
-  onManipulatorDraggingChange: (dragging) => { controls.enabled = !dragging; },
+  onManipulatorDraggingChange: (dragging) => {
+    controls.enabled = !dragging && (window.__TUMBO_WORLD_MOVEMENT__?.mode ?? "orbit") === "orbit";
+  },
   // Cube Dive Transport (2026-09-19): a portal cube's double activation dives
   // the camera inside the cube instead of toggling it open; a nested
   // content cube's double-tap dives one level deeper. The host owns the
@@ -9033,7 +9035,15 @@ const worldMovement = createWorldMovement({
       ...livingRealityWorld.entities,
       ...livingRealityWorld.evidence,
       ...livingRealityWorld.capabilities,
-    ].map((record) => record?.id).filter(Boolean)),
+    ].map((record) => record?.id).filter(Boolean).concat(
+      raycastTargets.flatMap((object) => [
+        object?.userData?.blockWorldId,
+        object?.userData?.worldEvidenceRecordId,
+        object?.userData?.sportsEvidenceRecordId,
+        object?.userData?.organ?.id,
+        object?.userData?.semantic?.id,
+      ]).filter(Boolean),
+    )),
   }),
   onViewContext: (context) => { window.__TUMBO_MOVEMENT_CONTEXT__ = context; },
   worldId: "matumbo:living-reality",
