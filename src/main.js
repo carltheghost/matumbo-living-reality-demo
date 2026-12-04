@@ -9018,6 +9018,7 @@ const immersiveSession = createImmersiveSession({THREE,renderer,scene,camera,con
  * ObjectSpace is the public domain contract; #205 is the only camera owner.
  */
 const objectSpaceWorldVersion = `projection:${livingRealityEnvelope.projectedAt}:schema-${livingRealityWorld.schemaVersion}`;
+const anchorWorldVersion = `schema-${livingRealityWorld.schemaVersion}`;
 const canonicalObjectRecords = [
   ...(livingRealityWorld.entities ?? []),
   ...(livingRealityWorld.evidence ?? []),
@@ -9111,7 +9112,7 @@ const canonicalPlacementRecords = canonicalObjectRecords.map(record => {
   } : record;
 });
 const homeAnchorRegistry = createHomeAnchorRegistry({
-  worldId: "matumbo:living-reality", worldVersion: objectSpaceWorldVersion,
+  worldId: "matumbo:living-reality", worldVersion: anchorWorldVersion,
   tolerance: 0.05, ownerId: window.__MATUMBO_OWNER_ID__ ?? null,
 });
 homeAnchorRegistry.seed(canonicalPlacementRecords, record => observedLocalPlacement(resolveCanonicalSceneObject(record.id)));
