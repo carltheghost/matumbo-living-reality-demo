@@ -111,6 +111,12 @@ export function readTvPairingFromLocation(locationRoot = globalThis.location) {
 }
 
 
+function decodeBase64Url(value) {
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - value.length % 4) % 4);
+  const binary = atob(base64);
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
 function encodeBase64Url(bytes) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -180,7 +186,7 @@ export async function createRelayAesGcmCodec({ encryptionKey, room, cryptoProvid
       || !/^[A-Za-z0-9_-]{20,64}$/.test(room ?? "")) {
     throw new TypeError("Relay E2E key or room ID is invalid");
   }
-  const raw = Uint8Array.from(atob(encryptionKey.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((encryptionKey.length + 3) % 4)), (c) => c.charCodeAt(0));
+  const raw = decodeBase64Url(encryptionKey);
   const material = await cryptoProvider.subtle.importKey("raw", raw, "HKDF", false, ["deriveKey"]);
   const key = await cryptoProvider.subtle.deriveKey({
     name: "HKDF",
@@ -197,10 +203,26 @@ export async function createRelayAesGcmCodec({ encryptionKey, room, cryptoProvid
     },
     async open(value) {
       if (typeof value !== "string" || value.length > 65536) throw new TypeError("Relay ciphertext invalid");
-      const bytes = Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((value.length + 3) % 4)), (c) => c.charCodeAt(0));
+      const bytes = decodeBase64Url(value);
       if (bytes.length < 29) throw new TypeError("Relay ciphertext truncated");
       const plaintext = await cryptoProvider.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12) }, key, bytes.slice(12));
       return JSON.parse(new TextDecoder().decode(plaintext));
     },
+  });
+}
+
+
+/** Create the TV-side relay client from the URL fragment without leaking the E2E key to the relay. */
+export async function createTvPresentationRelayClient({
+  relayUrl, locationRoot = globalThis.location, cryptoProvider = globalThis.crypto,
+  WebSocketImpl = globalThis.WebSocket, onMessage, onState, onError,
+} = {}) {
+  const pairing = parseRelayFragment(locationRoot?.hash);
+  const codec = await createRelayAesGcmCodec({
+    encryptionKey: pairing.key, room: pairing.room, cryptoProvider,
+  });
+  return createPresentationRelayClient({
+    relayUrl, room: pairing.room, credential: pairing.join, role: "receiver",
+    codec, WebSocketImpl, onMessage, onState, onError,
   });
 }
