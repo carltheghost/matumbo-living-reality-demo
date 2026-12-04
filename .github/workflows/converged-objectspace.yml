@@ -1,0 +1,51 @@
+name: Converged ObjectSpace
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/main.js"
+      - "src/domains/object-space.js"
+      - "src/domains/home-anchor.js"
+      - "src/domains/object-interior.js"
+      - "src/domains/view-context.js"
+      - "src/domains/original-seal.js"
+      - "src/render/world-movement.js"
+      - "src/render/object-space-runtime.js"
+      - "src/render/object-interior*.js"
+      - "src/render/interior-navigation-safety.js"
+      - "tests/**"
+      - "schemas/**"
+      - ".github/workflows/converged-objectspace.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  objectspace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax checks
+        run: |
+          node --check src/main.js
+          node --check src/domains/object-space.js
+          node --check src/domains/home-anchor.js
+          node --check src/domains/object-interior.js
+          node --check src/domains/view-context.js
+          node --check src/domains/original-seal.js
+          node --check src/render/world-movement.js
+          node --check src/render/object-space-runtime.js
+          node --check src/render/object-interior.js
+          node --check src/render/object-interior-content.js
+          node --check src/render/object-interior-hierarchy.js
+          node --check src/render/interior-navigation-safety.js
+      - name: Full Node regression suite
+        run: npm test
+      - name: Application entry syntax
+        run: npm run check
