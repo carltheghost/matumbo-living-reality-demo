@@ -302,7 +302,7 @@ test("ViewContext rejects inconsistent camera authority and malformed coordinate
   );
   await assert.rejects(
     h.sender.publishView({ ...validView(1), camera: { position: [1, 2], target: [0, 0, 0] } }),
-    /three numeric coordinates/,
+    /finite numeric coordinates/,
   );
   h.sender.destroy();
 });
