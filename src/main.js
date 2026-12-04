@@ -9803,27 +9803,28 @@ import("./render/persistent-user-blocks.js?v=20260922-cache2")
 
 addEventListener('pagehide',()=>{
   window.__TUMBO_PAGE_TEARDOWN__ = (async()=>{
-  objectSpaceRuntime.destroy();
-  worldMovement.destroy();
-  blockWorld?.destroy?.();
-  delete window.__TUMBO_OBJECT_SPACE__;
-  delete window.__TUMBO_WORLD_MOVEMENT__;
-  delete window.__TUMBO_WORLD_CAMERA__;
-  delete window.__TUMBO_BLOCK_WORLD__;
-  delete window.__TUMBO_IMMERSIVE_SESSION__;
-  delete window.__TUMBO_HOME_ANCHORS__;
-  delete window.__TUMBO_HOME_ANCHOR_STATUS__;
-  delete window.__TUMBO_REFRESH_HOME_ANCHORS__;
-  delete window.__TUMBO_PLACEMENT_REPORT__;
-  window.__TUMBO_FREEZE_GUARD__?.dispose?.();
-  cameraInput?.destroy();
-  gestureInput?.destroy();
-  mediaPreview.destroy();
-  immersiveSession.destroy();
-  personStudio.destroy();
-  realityAssembly.destroy();
-  cityJourney.destroy();
-  persistentUserBlocks?.destroy?.();
+    objectSpaceRuntime.destroy();
+    await immersiveSession.destroy();
+    worldMovement.destroy();
+    blockWorld?.destroy?.();
+    personStudio.destroy();
+    realityAssembly.destroy();
+    cityJourney.destroy();
+    persistentUserBlocks?.destroy?.();
+    window.__TUMBO_FREEZE_GUARD__?.dispose?.();
+    cameraInput?.destroy();
+    gestureInput?.destroy();
+    mediaPreview.destroy();
+    delete window.__TUMBO_OBJECT_SPACE__;
+    delete window.__TUMBO_WORLD_MOVEMENT__;
+    delete window.__TUMBO_WORLD_CAMERA__;
+    delete window.__TUMBO_BLOCK_WORLD__;
+    delete window.__TUMBO_IMMERSIVE_SESSION__;
+    delete window.__TUMBO_HOME_ANCHORS__;
+    delete window.__TUMBO_HOME_ANCHOR_STATUS__;
+    delete window.__TUMBO_REFRESH_HOME_ANCHORS__;
+    delete window.__TUMBO_PLACEMENT_REPORT__;
+  })();
 },{once:true});
 
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(isMobile?1:Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);if(!isMobile)composer.setSize(innerWidth,innerHeight);});
