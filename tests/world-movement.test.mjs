@@ -301,3 +301,20 @@ test("failed interior exit through solid geometry keeps viewer inside",()=>{
   assert.equal(movement.isInsideObject,true);
   movement.destroy();
 });
+
+test("interior mode rejects exterior movement and preserves the exit route",()=>{
+  const {movement}=harness();
+  assert.equal(movement.enterInterior({
+    objectId:"object:verified",entry:{x:0,y:2,z:1},inside:{x:0,y:2,z:0},
+    solids:[],durationMs:100,
+  }),true);
+  movement.update(0.05); movement.update(0.05);
+  assert.equal(movement.mode,"interior");
+  assert.equal(movement.move({x:1,y:0,z:0},0.1),false);
+  assert.equal(movement.teleport({x:4,y:2,z:4}),false);
+  assert.equal(movement.setMode("fly"),false);
+  assert.equal(movement.exitInterior({solids:[],durationMs:100}),true);
+  movement.update(0.05); movement.update(0.05);
+  assert.equal(movement.mode,"orbit");
+  movement.destroy();
+});
