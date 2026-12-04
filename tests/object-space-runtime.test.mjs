@@ -90,16 +90,12 @@ test("maximum depth and mounted-artifact budgets fail closed",async()=>{
  await assert.rejects(artifacts.runtime.enterInside("root"),/OBJECT_SPACE_MOUNTED_ARTIFACT_LIMIT/);
  assert.deepEqual(artifacts.disposed,["root"]);
 });
-test("authenticated Interior Gate resolver authorizes the exact source and destination before nested travel",async()=>{
- const calls=[];
- const gateRegistry={
-  get:id=>id==="gate-child"?{gateId:id,sourceObjectId:"root",sourceRegionId:"information"}:null,
-  listFor:()=>[{gateId:"gate-child",sourceObjectId:"root",sourceRegionId:"information"}],
-  async enter(args){calls.push(args);return {destination:{objectId:"child",regionId:"information"}};},
- };
- const f=fixture({gateRegistry});await f.runtime.enterInside("root");await f.runtime.enterGate("gate-child");
- assert.equal(calls.length,1);assert.equal(calls[0].sessionId,"session-1");assert.equal(calls[0].principalId,"tumbo");
- assert.equal(f.runtime.depth,2);assert.equal(f.runtime.getInsideSnapshot().objectPath[1].objectId,"child");
+test("legacy registry entry is not accepted without the coordinated gate handler",async()=>{
+ const gateRegistry={get:()=>({gateId:"gate-child"}),listFor:()=>[{gateId:"gate-child"}],async enter(){throw new Error("legacy entry must never be called");}};
+ const f=fixture({gateRegistry});await f.runtime.enterInside("root");
+ await assert.rejects(f.runtime.enterGate("gate-child"),/AUTHENTICATED_INTERIOR_GATE_HANDLER_REQUIRED/);
+ assert.equal(f.runtime.depth,1);
+ assert.equal(f.calls.some(x=>x[0]==="nested-enter"),false);
 });
 test("unregistered relationship cannot become an unrestricted portal",async()=>{
  const f=fixture();await f.runtime.enterInside("root");
