@@ -80,8 +80,12 @@ function validateWorld(world) {
 function validateView(view) {
   if (!record(view)) throw new TypeError("A view snapshot is required.");
   const world = validateWorld(view.world);
-  if (!text(view.presenterId) || !text(view.cameraAuthority, 32) || !text(view.cameraMode, 48)) {
-    throw new TypeError("Presenter and camera authority/mode are required.");
+  if (!text(view.presenterId) || !["presenter", "receiver"].includes(view.cameraAuthority)
+    || !["follow-presenter", "independent"].includes(view.cameraMode)) {
+    throw new TypeError("Presenter and supported camera authority/mode are required.");
+  }
+  if ((view.cameraAuthority === "presenter") !== (view.cameraMode === "follow-presenter")) {
+    throw new TypeError("Camera authority and camera mode must agree.");
   }
   if (!Number.isSafeInteger(view.viewRevision) || view.viewRevision < 0) {
     throw new TypeError("viewRevision must be a non-negative safe integer.");
@@ -90,7 +94,8 @@ function validateView(view) {
     throw new TypeError("selectedObjectId must be a bounded string or null.");
   }
   if (view.camera !== undefined) {
-    if (!record(view.camera) || !Array.isArray(view.camera.position) || !Array.isArray(view.camera.target)
+    if (!record(view.camera) || !Array.isArray(view.camera.position) || view.camera.position.length !== 3
+      || !Array.isArray(view.camera.target) || view.camera.target.length !== 3
       || [...view.camera.position, ...view.camera.target].some((n) => !Number.isFinite(n))) {
       throw new TypeError("Camera position and target must contain finite numeric coordinates.");
     }
@@ -344,6 +349,7 @@ export function createCastReceiver({
         const expiresAt = Math.min(Number(Date.parse(message.expiresAt)), now() + ttlMs);
         if (!Number.isFinite(expiresAt) || expiresAt <= now()) throw new Error("Session expiry is invalid.");
         consumedChallenges.add(pending.challengeId);
+        if (consumedChallenges.size > 2048) consumedChallenges.delete(consumedChallenges.values().next().value);
         const accepted = {
           phase: "ready", sessionId: message.sessionId, receiverId, senderId, world: pending.world,
           presenterId: pending.presenterId, permissions: ["world.read"], expiresAt, lastRevision: -1, revoked: false,
