@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFile } from "node:fs/promises";
 import {
   VIEW_CONTEXT_SCHEMA,
   createViewContextSnapshot,
@@ -164,4 +165,15 @@ test("rejects invalid camera values and non-monotonic revisions", () => {
     quaternion: { x: 0, y: 0, z: 0, w: 2 },
     target: { x: 0, y: 0, z: 0 },
   } }), /must be normalized/);
+});
+
+test("published JSON Schema declares snapshot and ordered-update contracts", async () => {
+  const schemaUrl = new URL("../schemas/matumbo.view-context.v1.schema.json", import.meta.url);
+  const schema = JSON.parse(await readFile(schemaUrl, "utf8"));
+  assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
+  assert.deepEqual(schema.oneOf, [{ $ref: "#/$defs/snapshot" }, { $ref: "#/$defs/update" }]);
+  assert.ok(schema.$defs.snapshot.required.includes("cameraAuthority"));
+  assert.ok(schema.$defs.snapshot.required.includes("viewRevision"));
+  assert.ok(schema.$defs.update.anyOf.some((rule) => rule.required.includes("camera")));
+  assert.ok(schema.$defs.update.anyOf.some((rule) => rule.required.includes("selectedObjectId")));
 });
