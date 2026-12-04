@@ -226,3 +226,23 @@ export async function createTvPresentationRelayClient({
     codec, WebSocketImpl, onMessage, onState, onError,
   });
 }
+
+
+/** Phone-side convenience: create QR room, E2E codec and presenter transport. */
+export async function startPhonePresentationRelay({
+  apiUrl, tvOrigin, relayUrl, ownerAccessToken,
+  fetchImpl = globalThis.fetch, cryptoProvider = globalThis.crypto,
+  WebSocketImpl = globalThis.WebSocket, onMessage, onState, onError,
+} = {}) {
+  const room = await createPresentationRelayRoom({
+    apiUrl, tvOrigin, ownerAccessToken, fetchImpl, cryptoProvider,
+  });
+  const codec = await createRelayAesGcmCodec({
+    encryptionKey: room.encryptionKey, room: room.room, cryptoProvider,
+  });
+  const client = createPresentationRelayClient({
+    relayUrl, room: room.room, credential: room.presenterCredential,
+    role: "presenter", codec, WebSocketImpl, onMessage, onState, onError,
+  });
+  return Object.freeze({ ...room, client });
+}
