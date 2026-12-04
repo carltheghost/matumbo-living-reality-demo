@@ -161,3 +161,31 @@ test("Original Seal four regions are populated from actual Frozen Relic data", (
 test("Original Seal builder rejects absent source data rather than inventing interior contents", () => {
   assert.throws(() => buildOriginalSealInterior({ id: "original-seal" }), /actual Frozen Relic/);
 });
+
+
+test("Original Seal viewer exposes actual outer ring, inner ring, chamber and core content when entered", () => {
+  const relic = {
+    id: "relic:seal:actual", name: "Original Seal", collection: "Frozen Relics", form: "glass-cube",
+    frozenCore: { origin: "atelier:genesis", creator: "Tumbo", mintedAt: "2026-12-04T00:00:00Z", genesisHash: "sha256:actual", terms: { edition: "one original", status: "unawarded" } },
+    life: { holder: "atelier", stage: "sealed", patina: "gold-veined", claimed: false,
+      history: [{ seq: 1, kind: "sealed", detail: "Core sealed", at: "2026-12-04T00:00:00Z" }],
+      annotations: [{ seq: 1, note: "Awaiting first holder", at: "2026-12-04T00:01:00Z" }] },
+    boundary: "Simulation only",
+  };
+  const target = camera();
+  const viewer = createOriginalSealViewer({
+    worldId: "world-1", worldVersion: "v1", relic, cameraAdapter: target.adapter,
+  });
+  viewer.enter();
+  assert.equal(viewer.getSnapshot().content.contentType, "seal-region");
+  assert.equal(viewer.getSnapshot().currentNodeId, "outer-ring");
+  viewer.next();
+  assert.equal(viewer.getSnapshot().currentNodeId, "inner-ring");
+  assert.ok(viewer.getSnapshot().content.items.some((item) => item.label === "Creator" && item.value === "Tumbo"));
+  viewer.next();
+  assert.equal(viewer.getSnapshot().currentNodeId, "chamber");
+  assert.ok(viewer.getSnapshot().content.items.some((item) => item.label === "Core sealed"));
+  viewer.next();
+  assert.equal(viewer.getSnapshot().currentNodeId, "core");
+  assert.ok(viewer.getSnapshot().content.items.some((item) => item.label === "Genesis hash" && item.value === "sha256:actual"));
+});
