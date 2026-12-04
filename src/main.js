@@ -9005,7 +9005,26 @@ addEventListener('pointerdown',event=>{
   // selection re-attaches (additive, 2026-09-18).
   if(blockWorld?.getManipulateMode?.())blockWorld?.detachManipulator?.('empty-space');
 });
+function resolveMovementSelectionId(object) {
+  let current = object;
+  while (current) {
+    const data = current.userData ?? {};
+    const id = data.blockWorldId ?? data.roomId ?? data.worldEvidenceRecordId ??
+      data.sportsEvidenceRecordId ?? data.organ?.id ?? data.semantic?.id;
+    if (typeof id === "string" && id) return id;
+    current = current.parent;
+  }
+  return null;
+}
+function syncMovementSelection(object) {
+  const id = resolveMovementSelectionId(object);
+  if (!id) return null;
+  window.__TUMBO_SELECTED_OBJECT_ID__ = id;
+  window.__TUMBO_WORLD_MOVEMENT__?.setSelectedObjectId?.(id);
+  return id;
+}
 const immersiveSession = createImmersiveSession({THREE,renderer,scene,camera,controls,targets:raycastTargets,onSelect:(object)=>{
+  syncMovementSelection(object);
   if(realityAssembly?.active && realityAssembly.selectObject(object))return;
   if(personStudio?.active && personStudio.selectObject(object))return;
   const content=blockWorld?.resolveContentTarget?.(object);
@@ -9275,7 +9294,11 @@ personStudio=createPersonStudio({THREE,renderer,scene,camera,controls,world,targ
 });
 window.__TUMBO_PERSON_STUDIO__=personStudio;
 realityAssembly=createRealityAssembly({THREE,renderer,scene,camera,controls,world,targets:raycastTargets,features:FEATURE_DEFINITIONS,relationships:FEATURE_HANDOFF_LINKS,reducedMotion,environmentTexture:personStudio.getEnvironmentTexture(),
-  onNavigate:(id)=>{featureNavigator.select(id,'reality-assembly',{updateLocation:false});featureNavigator.close();},
+  onNavigate:(id)=>{
+    window.__TUMBO_SELECTED_OBJECT_ID__ = id;
+    window.__TUMBO_WORLD_MOVEMENT__?.setSelectedObjectId?.(id);
+    featureNavigator.select(id,'reality-assembly',{updateLocation:false});featureNavigator.close();
+  },
   onFrame:()=>{cameraTween=0;cameraPositionTween=0;},
   // The Lens owns the visual field while a feature is being inspected. Bot
   // presences remain registered and return on exit; they do not float over a
