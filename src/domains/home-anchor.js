@@ -216,7 +216,7 @@ export async function restoreHomeAnchors(report,{persistence,applyTransform,reco
       }
       const permit=await persistence.authorizeSystemRecovery(correction,{policy:recoveryPolicy,principalId});
       if (permit?.authorized!==true || permit.expectedRevision!==correction.expectedRevision ||
-          typeof permit.leaseId!=="string" || !Number.isFinite(permit.expiresAt) || permit.expiresAt<=Date.now()) {
+          typeof permit.leaseId!=="string" || !Number.isFinite(permit.expiresAt) || permit.expiresAt<=Date.now()/1000) {
         failed.push(correction.objectId);continue;
       }
       await applyTransform(correction.objectId,current);
@@ -228,7 +228,15 @@ export async function restoreHomeAnchors(report,{persistence,applyTransform,reco
         if(latest.revision!==correction.expectedRevision) {
           await applyTransform(correction.objectId,latest);
           stale.push(correction.objectId);
-        } else failed.push({objectId:correction.objectId,reason:error.message});
+        } else {
+          // Recovery was not durably completed. Restore the renderer's observed
+          // pose rather than leaving a half-committed visual correction.
+          if(correction.observed?.localTransform) {
+            await applyTransform(correction.objectId,{...current,localTransform:correction.observed.localTransform,
+              parentObjectId:correction.observed.parentObjectId??current.parentObjectId});
+          }
+          failed.push({objectId:correction.objectId,reason:error.message});
+        }
       }
     } catch (error) {
       if (error.message==="HOME_ANCHOR_REVISION_CONFLICT") stale.push(correction.objectId);
@@ -250,6 +258,8 @@ export function createHomeAnchorRegistry({
     for (const record of records) {
       if (!record?.id) continue;
       canonicalRecords.set(record.id,record);
+      anchors.delete(record.id);
+      unanchored.add(record.id);
       try {
         const anchor=createHomeAnchor({...record,worldId,worldVersion},{worldId,worldVersion,tolerance,ownerId});
         anchors.set(record.id,anchor);unanchored.delete(record.id);
@@ -268,7 +278,7 @@ export function createHomeAnchorRegistry({
     if(expectedOwner&&anchor.ownerId!==expectedOwner)throw new Error("HOME_ANCHOR_REMOTE_OWNER_MISMATCH");
     if(anchor.provenance!==ANCHOR_PROVENANCE.OWNER_APPROVED)throw new Error("HOME_ANCHOR_REMOTE_PROVENANCE_INVALID");
     if(anchor.revision >= (anchors.get(objectId)?.revision ?? -1)) anchors.set(objectId,anchor);
-    cacheAnchor(anchor);unanchored.delete(objectId);return anchors.get(objectId);
+    unanchored.delete(objectId);return anchors.get(objectId);
   }
   async function refresh(objectIds=[]) {
     if(!persistence)throw new Error("HOME_ANCHOR_DURABLE_PERSISTENCE_UNAVAILABLE");
@@ -290,6 +300,7 @@ export function createHomeAnchorRegistry({
     anchors.set(record.id,stored);unanchored.delete(record.id);return stored;
   }
   function getAnchors(){return freeze([...anchors.values()]);}
+  function getCachedAnchors(){return getAnchors();}
   function reconcile(records,getObservedTransform) {
     if (typeof getObservedTransform!=="function") throw new TypeError("getObservedTransform required");
     const observed=[];
