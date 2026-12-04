@@ -9775,8 +9775,11 @@ import("./render/persistent-user-blocks.js?v=20260922-cache2")
 addEventListener('pagehide',()=>{
   objectSpaceRuntime.destroy();
   worldMovement.destroy();
+  blockWorld?.destroy?.();
   delete window.__TUMBO_OBJECT_SPACE__;
   delete window.__TUMBO_WORLD_MOVEMENT__;
+  delete window.__TUMBO_BLOCK_WORLD__;
+  delete window.__TUMBO_IMMERSIVE_SESSION__;
   delete window.__TUMBO_HOME_ANCHORS__;
   delete window.__TUMBO_PLACEMENT_REPORT__;
   window.__TUMBO_FREEZE_GUARD__?.dispose?.();
