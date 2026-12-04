@@ -12,11 +12,11 @@ function remoteBackend(){
  const fetchImpl=async(url,options)=>{
   assert.equal(options.headers.Authorization,"Bearer valid-owner-token");
   const path=new URL(url).pathname.split("/").filter(Boolean);
-  const objectId=decodeURIComponent(path[5]);const key=path.slice(3,6).map(decodeURIComponent).join("/");
+  const objectId=decodeURIComponent(path[7]);const key=[path[4],path[5],path[7]].map(decodeURIComponent).join("/");
   const current=rows.get(key);
   const response=(status,body)=>({ok:status>=200&&status<300,status,json:async()=>body});
   if(options.method==="GET")return current?response(200,{anchor:current}):response(404,{});
-  if(path[6]==="recovery"){if(!current||String(current.revision)!==options.headers["If-Match"])return response(412,{});return response(200,{authorized:true,expectedRevision:current.revision});}
+  if(path[8]==="recovery"){if(!current||String(current.revision)!==options.headers["If-Match"])return response(412,{});return response(200,{authorized:true,expectedRevision:current.revision});}
   const body=JSON.parse(options.body);
   if(options.headers["If-Match"]==="absent"){if(current)return response(409,{});rows.set(key,body.anchor);return response(201,{anchor:body.anchor});}
   if(!current||String(current.revision)!==options.headers["If-Match"])return response(412,{});
