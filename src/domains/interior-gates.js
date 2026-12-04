@@ -102,7 +102,7 @@ export function createInteriorGateRegistry({worldId,worldVersion,repository,reso
       prior.current?.objectId!==stored.source.objectId||prior.current?.regionId!==stored.source.regionId)throw new Error("INTERIOR_GATE_SESSION_CONTEXT_CHANGED");
    const frame=freeze({objectId:destination.objectId,regionId:gate.destinationRegionId,gateId:gate.gateId,
     relationshipRevision:gate.relationshipRevision});
-   const stack=[...(prior.stack??[]),...(prior.current?[prior.current]:[])];
+   const stack=[...(prior.stack??[])];
    const entry=freeze({sessionId:stored.sessionId,sequence:(prior.sequence??0)+1,from:prior.current??null,to:frame,
     stack,gateId:gate.gateId,worldId,worldVersion,at:now()});
    await sessionHistory.append(stored.sessionId,entry);
