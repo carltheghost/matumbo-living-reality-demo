@@ -183,6 +183,13 @@ class Hub:
         if required not in scopes: raise web.HTTPForbidden(text='ObjectSpace capability scope denied')
         principal=claims.get('sub')
         if not isinstance(principal,str) or not principal: raise web.HTTPUnauthorized(text='ObjectSpace capability subject missing')
+        world=request.match_info.get('world_id')
+        allowed_worlds=claims.get('worlds')
+        if not isinstance(allowed_worlds,list) or world not in allowed_worlds: raise web.HTTPForbidden(text='ObjectSpace world scope denied')
+        object_id=request.match_info.get('object_id')
+        allowed_objects=claims.get('objects')
+        if allowed_objects is not None and (not isinstance(allowed_objects,list) or object_id not in allowed_objects):
+            raise web.HTTPForbidden(text='ObjectSpace object scope denied')
         return principal
     def objectspace_path(self,request):
         world=request.match_info['world_id'];version=request.match_info['world_version'];object_id=request.match_info['object_id']
@@ -194,11 +201,12 @@ class Hub:
     async def objectspace_anchor_get(self,request):
         require(self.objectspace_origin(request),'Origin not allowed')
         self.check_rate('objectspace-read:'+(request.remote or '?'),120,60)
-        self.objectspace_auth(request,False)
+        principal=self.objectspace_auth(request,False)
         world,version,object_id=self.objectspace_path(request)
-        row=self.store.db.execute('SELECT record FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
+        row=self.store.db.execute('SELECT owner_id,record FROM home_anchors WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
         if row is None: raise web.HTTPNotFound(text='Home anchor not found')
-        return self.objectspace_cors(request,web.json_response({'anchor':json.loads(row[0])}))
+        if row[0]!=principal: raise web.HTTPForbidden(text='Home anchor owner mismatch')
+        return self.objectspace_cors(request,web.json_response({'anchor':json.loads(row[1])}))
     async def objectspace_anchor_put(self,request):
         require(self.objectspace_origin(request),'Origin not allowed')
         self.check_rate('objectspace-write:'+(request.remote or '?'),30,60)
