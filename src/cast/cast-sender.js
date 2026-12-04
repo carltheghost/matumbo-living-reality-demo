@@ -85,6 +85,7 @@ export function createCastSender({
   let castSession = null;
   let contract = null;
   let issued = null;
+  let activeChallenge = null;
   let receiverId = null;
   let helloResolve = null;
   let helloTimer = null;
@@ -109,6 +110,7 @@ export function createCastSender({
       try { contract.revokeSession(issued.session.sessionId, reason); } catch { /* already expired/revoked */ }
     }
     issued = null;
+    activeChallenge = null;
     receiverId = null;
     contract = null;
     if (castSession && listenerInstalled) {
@@ -124,7 +126,7 @@ export function createCastSender({
   }
 
   async function sendOwnerProof() {
-    const proof = await contract.createHandshakeProof(issued.session.sessionId, issued.challenge);
+    const proof = await contract.createHandshakeProof(issued.session.sessionId, activeChallenge);
     await send("OWNER_PROOF", { proof });
   }
 
@@ -135,7 +137,7 @@ export function createCastSender({
       throw new Error("CAST_WORLD_SNAPSHOT_BINDING_MISMATCH");
     }
     const command = await contract.createCommand(issued.session.sessionId, {
-      commandId: "snapshot-" + cryptoProvider.randomUUID?.() ?? String(now()),
+      commandId: "snapshot-" + (cryptoProvider.randomUUID?.() ?? String(now())),
       action: "view.snapshot",
       payload: { snapshot: snapshot.viewContext ?? snapshot },
     });
@@ -155,12 +157,12 @@ export function createCastSender({
         }
         case "SESSION_ACCEPTED":
           if (!issued || payload.sessionId !== issued.session.sessionId) throw new Error("CAST_SESSION_ACCEPT_MISMATCH");
-          issued.challenge = contract.createHandshakeChallenge(issued.session.sessionId);
-          await send("CHALLENGE", { challenge: issued.challenge });
+          activeChallenge = contract.createHandshakeChallenge(issued.session.sessionId);
+          await send("CHALLENGE", { challenge: activeChallenge });
           break;
         case "RECEIVER_PROOF":
           if (!issued || payload.sessionId !== issued.session.sessionId) throw new Error("CAST_PROOF_SESSION_MISMATCH");
-          await contract.verifyHandshakeProof(issued.session.sessionId, issued.challenge, payload.proof);
+          await contract.verifyHandshakeProof(issued.session.sessionId, activeChallenge, payload.proof);
           await sendOwnerProof();
           break;
         case "AUTHENTICATED":
@@ -227,6 +229,7 @@ export function createCastSender({
       helloResolve = resolve;
       helloTimer = setTimeout(() => reject(new Error("CAST_RECEIVER_HELLO_TIMEOUT")), 12000);
     });
+    await send("HELLO_REQUEST", {});
     const selectedReceiverId = await hello;
     if (helloTimer) clearTimeout(helloTimer);
     helloTimer = null;
@@ -237,7 +240,7 @@ export function createCastSender({
     contract = createSessionContract({
       endpointRole: "owner", identity: ownerIdentity, cryptoProvider, now,
     });
-    issued = await contract.issueSession({
+    const grant = await contract.issueSession({
       worldId: world.worldId,
       worldVersion: world.worldVersion,
       receiverId: selectedReceiverId,
@@ -245,9 +248,11 @@ export function createCastSender({
       role: "presenter",
       permissions: { controlView: true, select: true, inspect: true },
     });
+    issued = { session: grant.session };
     setState(SESSION_STATES.HANDSHAKING);
-    await send("SESSION_OFFER", { session: issued.session, pairingSecret: issued.pairingSecret });
-    issued.pairingSecret = null;
+    let pairingSecret = grant.pairingSecret;
+    await send("SESSION_OFFER", { session: issued.session, pairingSecret });
+    pairingSecret = null;
     return true;
   }
 
