@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {
-  createHomeAnchor,reconcileHomeAnchors,restoreHomeAnchors,compareAndSwapHomeAnchor,
+  createHomeAnchor,createHomeAnchorRegistry,reconcileHomeAnchors,restoreHomeAnchors,compareAndSwapHomeAnchor,
   ANCHOR_PROVENANCE,HOME_ANCHOR_SCHEMA,
 } from "../src/domains/home-anchor.js";
 
@@ -67,7 +67,7 @@ test("seed never promotes an observed renderer pose into a permanent home anchor
  assert.equal(registry.size,0);
  assert.deepEqual(registry.unanchored,["unanchored"]);
  const report=registry.reconcile([record],()=>({position:{x:4,y:5,z:6},rotation:{x:0,y:0,z:0},scale:{x:1,y:1,z:1}}));
- assert.equal(report.unanchored[0],"unanchored");
+ assert.equal(report.unanchored[0].objectId,"unanchored");
  assert.equal(report.temporaryObservedFallback[0].authoritative,false);
 });
 test("localStorage cache is never loaded as an authoritative home anchor",()=>{
