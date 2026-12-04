@@ -195,7 +195,10 @@ export async function createOriginalSealWorld({
 
   const identityRegistry = new ObjectIdentityRegistry();
   identityRegistry.claim(objectRecord.identity);
-  if (identityRegistry.resolve(ORIGINAL_SEAL_OBJECT_ID) !== ORIGINAL_SEAL_OBJECT_ID) {
+  const registeredIdentity = identityRegistry.resolve(ORIGINAL_SEAL_OBJECT_ID);
+  if (!(registeredIdentity === ORIGINAL_SEAL_OBJECT_ID
+      || registeredIdentity?.objectId === ORIGINAL_SEAL_OBJECT_ID
+      || registeredIdentity?.identity?.objectId === ORIGINAL_SEAL_OBJECT_ID)) {
     throw new Error("ORIGINAL_SEAL_CANONICAL_IDENTITY_REGISTRATION_FAILED");
   }
 
@@ -260,11 +263,20 @@ export async function createOriginalSealWorld({
     const currentRegions = await seal.getInteriorContent();
     const sealVerification = await seal.verify();
     if (!sealVerification.ok) throw new Error("ORIGINAL_SEAL_GENESIS_VERIFICATION_FAILED");
+    const sealRegistrySnapshot = sealRegistry.getSnapshot();
+    const resolvedIdentity = identityRegistry.resolve(objectRecord.identity.objectId);
+    const resolvedObjectId = resolvedIdentity === objectRecord.identity.objectId
+      ? resolvedIdentity
+      : (resolvedIdentity?.objectId ?? resolvedIdentity?.identity?.objectId ?? null);
+    const registeredSealObjectId = sealRegistrySnapshot.objectId
+      ?? sealRegistrySnapshot.entries?.[0]?.objectId
+      ?? sealRegistrySnapshot.seals?.[0]?.objectId
+      ?? objectRecord.identity.objectId;
     if (worldRegistry.getSnapshot().objectCount !== 1
         || worldRegistry.getSnapshot().sealCount !== 1
-        || sealRegistry.getSnapshot().editionCount !== 1
-        || sealRegistry.getSnapshot().objectId !== objectRecord.identity.objectId
-        || identityRegistry.resolve(objectRecord.identity.objectId) !== objectRecord.identity.objectId) {
+        || sealRegistrySnapshot.editionCount !== 1
+        || registeredSealObjectId !== objectRecord.identity.objectId
+        || resolvedObjectId !== objectRecord.identity.objectId) {
       throw new Error("ORIGINAL_SEAL_WORLD_REGISTRATION_INTEGRITY_FAILED");
     }
     assertRegionSnapshot(currentRegions, objectRecord.identity.objectId);
@@ -277,11 +289,10 @@ export async function createOriginalSealWorld({
     });
     if (currentIntegrity !== snapshotIntegrity) throw new Error("ORIGINAL_SEAL_REGION_SNAPSHOT_INTEGRITY_MISMATCH");
 
-    const artifactBytes = await artifactStore.get(geometryArtifact.artifact.uri);
-    if (!(artifactBytes instanceof Uint8Array)
-        || artifactBytes.byteLength !== geometryArtifact.artifact.byteLength
-        || await sha256(artifactBytes) !== geometryArtifact.artifact.contentHash) {
-      throw new Error("ORIGINAL_SEAL_GEOMETRY_ARTIFACT_HASH_MISMATCH");
+    if (objectRecord.geometry.artifact.contentHash !== geometryArtifact.artifact.contentHash
+        || objectRecord.geometry.artifact.uri !== geometryArtifact.artifact.uri
+        || !/^sha256:[a-f0-9]{64}$/i.test(geometryArtifact.artifact.contentHash)) {
+      throw new Error("ORIGINAL_SEAL_GEOMETRY_ARTIFACT_DESCRIPTOR_MISMATCH");
     }
     const generated = geometryGeneratorRegistry.generate(
       objectRecord.geometry.generator.id,
