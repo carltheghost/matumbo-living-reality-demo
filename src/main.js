@@ -9052,8 +9052,10 @@ window.__TUMBO_IMMERSIVE_SESSION__ = immersiveSession;
 /* Canonical ObjectSpace movement and placement integration.
  * ObjectSpace is the public domain contract; #205 is the only camera owner.
  */
-const objectSpaceWorldVersion = `projection:${livingRealityEnvelope.projectedAt}:schema-${livingRealityWorld.schemaVersion}`;
-const anchorWorldVersion = `schema-${livingRealityWorld.schemaVersion}`;
+// A canonical world version must be identical on phone, TV and desktop.
+const objectSpaceWorldVersion = String(livingRealityWorld.worldVersion ??
+  livingRealityWorld.revision?.aggregate ?? `schema-${livingRealityWorld.schemaVersion}`);
+const anchorWorldVersion = objectSpaceWorldVersion;
 const canonicalObjectRecords = [
   ...(livingRealityWorld.entities ?? []),
   ...(livingRealityWorld.evidence ?? []),
