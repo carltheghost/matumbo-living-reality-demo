@@ -373,3 +373,41 @@ test("genesis, provenance and settlement retain canonical source identities and 
   assert.equal(byId.get("settlement:one").sourcePath,"settlementCapsule.commitment");
   assert.equal(byId.get("settlement:one").sourceRevision,19);
 });
+
+
+test("independent observer may own its camera while retaining the exact canonical object and content",async()=>{
+  const p=projectObjectInformation(record());
+  const interior={objectId,regionId:"object:information",content:p.evidenceStates.map(x=>({
+    contentId:x.id,kind:x.kind,label:x.label,value:x.value,sourcePath:x.sourcePath,
+    sourceRevision:x.sourceRevision,ownerObjectId:objectId,present:x.present,
+  }))};
+  const endpoint={id:"tv-independent",
+    async bindSnapshot(snapshot){
+      const camera={position:{x:2,y:2,z:2},quaternion:{x:0,y:0,z:0,w:1},target:{x:0,y:0,z:0}};
+      return {...snapshot,receiverId:"tv-independent",sessionId:"tv-independent-session",
+        viewContext:{...snapshot.viewContext,receiverId:"tv-independent",sessionId:"tv-independent-session",
+          cameraMode:"independent",cameraAuthority:"tv-independent",camera}};
+    },
+    async verifyBinding(){return true;},async publishSnapshot(){},async publishUpdate(){},
+  };
+  const publisher=createMultiEndpointObjectSpacePublisher({getViewContext:async()=>view(),getObjectIndex:async()=>objectIndex,endpoints:[endpoint]});
+  const result=await publisher.publish(interior,p.objectSpace);
+  assert.equal(result.deliveries[0].delivered,true);
+});
+
+test("independent observer cannot claim another receiver's camera authority",async()=>{
+  const p=projectObjectInformation(record());
+  const interior={objectId,regionId:"object:information",content:p.evidenceStates.map(x=>({
+    contentId:x.id,kind:x.kind,label:x.label,value:x.value,sourcePath:x.sourcePath,
+    sourceRevision:x.sourceRevision,ownerObjectId:objectId,present:x.present,
+  }))};
+  const endpoint={id:"tv-independent",
+    async bindSnapshot(snapshot){return {...snapshot,receiverId:"tv-independent",sessionId:"tv-session",
+      viewContext:{...snapshot.viewContext,receiverId:"tv-independent",sessionId:"tv-session",
+        cameraMode:"independent",cameraAuthority:"another-device"}};},
+    async verifyBinding(){return true;},async publishSnapshot(){},async publishUpdate(){},
+  };
+  const publisher=createMultiEndpointObjectSpacePublisher({getViewContext:async()=>view(),getObjectIndex:async()=>objectIndex,endpoints:[endpoint]});
+  const result=await publisher.publish(interior,p.objectSpace);
+  assert.equal(result.deliveries[0].delivered,false);
+});
