@@ -216,7 +216,7 @@ export function createObjectSpaceRuntime({
   const evictedResources=[];
   const onAbort=()=>controller.abort(externalSignal?.reason);
   externalSignal?.addEventListener?.("abort",onAbort,{once:true});
-  let staged=null,movementStarted=false,committed=false,previousSelectedObjectId=null,selectionChanged=false;
+  let staged=null,hierarchy=null,movementStarted=false,committed=false,previousSelectedObjectId=null,selectionChanged=false;
   try {
    if(stack.length>=maxDepth)throw new Error("OBJECT_SPACE_MAX_DEPTH");
    const targetId=String(objectId);
@@ -246,7 +246,7 @@ export function createObjectSpaceRuntime({
    await transition;
    if(controller.signal.aborted||requestId!==generation)throw new Error("OBJECT_SPACE_ENTRY_CANCELLED");
    await staged.commit?.();
-   const hierarchy=createObjectInteriorHierarchy({
+   hierarchy=createObjectInteriorHierarchy({
     movement,objectId:targetId,worldId,worldVersion,objectRevision:context.objectRevision,sessionId:context.sessionId,
     manifest:context.manifest,gateRegistry,onChange:()=>publish("hierarchy-change"),
     onEnterNested:({targetObjectId})=>enterInside(targetObjectId),
@@ -266,6 +266,7 @@ export function createObjectSpaceRuntime({
    if(selectionChanged&&!committed)movement.setSelectedObjectId?.(previousSelectedObjectId,{publishChange:false});
    try{await staged?.dispose?.();}catch{}
    if(!committed){
+    hierarchy?.destroy?.();
     for(const item of evictedResources.reverse()){
      try{await remountEntry(item);}catch(restoreError){onSnapshot?.(freeze({reason:"resource-remount-error",objectId:item.objectId,error:String(restoreError?.message??restoreError)}));}
     }
