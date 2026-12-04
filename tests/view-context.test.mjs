@@ -177,3 +177,27 @@ test("published JSON Schema declares snapshot and ordered-update contracts", asy
   assert.ok(schema.$defs.update.anyOf.some((rule) => rule.required.includes("camera")));
   assert.ok(schema.$defs.update.anyOf.some((rule) => rule.required.includes("selectedObjectId")));
 });
+
+test("QR relay and Cast sessions share identical view semantics without transport-specific fields", () => {
+  const cast = snapshot({
+    sessionId: "session:cast:one",
+    receiverId: "receiver:cast:living-room",
+    viewRevision: 7,
+  });
+  const qr = snapshot({
+    sessionId: "session:qr:one",
+    receiverId: "receiver:browser:living-room",
+    viewRevision: 7,
+  });
+
+  // Transport binding changes session identity only. The world, presenter,
+  // camera authority/mode, camera pose, selection and revision semantics match.
+  for (const key of ["worldId", "worldVersion", "presenterId", "cameraAuthority",
+    "cameraMode", "viewRevision", "camera", "selectedObjectId"]) {
+    assert.deepEqual(qr[key], cast[key], `shared ViewContext field: ${key}`);
+  }
+  assert.notEqual(qr.sessionId, cast.sessionId);
+  assert.notEqual(qr.receiverId, cast.receiverId);
+  assert.equal(Object.hasOwn(qr, "transport"), false);
+  assert.equal(Object.hasOwn(cast, "transport"), false);
+});
