@@ -109,3 +109,98 @@ export function readTvPairingFromLocation(locationRoot = globalThis.location) {
   if (!locationRoot) throw new TypeError("TV location is required");
   return parseRelayFragment(locationRoot.hash);
 }
+
+
+function encodeBase64Url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+}
+
+function randomSecret(cryptoProvider, bytes = 32) {
+  const value = cryptoProvider.getRandomValues(new Uint8Array(bytes));
+  return encodeBase64Url(value);
+}
+
+async function sha256Hex(value, cryptoProvider) {
+  const digest = await cryptoProvider.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** Create a ten-minute QR room. Raw relay credentials and E2E key are generated on the phone. */
+export async function createPresentationRelayRoom({
+  apiUrl, tvOrigin, ownerAccessToken, fetchImpl = globalThis.fetch,
+  cryptoProvider = globalThis.crypto,
+} = {}) {
+  const api = new URL(apiUrl);
+  if (api.protocol !== "https:") throw new TypeError("Relay API must use HTTPS");
+  const tv = new URL(tvOrigin);
+  if (tv.protocol !== "https:") throw new TypeError("Lens Stage TV origin must use HTTPS");
+  if (typeof ownerAccessToken !== "string" || !ownerAccessToken) throw new TypeError("Owner authentication is required");
+  const room = randomSecret(cryptoProvider, 18);
+  const presenterCredential = randomSecret(cryptoProvider);
+  const receiverCredential = randomSecret(cryptoProvider);
+  const encryptionKey = randomSecret(cryptoProvider);
+  const response = await fetchImpl(new URL("/v1/rooms", api), {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer " + ownerAccessToken,
+    },
+    body: JSON.stringify({
+      room,
+      presenterHash: await sha256Hex(presenterCredential, cryptoProvider),
+      receiverHash: await sha256Hex(receiverCredential, cryptoProvider),
+    }),
+  });
+  if (!response.ok) throw new Error("RELAY_ROOM_CREATE_FAILED_" + response.status);
+  const created = await response.json();
+  if (created.room !== room || !Number.isSafeInteger(created.expiresAt)) {
+    throw new Error("RELAY_ROOM_RESPONSE_INVALID");
+  }
+  const tvUrl = new URL("/lens/receive", tv);
+  tvUrl.hash = new URLSearchParams({ room, join: receiverCredential, key: encryptionKey }).toString();
+  return Object.freeze({
+    room,
+    presenterCredential,
+    receiverCredential,
+    encryptionKey,
+    expiresAt: created.expiresAt,
+    tvUrl: tvUrl.toString(),
+    qrValue: tvUrl.toString(),
+  });
+}
+
+/**
+ * Derive an AES-GCM codec from the QR fragment's independent secret.
+ * The relay sees only hashed role credentials and opaque ciphertext.
+ */
+export async function createRelayAesGcmCodec({ encryptionKey, room, cryptoProvider = globalThis.crypto } = {}) {
+  if (!/^[A-Za-z0-9_-]{32,128}$/.test(encryptionKey ?? "")
+      || !/^[A-Za-z0-9_-]{20,64}$/.test(room ?? "")) {
+    throw new TypeError("Relay E2E key or room ID is invalid");
+  }
+  const raw = Uint8Array.from(atob(encryptionKey.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((encryptionKey.length + 3) % 4)), (c) => c.charCodeAt(0));
+  const material = await cryptoProvider.subtle.importKey("raw", raw, "HKDF", false, ["deriveKey"]);
+  const key = await cryptoProvider.subtle.deriveKey({
+    name: "HKDF",
+    hash: "SHA-256",
+    salt: new TextEncoder().encode(room),
+    info: new TextEncoder().encode("maTumbo-presentation-relay-v1"),
+  }, material, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  return Object.freeze({
+    async seal(value) {
+      const iv = cryptoProvider.getRandomValues(new Uint8Array(12));
+      const plaintext = new TextEncoder().encode(JSON.stringify(value));
+      const ciphertext = await cryptoProvider.subtle.encrypt({ name: "AES-GCM", iv }, key, plaintext);
+      return encodeBase64Url(new Uint8Array([...iv, ...new Uint8Array(ciphertext)]));
+    },
+    async open(value) {
+      if (typeof value !== "string" || value.length > 65536) throw new TypeError("Relay ciphertext invalid");
+      const bytes = Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((value.length + 3) % 4)), (c) => c.charCodeAt(0));
+      if (bytes.length < 29) throw new TypeError("Relay ciphertext truncated");
+      const plaintext = await cryptoProvider.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12) }, key, bytes.slice(12));
+      return JSON.parse(new TextDecoder().decode(plaintext));
+    },
+  });
+}
