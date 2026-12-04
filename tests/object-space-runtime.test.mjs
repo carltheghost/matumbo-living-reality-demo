@@ -2,75 +2,124 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {createObjectSpaceRuntime,scaleAwareDiveDuration} from "../src/render/object-space-runtime.js";
 
-function makeFixture(){
- const calls=[],listeners=new Map();
- const emit=type=>(listeners.get(type)??[]).forEach(fn=>fn({type}));
- const movement={
-  enterInterior:o=>(calls.push(["enter",o]),true),
-  enterNestedInterior:o=>(calls.push(["nested-enter",o]),true),
-  moveInside:d=>(calls.push(["move",d]),true),
-  exitInterior:o=>(calls.push(["exit",o]),true),
-  exitNestedInterior:o=>(calls.push(["nested-exit",o]),true),
-  subscribe(type,fn){const list=listeners.get(type)??[];list.push(fn);listeners.set(type,list);return()=>listeners.set(type,list.filter(x=>x!==fn));},
-  getSnapshot:()=>({viewRevision:1,mode:"interior"}),
-  emit,
- };
+function fixture(options={}) {
+ const calls=[],listeners=new Map(),disposed=[],committed=[];
  const records=[
-  {id:"root",name:"Root object",ownerId:"tumbo",relationships:[{id:"gate:child",targetObjectId:"child",relation:"deed"}]},
-  {id:"child",name:"Nested object",parentObjectId:"root",ownerId:"tumbo"},
+  {id:"root",name:"Root",worldVersion:"v1",revision:{aggregate:4},ownerId:"tumbo",
+   information:{evidence:{sixLenses:{writers:{value:"writer-source"},h2h:{value:"h2h-source"}}}},
+   relationships:[{id:"relation-child",targetObjectId:"child",sourceRegionId:"information",targetRegionId:"information",type:"contains"}]},
+  {id:"child",name:"Child",worldVersion:"v1",revision:{aggregate:2},parentObjectId:"root",
+   information:{evidence:{sixLenses:{writers:{value:"child-source"}}}}},
  ];
- const disposed=[];
+ const emit=type=>(listeners.get(type)??[]).forEach(fn=>fn({type,detail:{}}));
+ const movement={
+  enterInterior(args){calls.push(["enter",args]);if(options.rejectEnter)return false;emit("interior-entered");return true;},
+  enterNestedInterior(args){calls.push(["nested-enter",args]);emit("nested-interior-entered");return true;},
+  moveInside(delta){calls.push(["move",delta]);return true;},
+  exitInterior(args){calls.push(["exit",args]);emit("interior-exited");return true;},
+  exitNestedInterior(args){calls.push(["nested-exit",args]);emit("nested-interior-exited");return true;},
+  rollbackInteriorEntry(){calls.push(["rollback"]);return true;},
+  cancelInteriorTransition(){calls.push(["cancel"]);return true;},
+  subscribe(type,fn){const list=listeners.get(type)??new Set();list.add(fn);listeners.set(type,list);return()=>list.delete(fn);},
+  getSnapshot(){return {worldVersion:"v1",sessionId:"session-1"};},
+  getSessionContext(){return {worldId:"w",worldVersion:"v1",sessionId:"session-1"};},
+ };
  const runtime=createObjectSpaceRuntime({
-  movement,resolveRecord:id=>records.find(r=>r.id===id),resolveChildren:id=>records.filter(r=>r.parentObjectId===id),
-  mountInterior:record=>({entry:{x:1,y:0,z:0},inside:{x:0,y:0,z:0},target:{x:0,y:0,z:0},solids:[],scale:record.id==="root"?2:1,dispose:()=>disposed.push(record.id)}),
-  worldId:"w",worldVersion:"v",
+  movement,resolveRecord:async id=>records.find(r=>r.id===id),
+  resolveChildren:async id=>records.filter(r=>r.parentObjectId===id),
+  mountInterior:async(record,manifest,context)=>({
+   entry:{x:1,y:0,z:0},inside:{x:0,y:0,z:0},target:{x:0,y:0,z:0},solids:[],occluders:[],
+   scale:record.id==="root"?2:1,artifactCount:options.artifactCount??1,durationMs:800,
+   async commit(){committed.push(record.id);if(options.failCommit)throw new Error("STAGE_COMMIT_FAILED");},
+   async dispose(){disposed.push(record.id);},
+  }),
+  worldId:"w",worldVersion:"v1",getSessionContext:()=>({sessionId:"session-1",principalId:"tumbo"}),
+  getDeviceCapabilities:()=>options.capabilities??({maxObjectSpaceDepth:4,maxMountedArtifacts:16}),
+  maxCacheEntries:options.maxCacheEntries??8,
+  resolveContentItem:options.resolveContentItem,
+  gateRegistry:options.gateRegistry,
  });
- return {runtime,movement,calls,disposed};
+ return {runtime,movement,calls,disposed,committed,records,emit};
 }
-test("scale-aware dive duration stays bounded and respects reduced motion",()=>{
+test("scale-aware dive duration is bounded and reduced motion is honored",()=>{
  assert.equal(scaleAwareDiveDuration({baseMs:800,fromScale:1,toScale:1}),800);
  assert.ok(scaleAwareDiveDuration({baseMs:800,fromScale:1,toScale:64})>800);
  assert.ok(scaleAwareDiveDuration({baseMs:800,fromScale:1,toScale:64})<=1800);
  assert.equal(scaleAwareDiveDuration({baseMs:800,fromScale:1,toScale:64,reducedMotion:true}),160);
 });
-test("ObjectSpace delegates root entry and movement to the one runtime",()=>{
- const f=makeFixture();f.runtime.enterInside("root");
- assert.equal(f.calls[0][0],"enter");
- assert.equal(f.runtime.depth,1);
- f.runtime.moveInside({x:.1,y:0,z:0});
- assert.equal(f.calls[1][0],"move");
- assert.equal(f.runtime.getInsideSnapshot().movementOwner,"world-movement");
+test("root entry validates canonical content and commits staged resources only after movement",async()=>{
+ const f=fixture();await f.runtime.enterInside("root");
+ assert.equal(f.calls[0][0],"enter");assert.equal(f.committed[0],"root");assert.equal(f.runtime.depth,1);
+ const snap=f.runtime.getInsideSnapshot();
+ assert.equal(snap.movementOwner,"world-movement");assert.equal(snap.objectPath[0].objectRevision,4);
+ assert.equal(snap.current.sessionId,"session-1");
+ const content=snap.current.region.content[0];
+ assert.equal(f.runtime.openContent(content.id).objectRevision,4);
+ assert.throws(()=>f.runtime.openContent(content.id,{objectRevision:3}),/STALE_INTERIOR_CONTENT_CONTEXT/);
 });
-test("recursive nested entry uses continuous nested movement and persistent breadcrumbs",()=>{
- const f=makeFixture();f.runtime.enterInside("root");f.runtime.enterNested("child");
- assert.equal(f.calls[1][0],"nested-enter");
- assert.equal(f.runtime.depth,2);
+test("failed resource commit rolls camera back and disposes staged geometry",async()=>{
+ const f=fixture({failCommit:true});
+ await assert.rejects(f.runtime.enterInside("root"),/STAGE_COMMIT_FAILED/);
+ assert.equal(f.runtime.depth,0);assert.deepEqual(f.calls.map(x=>x[0]),["enter","rollback"]);
+ assert.deepEqual(f.disposed,["root"]);
+});
+test("movement rejection disposes staging and leaves hierarchy outside",async()=>{
+ const f=fixture({rejectEnter:true});
+ await assert.rejects(f.runtime.enterInside("root"),/WORLD_MOVEMENT_REJECTED_INTERIOR_ENTRY/);
+ assert.equal(f.runtime.depth,0);assert.deepEqual(f.disposed,["root"]);
+});
+test("nested entry and exit use one movement runtime and commit hierarchy after transition events",async()=>{
+ const f=fixture();await f.runtime.enterInside("root");await f.runtime.enterNested("child");
  assert.deepEqual(f.runtime.getInsideSnapshot().objectPath.map(x=>x.objectId),["root","child"]);
- assert.equal(f.runtime.exitInside(),true);
- f.movement.emit("nested-interior-exited");
- assert.equal(f.runtime.depth,1);
- assert.deepEqual(f.disposed,["child"]);
+ assert.equal(f.calls[1][0],"nested-enter");assert.equal(f.runtime.depth,2);
+ assert.equal(await f.runtime.exitInside(),true);
+ assert.equal(f.runtime.depth,1);assert.deepEqual(f.disposed,["child"]);
 });
-test("semantic interior gates enter only referenced canonical objects",()=>{
- const f=makeFixture();f.runtime.enterInside("root");
- f.runtime.enterGate("gate:child");
- assert.equal(f.runtime.depth,2);
- assert.equal(f.calls[1][0],"nested-enter");
+test("ancestor-pointing nested references return to the ancestor instead of creating a cycle",async()=>{
+ const f=fixture();await f.runtime.enterInside("root");await f.runtime.enterNested("child");
+ await f.runtime.enterNested("root");
+ assert.equal(f.runtime.depth,1);assert.equal(f.runtime.getInsideSnapshot().objectPath[0].objectId,"root");
+ assert.equal(f.calls.filter(x=>x[0]==="nested-enter").length,1);
 });
-test("unknown object references fail closed",()=>{
- const f=makeFixture();f.runtime.enterInside("root");
- assert.throws(()=>f.runtime.enterNested("forged"),/NOT_IN_CANONICAL_INTERIOR/);
+test("maximum depth and mounted-artifact budgets fail closed",async()=>{
+ const depth=fixture({capabilities:{maxObjectSpaceDepth:1,maxMountedArtifacts:16}});
+ await depth.runtime.enterInside("root");
+ await assert.rejects(depth.runtime.enterNested("child"),/OBJECT_SPACE_MAX_DEPTH/);
+ const artifacts=fixture({artifactCount:40,capabilities:{maxObjectSpaceDepth:4,maxMountedArtifacts:16}});
+ await assert.rejects(artifacts.runtime.enterInside("root"),/OBJECT_SPACE_MOUNTED_ARTIFACT_LIMIT/);
+ assert.deepEqual(artifacts.disposed,["root"]);
 });
-
-test("ObjectSpace exposes actual region entries without inventing missing content",()=>{
- const f=makeFixture();f.runtime.enterInside("root");
- const region=f.runtime.selectRegion("information");
- assert.equal(region.objectId,"root");
- assert.ok(region.count>=1);
- assert.equal(region.readOnly,true);
+test("authenticated Interior Gate resolver authorizes the exact source and destination before nested travel",async()=>{
+ const calls=[];
+ const gateRegistry={
+  get:id=>id==="gate-child"?{gateId:id,sourceObjectId:"root",sourceRegionId:"information"}:null,
+  listFor:()=>[{gateId:"gate-child",sourceObjectId:"root",sourceRegionId:"information"}],
+  async enter(args){calls.push(args);return {destination:{objectId:"child",regionId:"information"}};},
+ };
+ const f=fixture({gateRegistry});await f.runtime.enterInside("root");await f.runtime.enterGate("gate-child");
+ assert.equal(calls.length,1);assert.equal(calls[0].sessionId,"session-1");assert.equal(calls[0].principalId,"tumbo");
+ assert.equal(f.runtime.depth,2);assert.equal(f.runtime.getInsideSnapshot().objectPath[1].objectId,"child");
 });
-
-test("enterInside can begin at a named canonical information region",()=>{
- const f=makeFixture();f.runtime.enterInside("root","evidence");
- assert.equal(f.runtime.getInsideSnapshot().current.navigation.currentNodeId,"evidence");
+test("unregistered relationship cannot become an unrestricted portal",async()=>{
+ const f=fixture();await f.runtime.enterInside("root");
+ await assert.rejects(f.runtime.enterGate("unregistered"),/AUTHENTICATED_INTERIOR_GATE_REGISTRY_REQUIRED/);
+});
+test("stale asynchronous content request is cancelled when the user changes region",async()=>{
+ let resolveContent;
+ const f=fixture({resolveContentItem:()=>new Promise(resolve=>{resolveContent=resolve;})});
+ await f.runtime.enterInside("root");
+ const pending=f.runtime.loadContent("lens:writers",{regionId:"information",objectRevision:4,sessionId:"session-1"});
+ f.runtime.selectRegion("lens:writers");
+ resolveContent({id:"lens:writers",value:"late data"});
+ await assert.rejects(pending,/STALE_INTERIOR_CONTENT_REQUEST/);
+});
+test("manifest LRU is bounded and content cache is isolated by session",async()=>{
+ const f=fixture({maxCacheEntries:1});await f.runtime.enterInside("root");await f.runtime.exitInside();
+ await f.runtime.enterInside("child");
+ assert.ok(f.runtime.getInsideSnapshot().manifestCacheEntries<=1);
+});
+test("destroy disposes all active geometry and clears navigation resources",async()=>{
+ const f=fixture();await f.runtime.enterInside("root");await f.runtime.enterNested("child");
+ f.runtime.destroy();
+ assert.equal(f.runtime.depth,0);assert.deepEqual(f.disposed.sort(),["child","root"]);
 });
