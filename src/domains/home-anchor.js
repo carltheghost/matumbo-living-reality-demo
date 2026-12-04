@@ -272,8 +272,6 @@ export function createHomeAnchorRegistry({
     const anchor=await persistence.readAnchor({worldId,worldVersion,objectId});
     if(!anchor){if(!anchors.has(objectId))unanchored.add(objectId);return anchors.get(objectId)??null;}
     const canonical=canonicalRecords.get(objectId);
-    const expectedOwner=canonical?.ownerId??ownerId;
-    if(expectedOwner&&anchor.ownerId!==expectedOwner)throw new Error("HOME_ANCHOR_REMOTE_OWNER_MISMATCH");
     const expectedOwner=canonical?.homeAnchor?.ownerId??canonical?.anchor?.ownerId??canonical?.ownerId??ownerId;
     if(expectedOwner&&anchor.ownerId!==expectedOwner)throw new Error("HOME_ANCHOR_REMOTE_OWNER_MISMATCH");
     if(anchor.provenance!==ANCHOR_PROVENANCE.OWNER_APPROVED)throw new Error("HOME_ANCHOR_REMOTE_PROVENANCE_INVALID");
