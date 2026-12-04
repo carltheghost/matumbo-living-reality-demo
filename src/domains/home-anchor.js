@@ -99,3 +99,42 @@ export function restoreHomeAnchors(report, applyPose) {
   for (const anchor of corrections) applyPose(anchor.objectId, anchor);
   return Object.freeze({restored:corrections.length,objectIds:Object.freeze(corrections.map((anchor)=>anchor.objectId)),canonicalRecordsMutated:false});
 }
+
+/**
+ * Runtime registry captures one home pose per canonical ID. Hosts should
+ * seed it from authoritative placement metadata where present; otherwise
+ * they may explicitly capture the initial canonical projection pose.
+ */
+export function createHomeAnchorRegistry({ worldId = "world:canonical", worldVersion = "", tolerance = 0.05 } = {}) {
+  const anchors = new Map();
+  function seed(records, resolvePosition) {
+    if (!Array.isArray(records) || typeof resolvePosition !== "function") {
+      throw new TypeError("records and resolvePosition are required");
+    }
+    for (const record of records) {
+      if (!record?.id || anchors.has(record.id)) continue;
+      const resolved = record.homeAnchor?.position ?? record.anchor?.position ?? resolvePosition(record);
+      if (!resolved) continue;
+      anchors.set(record.id, createHomeAnchor(record, {
+        worldId, worldVersion, tolerance, position: resolved,
+      }));
+    }
+    return getAnchors();
+  }
+  function getAnchors() { return Object.freeze([...anchors.values()]); }
+  function reconcile(records, getObservedPosition) {
+    if (typeof getObservedPosition !== "function") throw new TypeError("getObservedPosition is required");
+    const observed = [];
+    for (const anchor of anchors.values()) {
+      const position = getObservedPosition(anchor.objectId);
+      if (position) observed.push({ id: anchor.objectId, position });
+    }
+    const anchorRecords = [...anchors.values()].map((anchor) => ({
+      id: anchor.objectId, worldId: anchor.worldId, worldVersion: anchor.worldVersion,
+      homeAnchor: { position: anchor.position, rotation: anchor.rotation, scale: anchor.scale, tolerance: anchor.tolerance },
+    }));
+    return reconcileHomeAnchors(anchorRecords, observed, { tolerance });
+  }
+  function restore(report, applyPose) { return restoreHomeAnchors(report, applyPose); }
+  return Object.freeze({ seed, getAnchors, reconcile, restore, get size() { return anchors.size; } });
+}
