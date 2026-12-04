@@ -1,191 +1,77 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createObjectInteriorNavigator } from "../src/render/interior-navigation-safety.js";
-import { createOriginalSealViewer, ORIGINAL_SEAL_PRESENTATION } from "../src/render/original-seal-viewer.js";
-import { buildObjectInformationInterior, buildOriginalSealInterior } from "../src/render/object-interior-content.js";
+import * as THREE from "../vendor/three-r179.1/build/three.module.js";
+import { createObjectInteriorNavigation } from "../src/render/interior-navigation-safety.js";
 
-const manifest = {
-  schema: "matumbo.object-interior/v1",
-  objectId: "original-seal",
-  nodes: [
-    { id: "obverse", parentId: null, label: "Obverse face", content: { contentType: "evidence", items: [{ id: "mint-mark", label: "Mint mark", value: "Original die mark", source: "seal-record" }] } },
-    { id: "rim", parentId: "obverse", label: "Outer rim", content: { contentType: "seal-region", items: [{ id: "edge", label: "Rim inscription", value: "First issue", source: "frozen-core" }] } },
-    { id: "inner-ring", parentId: "rim", label: "Inner ring", content: { contentType: "seal-region", items: [{ id: "term", label: "Original term", value: "Unawarded", source: "frozen-core" }] } },
-    { id: "core", parentId: "inner-ring", label: "Core inscription", content: { contentType: "integrity", items: [{ id: "hash", label: "Genesis hash", value: "sha256:abc", source: "frozen-core" }] } },
-    { id: "reverse", parentId: "obverse", label: "Reverse face", content: { contentType: "history", items: [{ id: "reverse-proof", label: "Reverse evidence", value: "Recorded die evidence", source: "seal-history" }] } },
-  ],
-};
-
-function camera() {
-  const applied = [];
-  return { applied, adapter: { applyView(view) { applied.push(view); }, detach() { applied.push({ detached: true }); } } };
+function fixture({size=2,clearance=.08}={}) {
+  const objectRoot=new THREE.Group();objectRoot.name="original-seal";
+  const shell=new THREE.Mesh(new THREE.BoxGeometry(size,size,size),new THREE.MeshBasicMaterial());
+  shell.userData.interiorOccluder=true;objectRoot.add(shell);
+  const interiorRoot=new THREE.Group();interiorRoot.visible=false;objectRoot.add(interiorRoot);
+  const marker=new THREE.Mesh(new THREE.SphereGeometry(.1),new THREE.MeshBasicMaterial());interiorRoot.add(marker);
+  const camera=new THREE.PerspectiveCamera();camera.position.set(0,0,6);
+  const controls={target:new THREE.Vector3(0,0,0),enabled:true,minDistance:1,maxDistance:100,update(){}};
+  const bounds=new THREE.Box3(new THREE.Vector3(-size/2,-size/2,-size/2),new THREE.Vector3(size/2,size/2,size/2));
+  const nav=createObjectInteriorNavigation({THREE,camera,controls,objectRoot,interiorRoot,bounds,clearance});
+  return {objectRoot,shell,interiorRoot,marker,camera,controls,bounds,nav};
 }
 
-test("object viewer enters actual interior state and walks nested depth", () => {
-  const target = camera();
-  const viewer = createObjectInteriorNavigator({
-    objectId: "original-seal", worldId: "world-1", worldVersion: "v1",
-    manifest, cameraAdapter: target.adapter,
-  });
-  assert.equal(viewer.getSnapshot().mode, "exterior");
-  assert.equal(viewer.enter().mode, "interior");
-  assert.equal(viewer.getSnapshot().currentNodeId, "obverse");
-  assert.equal(viewer.getSnapshot().content.items[0].value, "Original die mark");
-  viewer.next();
-  assert.equal(viewer.getSnapshot().currentNodeId, "rim");
-  assert.equal(viewer.getSnapshot().content.items[0].value, "First issue");
-  viewer.next();
-  assert.equal(viewer.getSnapshot().currentNodeId, "inner-ring");
-  viewer.next();
-  assert.equal(viewer.getSnapshot().currentNodeId, "core");
-  assert.equal(viewer.getSnapshot().content.items[0].value, "sha256:abc");
-  viewer.previous();
-  assert.equal(viewer.getSnapshot().currentNodeId, "inner-ring");
-  assert.ok(target.applied.length >= 5);
+test("enter hides only designated occluding shell and exposes the supplied interior",()=>{
+ const f=fixture();
+ const before=f.camera.position.clone();
+ assert.equal(f.nav.enter(),true);
+ assert.equal(f.nav.active,true);
+ assert.equal(f.shell.visible,false);
+ assert.equal(f.interiorRoot.visible,true);
+ assert.equal(f.marker.visible,true);
+ assert.notDeepEqual(f.camera.position.toArray(),before.toArray());
+ f.nav.exit();
+ assert.equal(f.shell.visible,true);
+ assert.equal(f.interiorRoot.visible,false);
+ assert.deepEqual(f.camera.position.toArray(),before.toArray());
+ assert.equal(f.controls.enabled,true);
 });
 
-test("reverse, float and zoom apply in exterior and interior without losing depth", () => {
-  const target = camera();
-  const viewer = createObjectInteriorNavigator({
-    objectId: "original-seal", worldId: "world-1", worldVersion: "v1",
-    manifest, cameraAdapter: target.adapter,
-  });
-  viewer.enter();
-  viewer.showReverse(true);
-  viewer.setFloat(true);
-  viewer.zoomIn(1.5);
-  assert.equal(viewer.getSnapshot().reverse, true);
-  assert.equal(viewer.getSnapshot().floating, true);
-  assert.equal(viewer.getSnapshot().zoom, 1.5);
-  assert.equal(viewer.getSnapshot().mode, "interior");
-  viewer.setZoom(100);
-  assert.equal(viewer.getSnapshot().zoom, 4);
-  viewer.zoomOut(2);
-  assert.equal(viewer.getSnapshot().zoom, 2);
+test("interior translation remains inside clearance bounds even with oversized movement",()=>{
+ const f=fixture();
+ f.nav.enter();
+ assert.equal(f.nav.move(new THREE.Vector3(100,-100,100)),true);
+ const p=f.nav.getSnapshot().localPosition;
+ assert.ok(p[0] <= .92 && p[0] >= -.92);
+ assert.ok(p[1] <= .92 && p[1] >= -.92);
+ assert.ok(p[2] <= .92 && p[2] >= -.92);
+ f.nav.exit();
 });
 
-test("invalid hierarchy, duplicate nodes and cycles fail closed", () => {
-  const target = camera();
-  const create = (nodes) => createObjectInteriorNavigator({
-    objectId: "original-seal", worldId: "world-1", worldVersion: "v1",
-    manifest: { ...manifest, nodes }, cameraAdapter: target.adapter,
-  });
-  assert.throws(() => create([{ id: "a", parentId: "missing" }]), /PARENT_MISSING/);
-  assert.throws(() => create([{ id: "a", parentId: null }, { id: "a", parentId: null }]), /DUPLICATE/);
-  assert.throws(() => create([{ id: "a", parentId: "b" }, { id: "b", parentId: "a" }]), /CYCLE|ROOT/);
+test("exit restores camera orientation, target, controls and distance limits exactly",()=>{
+ const f=fixture();f.camera.rotation.set(.2,.4,.1);f.controls.target.set(1,2,3);f.controls.enabled=false;f.controls.minDistance=2;f.controls.maxDistance=40;
+ const pos=f.camera.position.clone(),quat=f.camera.quaternion.clone(),target=f.controls.target.clone();
+ f.nav.enter();f.nav.move(new THREE.Vector3(.2,.1,-.2));f.nav.exit();
+ assert.deepEqual(f.camera.position.toArray(),pos.toArray());
+ assert.deepEqual(f.camera.quaternion.toArray(),quat.toArray());
+ assert.deepEqual(f.controls.target.toArray(),target.toArray());
+ assert.equal(f.controls.enabled,false);assert.equal(f.controls.minDistance,2);assert.equal(f.controls.maxDistance,40);
 });
 
-test("Original Seal remains unawarded until an explicit presentation transition", () => {
-  const target = camera();
-  const seal = createOriginalSealViewer({
-    worldId: "world-1", worldVersion: "v1", cameraAdapter: target.adapter,
-    interiorManifest: manifest,
-  });
-  assert.equal(seal.getSnapshot().collectible.edition, "One original");
-  assert.equal(seal.getSnapshot().collectible.holderLabel, "Original awaiting its first holder");
-  assert.equal(seal.getSnapshot().ownershipClaim, false);
-  seal.enter();
-  seal.next();
-  seal.showReverse(true);
-  seal.setFloat(true);
-  seal.sealPresentation();
-  assert.equal(seal.getSnapshot().presentation, "sealed");
-  assert.equal(seal.getSnapshot().mode, "interior");
-  seal.unsealPresentation();
-  assert.equal(seal.getSnapshot().presentation, "unsealed");
-  seal.reset();
-  assert.equal(seal.getSnapshot().presentation, "unawarded");
-  assert.equal(seal.getSnapshot().mode, "exterior");
-  assert.equal(ORIGINAL_SEAL_PRESENTATION.ownershipClaim, false);
+test("tiny interiors and clearance-collapsed interiors fail closed",()=>{
+ const objectRoot=new THREE.Group(),interiorRoot=new THREE.Group(),camera=new THREE.PerspectiveCamera(),controls={target:new THREE.Vector3(),enabled:true};
+ const tinyBounds=new THREE.Box3(new THREE.Vector3(-.025,-.025,-.025),new THREE.Vector3(.025,.025,.025));
+ assert.throws(()=>createObjectInteriorNavigation({THREE,camera,controls,objectRoot,interiorRoot,bounds:tinyBounds}),/Interior is too small/);
+ const normalBounds=new THREE.Box3(new THREE.Vector3(-1,-1,-1),new THREE.Vector3(1,1,1));
+ assert.throws(()=>createObjectInteriorNavigation({THREE,camera,controls,objectRoot,interiorRoot,bounds:normalBounds,clearance:1}),/clearance consumes/);
 });
 
-test("viewer exit and destroy preserve canonical object data and close adapter", () => {
-  const target = camera();
-  const viewer = createObjectInteriorNavigator({
-    objectId: "original-seal", worldId: "world-1", worldVersion: "v1",
-    manifest, cameraAdapter: target.adapter,
-  });
-  viewer.enter();
-  viewer.exit();
-  assert.equal(viewer.getSnapshot().mode, "exterior");
-  viewer.destroy();
-  assert.deepEqual(target.applied.at(-1), { detached: true });
-  assert.throws(() => viewer.enter(), /CLOSED/);
+test("repeated enter and exit are idempotent and destroy restores geometry",()=>{
+ const f=fixture();
+ assert.equal(f.nav.enter(),true);assert.equal(f.nav.enter(),false);
+ assert.equal(f.nav.exit(),true);assert.equal(f.nav.exit(),false);
+ assert.equal(f.nav.enter(),true);f.nav.destroy();
+ assert.equal(f.nav.active,false);assert.equal(f.shell.visible,true);
+ assert.equal(f.nav.enter(),false);
 });
 
-
-test("generic object interiors reveal actual evidence, history and nested child records", () => {
-  const manifest = buildObjectInformationInterior({
-    id: "obj-parent", worldId: "world-1", worldVersion: "v7",
-    label: "Evidence Vault", kind: "container",
-    evidence: [{ id: "ev-1", label: "Signed receipt", value: "receipt:sha256:123", source: "ledger", verification: "verified" }],
-    history: [{ seq: 1, kind: "created", detail: "Vault assembled", at: "2026-12-01T00:00:00Z" }],
-    provenance: { source: "genesis-record", reference: "origin-1" },
-  }, {
-    children: [{ id: "obj-child", label: "Nested Relic", kind: "relic", identity: { objectId: "obj-child", lineageRole: "contained" } }],
-  });
-  const evidence = manifest.nodes.find((node) => node.id === "evidence");
-  const history = manifest.nodes.find((node) => node.id === "history");
-  const children = manifest.nodes.find((node) => node.id === "nested-objects");
-  assert.equal(evidence.content.items[0].value, "receipt:sha256:123");
-  assert.equal(history.content.items[0].value, "Vault assembled");
-  assert.equal(children.content.items[0].childObjectId, "obj-child");
-  assert.equal(manifest.summary.evidenceCount, 1);
-  assert.equal(manifest.summary.historyCount, 1);
-});
-
-test("Original Seal four regions are populated from actual Frozen Relic data", () => {
-  const relic = {
-    id: "relic:seal:0001", name: "Original Seal", collection: "Frozen Relics", form: "glass-cube",
-    frozenCore: {
-      origin: "atelier:genesis", creator: "Tumbo", mintedAt: "2026-12-04T00:00:00Z",
-      genesisHash: "abc123",
-      terms: { edition: "one original", status: "unawarded" },
-    },
-    life: {
-      holder: "atelier", stage: "sealed", patina: "gold-veined", claimed: false,
-      history: [{ seq: 1, kind: "sealed", detail: "Frozen core sealed", at: "2026-12-04T00:00:00Z" }],
-      annotations: [{ seq: 1, note: "Awaiting first holder", at: "2026-12-04T00:01:00Z" }],
-    },
-    boundary: "Local simulated collectible",
-  };
-  const manifest = buildOriginalSealInterior(relic);
-  assert.deepEqual(manifest.regions.map((region) => region.id), ["outer-ring", "inner-ring", "chamber", "core"]);
-  assert.ok(manifest.regions.every((region) => region.items.length > 0));
-  assert.equal(manifest.regions[0].items.find((item) => item.id === "seal-name").value, "Original Seal");
-  assert.equal(manifest.regions[1].items.find((item) => item.id === "creator").value, "Tumbo");
-  assert.equal(manifest.regions[2].items.find((item) => item.id === "history-0").value, "Frozen core sealed");
-  assert.equal(manifest.regions[3].items.find((item) => item.id === "genesis-hash").value, "abc123");
-});
-
-test("Original Seal builder rejects absent source data rather than inventing interior contents", () => {
-  assert.throws(() => buildOriginalSealInterior({ id: "original-seal" }), /actual Frozen Relic/);
-});
-
-
-test("Original Seal viewer exposes actual outer ring, inner ring, chamber and core content when entered", () => {
-  const relic = {
-    id: "relic:seal:actual", name: "Original Seal", collection: "Frozen Relics", form: "glass-cube",
-    frozenCore: { origin: "atelier:genesis", creator: "Tumbo", mintedAt: "2026-12-04T00:00:00Z", genesisHash: "sha256:actual", terms: { edition: "one original", status: "unawarded" } },
-    life: { holder: "atelier", stage: "sealed", patina: "gold-veined", claimed: false,
-      history: [{ seq: 1, kind: "sealed", detail: "Core sealed", at: "2026-12-04T00:00:00Z" }],
-      annotations: [{ seq: 1, note: "Awaiting first holder", at: "2026-12-04T00:01:00Z" }] },
-    boundary: "Simulation only",
-  };
-  const target = camera();
-  const viewer = createOriginalSealViewer({
-    worldId: "world-1", worldVersion: "v1", relic, cameraAdapter: target.adapter,
-  });
-  viewer.enter();
-  assert.equal(viewer.getSnapshot().content.contentType, "seal-region");
-  assert.equal(viewer.getSnapshot().currentNodeId, "outer-ring");
-  viewer.next();
-  assert.equal(viewer.getSnapshot().currentNodeId, "inner-ring");
-  assert.ok(viewer.getSnapshot().content.items.some((item) => item.label === "Creator" && item.value === "Tumbo"));
-  viewer.next();
-  assert.equal(viewer.getSnapshot().currentNodeId, "chamber");
-  assert.ok(viewer.getSnapshot().content.items.some((item) => item.label === "Core sealed"));
-  viewer.next();
-  assert.equal(viewer.getSnapshot().currentNodeId, "core");
-  assert.ok(viewer.getSnapshot().content.items.some((item) => item.label === "Genesis hash" && item.value === "sha256:actual"));
+test("invalid/non-finite movement cannot poison the interior camera",()=>{
+ const f=fixture();f.nav.enter();const before=f.camera.position.clone();
+ assert.equal(f.nav.move(new THREE.Vector3(NaN,0,0)),false);
+ assert.deepEqual(f.camera.position.toArray(),before.toArray());
 });
