@@ -242,13 +242,14 @@ export async function restoreHomeAnchors(report,{persistence,applyTransform,reco
 export function createHomeAnchorRegistry({
   worldId="world:canonical",worldVersion="",tolerance=0.05,ownerId=null,persistence=null,
 }={}) {
-  const anchors=new Map(),unanchored=new Set();
+  const anchors=new Map(),unanchored=new Set(),canonicalRecords=new Map();
   if (!persistence || typeof persistence.readAnchor!=="function" ||
       typeof persistence.registerAnchor!=="function" || typeof persistence.compareAndSwapAnchor!=="function") persistence=null;
   function seed(records) {
     if (!Array.isArray(records)) throw new TypeError("canonical records array required");
     for (const record of records) {
       if (!record?.id) continue;
+      canonicalRecords.set(record.id,record);
       try {
         const anchor=createHomeAnchor({...record,worldId,worldVersion},{worldId,worldVersion,tolerance,ownerId});
         anchors.set(record.id,anchor);unanchored.delete(record.id);
@@ -260,6 +261,9 @@ export function createHomeAnchorRegistry({
     if (!persistence) throw new Error("HOME_ANCHOR_DURABLE_PERSISTENCE_UNAVAILABLE");
     const anchor=await persistence.readAnchor({worldId,worldVersion,objectId});
     if(!anchor){if(!anchors.has(objectId))unanchored.add(objectId);return anchors.get(objectId)??null;}
+    const canonical=canonicalRecords.get(objectId);
+    const expectedOwner=canonical?.ownerId??ownerId;
+    if(expectedOwner&&anchor.ownerId!==expectedOwner)throw new Error("HOME_ANCHOR_REMOTE_OWNER_MISMATCH");
     if(anchor.revision >= (anchors.get(objectId)?.revision ?? -1)) anchors.set(objectId,anchor);
     unanchored.delete(objectId);return anchors.get(objectId);
   }
