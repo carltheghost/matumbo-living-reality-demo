@@ -31,7 +31,7 @@ function fixture(options={}) {
   mountInterior:async(record,manifest,context)=>({
    entry:{x:1,y:0,z:0},inside:{x:0,y:0,z:0},target:{x:0,y:0,z:0},solids:[],occluders:[],
    scale:record.id==="root"?2:1,artifactCount:options.artifactCount??1,durationMs:800,
-   async commit(){committed.push(record.id);options.events?.push("resource-commit");if(options.failCommit)throw new Error("STAGE_COMMIT_FAILED");},
+   async commit(){committed.push(record.id);options.events?.push("resource-commit");if(options.failCommit||options.failCommitOnId===record.id)throw new Error("STAGE_COMMIT_FAILED");},
    async dispose(){disposed.push(record.id);},
   }),
   worldId:"w",worldVersion:"v1",getSessionContext:()=>({sessionId:"session-1",principalId:"tumbo"}),
@@ -236,7 +236,7 @@ test("failed gate resource commit aborts prepared authorization and restores pri
    commit:async()=>{events.push("history-commit");},abort:async()=>{events.push("history-abort");return true;}
   })};
  };
- const f=fixture({events,onEnterGate,failCommit:true});
+ const f=fixture({events,onEnterGate,failCommitOnId:"child"});
  await f.runtime.enterInside("root");events.length=0;
  await assert.rejects(f.runtime.enterGate("gate-child"),/STAGE_COMMIT_FAILED/);
  assert.equal(f.runtime.depth,1);
