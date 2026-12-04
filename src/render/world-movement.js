@@ -501,9 +501,9 @@ export function createWorldMovement({
     return true;
   }
 
-  function setSelectedObjectId(id) {
+  function setSelectedObjectId(id,{publishChange=true}={}) {
     selectedObjectId = id == null ? null : String(id);
-    publish("selection", true);
+    if(publishChange)publish("selection", true);
   }
 
   function subscribe(type, callback) {
