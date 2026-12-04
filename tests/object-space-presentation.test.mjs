@@ -9,7 +9,7 @@ import {
 } from "../src/presentation/object-space-presentation.js";
 import {createObjectSpacePresentationHost} from "../src/presentation/object-space-presentation-host.js";
 import {installObjectSpacePresentationBootstrap} from "../src/presentation/object-space-presentation-bootstrap.js";
-import {createQrRelayEndpointAdapter,createPresentationApiSenderAdapter,createGoogleCastSenderAdapter,createGoogleCastReceiverAdapter} from "../src/presentation/platform-endpoint-adapters.js";
+import {createQrRelayEndpointAdapter,createPresentationApiSenderAdapter,createPresentationApiReceiverAdapter,createGoogleCastSenderAdapter,createGoogleCastReceiverAdapter} from "../src/presentation/platform-endpoint-adapters.js";
 
 const objectId="obj_0123456789abcdef0123456789abcdef";
 const childId="obj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -336,4 +336,20 @@ test("Google Cast receiver validates source-bound content before rendering it",a
   assert.equal(started,true);
   assert.equal(accepted.viewRevision,7);
   adapter.destroy();
+});
+
+
+test("Presentation API receiver accepts validated browser display snapshots",async()=>{
+  let handler=null,accepted=null;
+  const connection={state:"connected",addEventListener(type,fn){if(type==="message")handler=fn;},send(){},terminate(){}};
+  const list={connections:[connection],addEventListener(type,fn){if(type==="connectionavailable")this.onAvailable=fn;}};
+  const navigatorRoot={presentation:{receiver:{connectionList:Promise.resolve(list)}}};
+  const receiver=await createPresentationApiReceiverAdapter({
+    navigatorRoot,
+    validateSnapshot:async snapshot=>snapshot,
+    onSnapshot:async snapshot=>{accepted=snapshot;},
+  });
+  await handler({data:JSON.stringify({viewRevision:8,worldId:"world-1"})});
+  assert.equal(accepted.viewRevision,8);
+  receiver.destroy();
 });
