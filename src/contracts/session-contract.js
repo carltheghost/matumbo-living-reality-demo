@@ -399,7 +399,7 @@ export function createSessionContract({
 
   function issueSession({
     worldId, worldVersion, receiverId, endpoint = "google-cast",
-    role = "viewer", permissions = {}, ttlMs = maxTtlMs,
+    binding, role = "viewer", permissions = {}, ttlMs = maxTtlMs,
   } = {}) {
     if (endpointRole !== "owner") throw new Error("Only the owner endpoint can issue a session");
     identifier(worldId, "worldId");
