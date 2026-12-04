@@ -62,7 +62,7 @@ export function canMoveObject(connection, principalId) {
   const c = validateObjectConnection(connection);
   switch (c.movePolicy.mode) {
     case "fixed": return false;
-    case "owner": return principalId === "owner";
+    case "owner": return principalId === (c.ownerId ?? "owner");
     case "system": return principalId === "system";
     case "delegated": return c.movePolicy.mayMove.includes(principalId);
     default: return false;
