@@ -110,13 +110,23 @@ export function createObjectSpaceRuntime({
     if (moved) publish("move");
     return moved;
   }
+  function selectRegion(regionId) {
+    const current = stack.at(-1);
+    if (!current) throw new Error("OBJECT_SPACE_NOT_INSIDE");
+    const region = current.geometry.contentIndex?.regions?.find(item => item.id === regionId);
+    if (!region) throw new Error("OBJECT_INTERIOR_REGION_NOT_FOUND");
+    const result = Object.freeze({ objectId:current.objectId, regionId, label:region.label, count:region.count,
+      contentIds:Object.freeze(region.entries.map(entry=>entry.id)), entries:region.entries, readOnly:true });
+    publish("select-region");
+    return result;
+  }
   function openContent(contentId) {
     const current = stack.at(-1);
     if (!current) throw new Error("OBJECT_SPACE_NOT_INSIDE");
     const region = current.geometry.contentIndex?.regions?.find(item => item.entries.some(entry => entry.id === contentId));
     const item = region?.entries?.find(entry => entry.id === contentId);
     const result = item
-      ? Object.freeze({ objectId:current.objectId, contentId, regionId:region.id, content:item, readOnly:true })
+      ? Object.freeze({ objectId:current.objectId, contentId, regionId:region.id, content:item, readOnly:true, selected:true })
       : current.hierarchy.openContent(contentId);
     publish("open-content");
     return result;
@@ -185,7 +195,7 @@ export function createObjectSpaceRuntime({
     }
   }
   return Object.freeze({
-    enterInside, moveInside, openContent, enterNested, enterGate, exitInside, getInsideSnapshot, destroy,
+    enterInside, moveInside, selectRegion, openContent, enterNested, enterGate, exitInside, getInsideSnapshot, destroy,
     get depth() { return stack.length; },
   });
 }
