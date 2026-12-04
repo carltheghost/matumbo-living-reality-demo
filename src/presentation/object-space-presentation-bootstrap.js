@@ -68,10 +68,12 @@ export function installObjectSpacePresentationBootstrap({
       };
       const endpoints=[...(detail.endpointAdapters??[])];
       const castAppId=detail.castApplicationId??globalRoot.__MATUMBO_CAST_APPLICATION_ID__;
-      const presentationUrl=detail.presentationReceiverUrl??globalRoot.__MATUMBO_PRESENTATION_RECEIVER_URL__;
+      const presentationUrl=detail.presentationReceiverUrl??globalRoot.__MATUMBO_PRESENTATION_RECEIVER_URL__
+        ??(typeof globalRoot.PresentationRequest==="function"&&globalRoot.location?.href
+          ?new URL("./presentation-receiver.html",globalRoot.location.href).href:null);
       const qrClient=detail.qrRelayClient??globalRoot.__MATUMBO_QR_RELAY_CLIENT__;
       if(castAppId&&!endpoints.some(x=>x.id==="cast-receiver"))endpoints.push(createGoogleCastSenderAdapter({applicationId:castAppId,castRoot:globalRoot.cast}));
-      if(presentationUrl&&!endpoints.some(x=>x.id==="presentation-projector"))endpoints.push(createPresentationApiSenderAdapter({url:presentationUrl,PresentationRequestRoot:globalRoot.PresentationRequest}));
+      if(presentationUrl&&typeof globalRoot.PresentationRequest==="function"&&!endpoints.some(x=>x.id==="presentation-projector"))endpoints.push(createPresentationApiSenderAdapter({url:presentationUrl,PresentationRequestRoot:globalRoot.PresentationRequest}));
       if(qrClient&&!endpoints.some(x=>x.id==="qr-browser-receiver"))endpoints.push(createQrRelayEndpointAdapter({relayClient:qrClient}));
       const immersiveSession=detail.immersiveSession??globalRoot.__TUMBO_IMMERSIVE_SESSION__;
       const applyXrSnapshot=detail.applyXrSnapshot??globalRoot.__TUMBO_APPLY_XR_PRESENTATION_SNAPSHOT__;
