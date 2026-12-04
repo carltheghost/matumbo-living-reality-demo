@@ -9806,11 +9806,11 @@ addEventListener('pagehide',()=>{
     objectSpaceRuntime.destroy();
     await immersiveSession.destroy();
     worldMovement.destroy();
-    blockWorld?.destroy?.();
     personStudio.destroy();
     realityAssembly.destroy();
     cityJourney.destroy();
     persistentUserBlocks?.destroy?.();
+    blockWorld?.destroy?.();
     window.__TUMBO_FREEZE_GUARD__?.dispose?.();
     cameraInput?.destroy();
     gestureInput?.destroy();
