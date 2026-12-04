@@ -72,7 +72,7 @@ function fakeRuntime(){
     enterInterior({objectId}){this.isInsideObject=true;this.interiorObjectId=objectId;viewRevision++;this.emit("view");return true;},
     enterNestedInterior({objectId}){this.isInsideObject=true;this.interiorObjectId=objectId;viewRevision++;this.emit("view");return true;},
     exitInterior(){this.isInsideObject=false;this.interiorObjectId=null;viewRevision++;this.emit("interior-exited");this.emit("view");return true;},
-    exitNestedInterior(){this.isInsideObject=true;this.interiorObjectId=stack.at(-2)?.objectId??null;viewRevision++;this.emit("nested-interior-exited");this.emit("view");return true;},
+    exitNestedInterior(){this.isInsideObject=true;this.interiorObjectId=stack.at(-1)?.objectId??null;viewRevision++;this.emit("nested-interior-exited");this.emit("view");return true;},
   };
   const runtime={
     enterInside(id){const parent=stack.at(-1);if(parent)movement.enterNestedInterior({objectId:id});else movement.enterInterior({objectId:id});stack.push({objectId:id});return this.getInsideSnapshot();},
@@ -293,7 +293,7 @@ test("host selects a canonical object, opens its real information and publishes 
     async publishUpdate(snapshot){received.push(snapshot);},
   };
   const publisher=createMultiEndpointObjectSpacePublisher({
-    getViewContext:async()=>({...view(),selectedObjectId:objectId}),
+    getViewContext:async()=>movement.getSnapshot().viewContext,
     getObjectIndex:async()=>objectIndex,endpoints:[endpoint],
   });
   const host=createObjectSpacePresentationHost({
