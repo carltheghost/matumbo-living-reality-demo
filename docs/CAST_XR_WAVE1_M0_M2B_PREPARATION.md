@@ -139,7 +139,7 @@ Expected lifecycle behavior:
 
 ## 3. Parallel M1 compatibility and acceptance gates
 
-M1 is developed in parallel. The Cast adapters consume the exact `createSessionContract` interface, including the final receiver acknowledgement now present in Elisa's draft, and optionally consume Eli's `viewContextApi` functions plus a world-version-pinned object index. No local duplicate of SessionContract or ViewContext is created.
+M1 is developed in parallel. The Cast adapters consume the exact `createSessionContract` interface, including the final receiver acknowledgement now present in Elisa's draft, and optionally consume Eli's `viewContextApi` functions plus a world-version-pinned object index. No local duplicate of SessionContract or ViewContext is created. Integration review found a current M1 draft defect: `issueSession` references `binding` but omits it from its input destructuring. Elia reported this on PR #206 (comment 7405057299); the Cast sender already supplies the required binding and the receiver validates it. The real-M1 interoperability test remains skipped until the M1 module lands and this contract defect is corrected.
 
 1. Sender issues a one-receiver `google-cast` session and transfers the one-time pairing secret only over the selected Cast SDK custom-message channel.
 2. Receiver imports the grant, proves possession, verifies the owner proof, creates the final receiver acknowledgement; owner verifies that acknowledgement before it can issue commands.
