@@ -108,6 +108,8 @@ export function createObjectSpaceRuntime({
    Promise.resolve(publisher.publish({objectId:current.objectId,regionId:current.regionId??"root",
     depth:stack.length,navigationTarget:current.regionId??"root",content:current.manifest.nodes.find(n=>n.id===current.regionId)?.content??[]},
     current.manifest.objectSpace)).catch(error=>onSnapshot?.(freeze({reason:"presentation-error",error:String(error?.message??error)})));
+  } else if(publisher&&typeof publisher.clear==="function") {
+   Promise.resolve(publisher.clear()).catch(error=>onSnapshot?.(freeze({reason:"presentation-clear-error",error:String(error?.message??error)})));
   }
   return snapshot;
  };
