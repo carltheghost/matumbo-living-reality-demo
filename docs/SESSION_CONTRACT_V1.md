@@ -58,7 +58,7 @@ The receiver is a rendering endpoint, not an interactive principal. It does not 
 6. The receiver verifies the owner proof.
 7. Each endpoint reports handshake completion only after it has created its own proof and verified the peer proof.
 
-The challenge lifetime is at most 30 seconds. The session lifetime is bounded to 15 minutes by default. Web Crypto is mandatory; missing cryptography fails closed. The imported HMAC key is non-extractable and remains in the endpoint-local contract instance. Pairing secrets must never enter URLs, logs, persistent browser storage, receiver source, or public assets.
+The challenge lifetime is at most 30 seconds. Its authenticated transcript binds the role, complete permission set, session issue/expiry timestamps and protocol version as well as the receiver/world identity, preventing a transit edit from escalating a viewer into a presenter. The session lifetime is bounded to 15 minutes by default. Web Crypto is mandatory; missing cryptography fails closed. The imported HMAC key is non-extractable and remains in the endpoint-local contract instance. Pairing secrets must never enter URLs, logs, persistent browser storage, receiver source, or public assets.
 
 The presentation host must check the receiver's local session state and completed handshake before rendering protected session content. A handshake is not a claim that Google Cast, a projector, or a physical headset is connected.
 
