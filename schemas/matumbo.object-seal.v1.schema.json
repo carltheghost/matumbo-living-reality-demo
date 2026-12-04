@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:matumbo:schemas:object-seal:1",
+  "title": "maTumbo Original Seal Object-One Extension v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "version",
+    "sealId",
+    "lineageId",
+    "objectId",
+    "title",
+    "edition",
+    "editionCount",
+    "creator",
+    "createdAt",
+    "genesisHash",
+    "status",
+    "holder",
+    "firstHolder",
+    "revision",
+    "interiorRegions",
+    "events",
+    "simulation",
+    "boundary"
+  ],
+  "properties": {
+    "schema": {
+      "const": "matumbo.object-seal"
+    },
+    "version": {
+      "const": 1
+    },
+    "sealId": {
+      "type": "string",
+      "pattern": "^obj_[0-9a-f]{32}$"
+    },
+    "lineageId": {
+      "type": "string",
+      "pattern": "^lin_[0-9a-f]{32}$"
+    },
+    "objectId": {
+      "type": "string",
+      "pattern": "^obj_[0-9a-f]{32}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 96
+    },
+    "edition": {
+      "const": "one-original"
+    },
+    "editionCount": {
+      "const": 1
+    },
+    "creator": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "genesisHash": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "status": {
+      "enum": [
+        "awaiting-first-holder",
+        "sealed",
+        "unsealed"
+      ]
+    },
+    "holder": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "firstHolder": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "interiorRegions": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "required": [
+          "regionId",
+          "label",
+          "kind",
+          "parentRegionId",
+          "depth",
+          "navigationTarget",
+          "description"
+        ],
+        "properties": {
+          "regionId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "ring",
+              "chamber",
+              "core"
+            ]
+          },
+          "parentRegionId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "navigationTarget": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "sequence",
+          "eventId",
+          "kind",
+          "actor",
+          "detail",
+          "at",
+          "previousEventHash",
+          "eventHash"
+        ],
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "first-holder-claimed",
+              "sealed",
+              "unsealed",
+              "transferred"
+            ]
+          },
+          "actor": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "previousEventHash": {
+            "type": "string"
+          },
+          "eventHash": {
+            "type": "string",
+            "pattern": "^sha256:[a-f0-9]{64}$"
+          }
+        }
+      }
+    },
+    "simulation": {
+      "const": true
+    },
+    "boundary": {
+      "type": "string"
+    }
+  }
+}
