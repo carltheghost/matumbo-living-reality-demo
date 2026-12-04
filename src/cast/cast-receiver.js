@@ -99,14 +99,14 @@ export function createCastReceiver({
       }
       if (!senderId || event.senderId !== senderId) throw new Error("CAST_SENDER_ID_MISMATCH");
       if (message.type === "CHALLENGE") {
-        if (!session) throw new Error("CAST_SESSION_NOT_BOUND");
+        if (!session || lastChallenge) throw new Error("CAST_CHALLENGE_REPLAY_REJECTED");
         lastChallenge = payload.challenge;
         const proof = await contract.createHandshakeProof(session.sessionId, payload.challenge);
         send("RECEIVER_PROOF", { sessionId: session.sessionId, proof });
         return;
       }
       if (message.type === "OWNER_PROOF") {
-        if (!session) throw new Error("CAST_SESSION_NOT_BOUND");
+        if (!session || !lastChallenge || ownerProofVerified) throw new Error("CAST_OWNER_PROOF_REPLAY_REJECTED");
         await contract.verifyHandshakeProof(session.sessionId, payload.challenge ?? lastChallenge, payload.proof);
         const renderGrant = contract.assertCanRender(session.sessionId);
         authenticated = true;
@@ -116,13 +116,15 @@ export function createCastReceiver({
           mode: "presenter",
           readOnly: true,
         });
+        ownerProofVerified = true;
         const acknowledgment = await contract.createHandshakeAcknowledgment(session.sessionId, lastChallenge);
         send("RECEIVER_ACKNOWLEDGMENT", { sessionId: session.sessionId, acknowledgment });
+        acknowledgmentSent = true;
         setState("receiver-proof-verified-awaiting-owner-ack");
         return;
       }
       if (message.type === "OWNER_ACKNOWLEDGED") {
-        if (!session || payload.sessionId !== session.sessionId || !authenticated) {
+        if (!session || payload.sessionId !== session.sessionId || !authenticated || !acknowledgmentSent) {
           throw new Error("CAST_OWNER_ACKNOWLEDGMENT_MISMATCH");
         }
         setState("authenticated");
@@ -187,6 +189,8 @@ export function createCastReceiver({
 
   // The challenge is retained only in memory and is bound to the one sender.
   let lastChallenge = null;
+  let ownerProofVerified = false;
+  let acknowledgmentSent = false;
   const receive = (event) => handleMessage(event);
 
   function start() {
