@@ -141,9 +141,9 @@ export function projectObjectInformation(record,{children=[]}={}) {
     }
     const values=Array.isArray(value)?value:[value];
     values.forEach((entry,index)=>resources.push(typedResource({
-      id:entry?.id??entry?.deedId??path+":"+index,kind,value:entry,label:entry?.label??kind,
-      sourceRevision:entry?.revision??sourceRevision,
-    },index,objectId,Array.isArray(value)?path+"["+index+"]":path)));
+      id:entry?.id??entry?.deedId??entry?.commitmentId??path+":"+index,kind,value:entry,label:entry?.label??kind,
+      sourceRevision:entry?.revision??entry?.sourceRevision??sourceRevision,
+    },index,objectId,entry?.sourcePath??(Array.isArray(value)?path+"["+index+"]":path)));
   }
   if(items.length===0) throw new Error("EMPTY_OBJECT_INTERIOR");
   const objectSpace=validateObjectSpaceContent({schema:OBJECT_SPACE_CONTENT_SCHEMA,objectId,items});
