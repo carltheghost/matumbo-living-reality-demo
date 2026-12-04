@@ -49,3 +49,60 @@ Focused tests assert:
 - object/session/region mismatches fail closed.
 
 This is a domain/data contract. It does not by itself implement the renderer's camera clipping, geometric traversal or visible 3D nested-object mounting.
+
+## CI repair checkpoint — 2026-12-04, PR #211
+
+Starting head: `b610c7c4b630a0af44fb5fdb914771b139421171`.
+Both reported failures stopped while loading the test module, before any of
+the 13 Seal cases executed:
+
+- [Pull request run 47306431133, job 144950511770](https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47306431133/job/144950511770).
+- [Push run 47306421710, job 144950480972](https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47306421710/job/144950480972).
+
+The reproducible error was `ERR_MODULE_NOT_FOUND` for
+`src/contracts/session-contract.js`, imported by `tests/original-seal.test.mjs`.
+The dependency was absent from this branch. The repair includes the exact
+canonical SessionContract source and schema from PR #206 at
+`781e06eea170a74c870f313435ce01128ac402a4`, using their original paths.
+The [upstream contract documentation](https://github.com/carltheghost/matumbo-living-reality-demo/blob/781e06eea170a74c870f313435ce01128ac402a4/docs/SESSION_CONTRACT_V1.md)
+remains the dependency's specification.
+
+| Artifact | Git blob |
+|---|---|
+| Original Seal implementation, unchanged | `b5382e994185eddb1b44f803a893215cd8a079af` |
+| Original Seal schema, unchanged | `4956fe42c47e0e6b93608c26dcb7e461bb1b0f77` |
+| Canonical SessionContract implementation | `0b382690a40ac630d3e8ddd56fee72e323855b81` |
+| Canonical SessionContract schema | `697d4d30063cfcc554aa2f218bcee578cefca062` |
+
+Restoring that dependency alone makes the original, unmodified 13 Seal tests
+pass. Four additional integration test groups now exercise actual Web Crypto
+authentication across every Seal region: Cast and QR bindings, signature and
+destination tampering, world/version/receiver binding, replay, exact expiry,
+authenticated revocation and denied inspection. The invariant is that a
+rejected inspection cannot change the selected region, view revision or
+applied view; failed tampering must not consume a later legitimate command.
+
+The full suite also exposed an independent clean-checkout setup failure:
+`geometry-artifact-indexeddb.test.mjs` and `universal-reality-bridge.test.mjs`
+require `fake-indexeddb`. The Seal workflow now installs version `6.2.4`,
+matching the existing Object-One and SSF workflows, with lifecycle scripts
+disabled. The full regression gate and every original Seal assertion remain.
+
+Local verification on Node `v24.22.3`:
+
+```sh
+npm install --ignore-scripts --no-save --package-lock=false fake-indexeddb@6.2.4
+node --test tests/original-seal.test.mjs  # 35 passed, 0 failed, 0 skipped
+npm test                               # 2144 passed, 0 failed, 0 skipped
+```
+
+Source syntax, the one-original schema constraints and `git diff --check`
+also pass. A separate reviewer reproduced the 35 focused passes and verified
+the canonical blob identities. These are contract tests, not physical device
+or renderer acceptance.
+
+Next gate: the pushed head must complete the hosted Node 22 workflow. Local
+passes and queued runs do not establish hosted CI success. Integration
+consumers must include this canonical SessionContract dependency alongside
+the Seal implementation and its authoritative test suite. Tumbo retains
+merge authority.

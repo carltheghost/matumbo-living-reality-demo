@@ -144,14 +144,16 @@ test("interior has addressable ring, chamber and core regions bound to the seal"
   assert.equal(seal.getRegion("empty-space"), null);
 });
 
-async function authorizedPair() {
+async function authorizedPair({
+  role = "presenter", permissions = { inspect: true }, ttlMs = 5000,
+  endpoint = "google-cast", binding = { method: "cast-platform", assurance: "platform-session" },
+} = {}) {
   let now = Date.parse(T0);
   const owner = createSessionContract({ endpointRole: "owner", identity: "owner-1", cryptoProvider: webcrypto, now: () => now });
   const receiver = createSessionContract({ endpointRole: "receiver", identity: "receiver-1", cryptoProvider: webcrypto, now: () => now });
   const issued = await owner.issueSession({
     worldId: "world-1", worldVersion: "v1", receiverId: "receiver-1",
-    endpoint: "google-cast", binding: { method: "cast-platform", assurance: "platform-session" },
-    role: "presenter", permissions: { inspect: true },
+    endpoint, binding, role, permissions, ttlMs,
   });
   await receiver.acceptSession({ session: issued.session, pairingSecret: issued.pairingSecret });
   const challenge = owner.createHandshakeChallenge(issued.session.sessionId);
@@ -161,7 +163,7 @@ async function authorizedPair() {
   await receiver.verifyHandshakeProof(issued.session.sessionId, challenge, ownerProof);
   const ack = await receiver.createHandshakeAcknowledgment(issued.session.sessionId, challenge);
   await owner.verifyHandshakeAcknowledgment(issued.session.sessionId, challenge, ack);
-  return { owner, receiver, sessionId: issued.session.sessionId };
+  return { owner, receiver, sessionId: issued.session.sessionId, advance(ms) { now += ms; } };
 }
 
 test("all four interior regions surface canonical information, six evidence records, deeds and nested objects", async () => {
@@ -232,4 +234,113 @@ test("unauthorized interior commands, forged object IDs and empty-space targets 
 
 test("interior entry fails closed without an authorized SessionContract receiver", () => {
   assert.throws(() => createObjectInteriorNavigation({ seal: { getInteriorRegions() { return []; } } }), /SessionContract receiver authorization required/);
+});
+
+const interiorRegionIds = ["seal:ring:outer", "seal:ring:inner", "seal:chamber", "seal:core"];
+
+test("real Cast and QR sessions authorize every Seal region without changing canonical state", async t => {
+  for (const options of [
+    { endpoint: "google-cast", binding: { method: "cast-platform", assurance: "platform-session" } },
+    { endpoint: "projector", binding: { method: "qr-relay", assurance: "ephemeral-key-possession", relayAudience: "seal-test" } },
+  ]) {
+    await t.test(options.binding.method, async () => {
+      const objectRecord = await createObjectRecord();
+      const seal = await newSeal({ objectRecord, createdAt: T0 });
+      const before = await seal.getSnapshot();
+      const pair = await authorizedPair(options);
+      const applied = [];
+      const navigation = createObjectInteriorNavigation({ seal, sessionContract: pair.receiver, sessionId: pair.sessionId,
+        viewContext: { applyInteriorSnapshot(view) { applied.push(view); } } });
+      for (const [index, regionId] of interiorRegionIds.entries()) {
+        const command = await pair.owner.createCommand(pair.sessionId, { commandId: `inspect-${index}`, action: "view.inspect",
+          payload: { objectId: objectRecord.identity.objectId, regionId } });
+        const view = await navigation.enter({ command, regionId });
+        assert.equal(view.regionId, regionId);
+        assert.equal(view.viewRevision, index + 1);
+        assert.equal(applied.at(-1), view);
+        assert.deepEqual(view.content, before.interiorRegions[index].content);
+        assert.equal(view.canonicalMutation, false);
+      }
+      assert.equal(applied.length, interiorRegionIds.length);
+      assert.deepEqual(await seal.getSnapshot(), before);
+      assert.equal(seal.getCanonicalRecord(), objectRecord);
+    });
+  }
+});
+
+test("tampered commands and replays cannot change Seal navigation or consume a valid inspection", async t => {
+  for (const regionId of interiorRegionIds) {
+    await t.test(regionId, async () => {
+      const objectRecord = await createObjectRecord();
+      const seal = await newSeal({ objectRecord, createdAt: T0 });
+      const pair = await authorizedPair();
+      const applied = [];
+      const navigation = createObjectInteriorNavigation({ seal, sessionContract: pair.receiver, sessionId: pair.sessionId,
+        viewContext: { applyInteriorSnapshot(view) { applied.push(view); } } });
+      const before = navigation.getSnapshot();
+      const command = await pair.owner.createCommand(pair.sessionId, { commandId: "inspect-valid", action: "view.inspect",
+        payload: { objectId: objectRecord.identity.objectId, regionId } });
+      const otherRegionId = interiorRegionIds.find(id => id !== regionId);
+      const badProof = (command.proof.startsWith("A") ? "B" : "A") + command.proof.slice(1);
+      for (const [candidate, target, reason] of [
+        [{ ...command, proof: badProof }, regionId, /COMMAND_AUTHENTICATION_FAILED/],
+        [{ ...command, worldId: "other-world" }, regionId, /COMMAND_WORLD_MISMATCH/],
+        [{ ...command, worldVersion: "other-version" }, regionId, /COMMAND_WORLD_MISMATCH/],
+        [{ ...command, receiverId: "other-receiver" }, regionId, /COMMAND_RECEIVER_MISMATCH/],
+        [{ ...command, payload: { ...command.payload, regionId: otherRegionId } }, otherRegionId, /COMMAND_AUTHENTICATION_FAILED/],
+      ]) {
+        await assert.rejects(navigation.enter({ command: candidate, regionId: target }), reason);
+        assert.deepEqual(navigation.getSnapshot(), before);
+        assert.equal(applied.length, 0);
+      }
+      const view = await navigation.enter({ command, regionId });
+      assert.equal(view.viewRevision, 1);
+      assert.equal(applied.length, 1);
+      const accepted = navigation.getSnapshot();
+      await assert.rejects(navigation.enter({ command, regionId }), /COMMAND_SEQUENCE_INVALID/);
+      assert.deepEqual(navigation.getSnapshot(), accepted);
+      assert.equal(applied.length, 1);
+    });
+  }
+});
+
+test("session expiry and authenticated revocation preserve the last accepted Seal view", async t => {
+  for (const state of ["expired", "revoked"]) {
+    for (const regionId of interiorRegionIds) {
+      await t.test(`${state}: ${regionId}`, async () => {
+        const objectRecord = await createObjectRecord();
+        const seal = await newSeal({ objectRecord, createdAt: T0 });
+        const pair = await authorizedPair({ ttlMs: 5000 });
+        const navigation = createObjectInteriorNavigation({ seal, sessionContract: pair.receiver, sessionId: pair.sessionId });
+        pair.advance(4999);
+        const first = await pair.owner.createCommand(pair.sessionId, { commandId: "before-invalidation", action: "view.inspect",
+          payload: { objectId: objectRecord.identity.objectId, regionId: "seal:ring:outer" } });
+        await navigation.enter({ command: first, regionId: "seal:ring:outer" });
+        const pending = await pair.owner.createCommand(pair.sessionId, { commandId: "after-invalidation", action: "view.inspect",
+          payload: { objectId: objectRecord.identity.objectId, regionId } });
+        const before = navigation.getSnapshot();
+        if (state === "expired") pair.advance(1);
+        else await pair.receiver.applyRevocationNotice(await pair.owner.createRevocationNotice(pair.sessionId));
+        await assert.rejects(navigation.enter({ command: pending, regionId }), state === "expired" ? /SESSION_EXPIRED/ : /SESSION_REVOKED/);
+        assert.deepEqual(navigation.getSnapshot(), before);
+      });
+    }
+  }
+});
+
+test("a view-only session cannot acquire Seal inspection by changing a signed action", async t => {
+  for (const regionId of interiorRegionIds) {
+    await t.test(regionId, async () => {
+      const objectRecord = await createObjectRecord();
+      const seal = await newSeal({ objectRecord, createdAt: T0 });
+      const pair = await authorizedPair({ role: "viewer", permissions: { inspect: false } });
+      const navigation = createObjectInteriorNavigation({ seal, sessionContract: pair.receiver, sessionId: pair.sessionId });
+      const before = navigation.getSnapshot();
+      const payload = { objectId: objectRecord.identity.objectId, regionId };
+      await assert.rejects(pair.owner.createCommand(pair.sessionId, { commandId: "inspection-denied", action: "view.inspect", payload }), /COMMAND_PERMISSION_DENIED/);
+      const viewCommand = await pair.owner.createCommand(pair.sessionId, { commandId: "view-only", action: "view.snapshot", payload });
+      await assert.rejects(navigation.enter({ command: { ...viewCommand, action: "view.inspect" }, regionId }), /COMMAND_PERMISSION_DENIED/);
+      assert.deepEqual(navigation.getSnapshot(), before);
+    });
+  }
 });

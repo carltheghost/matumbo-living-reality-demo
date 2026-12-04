@@ -6,14 +6,18 @@ on:
       - "elisa/original-seal-inside-navigation-2026-12-04"
     paths:
       - "src/domains/original-seal.js"
+      - "src/contracts/session-contract.js"
       - "tests/original-seal.test.mjs"
       - "schemas/matumbo.object-seal.v1.schema.json"
+      - "schemas/matumbo.session-contract.v1.schema.json"
       - ".github/workflows/original-seal.yml"
   pull_request:
     paths:
       - "src/domains/original-seal.js"
+      - "src/contracts/session-contract.js"
       - "tests/original-seal.test.mjs"
       - "schemas/matumbo.object-seal.v1.schema.json"
+      - "schemas/matumbo.session-contract.v1.schema.json"
       - ".github/workflows/original-seal.yml"
 
 permissions:
@@ -31,8 +35,11 @@ jobs:
       - name: Syntax and schema checks
         run: |
           node --check src/domains/original-seal.js
+          node --check src/contracts/session-contract.js
           node --check tests/original-seal.test.mjs
           node -e "const s=JSON.parse(require('node:fs').readFileSync('schemas/matumbo.object-seal.v1.schema.json','utf8')); if(s.properties.edition.const!=='one-original'||s.properties.editionCount.const!==1) process.exit(1)"
+      - name: Install pinned IndexedDB test runtime
+        run: npm install --ignore-scripts --no-save --package-lock=false fake-indexeddb@6.2.4
       - name: Original Seal and interior authorization tests
         run: node --test tests/original-seal.test.mjs
       - name: Full repository regression suite
