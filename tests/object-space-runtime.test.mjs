@@ -241,6 +241,6 @@ test("failed gate resource commit aborts prepared authorization and restores pri
  await assert.rejects(f.runtime.enterGate("gate-child"),/STAGE_COMMIT_FAILED/);
  assert.equal(f.runtime.depth,1);
  assert.equal(f.runtime.getInsideSnapshot().objectPath[0].objectId,"root");
- assert.deepEqual(events,["prepare-authorize","camera-move","resource-commit","history-abort"]);
+ assert.deepEqual(events,["prepare-authorize","camera-move","resource-commit","history-abort","presentation"]);
  assert.ok(f.calls.some(call=>call[0]==="rollback"));
 });
