@@ -113,6 +113,9 @@ export function createWorldMovement({
   let savedExteriorPose = null;
   let activeInteriorId = null;
   let priorMode = "orbit";
+  let interiorSolids = [];
+  let interiorClearanceRadius = 0.18;
+  let priorInteriorCameraPosition = null;
 
   const options = {
     floorY: finite(floorY),
@@ -320,14 +323,19 @@ export function createWorldMovement({
       position: from,
       target: point(controls.target, "exterior camera target"),
       mode,
+      minDistance: controls.minDistance,
+      maxDistance: controls.maxDistance,
     };
+    interiorSolids = collisionSpheres;
+    interiorClearanceRadius = clearanceRadius;
+    priorInteriorCameraPosition = from;
     priorMode = mode;
     activeInteriorId = id;
     mode = "interior";
     keys.clear();
     controls.enabled = false;
     const path = createInteriorTransition({ from, to: chamber, durationMs, reducedMotion });
-    interiorFlight = { kind: "enter", path, elapsed: 0, entry: destination, exit: exit ? point(exit, "interior exit") : from, objectId: id };
+    interiorFlight = { kind: "enter", path, elapsed: 0, entry: destination, insideTarget: chamber, exit: exit ? point(exit, "interior exit") : from, objectId: id };
     emit("interior-enter-start", freeze({ objectId: id }));
     publish("interior-enter-start", true);
     return true;
@@ -445,7 +453,22 @@ export function createWorldMovement({
   function onBlur() { keys.clear(); }
 
   function onControlsChanged() {
-    if (destroyed || mode !== "orbit") return;
+    if (destroyed) return;
+    if (mode === "interior" && activeInteriorId) {
+      const current = point(camera.position);
+      if (priorInteriorCameraPosition &&
+          !isInteriorPathClear(priorInteriorCameraPosition, current, interiorSolids, interiorClearanceRadius)) {
+        camera.position.set(priorInteriorCameraPosition.x, priorInteriorCameraPosition.y, priorInteriorCameraPosition.z);
+        controls.update?.();
+        emit("interior-collision", freeze({ objectId: activeInteriorId, blocked: true }));
+        return;
+      }
+      priorInteriorCameraPosition = current;
+      avatarPosition.copy(camera.position);
+      publish("interior-orbit");
+      return;
+    }
+    if (mode !== "orbit") return;
     avatarPosition.copy(camera.position);
     publish("orbit");
   }
@@ -519,9 +542,12 @@ export function createWorldMovement({
         const completed = interiorFlight;
         interiorFlight = null;
         if (completed.kind === "enter") {
-          const entry = completed.entry;
-          controls.target.set(entry.x, entry.y, entry.z);
+          const target = completed.insideTarget;
+          controls.target.set(target.x, target.y, target.z);
+          controls.minDistance = 0.08;
+          controls.maxDistance = 4;
           controls.enabled = true;
+          priorInteriorCameraPosition = point(camera.position);
           emit("interior-entered", freeze({ objectId: activeInteriorId }));
         } else {
           const saved = savedExteriorPose;
@@ -529,8 +555,12 @@ export function createWorldMovement({
           camera.position.set(saved.position.x, saved.position.y, saved.position.z);
           mode = saved.mode;
           controls.enabled = mode === "orbit";
+          if (typeof saved.minDistance === "number") controls.minDistance = saved.minDistance;
+          if (typeof saved.maxDistance === "number") controls.maxDistance = saved.maxDistance;
           activeInteriorId = null;
           savedExteriorPose = null;
+          interiorSolids = [];
+          priorInteriorCameraPosition = null;
           emit("interior-exited", freeze({ objectId: completed.objectId }));
         }
         publish(`interior-${completed.kind}-complete`, true);
