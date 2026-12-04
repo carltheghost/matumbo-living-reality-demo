@@ -6,10 +6,14 @@
 export function createMirroredInteriorCameraAdapter({
   localAdapter,
   getPresentationController = () => null,
+  toViewContextUpdate,
   onError = null,
 } = {}) {
   if (typeof localAdapter?.applyView !== "function") {
     throw new TypeError("Canonical Lens Stage camera adapter is required");
+  }
+  if (typeof toViewContextUpdate !== "function") {
+    throw new TypeError("A canonical ViewContext update mapper is required");
   }
   let lastRevision = 0;
   let destroyed = false;
@@ -24,18 +28,7 @@ export function createMirroredInteriorCameraAdapter({
     lastRevision = view.revision;
     const controller = getPresentationController();
     if (!controller) return;
-    const update = {
-      worldId: view.worldId,
-      worldVersion: view.worldVersion,
-      cameraMode: "object-interior",
-      objectId: view.objectId,
-      interiorNodeId: view.interiorNodeId,
-      zoom: view.zoom,
-      reverse: view.reverse,
-      floating: view.floating,
-      revision: view.revision,
-      action: view.action,
-    };
+    const update = await toViewContextUpdate(view);
     try {
       if (controller.path === "cast") await controller.controller.sendViewUpdate(update);
       else if (controller.path === "qr") await controller.controller.updateView(update);
