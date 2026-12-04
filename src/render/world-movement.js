@@ -370,9 +370,9 @@ export function createWorldMovement({
     }
     const observerPose = captureObserverPose();
     const transition = createInteriorTransition({ from, to: chamber, durationMs, reducedMotion });
-    savedExteriorPose = {...observerPose, hiddenOccluders:null};
-    activeInteriorOccluders = hideDesignatedOccluders(occluders);
-    savedExteriorPose.hiddenOccluders = activeInteriorOccluders;
+    const hiddenOccluders = hideDesignatedOccluders(occluders);
+    savedExteriorPose = {...observerPose, hiddenOccluders};
+    activeInteriorOccluders = hiddenOccluders;
     interiorSolids = collisionSpheres;
     interiorClearanceRadius = clearanceRadius;
     priorInteriorCameraPosition = from;
@@ -405,6 +405,7 @@ export function createWorldMovement({
       return false;
     }
     const parentPose = captureObserverPose();
+    const childOccluders = hideDesignatedOccluders(occluders);
     interiorStack.push({
       objectId: activeInteriorId,
       cameraPosition: from,
@@ -414,7 +415,7 @@ export function createWorldMovement({
       solids: interiorSolids,
       clearanceRadius: interiorClearanceRadius,
     });
-    activeInteriorOccluders = hideDesignatedOccluders(occluders);
+    activeInteriorOccluders = childOccluders;
     activeInteriorId = id;
     interiorSolids = collisionSpheres;
     interiorClearanceRadius = clearanceRadius;
