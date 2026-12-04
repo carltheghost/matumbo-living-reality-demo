@@ -9,7 +9,7 @@ const id=(v,n)=>{if(typeof v!=="string"||!v.trim()||v.length>256)throw new TypeE
 const finite=(v,n)=>{if(typeof v!=="number"||!Number.isFinite(v))throw new TypeError(n+" must be finite.");return v;};
 const vec=(v,n)=>{if(!rec(v))throw new TypeError(n+" must be a vector.");return Object.freeze({x:finite(v.x,n+".x"),y:finite(v.y,n+".y"),z:finite(v.z,n+".z")});};
 const positiveScale=(v,n)=>{const s=vec(v,n);if(s.x<=0||s.y<=0||s.z<=0)throw new RangeError(n+" components must be positive.");return s;};
-export const OBJECT_SPACE_PLACEMENT_SCHEMA="matumbo.object-space-placement/v1";
+export const HOME_ANCHOR_SCHEMA="matumbo.home-anchor/v1";
 export const DEFAULT_OBJECT_SPACE_TOLERANCE=0.05;
 
 export function createObjectSpacePlacement(record={}){
@@ -26,7 +26,7 @@ export function createObjectSpacePlacement(record={}){
  const placementRevision=record.placementRevision??0;
  if(!Number.isSafeInteger(placementRevision)||placementRevision<0)throw new TypeError("placementRevision must be a non-negative safe integer.");
  return Object.freeze({
-  schema:OBJECT_SPACE_PLACEMENT_SCHEMA,objectId:id(record.objectId,"objectId"),parentObjectId,ownerId,anchorId,
+  schema:HOME_ANCHOR_SCHEMA,objectId:id(record.objectId,"objectId"),parentObjectId,ownerId,anchorId,coordinateFrame:"parent-local",
   position,anchorPosition,rotation,scale,parentReferenceScale,tolerance,
   placementRevision,
  });
@@ -35,16 +35,16 @@ export function createObjectSpacePlacement(record={}){
 /** Parent-local, scale-aware drift radius: Dmax = tolerance × parent reference scale. */
 export function getAllowedDriftEnvelope(placement){
  const p=createObjectSpacePlacement(placement);
- return Object.freeze({
-  x:p.tolerance*p.parentReferenceScale.x,
-  y:p.tolerance*p.parentReferenceScale.y,
-  z:p.tolerance*p.parentReferenceScale.z,
- });
+ const S=Math.max(p.parentReferenceScale.x,p.parentReferenceScale.y,p.parentReferenceScale.z);
+ return p.tolerance*S;
 }
-export function isPlacementWithinDrift(placement,proposedPosition){
- const p=createObjectSpacePlacement(placement),next=vec(proposedPosition,"proposedPosition"),limit=getAllowedDriftEnvelope(p);
- return Math.abs(next.x-p.anchorPosition.x)<=limit.x&&Math.abs(next.y-p.anchorPosition.y)<=limit.y&&Math.abs(next.z-p.anchorPosition.z)<=limit.z;
+export function measurePlacementDrift(placement,observedPosition){
+ const p=createObjectSpacePlacement(placement),next=vec(observedPosition,"observedPosition");
+ const distance=Math.hypot(next.x-p.anchorPosition.x,next.y-p.anchorPosition.y,next.z-p.anchorPosition.z);
+ const maximum=getAllowedDriftEnvelope(p);
+ return Object.freeze({distance,maximum,status:distance<=maximum?"at-home":"misplaced",coordinateFrame:"parent-local"});
 }
+export function isPlacementWithinDrift(placement,proposedPosition){return measurePlacementDrift(placement,proposedPosition).status==="at-home";}
 
 /**
  * Permanent relocation is owner-only and compare-and-swap. The caller persists
@@ -60,5 +60,5 @@ export function compareAndSwapObjectPlacement(current,proposal,{actorId,expected
  const scale=positiveScale(proposal.scale??p.scale,"proposal.scale");
  const anchorIdNext=newAnchorId??proposal.anchorId??p.anchorId;
  id(anchorIdNext,"newAnchorId");
- return Object.freeze({...p,anchorId:anchorIdNext,anchorPosition:position,position,rotation,scale,placementRevision:p.placementRevision+1});
+ return Object.freeze({...p,anchorId:anchorIdNext,anchorPosition:position,position,rotation,scale,placementRevision:p.placementRevision+1,revision:p.placementRevision+1});
 }
