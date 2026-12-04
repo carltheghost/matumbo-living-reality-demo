@@ -9089,6 +9089,7 @@ const resolveMovementObjectPosition = (id) => {
   return null;
 };
 window.__TUMBO_WORLD_RENDERER__ = renderer;
+window.__TUMBO_WORLD_CAMERA__ = camera;
 window.__TUMBO_WORLD_CONTROLS__ = controls;
 window.__TUMBO_OBJECT_SPACE_SMOKE_CANDIDATES__ = canonicalObjectRecords
   .filter(record => {
@@ -9786,6 +9787,7 @@ addEventListener('pagehide',()=>{
   blockWorld?.destroy?.();
   delete window.__TUMBO_OBJECT_SPACE__;
   delete window.__TUMBO_WORLD_MOVEMENT__;
+  delete window.__TUMBO_WORLD_CAMERA__;
   delete window.__TUMBO_BLOCK_WORLD__;
   delete window.__TUMBO_IMMERSIVE_SESSION__;
   delete window.__TUMBO_HOME_ANCHORS__;
