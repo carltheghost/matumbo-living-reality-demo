@@ -35,6 +35,21 @@ const ROLE_DEFAULTS = Object.freeze({
   }),
 });
 
+const ROLE_CEILINGS = Object.freeze({
+  owner: Object.freeze({
+    view: true, controlView: true, independentView: true,
+    select: true, inspect: true, editWorld: false, executeMission: false,
+  }),
+  presenter: Object.freeze({
+    view: true, controlView: true, independentView: true,
+    select: true, inspect: true, editWorld: false, executeMission: false,
+  }),
+  viewer: Object.freeze({
+    view: true, controlView: false, independentView: true,
+    select: true, inspect: true, editWorld: false, executeMission: false,
+  }),
+});
+
 const COMMAND_PERMISSION = Object.freeze({
   "view.snapshot": "view",
   "view.update": "controlView",
@@ -96,13 +111,6 @@ function decodeBytes(value) {
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
-function equalBytes(left, right) {
-  if (left.length !== right.length) return false;
-  let difference = 0;
-  for (let index = 0; index < left.length; index += 1) difference |= left[index] ^ right[index];
-  return difference === 0;
-}
-
 function normalizePermissions(role, requested = {}) {
   if (!ROLES.has(role)) throw new TypeError("Unsupported session role");
   record(requested, "permissions");
@@ -111,7 +119,7 @@ function normalizePermissions(role, requested = {}) {
     if (!SESSION_PERMISSION_KEYS.includes(key) || typeof value !== "boolean") {
       throw new TypeError("Unknown or invalid permission: " + key);
     }
-    if (value && !ROLE_DEFAULTS[role][key]) {
+    if (value && !ROLE_CEILINGS[role][key]) {
       throw new TypeError("Role cannot be granted permission: " + key);
     }
     permissions[key] = value;
