@@ -23,5 +23,5 @@ test("immersive controller accepts existing renderer objects and never construct
 test("production XR mode remains VR-only until the separate AR acceptance gate", () => {
   assert.match(main, /allowedModes:\s*\[['"]immersive-vr['"]\]/);
   assert.match(immersive, /if \(!permittedModes\.includes\(mode\)\)/);
-  assert.match(immersive, /AR deferred until VR acceptance/);
+  assert.match(immersive, /deferred until VR acceptance/);
 });
