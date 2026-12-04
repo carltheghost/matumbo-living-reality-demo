@@ -24,7 +24,7 @@ class Spherical {
 class Raycaster {
   constructor(){this.near=0;this.far=Infinity;this.hits=[];}
   set(origin,direction){this.origin=origin.clone();this.direction=direction.clone();}
-  intersectObjects(){return this.hits;}
+  intersectObjects(objects){return objects.length ? [{distance:0.1}] : this.hits;}
 }
 const THREE={Vector3,Spherical,Raycaster};
 function harness({collision=false}={}){
