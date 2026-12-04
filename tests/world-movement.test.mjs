@@ -430,3 +430,37 @@ test("destroy during an active interior restores the exterior camera and occlude
  assert.equal(shell.visible,true);assert.equal(movement.isInsideObject,false);
  assert.deepEqual(camera.position.toArray(),position.toArray());assert.deepEqual(controls.target.toArray(),target.toArray());
 });
+
+test("cancelled root entry restores exact exterior observer, controls and occluders",()=>{
+ const {camera,controls,movement}=harness();
+ const shell={visible:true};
+ const before={position:camera.position.clone(),target:controls.target.clone(),enabled:controls.enabled,
+  minDistance:controls.minDistance,maxDistance:controls.maxDistance};
+ assert.equal(movement.enterInterior({objectId:"object:verified",entry:{x:0,y:2,z:1},
+  inside:{x:0,y:2,z:2},target:{x:0,y:2,z:1},solids:[],occluders:[shell],durationMs:5000}),true);
+ assert.equal(shell.visible,false);
+ assert.equal(movement.cancelInteriorTransition(),true);
+ assert.equal(movement.isInsideObject,false);
+ assert.equal(shell.visible,true);
+ assert.deepEqual(camera.position.toArray(),before.position.toArray());
+ assert.deepEqual(controls.target.toArray(),before.target.toArray());
+ assert.equal(controls.enabled,before.enabled);
+ assert.equal(controls.minDistance,before.minDistance);
+ assert.equal(controls.maxDistance,before.maxDistance);
+ movement.destroy();
+});
+
+test("cancelled exit restores the exact inside observer and keeps hierarchy active",()=>{
+ const {camera,controls,movement}=harness();
+ movement.enterInterior({objectId:"object:verified",entry:{x:0,y:2,z:1},
+  inside:{x:0,y:2,z:2},target:{x:0,y:2,z:1},solids:[],durationMs:1,reducedMotion:true});
+ movement.update(.05);
+ const inside={position:camera.position.clone(),target:controls.target.clone()};
+ assert.equal(movement.exitInterior({solids:[],durationMs:5000}),true);
+ assert.equal(movement.cancelInteriorTransition(),true);
+ assert.equal(movement.isInsideObject,true);
+ assert.equal(movement.interiorObjectId,"object:verified");
+ assert.deepEqual(camera.position.toArray(),inside.position.toArray());
+ assert.deepEqual(controls.target.toArray(),inside.target.toArray());
+ movement.destroy();
+});
