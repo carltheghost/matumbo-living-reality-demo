@@ -76,7 +76,7 @@ export const FEATURE_DEFINITIONS = Object.freeze([
     label: "The Original Seal",
     kicker: "one original · canonical record",
     focusOrganId: "asset-token",
-    sources: ["original-seal-world"],
+    sources: [],
     description: "Open the single registered Original Seal, inspect its canonical coin geometry, and enter its Outer Ring, Inner Ring, Seal Chamber, and Original Core.",
     boundary: "Local simulated title record and paired HMAC-authenticated inspection only. The coin mesh is regenerated from the canonical Object-One geometry specification; no legal title, wallet, chain ownership, custody, sale, or real-world value is created.",
   }),
