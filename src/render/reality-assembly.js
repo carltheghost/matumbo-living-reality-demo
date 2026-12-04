@@ -763,9 +763,21 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       const childItems=[...featureMap.values()].filter(child=>child.parentId===node.id).map(child=>({kind:"object",id:`child:${child.id}`,objectRef:child.id,label:labelFor(child)}));
       const content={schema:OBJECT_SPACE_CONTENT_SCHEMA,objectId:node.id,items:[...sourceItems,...childItems]};
       const position=node.root.position.toArray();
-      return buildObjectSpaceRecord({objectId:node.id,connection:{schema:OBJECT_SPACE_SCHEMA,anchorId:`reality-lens:${node.id}`,anchorPosition:position,position,allowedDrift:[0,0,0],movePolicy:{mode:"fixed"},returnDestination:{kind:"world"},coordinateFrame:"object-local"},content});
+      return buildObjectSpaceRecord({objectId:node.id,connection:{schema:OBJECT_SPACE_SCHEMA,anchorId:`reality-lens:${node.id}`,anchorPosition:position,position,allowedDrift:[0,0,0],movePolicy:{mode:"fixed"},returnDestination:{kind:"world"},coordinateFrame:"world"},content});
     },
-    onChange:(event)=>{say(event.state==="inside"?`Inside ${event.objectId}. Press Escape to leave the object.`:`Returned outside ${event.objectId}.`);render();},
+    onChange:(event)=>{
+      let panel=root.querySelector("[data-object-space-content]");
+      if(event.state==="inside"){
+        if(!panel){panel=document.createElement("section");panel.dataset.objectSpaceContent="true";panel.setAttribute("aria-label","Object interior information");panel.style.cssText="position:absolute;right:18px;bottom:76px;z-index:12;max-width:min(360px,calc(100% - 36px));max-height:42%;overflow:auto;padding:14px 16px;border:1px solid #557c76;border-radius:12px;background:rgba(5,17,22,.94);color:#e1f4ee;font:12px/1.55 system-ui;";root.append(panel);}
+        panel.replaceChildren();
+        const heading=document.createElement("h3");heading.textContent=labelFor(featureMap.get(event.objectId)??{id:event.objectId})+" · Inside";heading.style.cssText="margin:0 0 10px;font-size:14px;";
+        const list=document.createElement("ul");list.style.cssText="margin:0;padding-left:18px;";
+        for(const item of event.content.items){const li=document.createElement("li");const strong=document.createElement("strong");strong.textContent=item.label;li.append(strong);const detail=item.kind==="evidence"?` · Evidence: ${item.sourceId}`:item.kind==="history"?` · History: ${item.occurredAt}`:` · Object: ${item.objectRef}`;li.append(document.createTextNode(detail));if(item.summary)li.append(document.createTextNode(" — "+item.summary));list.append(li);}
+        panel.append(heading,list);
+        say(`Inside ${event.objectId}: ${event.content.items.length} canonical records. Press Escape to leave.`);
+      }else{panel?.remove();say(`Returned outside ${event.objectId}.`);}
+      render();
+    },
   });
   function open({lensMode=false,featureId=null}={}){
     if(active)return;active=true;saved={position:camera.position.clone(),target:controls.target.clone(),fov:camera.fov,min:controls.minDistance,max:controls.maxDistance,worldVisible:world.visible,fog:scene.fog,environment:scene.environment,background:scene.background};
