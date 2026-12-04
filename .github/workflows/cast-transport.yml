@@ -5,7 +5,7 @@ on:
       - 'src/cast/**'
       - 'src/presentation/**'
       - 'services/presentation-relay/**'
-      - 'tests/presentation-relay.test.mjs tests/dual-presentation.test.mjs'
+      - 'tests/presentation-relay.test.mjs'
       - 'tests/dual-presentation.test.mjs'
       - 'receiver/cast/**'
       - 'tests/cast-*.test.mjs'
@@ -39,4 +39,4 @@ jobs:
             node --check "$file"
           done
       - name: Run Cast transport, adapter and preparation tests
-        run: node --test tests/cast-preparation-contract.test.mjs tests/cast-session.test.mjs tests/cast-test-adapter.test.mjs tests/presentation-relay.test.mjs
+        run: node --test tests/cast-preparation-contract.test.mjs tests/cast-session.test.mjs tests/cast-test-adapter.test.mjs tests/presentation-relay.test.mjs tests/dual-presentation.test.mjs
