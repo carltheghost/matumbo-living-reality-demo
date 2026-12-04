@@ -47,7 +47,7 @@ function harness({collision=false}={}){
   const movement=createWorldMovement({
     THREE,camera,controls,documentRoot,
     getColliders:()=>collision?[{solid:true}]:[],
-    getObjectIndex:()=>({worldVersion:"test-v1",objectIds:new Set(["object:verified"])}),
+    getObjectIndex:()=>({worldVersion:"test-v1",objectIds:new Set(["object:verified","object:child"])}),
     worldId:"world:test",worldVersion:"test-v1",sessionId:"session:test",presenterId:"phone:test",
   });
   return {camera,controls,movement};
@@ -316,5 +316,48 @@ test("interior mode rejects exterior movement and preserves the exit route",()=>
   assert.equal(movement.exitInterior({solids:[],durationMs:100}),true);
   movement.update(0.05); movement.update(0.05);
   assert.equal(movement.mode,"orbit");
+  movement.destroy();
+});
+
+test("nested interior dive and return preserve the same camera and exterior snapshot",()=>{
+  const {camera,controls,movement}=harness();
+  const exterior=camera.position.clone();
+  assert.equal(movement.enterInterior({
+    objectId:"object:verified",entry:{x:0,y:2,z:1},inside:{x:0,y:2,z:2},
+    target:{x:0,y:2,z:1},solids:[],durationMs:1,reducedMotion:true,
+  }),true);
+  movement.update(0.05);
+  assert.equal(movement.isInsideObject,true);
+  assert.equal(movement.interiorDepth,1);
+  assert.equal(movement.enterNestedInterior({
+    objectId:"object:child",entry:{x:0,y:2,z:3},inside:{x:0,y:2,z:4},
+    target:{x:0,y:2,z:3},solids:[],durationMs:1,reducedMotion:true,
+  }),true);
+  movement.update(0.05);
+  assert.equal(movement.interiorObjectId,"object:child");
+  assert.equal(movement.interiorDepth,2);
+  assert.equal(movement.exitNestedInterior({durationMs:1,reducedMotion:true}),true);
+  movement.update(0.05);
+  assert.equal(movement.interiorObjectId,"object:verified");
+  assert.equal(movement.interiorDepth,1);
+  assert.equal(movement.exitInterior({solids:[],durationMs:1,reducedMotion:true}),true);
+  movement.update(0.05);
+  assert.equal(movement.isInsideObject,false);
+  assert.deepEqual([camera.position.x,camera.position.y,camera.position.z],[exterior.x,exterior.y,exterior.z]);
+  assert.equal(controls.enabled,true);
+  movement.destroy();
+});
+
+test("inside movement is collision bounded and translates the same camera target",()=>{
+  const {camera,controls,movement}=harness();
+  movement.enterInterior({
+    objectId:"object:verified",entry:{x:0,y:2,z:1},inside:{x:0,y:2,z:2},
+    target:{x:0,y:2,z:1},solids:[],durationMs:1,reducedMotion:true,
+  });
+  movement.update(0.05);
+  const before=camera.position.clone();
+  assert.equal(movement.moveInside({x:0.2,y:0,z:0}),true);
+  assert.equal(camera.position.x,before.x+0.2);
+  assert.equal(controls.target.x,before.x+0.2);
   movement.destroy();
 });
