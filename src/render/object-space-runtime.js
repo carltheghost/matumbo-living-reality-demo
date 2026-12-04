@@ -170,7 +170,7 @@ export function createObjectSpaceRuntime({
  function current(){if(!stack.length)throw new Error("OBJECT_SPACE_NOT_INSIDE");return stack.at(-1);}
  function findRegion(manifest,regionId){return manifest.nodes.find(node=>node.id===regionId||node.regionId===regionId)||null;}
  async function waitFor(type,signal){return waitForMovement(movement,type,{timeoutMs:transitionTimeoutMs,signal});}
- async function enterInside(objectId,regionId=null,{signal:externalSignal=null}={}) {
+ async function enterInside(objectId,regionId=null,{signal:externalSignal=null,viaGate=null}={}) {
   if(destroyed)throw new Error("OBJECT_SPACE_CLOSED");
   if(transitionBusy)throw new Error("OBJECT_SPACE_TRANSITION_BUSY");
   transitionBusy=true;cancelContentRequests();
@@ -211,7 +211,7 @@ export function createObjectSpaceRuntime({
    });
    if(regionId)hierarchy.selectRegion(selectedRegion.id);
    const entry={objectId:targetId,record:context.record,objectRevision:context.objectRevision,sessionId:context.sessionId,
-    manifest:context.manifest,geometry:staged,hierarchy,scale:staged.scale??1,regionId:selectedRegion.id,artifactCount};
+    manifest:context.manifest,geometry:staged,hierarchy,scale:staged.scale??1,regionId:selectedRegion.id,artifactCount,viaGate};
    stack.push(entry);mountedArtifacts+=artifactCount;committed=true;
    return publish(parent?"nested-enter":"enter",{objectId:targetId,regionId:selectedRegion.id,objectRevision:context.objectRevision});
   } catch(error) {
@@ -284,7 +284,19 @@ export function createObjectSpaceRuntime({
   const route=await gateRegistry.enter({gateId,sessionId:session.sessionId??item.sessionId,principalId:session.principalId,returnPath:stack.map(x=>({objectId:x.objectId,regionId:x.regionId}))});
   if(stack.at(-1)!==item||item.regionId!==gate.sourceRegionId)throw new Error("STALE_INTERIOR_GATE_CONTEXT");
   if(!route?.destination?.objectId||!route?.destination?.regionId)throw new Error("INTERIOR_GATE_ROUTE_INVALID");
-  return enterInside(route.destination.objectId,route.destination.regionId);
+  const ancestorIndex=stack.findIndex(entry=>entry.objectId===route.destination.objectId);
+  if(ancestorIndex>=0){
+   while(stack.length-1>ancestorIndex){const returned=await exitInside();if(!returned)throw new Error("INTERIOR_GATE_ANCESTOR_RETURN_REJECTED");}
+   selectRegion(route.destination.regionId);
+   current().viaGate=route;
+   return publish("gate-ancestor-return",{gateId,route});
+  }
+  if(route.destination.objectId===item.objectId){
+   selectRegion(route.destination.regionId);
+   item.viaGate=route;
+   return publish("gate-region-travel",{gateId,route});
+  }
+  return enterInside(route.destination.objectId,route.destination.regionId,{viaGate:route});
  }
  async function exitInside() {
   if(transitionBusy)throw new Error("OBJECT_SPACE_TRANSITION_BUSY");
@@ -309,7 +321,7 @@ export function createObjectSpaceRuntime({
  function getInsideSnapshot(){
   return freeze({schema:"matumbo.object-space-snapshot/1",inside:stack.length>0,depth:stack.length,
    objectPath:stack.map(item=>({objectId:item.objectId,regionId:item.regionId,objectRevision:item.objectRevision})),
-   breadcrumbs:stack.map(item=>({objectId:item.objectId,label:item.record.label??item.record.name??item.objectId,regionId:item.regionId})),
+   breadcrumbs:stack.map(item=>({objectId:item.objectId,label:item.record.label??item.record.name??item.objectId,regionId:item.regionId,viaGateId:item.viaGate?.destination?.viaGateId??null})),
    current:stack.at(-1)?.hierarchy.getSnapshot()??null,movementOwner:"world-movement",readOnlyContentProjection:true,
    mountedArtifactCount:mountedArtifacts,maxMountedArtifacts,maxDepth,manifestCacheEntries:manifestCache.size});
  }
