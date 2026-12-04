@@ -9040,10 +9040,17 @@ const worldMovement = createWorldMovement({
     ].map((record) => record?.id).filter(Boolean)),
   }),
   resolveObjectPosition: (id) => {
-    const blockTarget = blockWorld?.getFocusTarget?.(id);
-    if (blockTarget) return blockTarget;
-    const roomTarget = roomSpaces?.getFocusTarget?.(id);
-    if (roomTarget) return roomTarget;
+    const blockContribution = livingRealityWorld.contributions.find((contribution) =>
+      Array.isArray(contribution?.blocks) && contribution.blocks.some((block) => block?.id === id));
+    if (blockContribution) {
+      const blockTarget = blockWorld?.getFocusTarget?.(id);
+      if (blockTarget) return blockTarget;
+    }
+    const roomExists = roomSpaces?.getSnapshot?.().rooms?.some((room) => room?.id === id) === true;
+    if (roomExists) {
+      const roomTarget = roomSpaces?.getFocusTarget?.(id);
+      if (roomTarget) return roomTarget;
+    }
     const organ = resolveOrganById(id);
     if (organ?.root) {
       const position = new THREE.Vector3();
