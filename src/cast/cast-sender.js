@@ -136,6 +136,16 @@ export function createCastSender({
     setState(SESSION_STATES.DISCONNECTED, detail);
   }
 
+  async function sendCommand(command) {
+    try {
+      await send("COMMAND", { command });
+      return command.sequence;
+    } catch (error) {
+      await disconnect();
+      throw error;
+    }
+  }
+
   async function sendOwnerProof() {
     const proof = await contract.createHandshakeProof(issued.session.sessionId, activeChallenge);
     await send("OWNER_PROOF", { proof });
@@ -161,13 +171,13 @@ export function createCastSender({
         throw new Error("VIEW_CONTEXT_SESSION_BINDING_MISMATCH");
       }
     }
-    currentViewContext = viewSnapshot;
     const command = await contract.createCommand(issued.session.sessionId, {
       commandId: "snapshot-" + (cryptoProvider.randomUUID?.() ?? String(now())),
       action: "view.snapshot",
       payload: { snapshot: viewSnapshot },
     });
-    await send("COMMAND", { command });
+    await sendCommand(command);
+    currentViewContext = viewSnapshot;
   }
 
   async function handleMessage(_namespace, rawMessage) {
@@ -311,14 +321,14 @@ export function createCastSender({
       if (!currentViewContext) throw new Error("VIEW_CONTEXT_SNAPSHOT_REQUIRED");
       const objectIndex = await objectIndexProvider?.(issued.session.worldVersion);
       next = viewContextApi.applyViewContextUpdate(currentViewContext, update, objectIndex ?? {});
-      currentViewContext = next;
     }
     const command = await contract.createCommand(issued.session.sessionId, {
       commandId: cryptoProvider.randomUUID?.() ?? ("view-" + String(now())),
       action: "view.update",
       payload: { update: next },
     });
-    await send("COMMAND", { command });
+    await sendCommand(command);
+    if (viewContextApi?.applyViewContextUpdate) currentViewContext = next;
     return command.sequence;
   }
 
@@ -336,7 +346,7 @@ export function createCastSender({
       action: "view.select",
       payload: { selectedObjectId, update },
     });
-    await send("COMMAND", { command });
+    await sendCommand(command);
     return command.sequence;
   }
 
