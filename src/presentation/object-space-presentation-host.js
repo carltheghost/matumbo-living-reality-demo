@@ -35,6 +35,8 @@ export function createObjectSpacePresentationHost({
   const publisherRef=publisher;
   const endpoints=[...endpointAdapters];
   function project(record,{seal=false}={}) {
+    seal=seal||record?.originalSeal===true||record?.originalSeal?.enabled===true
+      ||record?.seal?.enabled===true||record?.type==="original-seal";
     if(seal) {
       if(typeof resolveSealSnapshot!=="function")throw new Error("CANONICAL_SEAL_RESOLVER_UNAVAILABLE");
       return {kind:"seal",regions:projectOriginalSealRegions(resolveSealSnapshot(record))};
@@ -66,6 +68,14 @@ export function createObjectSpacePresentationHost({
     const all=regionId&&groups[regionId]?groups[regionId]:[...evidence,...history,...children,...resources];
     const region={regionId:regionId??"object:information",label:regionId??"Object information",depth:1,content:all};
     return {region,items:all};
+  }
+  function regionRadius(regionId) {
+    return ({
+      "seal:ring:outer":1.65,
+      "seal:ring:inner":1.2,
+      "seal:chamber":0.78,
+      "seal:core":0.38,
+    })[regionId]??1.4;
   }
   function typedVisualKind(kind) {
     if(["evidence","history","object"].includes(kind))return kind;
@@ -185,7 +195,8 @@ export function createObjectSpacePresentationHost({
     // Pre-create all spatial artifacts off-scene before asking #219 to move.
     const artifacts=createInformationArtifacts({THREE,contentItems:initialRegion.items.map(item=>({
       ...item,id:item.id,kind:typedVisualKind(item.kind),
-    })),objectId,regionId:initialRegion.region.regionId,onInspect});
+    })),objectId,regionId:initialRegion.region.regionId,
+      radius:regionRadius(initialRegion.region.regionId),onInspect});
     let mountAttempted=false,mounted=false,entered=false;
     const depthBefore=runtime.getInsideSnapshot()?.depth??0;
     try {
@@ -295,7 +306,8 @@ export function createObjectSpacePresentationHost({
     }
     const nextArtifacts=createInformationArtifacts({
       THREE,contentItems:region.items.map(item=>({...item,id:item.id,kind:typedVisualKind(item.kind)})),
-      objectId:artifactMount.objectId,regionId:region.region.regionId,onInspect,
+      objectId:artifactMount.objectId,regionId:region.region.regionId,
+      radius:regionRadius(region.region.regionId),onInspect,
     });
     let attempted=false;
     try {
