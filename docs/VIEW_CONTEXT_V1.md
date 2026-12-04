@@ -118,3 +118,19 @@ Elisa should attach this descriptor to the eventual canonical seal record, inclu
 - Interior geometry is disposed after exit or page teardown.
 
 The current collision model uses swept point/sphere approximations around ring and wall segments, not a complete triangle-mesh physics engine. Real-device camera clipping and every canonical object's custom geometry still require acceptance tests.
+
+## Canonical home anchors and placement recovery
+
+`src/domains/home-anchor.js` defines `matumbo.home-anchor/v1` and `matumbo.placement-report/v1`.
+
+Each anchored canonical record has a stable object ID, world ID/version, home position, rotation, scale and drift tolerance. `createHomeAnchorRegistry` captures an initial pose once per object ID (unless explicit canonical `homeAnchor`/`anchor` metadata exists), then compares observed renderer poses against that anchor. It reports drifted, missing, unanchored and unknown objects separately. `restoreHomeAnchors` invokes a host renderer callback for missing/drifted entries; it never edits canonical records.
+
+The main renderer seeds anchors for canonical entities/evidence/capabilities that resolve to a live scene object and audits them at a bounded one-second cadence. Drifted renderer objects are returned to their captured home transform. Missing or unanchored records remain visible in `window.__TUMBO_PLACEMENT_REPORT__`; an absent scene object cannot be recreated by a position correction alone.
+
+**Important boundary:** When a canonical record supplies an explicit home anchor, that is the intended placement. When it does not, the current adapter captures its first resolvable renderer pose as a runtime fallback. This makes drift recoverable during that runtime, but is not yet a persisted canonical anchor for future sessions. The long-term source of truth should be explicit home-anchor metadata in each canonical object record.
+
+## Interior content is the object's information
+
+`createInteriorContentIndex(record)` maps the record's own `information`/`description`/`metadata`, `evidence`/`evidenceRecords`, `history`/`events`/`revisions`, and `contents`/`children`/`nestedObjects` into four interior regions. The renderer presents four spatial region markers and an in-place content panel with region counts and the actual source entries. Selecting a region displays its canonical entries read-only. Empty regions say that no canonical records are attached; no placeholder evidence or invented history is fabricated.
+
+Elisa's canonical-record/content contract should supply stable child IDs and explicit evidence/history references. Eli's interior renderer consumes those fields without changing their authority or persistence. Nested objects can themselves be entered by passing their canonical record to the same interior adapter; each level retains its own identity and content index.
