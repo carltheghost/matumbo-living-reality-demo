@@ -156,6 +156,55 @@ const projectionBridge = createProjectionBridge();
 let featureNavigator = null;
 let personStudio = null;
 let realityAssembly = null;
+let originalSealRuntime = null;
+let originalSealViewer = null;
+let originalSealViewerModule = null;
+let originalSealBootstrapError = null;
+let originalSealRendererReady = false;
+function attachOriginalSealViewer() {
+  if (!originalSealRendererReady || !realityAssembly || !originalSealRuntime || !originalSealViewerModule) return false;
+  if (!originalSealViewer) {
+    originalSealViewer = originalSealViewerModule.createOriginalSealViewer({
+      THREE,
+      runtime: originalSealRuntime,
+      targets: raycastTargets,
+      documentRoot: document,
+      onStateChange: (state) => {
+        window.__MATUMBO_ORIGINAL_SEAL_VIEWER_STATUS__ = state;
+      },
+    });
+    window.__MATUMBO_ORIGINAL_SEAL_VIEWER__ = originalSealViewer;
+  }
+  if (featureNavigator?.getSnapshot?.().activeId === "original-seal") {
+    originalSealViewer.mount(realityAssembly).catch((error) => {
+      console.warn("[original-seal] viewer mount degraded:", error?.message ?? error);
+    });
+  }
+  return true;
+}
+const originalSealBootstrap = Promise.all([
+  import("./domains/original-seal-world.js?v=20261204-seal-world1"),
+  import("./render/original-seal-viewer.js?v=20261204-seal-viewer1"),
+]).then(async ([worldModule, viewerModule]) => {
+  originalSealViewerModule = viewerModule;
+  originalSealRuntime = await worldModule.createOriginalSealWorld({ projectionSnapshot: livingRealityWorld });
+  window.__MATUMBO_ORIGINAL_SEAL__ = originalSealRuntime.getSnapshot();
+  window.__MATUMBO_ORIGINAL_SEAL_STATUS__ = {
+    status: "registered",
+    objectId: originalSealRuntime.getSnapshot().objectId,
+    sealId: originalSealRuntime.getSnapshot().sealId,
+    regionCount: originalSealRuntime.getSnapshot().regions.length,
+    worldSnapshotHash: originalSealRuntime.worldSnapshotHash,
+  };
+  attachOriginalSealViewer();
+}).catch((error) => {
+  originalSealBootstrapError = String(error?.message ?? error);
+  window.__MATUMBO_ORIGINAL_SEAL_STATUS__ = {
+    status: "blocked",
+    reason: originalSealBootstrapError,
+  };
+  console.error("[original-seal] world registration failed:", error);
+});
 let launchConsole = null;
 let launchReceipt = null;
 let launchKitConsole = null;
@@ -9046,7 +9095,7 @@ try{
   });
 }catch{/* the mount degrades internally; this is belt-and-braces */}
 if(typeof window!=='undefined'){
-  window.addEventListener('beforeunload',()=>{try{mascotHandle?.unmount();}catch{/* non-fatal */}});
+  window.addEventListener('beforeunload',()=>{try{mascotHandle?.unmount();}catch{/* non-fatal */}try{originalSealViewer?.destroy();}catch{/* non-fatal */}try{originalSealRuntime?.destroy?.();}catch{/* non-fatal */}});
 }
 function animate(){
   const rawDt=Math.min(clock.getDelta(),.035),dt=rawDt*(reducedMotion?.22:1),t=clock.elapsedTime;
@@ -9205,14 +9254,15 @@ personStudio=createPersonStudio({THREE,renderer,scene,camera,controls,world,targ
 });
 window.__TUMBO_PERSON_STUDIO__=personStudio;
 realityAssembly=createRealityAssembly({THREE,renderer,scene,camera,controls,world,targets:raycastTargets,features:FEATURE_DEFINITIONS,relationships:FEATURE_HANDOFF_LINKS,reducedMotion,environmentTexture:personStudio.getEnvironmentTexture(),
-  onNavigate:(id)=>{featureNavigator.select(id,'reality-assembly',{updateLocation:false});featureNavigator.close();},
+  onNavigate:(id)=>{featureNavigator.select(id,'reality-assembly',{updateLocation:false});featureNavigator.close();if(id==='original-seal')attachOriginalSealViewer();},
   onFrame:()=>{cameraTween=0;cameraPositionTween=0;},
   // The Lens owns the visual field while a feature is being inspected. Bot
   // presences remain registered and return on exit; they do not float over a
   // selected object's own interactive surface.
   onActiveChange:(active)=>botPresence?.setVisible?.(!active),
-  onPanelFrame:(id)=>{if(id&&id===featureNavigator?.getSnapshot?.().activeId)exposeRealityAssemblyFeaturePanel(id);},
+  onPanelFrame:(id)=>{if(id==='original-seal'){if(originalSealViewer)originalSealViewer.mount(realityAssembly).catch(error=>console.warn('[original-seal] surface mount degraded:',error?.message??error));return;}if(id&&id===featureNavigator?.getSnapshot?.().activeId)exposeRealityAssemblyFeaturePanel(id);},
   readFeature:(id)=>{
+    if(id==='original-seal'){const state=originalSealRuntime?.getSnapshot?.();return {summary:state?'One registered Original Seal · '+state.regions.length+' regions · '+state.geometry.generatorId+'@'+state.geometry.generatorVersion+' · local HMAC inspection only.':(originalSealBootstrapError?'Original Seal blocked: '+originalSealBootstrapError:'Original Seal is registering from the current SIMFABRIC projection snapshot.')};}
     if(id==='contract-atelier'){const contracts=contractWorldSnapshot?.contracts??[];return {summary:`${contracts.length} saved contracts · ${contracts.filter(item=>item.status==='active').length} armed · ${contracts.reduce((total,item)=>total+item.receipts.length,0)} local receipts. Conditions, approvals and history belong to the same world entity.`};}
     if(id==='person'){const state=personStudio.getSnapshot();return {summary:state.approved?'Approved local avatar and saved wardrobe are connected. No cloud account is implied.':'Reference-built local avatar is available for explicit approval.'};}
     if(id==='multi-sport-events'){const state=multiSportEventsConsole?.getSnapshot();return {summary:state?.summary?.records?.length?`${state.summary.records.length} public records currently loaded. Open Sports for timestamps and source evidence.`:'No public sports records loaded in this session. Open Sports and explicitly refresh a provider.'};}
@@ -9221,6 +9271,8 @@ realityAssembly=createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   },
 });
 window.__TUMBO_REALITY_ASSEMBLY__=realityAssembly;
+originalSealRendererReady=true;
+attachOriginalSealViewer();
 document.addEventListener('person-studio:enter-vr',()=>immersiveSession.start('immersive-vr'));
 if(featureNavigator.getSnapshot().activeId==='person'&&!new URLSearchParams(location.search).has('person'))personStudio.open();
 // The clean landing is owned by Reality Assembly itself. Do not make its
