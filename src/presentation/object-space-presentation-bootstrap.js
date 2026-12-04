@@ -60,6 +60,7 @@ export function installObjectSpacePresentationBootstrap({
           target.add(group);
         },
         unmount:group=>group.parent?.remove(group),
+        registerTarget:target=>globalRoot.__TUMBO_REGISTER_INTERIOR_CONTENT_TARGET__?.(target),
       };
       host=createObjectSpacePresentationHost({
         runtime,movement,THREE,resolveRecord,resolveChildren,
