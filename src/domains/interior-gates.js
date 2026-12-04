@@ -1,0 +1,86 @@
+/**
+ * Durable, version-pinned Interior Gate registry.
+ * Canonical relationship records are the source of truth; this module stores
+ * only gate bindings and authenticated navigation history. No camera authority.
+ */
+const freeze=v=>{if(Array.isArray(v))return Object.freeze(v.map(freeze));if(v&&typeof v==="object")return Object.freeze(Object.fromEntries(Object.entries(v).map(([k,x])=>[k,freeze(x)])));return v;};
+const id=(v,l)=>{if(typeof v!=="string"||!v.trim()||v.length>256)throw new TypeError(l+" must be a bounded identifier");return v;};
+export const INTERIOR_GATE_SCHEMA="matumbo.interior-gate/2";
+
+export function createInteriorGateRegistry({worldId,worldVersion,repository,resolveObject,resolveRelationship,authorizeDestination,sessionHistory,now=()=>Date.now()}={}){
+ for(const [v,l] of [[worldId,"worldId"],[worldVersion,"worldVersion"]])id(v,l);
+ for(const [v,l] of [[repository,"durable repository"],[resolveObject,"canonical object resolver"],[resolveRelationship,"canonical relationship resolver"],[authorizeDestination,"destination authorizer"],[sessionHistory,"authenticated session history"]]){
+  if(!v)throw new TypeError(l+" required");
+ }
+ for(const m of ["get","putIfAbsent","compareAndSwap","delete"])if(typeof repository[m]!=="function")throw new TypeError("durable repository."+m+" required");
+ if(typeof resolveObject!=="function"||typeof resolveRelationship!=="function"||typeof authorizeDestination!=="function")throw new TypeError("canonical resolver and authorizer functions required");
+ if(typeof sessionHistory.get!=="function"||typeof sessionHistory.append!=="function")throw new TypeError("authenticated session history adapter required");
+ const mutexes=new Map();
+ const serialize=async(key,fn)=>{const previous=mutexes.get(key)??Promise.resolve();let release;const current=new Promise(r=>release=r);mutexes.set(key,current);await previous;try{return await fn();}finally{release();if(mutexes.get(key)===current)mutexes.delete(key);}};
+ async function resolveGate(gateId){
+  const gate=await repository.get(gateId);
+  if(!gate||gate.schema!==INTERIOR_GATE_SCHEMA||gate.worldId!==worldId||gate.worldVersion!==worldVersion)throw new Error("INTERIOR_GATE_NOT_FOUND_OR_STALE");
+  return gate;
+ }
+ async function verifyBinding(gate){
+  const source=await resolveObject(gate.sourceObjectId),destination=await resolveObject(gate.destinationObjectId);
+  if(!source||!destination||source.deleted||destination.deleted)throw new Error("INTERIOR_GATE_OBJECT_DELETED");
+  if(source.worldId!==worldId||destination.worldId!==worldId||source.worldVersion!==worldVersion||destination.worldVersion!==worldVersion)throw new Error("INTERIOR_GATE_WORLD_VERSION_CHANGED");
+  if(!source.hasRegion(gate.sourceRegionId)||!destination.hasRegion(gate.destinationRegionId))throw new Error("INTERIOR_GATE_REGION_CHANGED");
+  const relation=await resolveRelationship({sourceObjectId:gate.sourceObjectId,relationId:gate.relationId});
+  if(!relation||relation.deleted||relation.revision!==gate.relationshipRevision||relation.targetObjectId!==gate.destinationObjectId||relation.type!==gate.relationType||relation.worldVersion!==worldVersion)throw new Error("INTERIOR_GATE_RELATION_STALE");
+  return {source,destination,relation};
+ }
+ async function register({gateId,sourceObjectId,sourceRegionId,destinationObjectId,destinationRegionId,relationId,relationType,createdBy}={}){
+  const gate=freeze({schema:INTERIOR_GATE_SCHEMA,gateId:id(gateId,"gateId"),worldId,worldVersion,sourceObjectId:id(sourceObjectId,"sourceObjectId"),sourceRegionId:id(sourceRegionId,"sourceRegionId"),destinationObjectId:id(destinationObjectId,"destinationObjectId"),destinationRegionId:id(destinationRegionId,"destinationRegionId"),relationId:id(relationId,"relationId"),relationType:id(relationType,"relationType"),createdBy:id(createdBy,"createdBy")});
+  if(gate.sourceObjectId===gate.destinationObjectId&&gate.sourceRegionId===gate.destinationRegionId)throw new Error("INTERIOR_GATE_SELF_LOOP");
+  const relation=await resolveRelationship({sourceObjectId:gate.sourceObjectId,relationId:gate.relationId});
+  if(!relation||relation.deleted||relation.targetObjectId!==gate.destinationObjectId||relation.type!==gate.relationType||relation.worldVersion!==worldVersion)throw new Error("INTERIOR_GATE_RELATION_UNVERIFIED");
+  const source=await resolveObject(gate.sourceObjectId),destination=await resolveObject(gate.destinationObjectId);
+  if(!source||!destination||!source.hasRegion(gate.sourceRegionId)||!destination.hasRegion(gate.destinationRegionId))throw new Error("INTERIOR_GATE_REGION_NOT_FOUND");
+  const record=freeze({...gate,relationshipRevision:relation.revision,createdAt:now()});
+  if(await repository.putIfAbsent(record.gateId,record)!==true)throw new Error("INTERIOR_GATE_ID_EXISTS");
+  return record;
+ }
+ async function enter({gateId,sessionId,principalId}={}){
+  id(sessionId,"sessionId");id(principalId,"principalId");
+  return serialize("session:"+sessionId,async()=>{
+   const gate=await resolveGate(id(gateId,"gateId"));
+   const {destination}=await verifyBinding(gate);
+   const auth=await authorizeDestination({sessionId,principalId,objectId:gate.destinationObjectId,regionId:gate.destinationRegionId,action:"view.inspect"});
+   if(auth!==true&&auth?.authorized!==true)throw new Error("INTERIOR_GATE_DESTINATION_DENIED");
+   const prior=await sessionHistory.get(sessionId);
+   if(!prior||prior.revoked||prior.expiresAt<=now()||prior.worldId!==worldId||prior.worldVersion!==worldVersion)throw new Error("INTERIOR_GATE_SESSION_INVALID");
+   const frame=freeze({objectId:destination.objectId,regionId:gate.destinationRegionId,gateId:gate.gateId,relationshipRevision:gate.relationshipRevision});
+   const entry=freeze({sessionId,sequence:(prior.sequence??0)+1,from:prior.current??null,to:frame,gateId:gate.gateId,worldId,worldVersion,at:now()});
+   await sessionHistory.append(sessionId,entry);
+   return freeze({destination:frame,breadcrumbs:freeze([...(prior.breadcrumbs??[]),prior.current??null,frame].filter(Boolean)),historySequence:entry.sequence});
+  });
+ }
+ async function returnToPrevious({sessionId,principalId}={}){
+  id(sessionId,"sessionId");id(principalId,"principalId");
+  return serialize("session:"+sessionId,async()=>{
+   const state=await sessionHistory.get(sessionId);
+   if(!state||state.revoked||state.expiresAt<=now()||state.worldId!==worldId||state.worldVersion!==worldVersion)throw new Error("INTERIOR_GATE_SESSION_INVALID");
+   const stack=state.stack;
+   if(!Array.isArray(stack)||stack.length===0)throw new Error("INTERIOR_GATE_NO_RETURN_PATH");
+   const previous=stack[stack.length-1];
+   const object=await resolveObject(previous.objectId);
+   if(!object||object.deleted||object.worldVersion!==worldVersion||!object.hasRegion(previous.regionId))throw new Error("INTERIOR_GATE_RETURN_DESTINATION_CHANGED");
+   const auth=await authorizeDestination({sessionId,principalId,objectId:previous.objectId,regionId:previous.regionId,action:"view.inspect"});
+   if(auth!==true&&auth?.authorized!==true)throw new Error("INTERIOR_GATE_RETURN_DENIED");
+   const entry=freeze({sessionId,sequence:(state.sequence??0)+1,from:state.current??null,to:previous,kind:"return",worldId,worldVersion,at:now()});
+   await sessionHistory.append(sessionId,entry);
+   return freeze({destination:previous,historySequence:entry.sequence});
+  });
+ }
+ async function revoke(gateId,{expectedRelationshipRevision}={}){
+  return serialize("gate:"+gateId,async()=>{
+   const gate=await resolveGate(gateId);
+   const relation=await resolveRelationship({sourceObjectId:gate.sourceObjectId,relationId:gate.relationId});
+   if(!relation||relation.deleted||relation.revision!==expectedRelationshipRevision||relation.revision!==gate.relationshipRevision)throw new Error("INTERIOR_GATE_RELATION_STALE");
+   return repository.delete(gateId,{expectedRevision:gate.relationshipRevision});
+  });
+ }
+ return Object.freeze({register,enter,returnToPrevious,revoke,get:resolveGate});
+}
