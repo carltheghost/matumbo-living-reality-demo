@@ -274,7 +274,7 @@ export function createXrObserverAdapter({immersiveSession,applySnapshot,id="loca
     return true;
    },
    async disconnect(){connected=false;return true;},
-   getSnapshot(){return freeze({id,connected,active:Boolean(immersiveSession.active),pending:Boolean(lastSnapshot||pendingClear),
+   getSnapshot(){return freeze({id,connected,active:Boolean(immersiveSession.active),pending:Boolean(pendingClear||(lastSnapshot&&(!connected||!immersiveSession.active||lastAppliedRevision!==lastSnapshot.viewRevision))),
     viewRevision:lastSnapshot?.viewRevision??null,lastAppliedRevision,localOnly:true,readOnly:true});},
   });
 }

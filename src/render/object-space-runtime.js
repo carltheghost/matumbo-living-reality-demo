@@ -136,7 +136,7 @@ export function createObjectSpaceRuntime({
   try{onSnapshot?.(freeze({reason,detail,snapshot}));}catch{}
   try{
    const delivery=await publishPresentation();
-   if(delivery)try{onSnapshot?.(freeze({reason:"presentation-published",detail,delivery}));}catch{}
+   if(delivery)try{onSnapshot?.(freeze({reason:"presentation-delivery",detail,delivery}));}catch{}
   }catch(error){try{onSnapshot?.(freeze({reason:"presentation-error",detail,error:String(error?.message??error)}));}catch{}}
   return snapshot;
  };
