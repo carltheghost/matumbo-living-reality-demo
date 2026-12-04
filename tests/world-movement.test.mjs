@@ -177,3 +177,11 @@ test("teleports to a canonical object only when it belongs to the pinned world v
   assert.throws(()=>movement.teleportToObject("object:foreign",()=>({x:0,y:0,z:0})),/pinned world version/);
   movement.destroy();
 });
+
+test("each local movement instance receives an isolated session identifier",()=>{
+  const first=harness();
+  const second=harness();
+  assert.notEqual(first.movement.getSnapshot().sessionId,second.movement.getSnapshot().sessionId);
+  first.movement.destroy();
+  second.movement.destroy();
+});
