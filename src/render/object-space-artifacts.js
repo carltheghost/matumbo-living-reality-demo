@@ -20,16 +20,16 @@ export function createInformationArtifacts({
   const geometryFor=kind=>{
     if(geometries.has(kind))return geometries.get(kind);
     const constructors={
-      evidence:()=>new THREE.IcosahedronGeometry?.(size,0),
-      history:()=>new THREE.TorusGeometry?.(size*.72,size*.22,8,18),
-      object:()=>new THREE.DodecahedronGeometry?.(size,0),
-      document:()=>new THREE.BoxGeometry?.(size*1.2,size*1.5,size*.22),
-      media:()=>new THREE.OctahedronGeometry?.(size,0),
-      deed:()=>new THREE.TorusKnotGeometry?.(size*.65,size*.18,32,6),
-      provenance:()=>new THREE.TetrahedronGeometry?.(size,0),
-      commitment:()=>new THREE.OctahedronGeometry?.(size*.9,1),
-      link:()=>new THREE.TorusGeometry?.(size*.7,size*.2,8,16),
-      record:()=>new THREE.BoxGeometry?.(size,size,size),
+      evidence:()=>THREE.IcosahedronGeometry?new THREE.IcosahedronGeometry(size,0):null,
+      history:()=>THREE.TorusGeometry?new THREE.TorusGeometry(size*.72,size*.22,8,18):null,
+      object:()=>THREE.DodecahedronGeometry?new THREE.DodecahedronGeometry(size,0):null,
+      document:()=>THREE.BoxGeometry?new THREE.BoxGeometry(size*1.2,size*1.5,size*.22):null,
+      media:()=>THREE.OctahedronGeometry?new THREE.OctahedronGeometry(size,0):null,
+      deed:()=>THREE.TorusKnotGeometry?new THREE.TorusKnotGeometry(size*.65,size*.18,32,6):null,
+      provenance:()=>THREE.TetrahedronGeometry?new THREE.TetrahedronGeometry(size,0):null,
+      commitment:()=>THREE.OctahedronGeometry?new THREE.OctahedronGeometry(size*.9,1):null,
+      link:()=>THREE.TorusGeometry?new THREE.TorusGeometry(size*.7,size*.2,8,16):null,
+      record:()=>THREE.BoxGeometry?new THREE.BoxGeometry(size,size,size):null,
     };
     let geometry=constructors[kind]?.();
     if(!geometry)geometry=new THREE.SphereGeometry(size,12,8);
