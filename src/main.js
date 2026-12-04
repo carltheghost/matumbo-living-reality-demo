@@ -8,7 +8,8 @@ import { mountCenteredSurfaces } from './render/centered-surfaces.js?v=20260923-
 import { createImmersiveSession } from './render/immersive-session.js?v=20261011-xr-acceptance1';
 import { createWorldMovement } from './render/world-movement.js?v=20261204-converged-movement';
 import { createObjectInteriorScene } from './render/object-interior.js?v=20261204-converged-interior';
-import { createHomeAnchorRegistry } from './domains/home-anchor.js?v=20261204-converged-anchor';
+import { createHomeAnchorRegistry, createAuthenticatedHomeAnchorPersistence } from './domains/home-anchor.js?v=20261204-converged-anchor';
+import { createInteriorGateRegistry } from './domains/interior-gates.js?v=20261204-gates';
 import { createObjectSpaceRuntime } from './render/object-space-runtime.js?v=20261204-converged-objectspace';
 import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
 import { mountTokenTicker } from './render/token-ticker.js?v=20260920-ticker1';
@@ -9117,29 +9118,105 @@ function observedLocalPlacement(object) {
     },
   };
 }
-const canonicalPlacementRecords = canonicalObjectRecords.map(record => {
-  const object = resolveCanonicalSceneObject(record.id);
-  if (!object || record.homeAnchor || record.anchor) return record;
-  const observed = observedLocalPlacement(object);
-  return observed ? {
-    ...record,
-    homeAnchor: {
-      parentObjectId: observed.parentObjectId,
-      localTransform: observed.localTransform,
-      toleranceFraction: 0.05,
-      ownerId: record.ownerId ?? window.__MATUMBO_OWNER_ID__ ?? null,
-      source: "persisted-initial-projection",
-    },
-  } : record;
-});
+
+// An observed renderer pose is diagnostic only. It is never promoted to a home anchor.
+const canonicalPlacementRecords = canonicalObjectRecords;
+const accessTokenProvider = typeof window.__MATUMBO_GET_ACCESS_TOKEN__ === "function"
+  ? window.__MATUMBO_GET_ACCESS_TOKEN__.bind(window) : null;
+const homeAnchorPersistence = accessTokenProvider
+  ? createAuthenticatedHomeAnchorPersistence({
+      baseUrl: window.__MATUMBO_OBJECT_SPACE_API_BASE__ ?? "/api/v1/object-space",
+      getAccessToken: accessTokenProvider,
+      fetchImpl: window.fetch.bind(window),
+      cache: window.localStorage,
+    })
+  : null;
 const homeAnchorRegistry = createHomeAnchorRegistry({
   worldId: "matumbo:living-reality", worldVersion: anchorWorldVersion,
   tolerance: 0.05, ownerId: window.__MATUMBO_OWNER_ID__ ?? null,
+  persistence: homeAnchorPersistence,
 });
-homeAnchorRegistry.seed(canonicalPlacementRecords, record => observedLocalPlacement(resolveCanonicalSceneObject(record.id)));
+homeAnchorRegistry.seed(canonicalPlacementRecords);
 window.__TUMBO_HOME_ANCHORS__ = homeAnchorRegistry;
 window.__TUMBO_PLACEMENT_REPORT__ = null;
+window.__TUMBO_HOME_ANCHOR_STATUS__ = {
+  persistent: homeAnchorRegistry.persistent,
+  unanchored: homeAnchorRegistry.unanchored,
+  crossDeviceReady: false,
+};
+if (homeAnchorPersistence) {
+  Promise.allSettled(canonicalObjectRecords.map(record =>
+    homeAnchorRegistry.load(record.id).catch(() => null)
+  )).then(() => {
+    window.__TUMBO_HOME_ANCHOR_STATUS__ = {
+      persistent: homeAnchorRegistry.persistent,
+      unanchored: homeAnchorRegistry.unanchored,
+      crossDeviceReady: homeAnchorRegistry.persistent,
+    };
+  });
+}
+
+function canonicalRegionIds(record) {
+  if (record.originalSeal === true || record.type === "original-seal") {
+    return ["seal:ring:outer","seal:ring:inner","seal:chamber","seal:core"];
+  }
+  const lenses = record.information?.evidence?.sixLenses ?? {};
+  const lensIds = Object.keys(lenses).map(key => ({
+    writers:"lens:writers",h2h:"lens:h2h",form:"lens:form",transitive:"lens:transitive",
+    ownRead:"lens:own-read",possession:"lens:possession",
+  }[key] ?? null)).filter(Boolean);
+  return ["information",...lensIds,"history"];
+}
+function resolveGateObject(objectId) {
+  const record = canonicalObjectRecords.find(item => item.id === objectId);
+  if (!record) return null;
+  const regions = new Set(canonicalRegionIds(record));
+  const relationships = Array.isArray(record.relationships) ? record.relationships : [];
+  return {
+    hasRegion: regionId => regions.has(regionId),
+    resolveRelation: relationId => {
+      const relation = relationships.find(item => item?.id === relationId);
+      if (!relation) return null;
+      return {
+        targetObjectId: relation.targetObjectId,
+        type: relation.type ?? relation.relationType ?? relation.kind,
+      };
+    },
+  };
+}
+const interiorGateRegistry = window.__MATUMBO_INTERIOR_GATE_REGISTRY__ ??
+  createInteriorGateRegistry({
+    resolveObject: resolveGateObject,
+    authorizeDestination: async request => {
+      const authorize = window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__;
+      if (typeof authorize !== "function") return false;
+      return (await authorize(request)) === true;
+    },
+  });
+if (!window.__MATUMBO_INTERIOR_GATE_REGISTRY__) {
+  for (const source of canonicalObjectRecords) {
+    for (const relation of (Array.isArray(source.relationships) ? source.relationships : [])) {
+      if (!relation?.id || !relation?.targetObjectId || !relation?.sourceRegionId || !relation?.targetRegionId ||
+          !relation?.type && !relation?.relationType && !relation?.kind) continue;
+      try {
+        interiorGateRegistry.register({
+          gateId: relation.gateId ?? relation.id,
+          sourceObjectId: source.id,
+          sourceRegionId: relation.sourceRegionId,
+          destinationObjectId: relation.targetObjectId,
+          destinationRegionId: relation.targetRegionId,
+          relationId: relation.id,
+          relationType: relation.type ?? relation.relationType ?? relation.kind,
+          createdBy: source.ownerId ?? window.__MATUMBO_OWNER_ID__ ?? "canonical-owner",
+        });
+      } catch { /* Invalid or unresolvable relations are not portals. */ }
+    }
+  }
+}
+window.__MATUMBO_INTERIOR_GATE_REGISTRY__ = interiorGateRegistry;
+
 let homeAnchorAuditElapsed = 0;
+let homeAnchorRecoveryInFlight = false;
 function auditAndRestoreHomeAnchors(dt) {
   homeAnchorAuditElapsed += Math.max(0, Math.min(0.1, dt || 0));
   if (homeAnchorAuditElapsed < 1) return;
@@ -9147,35 +9224,90 @@ function auditAndRestoreHomeAnchors(dt) {
   const report = homeAnchorRegistry.reconcile(canonicalPlacementRecords, id =>
     observedLocalPlacement(resolveCanonicalSceneObject(id)));
   window.__TUMBO_PLACEMENT_REPORT__ = report;
-  if (report.drifted.length) {
-    homeAnchorRegistry.restore(report, (id, anchor) => {
+  const recoveryProvider = window.__MATUMBO_GET_SYSTEM_RECOVERY_CONTEXT__;
+  if (!report.drifted.length || !homeAnchorRegistry.persistent || homeAnchorRecoveryInFlight ||
+      typeof recoveryProvider !== "function") return;
+  homeAnchorRecoveryInFlight = true;
+  Promise.resolve(recoveryProvider()).then(context => {
+    if (!context || context.policy !== "system-recovery" || !context.principalId) return null;
+    return homeAnchorRegistry.restore(report, async (id, anchor) => {
       const object = resolveCanonicalSceneObject(id);
-      if (!object) return;
+      if (!object) throw new Error("HOME_ANCHOR_RENDERER_OBJECT_MISSING");
       const local = anchor.localTransform;
       object.position.set(local.position.x,local.position.y,local.position.z);
       object.rotation.set(local.rotation.x,local.rotation.y,local.rotation.z);
       object.scale.set(local.scale.x,local.scale.y,local.scale.z);
       object.updateMatrixWorld?.(true);
-    });
-  }
+    }, context);
+  }).catch(error => {
+    window.__TUMBO_HOME_ANCHOR_RECOVERY_ERROR__ = String(error?.message ?? error);
+  }).finally(() => { homeAnchorRecoveryInFlight = false; });
 }
+
 const objectSpaceRuntime = createObjectSpaceRuntime({
   movement: worldMovement,
   resolveRecord: id => canonicalObjectRecords.find(record => record.id === id) ?? null,
-  resolveChildren: parentId => canonicalObjectRecords.filter(record => record.parentObjectId === parentId),
+  resolveChildren: parentId => canonicalObjectRecords.filter(record =>
+    (record.parentObjectId ?? record.identity?.parentObjectId) === parentId),
   worldId: "matumbo:living-reality",
   worldVersion: objectSpaceWorldVersion,
   reducedMotion,
-  mountInterior(record) {
+  gateRegistry: interiorGateRegistry,
+  getSessionContext: () => window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {
+    sessionId: worldMovement.getSnapshot()?.sessionId ?? null,
+    principalId: window.__MATUMBO_OWNER_ID__ ?? null,
+  },
+  getDeviceCapabilities: () => {
+    const mobile = window.matchMedia?.("(max-width: 700px)")?.matches === true;
+    const memory = Number(navigator.deviceMemory ?? 4);
+    return {
+      maxObjectSpaceDepth: mobile || memory <= 4 ? 4 : 8,
+      maxMountedArtifacts: mobile || memory <= 4 ? 96 : 256,
+    };
+  },
+  resolveSealSnapshot: async (record, context) => {
+    const provider = window.__MATUMBO_ORIGINAL_SEAL_PROVIDER__;
+    if (typeof provider !== "function") throw new Error("ORIGINAL_SEAL_AUTHENTICATED_SNAPSHOT_PROVIDER_REQUIRED");
+    return provider({ record, ...context });
+  },
+  resolveContentItem: window.__MATUMBO_RESOLVE_OBJECT_SPACE_CONTENT__ ?? null,
+  getPresentationPublisher: () => window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__ ?? null,
+  mountInterior(record, manifest, {regionId,staged = true,onContentTarget} = {}) {
     const worldPosition = resolveMovementObjectPosition(record.id);
     if (!worldPosition) throw new Error("CANONICAL_OBJECT_POSITION_UNAVAILABLE");
     const interiorRecord = {
       ...record,
-      children: canonicalObjectRecords.filter(item => item.parentObjectId === record.id),
+      type: record.originalSeal === true || record.type === "original-seal" ? "seal" : record.type,
+      interior: {
+        ...(record.interior ?? {}),
+        archetype: record.originalSeal === true || record.type === "original-seal"
+          ? "seal-coin" : record.interior?.archetype ?? record.type ?? "object",
+      },
+      children: canonicalObjectRecords.filter(item =>
+        (item.parentObjectId ?? item.identity?.parentObjectId) === record.id),
+    };
+    const contentIndex = {
+      schema: "matumbo.interior-content/v1",
+      objectId: record.id,
+      worldVersion: String(record.worldVersion ?? objectSpaceWorldVersion),
+      regions: manifest.nodes.filter(node => Array.isArray(node.content) && node.content.length).map(node => ({
+        id: node.regionId ?? node.id,
+        label: node.label ?? node.id,
+        kind: node.content[0]?.kind ?? "information",
+        entries: node.content.map(item => ({
+          ...item,
+          id: item.contentId ?? item.id,
+          label: item.label ?? item.contentId ?? item.id,
+          sourcePath: item.sourcePath ?? item.sourceId ?? null,
+        })),
+        count: node.content.length,
+      })),
     };
     const interior = createObjectInteriorScene({
-      THREE, scene, record:interiorRecord, position: worldPosition,
+      THREE, scene, record:interiorRecord, position:worldPosition,
       accent: record.interior?.accent ?? 0xd7b46a,
+      contentIndex,
+      autoMount: false,
       onContentTarget(target) {
         raycastTargets.push(target);
         return () => {
@@ -9193,10 +9325,8 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
     interior.group.scale.copy(worldScale);
     interior.group.updateMatrixWorld(true);
     const offset = descriptor.navigation.entryOffset ?? {x:0,y:0,z:geometry.entryRadius ?? 0.5};
-    const entryLocal = new THREE.Vector3(offset.x,offset.y,offset.z);
-    const insideLocal = new THREE.Vector3(0,0,geometry.chamberDepth ? geometry.chamberDepth*0.28 : 0.4);
-    const entryWorld = interior.group.localToWorld(entryLocal);
-    const insideWorld = interior.group.localToWorld(insideLocal);
+    const entryWorld = interior.group.localToWorld(new THREE.Vector3(offset.x,offset.y,offset.z));
+    const insideWorld = interior.group.localToWorld(new THREE.Vector3(0,0,geometry.chamberDepth ? geometry.chamberDepth*0.28 : 0.4));
     const entry = {x:entryWorld.x,y:entryWorld.y,z:entryWorld.z};
     const inside = {x:insideWorld.x,y:insideWorld.y,z:insideWorld.z};
     const scaleMagnitude = Math.max(worldScale.x,worldScale.y,worldScale.z);
@@ -9205,11 +9335,9 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
       return {x:center.x,y:center.y,z:center.z,radius:solid.radius*scaleMagnitude};
     });
     return {
-      entry, inside, target: worldPosition, solids, contentIndex:interior.contentIndex,
-      clearanceRadius: descriptor.navigation.clearanceRadius ?? 0.18,
-      durationMs: descriptor.navigation.transitionMs ?? 900,
-      scale: Math.max(worldScale.x,worldScale.y,worldScale.z),
-      dispose: interior.dispose,
+      entry,inside,target:worldPosition,solids,clearanceRadius:descriptor.navigation.clearanceRadius??0.18,
+      durationMs:descriptor.navigation.transitionMs??900,scale:scaleMagnitude,artifactCount:interior.artifactCount,
+      commit:interior.commit,dispose:interior.dispose,solids:interior.colliders,
     };
   },
   onSnapshot: ({reason,snapshot}) => { window.__TUMBO_OBJECT_SPACE_SNAPSHOT__ = {reason,...snapshot}; },
