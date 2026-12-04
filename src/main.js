@@ -11,6 +11,7 @@ import { createObjectInteriorScene } from './render/object-interior.js?v=2026120
 import { createHomeAnchorRegistry, createAuthenticatedHomeAnchorPersistence } from './domains/home-anchor.js?v=20261204-converged-anchor';
 import { createInteriorGateRegistry } from './domains/interior-gates.js?v=20261204-gates';
 import { createObjectSpaceRuntime } from './render/object-space-runtime.js?v=20261204-converged-objectspace';
+import { createObjectSpaceGateHandler } from './render/object-space-gate-handler.js?v=20261204-authenticated-gates';
 import { createMultiEndpointObjectSpacePublisher } from './presentation/object-space-presentation.js?v=20261204-presentation-envelope';
 import { createViewContextSnapshot } from './domains/view-context.js?v=20261204-view-context';
 import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
@@ -9048,6 +9049,7 @@ const immersiveSession = createImmersiveSession({THREE,renderer,scene,camera,con
   const room=roomSpaces.resolveTarget(object);if(room)roomSpaces.selectRoom(room.id,'xr');
 }});
 window.__TUMBO_IMMERSIVE_SESSION__ = immersiveSession;
+window.__TUMBO_START_XR_SESSION__ = (mode = "immersive-vr") => immersiveSession.start(mode);
 
 /* Canonical ObjectSpace movement and placement integration.
  * ObjectSpace is the public domain contract; #205 is the only camera owner.
@@ -9056,11 +9058,13 @@ window.__TUMBO_IMMERSIVE_SESSION__ = immersiveSession;
 const objectSpaceWorldVersion = String(livingRealityWorld.worldVersion ??
   livingRealityWorld.revision?.aggregate ?? `schema-${livingRealityWorld.schemaVersion}`);
 const anchorWorldVersion = objectSpaceWorldVersion;
+const canonicalObjectIdOf = record => record?.identity?.objectId ?? record?.objectId ?? record?.id;
 const canonicalObjectRecords = [
   ...(livingRealityWorld.entities ?? []),
   ...(livingRealityWorld.evidence ?? []),
   ...(livingRealityWorld.capabilities ?? []),
-].filter(record => typeof record?.id === "string");
+].filter(record => typeof canonicalObjectIdOf(record) === "string")
+ .map(record => { const objectId=canonicalObjectIdOf(record); return record.id===objectId?record:{...record,id:objectId,objectId}; });
 const resolveMovementObjectPosition = (id) => {
   const blockContribution = (livingRealityWorld.contributions ?? []).find(contribution =>
     Array.isArray(contribution?.blocks) && contribution.blocks.some(block => block?.id === id));
@@ -9228,52 +9232,55 @@ function canonicalRegionIds(record) {
   return ["information",...lensIds,"history"];
 }
 function resolveGateObject(objectId) {
-  const record = canonicalObjectRecords.find(item => item.id === objectId);
+  const record = canonicalObjectRecords.find(item => canonicalObjectIdOf(item) === objectId);
   if (!record) return null;
   const regions = new Set(canonicalRegionIds(record));
-  const relationships = Array.isArray(record.relationships) ? record.relationships : [];
   return {
-    hasRegion: regionId => regions.has(regionId),
-    resolveRelation: relationId => {
-      const relation = relationships.find(item => item?.id === relationId);
-      if (!relation) return null;
-      return {
-        targetObjectId: relation.targetObjectId,
-        type: relation.type ?? relation.relationType ?? relation.kind,
-      };
-    },
+    objectId:canonicalObjectIdOf(record),
+    worldId:record.worldId??"matumbo:living-reality",
+    worldVersion:String(record.worldVersion??objectSpaceWorldVersion),
+    deleted:record.deleted===true,
+    hasRegion:regionId=>regions.has(regionId),
   };
 }
-const interiorGateRegistry = window.__MATUMBO_INTERIOR_GATE_REGISTRY__ ??
-  createInteriorGateRegistry({
-    resolveObject: resolveGateObject,
-    authorizeDestination: async request => {
-      const authorize = window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__;
-      if (typeof authorize !== "function") return false;
-      return (await authorize(request)) === true;
-    },
-  });
-if (!window.__MATUMBO_INTERIOR_GATE_REGISTRY__) {
-  for (const source of canonicalObjectRecords) {
-    for (const relation of (Array.isArray(source.relationships) ? source.relationships : [])) {
-      if (!relation?.id || !relation?.targetObjectId || !relation?.sourceRegionId || !relation?.targetRegionId ||
-          !relation?.type && !relation?.relationType && !relation?.kind) continue;
-      try {
-        interiorGateRegistry.register({
-          gateId: relation.gateId ?? relation.id,
-          sourceObjectId: source.id,
-          sourceRegionId: relation.sourceRegionId,
-          destinationObjectId: relation.targetObjectId,
-          destinationRegionId: relation.targetRegionId,
-          relationId: relation.id,
-          relationType: relation.type ?? relation.relationType ?? relation.kind,
-          createdBy: source.ownerId ?? window.__MATUMBO_OWNER_ID__ ?? "canonical-owner",
-        });
-      } catch { /* Invalid or unresolvable relations are not portals. */ }
-    }
-  }
-}
-window.__MATUMBO_INTERIOR_GATE_REGISTRY__ = interiorGateRegistry;
+const suppliedInteriorGateRegistry=window.__MATUMBO_INTERIOR_GATE_REGISTRY__;
+const interiorGateRepository=window.__MATUMBO_INTERIOR_GATE_REPOSITORY__;
+const interiorGateSessionHistory=window.__MATUMBO_INTERIOR_GATE_SESSION_HISTORY__;
+const resolveCanonicalRelationship=window.__MATUMBO_RESOLVE_CANONICAL_RELATIONSHIP__;
+const suppliedGateRegistryReady=suppliedInteriorGateRegistry&&
+  typeof suppliedInteriorGateRegistry.prepareEntry==="function"&&
+  typeof suppliedInteriorGateRegistry.commitEntry==="function"&&
+  typeof suppliedInteriorGateRegistry.abortEntry==="function";
+const interiorGateRegistry=suppliedGateRegistryReady?suppliedInteriorGateRegistry:
+  (interiorGateRepository&&interiorGateSessionHistory&&typeof resolveCanonicalRelationship==="function"&&
+   typeof window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__==="function"
+    ?createInteriorGateRegistry({
+      worldId:"matumbo:living-reality",worldVersion:objectSpaceWorldVersion,
+      repository:interiorGateRepository,resolveObject:resolveGateObject,
+      resolveRelationship:resolveCanonicalRelationship.bind(window),
+      authorizeDestination:request=>window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__(request),
+      sessionHistory:interiorGateSessionHistory,
+    })
+    :null);
+window.__MATUMBO_INTERIOR_GATE_REGISTRY__=interiorGateRegistry;
+window.__TUMBO_INTERIOR_GATES_STATUS__=interiorGateRegistry
+  ?{state:"ready",worldId:"matumbo:living-reality",worldVersion:objectSpaceWorldVersion}
+  :{state:"unavailable",reason:"A durable gate repository, authenticated session-history adapter, canonical relationship resolver and inspect authorizer are required"};
+const objectSpaceGateHandler=interiorGateRegistry?createObjectSpaceGateHandler({
+  gateRegistry:interiorGateRegistry,
+  getAuthenticatedSession:async()=>{
+    const session=await window.__MATUMBO_GET_SESSION_CONTEXT__?.();
+    if(!session?.sessionId||!session?.principalId||!Number.isFinite(session.expiresAt)||session.expiresAt<=Date.now())
+      throw new Error("INTERIOR_GATE_SESSION_INVALID");
+    return {...session,worldVersion:session.worldVersion??objectSpaceWorldVersion};
+  },
+  resolveDestinationGeometry:async({objectId,regionId,worldVersion})=>{
+    const record=canonicalObjectRecords.find(item=>canonicalObjectIdOf(item)===objectId);
+    if(!record||String(record.worldVersion??objectSpaceWorldVersion)!==String(worldVersion)||
+       !canonicalRegionIds(record).includes(regionId))throw new Error("INTERIOR_GATE_DESTINATION_GEOMETRY_MISMATCH");
+    return {objectId,regionId,worldVersion:String(worldVersion)};
+  },
+}):null;
 
 let homeAnchorAuditElapsed = 0;
 let homeAnchorRefreshElapsed = 0;
@@ -9342,9 +9349,30 @@ if (!window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__ &&
   window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__ =
     window.__TUMBO_CREATE_OBJECT_SPACE_PUBLISHER__(window.__MATUMBO_PRESENTATION_ENDPOINTS__);
 }
+const resolveOriginalSealSnapshot = async (record, context) => {
+  const session = await window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
+  const sessionId = context.sessionId ?? session.sessionId;
+  const principalId = session.principalId ?? null;
+  const objectId = canonicalObjectIdOf(record);
+  const authorize = window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__;
+  if (typeof authorize !== "function" || !sessionId || !principalId) throw new Error("ORIGINAL_SEAL_INSPECT_AUTHORIZER_REQUIRED");
+  for (const regionId of ["seal:ring:outer","seal:ring:inner","seal:chamber","seal:core"]) {
+    if (await authorize({sessionId,principalId,objectId,regionId,action:"view.inspect"}) !== true) throw new Error("ORIGINAL_SEAL_INSPECT_DENIED");
+  }
+  const provider = window.__MATUMBO_ORIGINAL_SEAL_PROVIDER__;
+  const snapshot = typeof provider === "function"
+    ? await provider({record,...context,sessionId,principalId})
+    : await (record.originalSealInstance ?? record.originalSeal?.instance ?? record.seal?.instance)?.getSnapshot?.();
+  if (!snapshot || snapshot.objectId !== objectId || !Array.isArray(snapshot.interiorRegions) || snapshot.interiorRegions.length !== 4)
+    throw new Error("ORIGINAL_SEAL_FOUR_REGION_SNAPSHOT_REQUIRED");
+  if (!Number.isSafeInteger(snapshot.revision) || snapshot.revision < 0) throw new Error("ORIGINAL_SEAL_REVISION_REQUIRED");
+  if (snapshot.objectRevision !== undefined && snapshot.objectRevision !== context.objectRevision)
+    throw new Error("ORIGINAL_SEAL_OBJECT_REVISION_MISMATCH");
+  return snapshot;
+};
 const objectSpaceRuntime = createObjectSpaceRuntime({
   movement: worldMovement,
-  resolveRecord: id => canonicalObjectRecords.find(record => record.id === id) ?? null,
+  resolveRecord: id => canonicalObjectRecords.find(record => canonicalObjectIdOf(record) === id) ?? null,
   resolveConnection: record => record.objectSpace?.connection ?? record.connection ?? null,
   resolveChildren: parentId => canonicalObjectRecords.filter(record =>
     (record.parentObjectId ?? record.identity?.parentObjectId) === parentId),
@@ -9352,6 +9380,7 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
   worldVersion: objectSpaceWorldVersion,
   reducedMotion,
   gateRegistry: interiorGateRegistry,
+  onEnterGate: objectSpaceGateHandler,
   getSessionContext: async () => await window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {
     sessionId: worldMovement.getSessionContext()?.sessionId ?? worldMovement.getSnapshot()?.sessionId ?? null,
     principalId: null,
@@ -9364,29 +9393,7 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
       maxMountedArtifacts: mobile || memory <= 4 ? 96 : 256,
     };
   },
-  resolveSealSnapshot: async (record, context) => {
-    // Every path, including an injected provider, passes the same four-region
-    // authenticated inspect gate before canonical Seal content is returned.
-    const session = await window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
-    const sessionId = context.sessionId ?? session.sessionId;
-    const principalId = session.principalId ?? null;
-    const authorize = window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__;
-    if (typeof authorize !== "function" || !sessionId || !principalId) {
-      throw new Error("ORIGINAL_SEAL_INSPECT_AUTHORIZER_REQUIRED");
-    }
-    for (const regionId of ["seal:ring:outer","seal:ring:inner","seal:chamber","seal:core"]) {
-      if (await authorize({sessionId,principalId,objectId:record.identity?.objectId??record.id,regionId,action:"view.inspect"}) !== true) {
-        throw new Error("ORIGINAL_SEAL_INSPECT_DENIED");
-      }
-    }
-    const provider = window.__MATUMBO_ORIGINAL_SEAL_PROVIDER__;
-    const snapshot = typeof provider === "function"
-      ? await provider({record,...context,sessionId,principalId})
-      : await (record.originalSealInstance ?? record.originalSeal?.instance ?? record.seal?.instance)?.getSnapshot?.();
-    if (!snapshot || snapshot.objectId !== (record.identity?.objectId??record.id) || !Array.isArray(snapshot.interiorRegions) ||
-        snapshot.interiorRegions.length !== 4) throw new Error("ORIGINAL_SEAL_FOUR_REGION_SNAPSHOT_REQUIRED");
-    return snapshot;
-  },
+  resolveSealSnapshot: resolveOriginalSealSnapshot,
   resolveContentItem: window.__MATUMBO_RESOLVE_OBJECT_SPACE_CONTENT__ ?? null,
   getPresentationPublisher: () => {
     if (window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__) return window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__;
@@ -9505,9 +9512,12 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
   },
   onSnapshot: ({reason,snapshot}) => { window.__TUMBO_OBJECT_SPACE_SNAPSHOT__ = {reason,...snapshot}; },
 });
+window.__TUMBO_CANONICAL_OBJECT_RECORDS__ = canonicalObjectRecords;
+window.__TUMBO_WORLD_MOVEMENT__ = worldMovement;
+window.__TUMBO_ORIGINAL_SEAL_SNAPSHOT__ = resolveOriginalSealSnapshot;
 window.__TUMBO_OBJECT_SPACE__ = objectSpaceRuntime;
 window.__TUMBO_ENTER_OBJECT_INTERIOR__ = (recordOrId, regionId = null) =>
-  objectSpaceRuntime.enterInside(typeof recordOrId === "string" ? recordOrId : recordOrId?.id, regionId);
+  objectSpaceRuntime.enterInside(typeof recordOrId === "string" ? recordOrId : canonicalObjectIdOf(recordOrId), regionId);
 window.__TUMBO_EXIT_OBJECT_INTERIOR__ = () => objectSpaceRuntime.exitInside();
 
 const mediaPreview = createMediaPreview();
@@ -9822,6 +9832,7 @@ addEventListener('pagehide',()=>{
     delete window.__TUMBO_WORLD_CAMERA__;
     delete window.__TUMBO_BLOCK_WORLD__;
     delete window.__TUMBO_IMMERSIVE_SESSION__;
+    delete window.__TUMBO_START_XR_SESSION__;
     delete window.__TUMBO_HOME_ANCHORS__;
     delete window.__TUMBO_HOME_ANCHOR_STATUS__;
     delete window.__TUMBO_REFRESH_HOME_ANCHORS__;
