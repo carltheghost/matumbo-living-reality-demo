@@ -215,6 +215,7 @@ export function createObjectSpaceRuntime({
    stack.push(entry);mountedArtifacts+=artifactCount;committed=true;
    return publish(parent?"nested-enter":"enter",{objectId:targetId,regionId:selectedRegion.id,objectRevision:context.objectRevision});
   } catch(error) {
+   controller.abort();
    if(movementStarted&&!committed)movement.rollbackInteriorEntry();
    try{await staged?.dispose?.();}catch{}
    throw error;
@@ -250,9 +251,9 @@ export function createObjectSpaceRuntime({
   contentAborters.clear();
   const controller=new AbortController();contentAborters.add(controller);
   const expected={objectId:item.objectId,objectRevision:item.objectRevision,regionId:item.regionId,worldVersion,sessionId:item.sessionId};
-  if(objectRevision!==expected.objectRevision||regionId!==expected.regionId||requestedWorldVersion!==expected.worldVersion||requestedSessionId!==expected.sessionId)
-    throw new Error("STALE_INTERIOR_CONTENT_CONTEXT");
   try{
+   if(objectRevision!==expected.objectRevision||regionId!==expected.regionId||requestedWorldVersion!==expected.worldVersion||requestedSessionId!==expected.sessionId)
+    throw new Error("STALE_INTERIOR_CONTENT_CONTEXT");
    const resolved=await resolveContentItem({objectId:expected.objectId,objectRevision:expected.objectRevision,regionId:expected.regionId,
     contentId,worldVersion:expected.worldVersion,sessionId:expected.sessionId,signal:controller.signal});
    const active=stack.at(-1);
@@ -313,12 +314,16 @@ export function createObjectSpaceRuntime({
    mountedArtifactCount:mountedArtifacts,maxMountedArtifacts,maxDepth,manifestCacheEntries:manifestCache.size});
  }
  function destroy(){
-  if(destroyed)return;destroyed=true;generation++;
+  if(destroyed)return;generation++;
   for(const controller of aborters)controller.abort();
   for(const controller of contentAborters)controller.abort();
   aborters.clear();contentAborters.clear();transitionBusy=false;
-  for(const item of stack.splice(0)){item.hierarchy.destroy();item.geometry.dispose?.();}
-  mountedArtifacts=0;manifestCache.clear();
+  movement.cancelInteriorTransition?.();
+  while(stack.length){
+   movement.rollbackInteriorEntry?.();
+   const item=stack.pop();item.hierarchy.destroy();item.geometry.dispose?.();
+  }
+  mountedArtifacts=0;manifestCache.clear();destroyed=true;
  }
  return Object.freeze({enterInside,moveInside,selectRegion,openContent,loadContent,enterNested,enterGate,exitInside,getInsideSnapshot,destroy,
   get depth(){return stack.length;},get mountedArtifactCount(){return mountedArtifacts;}});
