@@ -68,7 +68,7 @@ test("seed never promotes an observed renderer pose into a permanent home anchor
  assert.deepEqual(registry.unanchored,["unanchored"]);
  const report=registry.reconcile([record],()=>({position:{x:4,y:5,z:6},rotation:{x:0,y:0,z:0},scale:{x:1,y:1,z:1}}));
  assert.equal(report.unanchored[0],"unanchored");
- assert.equal(report.temporaryObservedFallback[0].permanent,false);
+ assert.equal(report.temporaryObservedFallback[0].authoritative,false);
 });
 test("localStorage cache is never loaded as an authoritative home anchor",()=>{
  const stored=JSON.stringify([{schema:"matumbo.home-anchor/v1",objectId:"cached",worldId:"w",worldVersion:"v",
