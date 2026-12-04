@@ -183,8 +183,10 @@ export function createCastSender({
           await contract.verifyHandshakeProof(issued.session.sessionId, activeChallenge, payload.proof);
           await sendOwnerProof();
           break;
-        case "AUTHENTICATED":
-          if (!issued || payload.sessionId !== issued.session.sessionId) throw new Error("CAST_AUTH_SESSION_MISMATCH");
+        case "RECEIVER_ACKNOWLEDGMENT":
+          if (!issued || payload.sessionId !== issued.session.sessionId) throw new Error("CAST_ACK_SESSION_MISMATCH");
+          await contract.verifyHandshakeAcknowledgment(issued.session.sessionId, activeChallenge, payload.acknowledgment);
+          await send("OWNER_ACKNOWLEDGED", { sessionId: issued.session.sessionId });
           setState(SESSION_STATES.AUTHENTICATED, "Transport authenticated; Lens Stage connection is completed in M3");
           expiryTimer = setTimeout(() => { void disconnect(); }, Math.max(0, issued.session.expiresAt - now()));
           await publishInitialSnapshot();
