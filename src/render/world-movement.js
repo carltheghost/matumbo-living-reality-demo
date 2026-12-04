@@ -806,6 +806,7 @@ export function createWorldMovement({
     setMode, move, moveInside, teleport, teleportToObject, enterInterior, enterNestedInterior, exitNestedInterior, exitInterior, orbit, update, syncFromRenderer, setSelectedObjectId,
     subscribe, subscribeLens, getSnapshot, cancelInteriorTransition, rollbackInteriorEntry,
     getLivePose: () => cameraSnapshot(camera, controls, avatarPosition, selectedObjectId, revision, mode),
+    getSessionContext: () => Object.freeze({worldId:options.worldId,worldVersion:options.worldVersion,sessionId:options.sessionId,presenterId:options.presenterId,receiverId:options.receiverId}),
     destroy,
     get mode() { return mode; },
     get interiorObjectId() { return activeInteriorId; },
