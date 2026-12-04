@@ -165,6 +165,7 @@ export function createAuthenticatedHomeAnchorPersistence({
       if(!response.ok)throw new Error("HOME_ANCHOR_REMOTE_"+response.status);
       const remote=await response.json();
       if (!remote?.anchor || remote.anchor.schema!==HOME_ANCHOR_SCHEMA ||
+          typeof remote.anchor.anchorId!=="string" || !remote.anchor.anchorId.trim() ||
           remote.anchor.worldId!==worldId || remote.anchor.worldVersion!==worldVersion || remote.anchor.objectId!==objectId)
         throw new Error("HOME_ANCHOR_REMOTE_RECORD_INVALID");
       cacheWrite(remote.anchor);return freeze(remote.anchor);
@@ -175,7 +176,8 @@ export function createAuthenticatedHomeAnchorPersistence({
         method:"PUT",body:{anchor,operation:"owner-register",principalId},expectedRevision:"absent",
       });
       if (!result?.anchor || result.anchor.worldId!==anchor.worldId || result.anchor.worldVersion!==anchor.worldVersion ||
-          result.anchor.objectId!==anchor.objectId || result.anchor.ownerId!==anchor.ownerId || result.anchor.revision!==0 ||
+          result.anchor.objectId!==anchor.objectId || result.anchor.anchorId!==anchor.anchorId ||
+          result.anchor.ownerId!==anchor.ownerId || result.anchor.revision!==0 ||
           (result.anchor.recoveryPolicy??"manual")!==anchor.recoveryPolicy)
         throw new Error("HOME_ANCHOR_REMOTE_RECORD_INVALID");
       cacheWrite(result.anchor);return freeze(result.anchor);
@@ -186,8 +188,8 @@ export function createAuthenticatedHomeAnchorPersistence({
         method:"PUT",body:{anchor:next,operation:"owner-relocate",principalId},expectedRevision,
       });
       if (!result?.anchor || result.anchor.worldId!==current.worldId || result.anchor.worldVersion!==current.worldVersion ||
-          result.anchor.objectId!==current.objectId || result.anchor.ownerId!==current.ownerId ||
-          (result.anchor.recoveryPolicy??"manual")!==next.recoveryPolicy || result.anchor.revision!==expectedRevision+1) throw new Error("HOME_ANCHOR_REMOTE_CAS_INVALID");
+          result.anchor.objectId!==current.objectId || result.anchor.anchorId!==current.anchorId ||
+          result.anchor.ownerId!==current.ownerId || (result.anchor.recoveryPolicy??"manual")!==next.recoveryPolicy || result.anchor.revision!==expectedRevision+1) throw new Error("HOME_ANCHOR_REMOTE_CAS_INVALID");
       cacheWrite(result.anchor);return freeze(result.anchor);
     },
     async authorizeSystemRecovery(correction,{policy,principalId}) {
