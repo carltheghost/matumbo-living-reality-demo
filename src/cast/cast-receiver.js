@@ -17,6 +17,8 @@ function safeCall(callback, value) {
 export function createCastReceiver({
   context,
   createSessionContract,
+  viewContextApi = null,
+  objectIndexProvider = null,
   cryptoProvider = globalThis.crypto,
   rendererAdapter = null,
   onState = null,
@@ -29,9 +31,8 @@ export function createCastReceiver({
   if (typeof createSessionContract !== "function") throw new TypeError("M1 createSessionContract dependency is required");
   if (!cryptoProvider?.getRandomValues) throw new Error("Web Crypto is required");
   const receiverId = createEphemeralEndpointId("cast", cryptoProvider);
-  const contract = createSessionContract({
-    endpointRole: "receiver", identity: receiverId, cryptoProvider, now,
-  });
+  let contract = null;
+  let currentViewContext = null;
   let session = null;
   let senderId = null;
   let authenticated = false;
@@ -56,6 +57,8 @@ export function createCastReceiver({
     try { await rendererAdapter?.detach?.({ reason, session }); } catch { /* renderer teardown must not retain auth */ }
     session = null;
     senderId = null;
+    currentViewContext = null;
+    contract = null;
     setState("disconnected", reason);
   }
 
@@ -74,6 +77,7 @@ export function createCastReceiver({
         if (senderId && senderId !== event.senderId) throw new Error("CAST_RECEIVER_ALREADY_BOUND");
         if (session) throw new Error("CAST_SESSION_ALREADY_BOUND");
         senderId = event.senderId;
+        contract = createSessionContract({ endpointRole: "receiver", identity: receiverId, cryptoProvider, now });
         const accepted = await contract.acceptSession({
           session: payload.session,
           pairingSecret: payload.pairingSecret,
@@ -115,11 +119,37 @@ export function createCastReceiver({
         const receipt = await contract.authorizeCommand(payload.command);
         const command = payload.command;
         if (command.action === "view.snapshot") {
-          await rendererAdapter?.acceptSnapshot?.(command.payload?.snapshot, receipt);
+          let snapshot = command.payload?.snapshot;
+          if (viewContextApi?.validateViewContextSnapshot) {
+            const objectIndex = await objectIndexProvider?.(session.worldVersion);
+            snapshot = viewContextApi.validateViewContextSnapshot(snapshot, objectIndex ?? {});
+            if (snapshot.worldId !== session.worldId || snapshot.worldVersion !== session.worldVersion
+                || snapshot.sessionId !== session.sessionId) {
+              throw new Error("VIEW_CONTEXT_SESSION_BINDING_MISMATCH");
+            }
+          }
+          currentViewContext = snapshot;
+          await rendererAdapter?.acceptSnapshot?.(snapshot, receipt);
         } else if (command.action === "view.update") {
-          await rendererAdapter?.applyViewUpdate?.(command.payload?.update, receipt);
+          let next = command.payload?.update;
+          if (viewContextApi?.applyViewContextUpdate) {
+            if (!currentViewContext) throw new Error("VIEW_CONTEXT_SNAPSHOT_REQUIRED");
+            const objectIndex = await objectIndexProvider?.(session.worldVersion);
+            next = viewContextApi.applyViewContextUpdate(currentViewContext, next, objectIndex ?? {});
+            currentViewContext = next;
+          }
+          await rendererAdapter?.applyViewUpdate?.(next, receipt);
         } else if (command.action === "view.select") {
-          await rendererAdapter?.selectObject?.(command.payload?.selectedObjectId, receipt);
+          let next = command.payload?.update ?? null;
+          if (viewContextApi?.createViewContextUpdate && viewContextApi?.applyViewContextUpdate) {
+            if (!currentViewContext) throw new Error("VIEW_CONTEXT_SNAPSHOT_REQUIRED");
+            const objectIndex = await objectIndexProvider?.(session.worldVersion);
+            next ??= viewContextApi.createViewContextUpdate(currentViewContext, {
+              selectedObjectId: command.payload?.selectedObjectId ?? null,
+            }, objectIndex ?? {});
+            currentViewContext = viewContextApi.applyViewContextUpdate(currentViewContext, next, objectIndex ?? {});
+          }
+          await rendererAdapter?.selectObject?.(command.payload?.selectedObjectId, receipt, next);
         } else if (command.action === "view.inspect") {
           await rendererAdapter?.inspectObject?.(command.payload, receipt);
         }
