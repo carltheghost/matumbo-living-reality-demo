@@ -3,6 +3,7 @@ import {test} from "node:test";
 import {createObjectSpaceRuntime,scaleAwareDiveDuration} from "../src/render/object-space-runtime.js";
 
 function fixture(options={}) {
+ let selectedObjectId=null;
  const calls=[],listeners=new Map(),disposed=[],committed=[];
  const records=[
   {id:"root",name:"Root",worldVersion:"v1",revision:{aggregate:4},ownerId:"tumbo",
@@ -39,6 +40,17 @@ function fixture(options={}) {
   maxCacheEntries:options.maxCacheEntries??8,
   resolveContentItem:options.resolveContentItem,
   gateRegistry:options.gateRegistry,
+  onEnterGate:options.gateRegistry?async(gate,{enterDestination})=>{
+   const transition=await options.gateRegistry.enter(gate);
+   if(!transition?.destination?.objectId||!transition.destination.regionId)throw new Error("INTERIOR_GATE_ROUTE_INVALID");
+   return enterDestination({
+    transition,
+    geometry:{objectId:transition.destination.objectId,regionId:transition.destination.regionId,worldVersion:"v1"},
+    session:{sessionId:gate.sessionId,principalId:gate.principalId,worldVersion:"v1"},
+    commit:async()=>true,
+    abort:async()=>false,
+   });
+  }:null,
  });
  return {runtime,movement,calls,disposed,committed,records,emit};
 }
@@ -90,7 +102,7 @@ test("maximum depth and mounted-artifact budgets fail closed",async()=>{
  await assert.rejects(artifacts.runtime.enterInside("root"),/OBJECT_SPACE_MOUNTED_ARTIFACT_LIMIT/);
  assert.deepEqual(artifacts.disposed,["root"]);
 });
-test("authenticated Interior Gate resolver authorizes the exact source and destination before nested travel",async()=>{
+test("runtime delegates gate entry through onEnterGate before nested travel",async()=>{
  const calls=[];
  const gateRegistry={
   get:id=>id==="gate-child"?{gateId:id,sourceObjectId:"root",sourceRegionId:"information"}:null,
@@ -99,11 +111,12 @@ test("authenticated Interior Gate resolver authorizes the exact source and desti
  };
  const f=fixture({gateRegistry});await f.runtime.enterInside("root");await f.runtime.enterGate("gate-child");
  assert.equal(calls.length,1);assert.equal(calls[0].sessionId,"session-1");assert.equal(calls[0].principalId,"tumbo");
+ assert.equal(calls[0].sourceObjectId,"root");assert.equal(calls[0].sourceRegionId,"information");assert.equal(calls[0].worldVersion,"v1");
  assert.equal(f.runtime.depth,2);assert.equal(f.runtime.getInsideSnapshot().objectPath[1].objectId,"child");
 });
 test("unregistered relationship cannot become an unrestricted portal",async()=>{
  const f=fixture();await f.runtime.enterInside("root");
- await assert.rejects(f.runtime.enterGate("unregistered"),/AUTHENTICATED_INTERIOR_GATE_REGISTRY_REQUIRED/);
+ await assert.rejects(f.runtime.enterGate("unregistered"),/AUTHENTICATED_INTERIOR_GATE_HANDLER_REQUIRED/);
 });
 test("stale asynchronous content request is cancelled when the user changes region",async()=>{
  let resolveContent;
