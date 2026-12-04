@@ -6,6 +6,7 @@ if(resolveCityRoute(location.search).status==='rejected'){
 }
 import { mountCenteredSurfaces } from './render/centered-surfaces.js?v=20260923-reality-lens-controls4';
 import { createImmersiveSession } from './render/immersive-session.js?v=20261011-xr-acceptance1';
+import { createWorldMovement } from './render/world-movement.js?v=20261204-view-context-movement1';
 import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
 import { mountTokenTicker } from './render/token-ticker.js?v=20260920-ticker1';
 // Hibernation vault console — mounts the vault glass-cube chip.
@@ -9009,6 +9010,26 @@ const immersiveSession = createImmersiveSession({THREE,renderer,scene,camera,con
   if(sports){sportsEventsConsole?.selectRecord?.(sports.id,'xr');return;}
   const room=roomSpaces.resolveTarget(object);if(room)roomSpaces.selectRoom(room.id,'xr');
 }});
+const worldMovement = createWorldMovement({
+  THREE,
+  camera,
+  controls,
+  domElement: renderer.domElement,
+  documentRoot: document,
+  // Only canonical spatial organs and explicitly tagged solid meshes block locomotion.
+  // Evidence/semantic presentation meshes are not silently promoted to collision bodies.
+  getColliders: () => [
+    ...organs.map((organ) => organ.root).filter(Boolean),
+    ...raycastTargets.filter((object) => object?.userData?.movementSolid === true),
+  ],
+  getSelectedObjectId: () => window.__TUMBO_SELECTED_OBJECT_ID__ ?? null,
+  onViewContext: (context) => { window.__TUMBO_MOVEMENT_CONTEXT__ = context; },
+  worldId: "matumbo:living-reality",
+  worldVersion: "unversioned",
+  sessionId: "local:movement",
+  presenterId: "local:presenter",
+});
+window.__TUMBO_WORLD_MOVEMENT__ = worldMovement;
 const mediaPreview = createMediaPreview();
 // Narrow viewports: one floating panel at a time; collapses the camera/audio
 // preview and city dropdown when a console opens, and hides the bottom hint
