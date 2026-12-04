@@ -213,7 +213,7 @@ export function createWorldMovement({
     right.crossVectors(forward, camera.up).normalize();
     direction.set(0, 0, 0)
       .addScaledVector(right, x)
-      .addScaledVector(forward, -z)
+      .addScaledVector(forward, z)
       .addScaledVector(camera.up, mode === "fly" ? y : 0);
     if (mode === "walk") direction.y = 0;
     if (direction.lengthSq() < 1e-8) return false;
@@ -338,7 +338,6 @@ export function createWorldMovement({
       if (action) {
         const press = (event) => { event.preventDefault?.(); const v = vectorFor[action]; move({ x: v[0], y: v[1], z: v[2] }, 0.12); };
         button.addEventListener("pointerdown", press);
-        button.addEventListener("click", press);
       }
       movePad.append(button);
     }
