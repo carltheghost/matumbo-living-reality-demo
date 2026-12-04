@@ -32,7 +32,7 @@ export function validateObjectConnection(connection) {
   if (!["object", "anchor", "world"].includes(returnKind)) throw new TypeError("returnDestination.kind must be object, anchor or world.");
   const returnId = returnKind === "world" ? null : id(returnDestination.id, "returnDestination.id");
   const frame = connection.coordinateFrame ?? "world";
-  if (!["world", "object-local"].includes(frame)) throw new TypeError("coordinateFrame must be world or object-local.");
+  if (!["world", "object-local", "parent-local"].includes(frame)) throw new TypeError("coordinateFrame must be world, object-local or parent-local.");
   const scale = connection.scale === undefined ? Object.freeze([1,1,1]) : nonnegative3(connection.scale, "scale");
   if (scale.some(value => value <= 0)) throw new RangeError("scale components must be positive.");
   const toleranceFraction = connection.toleranceFraction ?? 0.05;
@@ -127,7 +127,7 @@ export function createObjectSpaceConnection({
   const connection = {
     schema: OBJECT_SPACE_SCHEMA, anchorId, parentObjectId,
     anchorPosition, position, allowedDrift: [dmax,dmax,dmax],
-    coordinateFrame: "object-local", movePolicy,
+    coordinateFrame: "parent-local", movePolicy,
     returnDestination: returnDestination ?? { kind: parentObjectId ? "object" : "world", ...(parentObjectId ? { id: parentObjectId } : {}) },
     ownerId, placementRevision, toleranceFraction, scale,
   };
