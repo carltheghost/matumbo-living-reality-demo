@@ -98,6 +98,27 @@ export function createQrRelayPresenter({
     return task;
   }
 
+  function selectObject(selectedObjectId) {
+    return enqueue(async () => {
+      if (state !== "authenticated" || !grant) throw new Error("QR_SESSION_NOT_AUTHENTICATED");
+      let update = null;
+      if (viewContextApi?.createViewContextUpdate) {
+        const index = await objectIndexProvider?.(grant.session.worldVersion);
+        update = viewContextApi.createViewContextUpdate(context, { selectedObjectId }, index ?? {});
+      }
+      const command = await contract.createCommand(grant.session.sessionId, {
+        commandId: cryptoProvider.randomUUID?.() ?? ("select-" + now()),
+        action: "view.select", payload: { selectedObjectId, update },
+      });
+      await send("presentation.command", { command });
+      if (update && viewContextApi?.applyViewContextUpdate) {
+        const index = await objectIndexProvider?.(grant.session.worldVersion);
+        context = viewContextApi.applyViewContextUpdate(context, update, index ?? {});
+      }
+      return command.sequence;
+    });
+  }
+
   function updateView(update) {
     return enqueue(async () => {
       if (state !== "authenticated" || !grant) throw new Error("QR_SESSION_NOT_AUTHENTICATED");
@@ -133,7 +154,7 @@ export function createQrRelayPresenter({
     publish("closed", reason);
   }
 
-  return Object.freeze({ connect, updateView, close, getSnapshot: () => ({ state, receiverId, sessionId: grant?.session?.sessionId ?? null }) });
+  return Object.freeze({ connect, updateView, selectObject, close, getSnapshot: () => ({ state, receiverId, sessionId: grant?.session?.sessionId ?? null }) });
 }
 
 export function createQrRelayReceiver({
@@ -153,6 +174,7 @@ export function createQrRelayReceiver({
   let challenge = null;
   let context = null;
   let authenticated = false;
+  let expiryTimer = null;
   let closed = false;
   let queue = Promise.resolve();
 
@@ -172,6 +194,7 @@ export function createQrRelayReceiver({
         if (session) throw new Error("QR_SESSION_ALREADY_BOUND");
         contract = createSessionContract({ endpointRole: "receiver", identity: receiverId, cryptoProvider, now });
         session = await contract.acceptSession({ session: payload.session, pairingSecret: payload.pairingSecret });
+        expiryTimer = setTimeout(() => { void detach("session-expired"); }, Math.max(0, session.expiresAt - now()));
         if (session.endpoint !== "presentation-api" || session.receiverId !== receiverId
             || session.binding?.method !== "qr-relay" || session.binding?.assurance !== "ephemeral-key-possession"
             || session.binding?.relayAudience !== room) throw new Error("QR_SESSION_BINDING_MISMATCH");
@@ -216,7 +239,16 @@ export function createQrRelayReceiver({
           await rendererAdapter.applyViewUpdate?.(update, receipt);
           if (viewContextApi?.applyViewContextUpdate) context = update;
         } else if (command.action === "view.select") {
-          await rendererAdapter.selectObject?.(command.payload.selectedObjectId, receipt);
+          let update = command.payload.update ?? null;
+          if (viewContextApi?.createViewContextUpdate && viewContextApi?.applyViewContextUpdate) {
+            const index = await objectIndexProvider?.(session.worldVersion);
+            update ??= viewContextApi.createViewContextUpdate(context, {
+              selectedObjectId: command.payload.selectedObjectId ?? null,
+            }, index ?? {});
+            update = viewContextApi.applyViewContextUpdate(context, update, index ?? {});
+          }
+          await rendererAdapter.selectObject?.(command.payload.selectedObjectId, receipt, update);
+          if (update && viewContextApi?.applyViewContextUpdate) context = update;
         }
         await send("command.result", { commandId: receipt.commandId, authorized: true, presentationReady: true });
       } else if (message.type === "session.revoke") {
@@ -233,6 +265,8 @@ export function createQrRelayReceiver({
   }
 
   async function detach(reason = "disconnected") {
+    if (expiryTimer) clearTimeout(expiryTimer);
+    expiryTimer = null;
     authenticated = false;
     try { await rendererAdapter.detach?.({ reason, session }); } catch {}
     session = null;
