@@ -169,3 +169,11 @@ test("subscribers receive the initial pinned snapshot before later ordered updat
   stop();
   movement.destroy();
 });
+
+test("teleports to a canonical object only when it belongs to the pinned world version",()=>{
+  const {camera,movement}=harness();
+  assert.equal(movement.teleportToObject("object:verified",()=>({x:4,y:2,z:-3})),true);
+  assert.deepEqual([camera.position.x,camera.position.y,camera.position.z],[4,3.2,0]);
+  assert.throws(()=>movement.teleportToObject("object:foreign",()=>({x:0,y:0,z:0})),/pinned world version/);
+  movement.destroy();
+});
