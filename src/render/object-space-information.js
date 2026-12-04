@@ -120,6 +120,17 @@ export function projectObjectInformation(record, { children = [] } = {}) {
     ...nestedItems(record, children),
   ];
   const information = record.information ?? {};
+  const addCanonicalText = (idValue,label,value,sourceId) => {
+    if (typeof value === "string" && value.trim()) {
+      items.push(freeze({kind:"evidence",id:idValue,sourceId,label,summary:value.trim()}));
+    }
+  };
+  addCanonicalText("information:description","Object description",record.description??information.description,"record.description");
+  addCanonicalText("information:summary","Object summary",record.summary??information.summary,"record.summary");
+  const metadata=record.metadata??information.metadata;
+  if(metadata&&typeof metadata==="object"&&Object.keys(metadata).length){
+    items.push(freeze({kind:"evidence",id:"information:metadata",sourceId:"record.metadata",label:"Object metadata",summary:JSON.stringify(metadata)}));
+  }
   for (const [index, item] of (information.content ?? []).entries()) {
     if (!item || typeof item !== "object") continue;
     const childId = item.objectId ?? item.objectRef;
