@@ -225,6 +225,7 @@ class Hub:
         if not owner or principal!=owner: raise web.HTTPForbidden(text='Only the canonical owner may change this anchor')
         require(anchor.get('coordinateFrame')=='parent-local','Parent-relative anchor required')
         require(anchor.get('provenance')=='owner-approved' and anchor.get('movePolicy')=='owner','Owner-approved anchor authority required')
+        require(anchor.get('recoveryPolicy','manual') in ('manual','system-recovery'),'Invalid home-anchor recovery policy')
         transform=anchor.get('localTransform') or {}
         for field in ('position','rotation','scale'):
             value=transform.get(field)
@@ -282,6 +283,7 @@ class Hub:
             if row is None or row[0]!=int(expected): raise web.HTTPConflict(text='Stale home-anchor recovery report')
             anchor=json.loads(row[1])
             if data.get('parentObjectId')!=(anchor.get('parentObjectId')): raise web.HTTPConflict(text='Anchor parent changed')
+            if anchor.get('recoveryPolicy')!='system-recovery': raise web.HTTPForbidden(text='Anchor does not authorize automatic system recovery')
             active=self.store.db.execute('SELECT expires FROM home_anchor_recovery_leases WHERE world_id=? AND world_version=? AND object_id=?',(world,version,object_id)).fetchone()
             if active and active[0]>now: raise web.HTTPConflict(text='Another recovery is in progress')
             self.store.db.execute('INSERT OR REPLACE INTO home_anchor_recovery_leases VALUES(?,?,?,?,?,?)',(world,version,object_id,lease_id,row[0],expires))
