@@ -30,6 +30,8 @@ try {
     movementMode:movement.mode,
     controlsPresent:!!controls?.target&&typeof controls.update==="function",
     xrPresent:typeof renderer?.xr?.isPresenting==="boolean",
+    xrSessionController:typeof immersive?.start==="function"&&immersive.getSnapshot?.().controllerCount===2,
+    transformControlsAvailable:blockWorld?.getManipulatorSnapshot?.().available===true,
     candidates:window.__TUMBO_OBJECT_SPACE_SMOKE_CANDIDATES__??[],
     reducedMotion:matchMedia("(prefers-reduced-motion: reduce)").matches,
    };
@@ -37,6 +39,8 @@ try {
   assert.equal(boot.assembly,true,"existing Reality Assembly did not boot");
   assert.equal(boot.controlsPresent,true,"existing OrbitControls were not preserved");
   assert.equal(boot.xrPresent,true,"Three.js XR manager is not present");
+  assert.equal(boot.xrSessionController,true,"existing shared XR session controller did not boot");
+  assert.equal(boot.transformControlsAvailable,true,"existing TransformControls gizmo is unavailable");
   assert.equal(boot.reducedMotion,device.reducedMotion==="reduce","reduced-motion emulation mismatch");
   assert.ok(boot.candidates.length>0,"no canonical information-bearing object available for smoke path");
 
@@ -71,6 +75,13 @@ try {
   const exited=await page.evaluate(async()=>{await window.__TUMBO_EXIT_OBJECT_INTERIOR__();return window.__TUMBO_OBJECT_SPACE__.getInsideSnapshot();});
   assert.equal(exited.inside,false,"ObjectSpace exit did not restore the world observer");
 
+  const teardown=await page.evaluate(async()=>{
+    window.dispatchEvent(new Event("pagehide"));
+    await Promise.resolve();
+    return {worldMovement:!!window.__TUMBO_WORLD_MOVEMENT__,objectSpace:!!window.__TUMBO_OBJECT_SPACE__};
+  });
+  assert.equal(teardown.worldMovement,false,"page teardown did not release canonical movement");
+  assert.equal(teardown.objectSpace,false,"page teardown did not release ObjectSpace");
   await context.close();
   assert.deepEqual(pageErrors,[],device.name+" page errors");
   results.push({device:device.name,boot,orbit,entered,exit:"passed",pageErrors});
