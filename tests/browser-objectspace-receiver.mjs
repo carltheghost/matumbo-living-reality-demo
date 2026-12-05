@@ -102,7 +102,11 @@ async function receiverDiagnostics(page) {
       runtime: child?.__TUMBO_OBJECT_SPACE__?.getInsideSnapshot?.() ?? null,
       runtimeState: child?.__MATUMBO_RUNTIME__?.getState?.() ?? null,
       runtimeBanner: child?.document?.querySelector("#runtime-status-message")?.textContent ?? null,
-      runtimeDetails: child?.document?.querySelector("#runtime-status-details")?.textContent ?? null };
+      runtimeDetails: child?.document?.querySelector("#runtime-status-details")?.textContent ?? null,
+      assemblyActive: child?.__TUMBO_REALITY_ASSEMBLY__?.active ?? null,
+      input: { activeTag: child?.document?.activeElement?.tagName ?? null,
+        activeId: child?.document?.activeElement?.id ?? null,
+        keys: child?.__TV_TEST_KEYS__ ?? [] } };
   }).catch(error => ({ diagnosticError: String(error.message) }));
 }
 
@@ -204,6 +208,7 @@ try {
       entry.bootAndApplyMs = Date.now() - started;
       entry.applied = await receiverDiagnostics(receiver); await save();
       assert.equal(entry.applied.runtimeState, "ready", "production receiver runtime did not finish bootstrap");
+      assert.equal(entry.applied.assemblyActive, false, "receiver startup overlay obscured the canonical world");
       const acknowledgement = entry.applied.messages.find(message => message.type === "matumbo:receiver-snapshot-applied" &&
         message.revision === snapshot.viewRevision);
       assert.ok(acknowledgement, "actual child acknowledgement was not observed: " +
@@ -265,11 +270,22 @@ try {
       entry.stage = "receiver-local-input"; await save();
       await child.evaluate(() => {
         window.__TV_TEST_POINTER__ = null;
+        window.__TV_TEST_KEYS__ = [];
+        document.addEventListener("keydown", event => {
+          const key = { key: event.key, trusted: event.isTrusted, targetTag: event.target?.tagName,
+            targetId: event.target?.id, defaultPreventedBefore: event.defaultPrevented };
+          window.__TV_TEST_KEYS__.push(key);
+          queueMicrotask(() => { key.defaultPreventedAfter = event.defaultPrevented; });
+        }, { capture: true });
         document.addEventListener("pointerup", event => {
-          window.__TV_TEST_POINTER__ = { pointerType: event.pointerType, trusted: event.isTrusted };
+          window.__TV_TEST_POINTER__ = { pointerType: event.pointerType, trusted: event.isTrusted,
+            targetTag: event.target?.tagName, targetId: event.target?.id,
+            isWorldCanvas: event.target === window.__TUMBO_WORLD_RENDERER__?.domElement };
         }, { once: true, capture: true });
       });
-      const canvasBounds = await child.locator("canvas").first().boundingBox();
+      const canvasHandle = await child.evaluateHandle(() => window.__TUMBO_WORLD_RENDERER__.domElement);
+      const canvasBounds = await canvasHandle.asElement().boundingBox();
+      await canvasHandle.dispose();
       assert.ok(canvasBounds, "the production canvas has no touchable viewport");
       const focusPoint = { x: canvasBounds.x + canvasBounds.width / 2, y: canvasBounds.y + canvasBounds.height / 2 };
       if (device.hasTouch) await receiver.touchscreen.tap(focusPoint.x, focusPoint.y);
@@ -277,6 +293,9 @@ try {
       entry.pointer = await child.evaluate(() => window.__TV_TEST_POINTER__); await save();
       assert.equal(entry.pointer?.trusted, true);
       assert.equal(entry.pointer?.pointerType, device.hasTouch ? "touch" : "mouse");
+      assert.equal(entry.pointer?.isWorldCanvas, true, "trusted input did not reach the production world canvas");
+      assert.equal(await child.evaluate(() => document.activeElement === window.__TUMBO_WORLD_RENDERER__.domElement),
+        true, "touching the world canvas did not give it keyboard focus");
       // Select the known canonical ID through the public receiver API, then
       // use real keyboard input. The tap above proves the viewport input path;
       // it does not pretend that an arbitrary canvas pixel identifies an object.
@@ -288,8 +307,11 @@ try {
       await receiver.keyboard.press("Escape");
       await child.waitForFunction(() => window.__TUMBO_OBJECT_SPACE__?.getInsideSnapshot?.().depth === 0, null, { timeout: 15000 });
       entry.keyboardExited = await child.evaluate(() => window.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__.getSnapshot());
+      entry.keyboardEvents = await child.evaluate(() => window.__TV_TEST_KEYS__);
       await save();
       assert.equal(entry.keyboardEntered.transformEnabled, false); assert.equal(entry.keyboardExited.runtimeDepth, 0);
+      assert.ok(entry.keyboardEvents.some(event => event.key === "Enter" && event.trusted));
+      assert.ok(entry.keyboardEvents.some(event => event.key === "Escape" && event.trusted));
       assert.deepEqual(entry.pageErrors, [], "production app raised an uncaught browser error");
       entry.stage = "complete"; entry.passed = true; await save();
     } catch (error) {

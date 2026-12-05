@@ -3,11 +3,11 @@
   "baselineCommit": "31b90619516ae9427ab1890a10b457bad26b7865",
   "fullNodeSuite": {
     "command": "npm test",
-    "tests": 2702,
-    "passed": 2702,
+    "tests": 2710,
+    "passed": 2710,
     "failed": 0,
     "exitCode": 0,
-    "outputSha256": "133476799882c217b6f5005e1e8043f3646193f74349deed153b0d3c8e5d466a"
+    "outputSha256": "6e5ef4b40c498049ab5608239809e2bd4a27a81ac783accc56637029216e4398"
   },
   "combinedFocusedSuite": {
     "tests": 99,
@@ -83,5 +83,30 @@
     "senderRuntime": "ready",
     "childRuntime": "ready",
     "fallbackVisible": true
+  },
+  "receiverInputRegression": {
+    "newCases": 8,
+    "failedBefore": 4,
+    "passedAfter": 8,
+    "ordinaryRootPreserved": true,
+    "authenticatedStartupOnly": true,
+    "nativeEditableInputPreserved": true,
+    "independentReviewTests": 11,
+    "browserTrustedKeyboard": "pending next head CI"
+  },
+  "secondProductionReceiverCi": {
+    "runId": 47488184009,
+    "head": "35a57e55ebfb00130a877a4ce2bc86dc3a8d5817",
+    "testedMergeCommit": "1afe83124bde8c5cd9b3ffd570062b279123cd54",
+    "artifactId": 15918904191,
+    "desktopPhoneBootstrap": "pass",
+    "independentDesktopCastApplication": "pass",
+    "sameCanonicalRecordAcrossDevices": true,
+    "rendererAndCameraIdentity": "pass",
+    "cameraPose": "pass",
+    "digestAcknowledgement": "pass",
+    "clear": "pass",
+    "keyboard": "reproduced startup Assembly overlay and Enter ownership collision",
+    "bootAndApplyMs": 9689
   }
 }

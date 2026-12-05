@@ -18,6 +18,8 @@ The parent snapshot envelope is `{ type: "matumbo:receiver-snapshot", receiverId
 
 Pointer selection, double-click/Enter entry, and Escape exit operate on production world objects and the ObjectSpace runtime. TransformControls is attached to the selected canonical scene object but remains locked unless both a verified object:transform grant and a canonical transform-commit adapter exist. A Cast sender ID or Presentation connection ID is not treated as owner write authority.
 
+Authenticated receiver startup retains the existing Assembly owner without opening its ordinary landing card over the presented world. Normal application landing and feature routes retain their existing behavior. The existing world canvas owns focus after a primary pointer interaction and supports keyboard entry/exit; editable controls and native buttons or links keep their own keyboard actions.
+
 Clearing the interior detaches and locks the transform control. An earlier asynchronous grant cannot restore a removed authorization provider or replace a newer authorization decision.
 
 ## Integrated runtime dependency

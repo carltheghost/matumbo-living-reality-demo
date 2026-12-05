@@ -15,6 +15,7 @@ import { createObjectSpaceGateHandler } from './render/object-space-gate-handler
 import { createMultiEndpointObjectSpacePublisher, createXrObserverAdapter } from './presentation/object-space-presentation.js?v=20261204-gate-xr-transaction1';
 import { createViewContextSnapshot } from './domains/view-context.js?v=20261204-view-context';
 import { installObjectSpacePresentationBootstrap } from './presentation/object-space-presentation-bootstrap.js';
+import { validateObjectSpaceReceiverSession } from './presentation/object-space-receiver-frame.js';
 import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
 import { mountTokenTicker } from './render/token-ticker.js?v=20260920-ticker1';
 import { createTumboCoinVisual, readTumboCoinState } from './render/tumbo-coin.js';
@@ -9905,7 +9906,23 @@ if(featureNavigator.getSnapshot().activeId==='person'&&!new URLSearchParams(loca
 // mounted before the assembly renderer and other feature callbacks can change
 // presentation state during bootstrap. On the plain root route, explicitly
 // open the connected glass-cube world after the renderer exists.
-const cleanRealityLanding = !new URLSearchParams(globalThis.location?.search ?? '').get('feature')
+// The authenticated receiver uses this same renderer and its canonical world.
+// Keep the Assembly owner mounted but inactive so its startup feature card and
+// Enter handler cannot cover or take input from the presented object.
+const authenticatedReceiverWorld = (() => {
+  if (document.documentElement.dataset.objectSpaceReceiver !== 'true'
+    || typeof window.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__?.getSnapshot !== 'function') return false;
+  const session = window.__MATUMBO_RECEIVER_SESSION__;
+  try { validateObjectSpaceReceiverSession(session, session?.receiverId); return true; }
+  catch { return false; }
+})();
+if (authenticatedReceiverWorld) {
+  featureNavigator.close();
+  cameraTween = 0;
+  cameraPositionTween = 0;
+}
+const cleanRealityLanding = !authenticatedReceiverWorld
+  && !new URLSearchParams(globalThis.location?.search ?? '').get('feature')
   && !new URLSearchParams(globalThis.location?.search ?? '').get('panel')
   && !String(globalThis.location?.hash ?? '');
 if (cleanRealityLanding) {
@@ -9925,12 +9942,12 @@ if (cleanRealityLanding) {
   cameraTween = 0;
   controls.update();
   realityAssembly.update(1, 0);
-} else if (new URLSearchParams(globalThis.location?.search ?? '').has('feature')) {
+} else if (!authenticatedReceiverWorld && new URLSearchParams(globalThis.location?.search ?? '').has('feature')) {
   const featureId = featureNavigator.getSnapshot().activeId;
   setBlockWorldPresentation(false);
   realityAssembly.open({ lensMode: true, featureId });
   if (featureId && exposeRealityAssemblyFeaturePanel(featureId)) realityAssembly.setInspectorVisible(false);
-} else if(featureNavigator.getSnapshot().activeId==='reality-lens') {
+} else if(!authenticatedReceiverWorld && featureNavigator.getSnapshot().activeId==='reality-lens') {
   realityAssembly.open({lensMode:true});
 }
 renderer.setAnimationLoop(animate); /* TUMBO-SIM token gamification (Infinite Burrow, Part 7): self-contained glass cube + console, mounted lazily so a mount failure can never break the world bootstrap. */ import('./render/token-gamification.js?v=20260920-gam1').then(({ mountTokenGamification }) => { try { window.__TUMBO_TOKEN_GAMIFICATION__ = mountTokenGamification({ three: THREE, scene, world, camera, renderer, controls, documentRoot: document }); } catch (error) { console.warn('[token-gamification] mount failed:', error); } }).catch((error) => { console.warn('[token-gamification] load failed:', error); });

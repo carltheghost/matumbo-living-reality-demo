@@ -377,6 +377,7 @@ export function installObjectSpaceWorldReceiver({
   let applyChain = Promise.resolve();
   let dragStartTransform = null;
   let controlAuthorizationRevision = 0;
+  let addedCanvasTabIndex = false;
 
   function postParent(message) {
     globalRoot.parent?.postMessage({
@@ -531,6 +532,13 @@ export function installObjectSpaceWorldReceiver({
     return null;
   }
 
+  function onPointerDown(event) {
+    if (event.button !== 0 || !worldContext) return;
+    // Existing world gestures can prevent the browser's default pointer focus.
+    // Focus the same canvas explicitly without changing gesture ownership.
+    worldContext.renderer.domElement.focus?.({ preventScroll: true });
+  }
+
   function onPointerUp(event) {
     if (event.button !== 0 || !worldContext) return;
     const objectId = pickObject(event);
@@ -545,13 +553,19 @@ export function installObjectSpaceWorldReceiver({
   }
 
   function onKeyDown(event) {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key === "Enter") {
+    if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    const target = event.target;
+    if (target?.isContentEditable === true
+      || /^(INPUT|TEXTAREA|SELECT|BUTTON|A|SUMMARY)$/.test(String(target?.tagName ?? "").toUpperCase())
+      || target?.closest?.("button,a,summary,[role='button'],[role='link'],[role='textbox'],[contenteditable='true']")) return;
+    if (event.key === "Enter" && selectedObjectId && worldContext) {
+      event.preventDefault?.();
       openSelectedObject().catch(error => onStatus({
         state: "object-open-rejected",
         reason: String(error?.message ?? error),
       }));
     } else if (event.key === "Escape" && worldContext?.runtime.getInsideSnapshot()?.depth) {
+      event.preventDefault?.();
       worldContext.runtime.exitInside().catch(error => onStatus({
         state: "object-exit-rejected",
         reason: String(error?.message ?? error),
@@ -671,6 +685,11 @@ export function installObjectSpaceWorldReceiver({
     transformControls.enabled = false;
     transformHelper.visible = false;
     transformControls.addEventListener?.("dragging-changed", onDraggingChanged);
+    if (renderer.domElement.getAttribute?.("tabindex") == null) {
+      renderer.domElement.setAttribute?.("tabindex", "0");
+      addedCanvasTabIndex = true;
+    }
+    renderer.domElement.addEventListener("pointerdown", onPointerDown, true);
     renderer.domElement.addEventListener("pointerup", onPointerUp);
     renderer.domElement.addEventListener("dblclick", onDoubleClick);
     globalRoot.document?.addEventListener?.("keydown", onKeyDown);
@@ -745,9 +764,13 @@ export function installObjectSpaceWorldReceiver({
       globalRoot.removeEventListener("message", onParentMessage);
       globalRoot.removeEventListener("matumbo:object-space-runtime-ready", onRuntimeReady);
       globalRoot.removeEventListener("load", onWindowLoad);
+      worldContext?.renderer?.domElement?.removeEventListener("pointerdown", onPointerDown, true);
       worldContext?.renderer?.domElement?.removeEventListener("pointerup", onPointerUp);
       worldContext?.renderer?.domElement?.removeEventListener("dblclick", onDoubleClick);
       globalRoot.document?.removeEventListener?.("keydown", onKeyDown);
+      if (addedCanvasTabIndex && worldContext?.renderer?.domElement?.getAttribute?.("tabindex") === "0") {
+        worldContext.renderer.domElement.removeAttribute?.("tabindex");
+      }
       transformControls?.removeEventListener?.("dragging-changed", onDraggingChanged);
       transformControls?.detach?.();
       transformControls?.dispose?.();
