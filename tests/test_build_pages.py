@@ -65,6 +65,25 @@ class PublicBuildTests(unittest.TestCase):
             with patch.object(build_pages, "ROOT", root), self.assertRaisesRegex(ValueError, "credential scan failed"):
                 build_pages.build(Path(temporary) / "public")
 
+    def test_aliased_source_path_rejects_nested_output_before_copying(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "source"
+            self.fixture(root)
+            (Path(temporary) / "alias").mkdir()
+            # Both names refer to the same directory. This exercises the
+            # short/long Windows temp-path mismatch without requiring 8.3
+            # names or symlink privileges on the test platform.
+            alias = Path(temporary) / "alias" / ".." / "source"
+            self.assertEqual(alias.resolve(), root.resolve())
+            for folder in ("src", "vendor", "services/vivo/web"):
+                output = alias / folder / "export"
+                with self.subTest(folder=folder), patch.object(build_pages, "ROOT", alias), \
+                        patch.object(build_pages.shutil, "copyfile", side_effect=AssertionError("Entered copy phase")) as copy:
+                    with self.assertRaisesRegex(ValueError, "separate"):
+                        build_pages.build(output)
+                    copy.assert_not_called()
+                self.assertFalse(output.exists())
+
     def test_unversioned_package_never_launches_git_discovery(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "source"
