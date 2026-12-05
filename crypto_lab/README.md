@@ -20,7 +20,7 @@ The repository already pins `cryptography>=50,<52` in `requirements-gpt.txt`. On
 
 See KEY_RECOVERY.md for the Eliana slice: active/retired/revoked key versions, independently authorized two-of-three Shamir recovery, ML-KEM share wrapping, dual-signed accepted relic history, trusted checkpoint recovery and Frozen Relics.
 
-The key/recovery layer requires host-provided KMS/HSM custody, three separately administered share custodians and an external monotonic checkpoint authority. Keypairs must be generated inside those custody services; private material must not be generated in the application and imported afterward. In-memory test adapters declare TEST_ONLY and are rejected by default; tests must opt in explicitly with allow_test_adapters=True. Production adapters must declare PRODUCTION_READY=True, which is an integration assertion rather than proof of independent administration.
+The key/recovery layer requires host-provided KMS/HSM custody, three separately administered share custodians and an external monotonic checkpoint authority. Keypairs must be generated inside those custody services; private material must not be generated in the application and imported afterward. In-memory test adapters declare TEST_ONLY and are rejected by default; tests must opt in explicitly with allow_test_adapters=True. Production adapters must declare PRODUCTION_READY=True, which is an integration assertion rather than proof of independent administration. The recovery API requires a separate custodian-scoped grant for each service; each service must verify the grant and current policy independently.
 
 ## Experimental boundary
 
