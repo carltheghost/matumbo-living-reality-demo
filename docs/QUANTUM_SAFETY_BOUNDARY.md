@@ -46,7 +46,7 @@ The parallel `quantum/objectspace` branch adds the `contextual_content.py` gatew
 
 - purpose-specific primitive allowlists;
 - an authenticated, versioned suite-selection check;
-- a reviewed-protocol requirement for X25519 hybrid use;
+- a reviewed-protocol requirement for X25519 hybrid use, with experimental Ω references rejected;
 - an operation guard that rejects Ω for sign, seal, and authorize paths;
 - a canonical-compartment-ACL requirement for production authorization.
 
