@@ -16,7 +16,7 @@ from typing import Any
 PRODUCTION_SUITE_SCHEMA = "matumbo.production-crypto-suite/1"
 EXPERIMENTAL_MARKERS = ("omega", "morphogenic", "ω", "Ω")
 
-ALGORITHMS_BY_PURPOSE = {
+ALGORITHMS_BY_PURPOSE = MappingProxyType({
     "payload-encryption": frozenset({"AES-256-GCM"}),
     "key-encapsulation": frozenset({"ML-KEM-768"}),
     "signature": frozenset({"ML-DSA-65"}),
@@ -25,7 +25,7 @@ ALGORITHMS_BY_PURPOSE = {
     "key-derivation": frozenset({"HKDF-SHA256"}),
     "digest": frozenset({"SHA-256"}),
     "classical-hybrid": frozenset({"X25519"}),
-}
+})
 
 
 class ProductionCryptoPolicyError(ValueError):
