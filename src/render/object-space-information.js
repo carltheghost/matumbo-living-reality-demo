@@ -6,6 +6,7 @@
  * source-addressed extension; no source record is rewritten or flattened.
  */
 import { OBJECT_SPACE_CONTENT_SCHEMA, validateObjectSpaceContent } from "../domains/object-space.js";
+import { selectInspectableEvidence, assertUnprotectedObjectSpaceProjection } from "../domains/object-interior-content-contract.js";
 
 const freeze = value => {
   if (Array.isArray(value)) return Object.freeze(value.map(freeze));
@@ -46,24 +47,19 @@ function typedResource(item, index, ownerObjectId, sourcePath) {
 }
 
 export function projectObjectInformation(record,{children=[]}={}) {
+  assertUnprotectedObjectSpaceProjection(record);
   if(!record||typeof record!=="object") throw new TypeError("Canonical object record required");
   const objectId=id(record.identity?.objectId??record.objectId??record.id,"objectId");
   const sourceRevision=record.revision?.aggregate??record.revision??record.worldVersion??null;
   const evidenceRoot=record.information?.evidence?.sixLenses??{};
   const semanticRegions=record.semanticSurface?.regions??[];
-  const semanticById=new Map(semanticRegions.map(r=>[r.regionId,r]));
   const evidenceStates=SIX.map(([regionId,key])=>{
-    const sourcePath=evidenceRoot[key]!=null?"information.evidence.sixLenses."+key
-      :semanticById.has(regionId)?"semanticSurface.regions."+regionId:"information.evidence.sixLenses."+key;
-    const semantic=semanticById.get(regionId);
-    const value=evidenceRoot[key]??semantic?.value??semantic??null;
-    const status=value?.status??semantic?.status??"present";
-    const present=value!==null&&value!==undefined&&value?.present!==false
-      &&!(typeof value==="object"&&value.value===null&&value.summary==null&&value.result==null)
-      &&!["missing","unavailable","not-provided"].includes(String(status).toLowerCase());
+    const {value,sourcePath,label}=selectInspectableEvidence(evidenceRoot,key,semanticRegions,regionId);
+    const status=value?.status??"present";
+    const present=value!==null;
     return freeze({
       id:regionId,kind:"evidence",ownerObjectId:objectId,sourceId:regionId,
-      sourcePath,sourceRevision:value?.sourceRevision??value?.revision??sourceRevision,label:semantic?.label??regionId,
+      sourcePath,sourceRevision:value?.sourceRevision??value?.revision??sourceRevision,label,
       present,value:present?value:null,
       status:present?status:"missing",
     });
@@ -261,6 +257,7 @@ export function projectObjectInformationRegion(projection,regionId=null) {
 
 /** Preserve Elisa's typed Object-One Seal region payloads without flattening. */
 export function projectOriginalSealRegions(sealSnapshot) {
+  assertUnprotectedObjectSpaceProjection(sealSnapshot);
   if(!sealSnapshot||typeof sealSnapshot.objectId!=="string"||!Array.isArray(sealSnapshot.interiorRegions)||sealSnapshot.interiorRegions.length!==4) {
     throw new TypeError("Canonical Original Seal snapshot with four regions required");
   }

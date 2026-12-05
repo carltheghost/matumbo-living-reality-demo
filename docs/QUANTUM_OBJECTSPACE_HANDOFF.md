@@ -48,3 +48,16 @@ No use of Morphogenic Cipher Omega. It is research with no established post-quan
 ## Release gate
 
 Keep this PR draft. Eli and Eliana must provide their actual APIs; Muse connects authoritative bootstrap, protected geometry and private detail, runs the full real journey and independent review, then Tumbo alone decides merge. Do not touch the Lens link. No main or deployment change authorized from this PR.
+
+
+## Eli cross-review correction — 2026-12-05
+
+Review base: `2679381586c7508a56ba023915b09730d7496445`. This correction imports only the exact production module and package marker from PR #230 head `f2be8913a763702eaf0054063ab747d637cbbf20`; no merge, deployment, experimental Ω import or independent cipher.
+
+The gateway now refuses raw plaintext provider results. The authorized provider returns `AuthorizedEncryptedContent` and pins current verification keys and payload key via custody. The canonical writer encrypts using `contextual_crypto_binding(scope, canonical_content_id)` and `PAYLOAD_PURPOSE`, then signs the bytes returned by `contextual_content_statement(binding, kind, ciphertext)` using production `sign_versioned_statement`. The gateway derives the binding from its server-side handle, verifies both signatures, decrypts with the exact purpose, validates JSON and requires `confirm_allowed` to atomically recheck active grant/epoch, exact revisions, ciphertext/signature and trusted key identities before returning the selected value. This is an adapter contract, not an assertion that a real canonical host exists. ML-KEM share transport stays in key custody; no per-read fake KEM or client key disclosure. Plaintext limit is 48 KiB because the exact imported decrypt parser caps the encoded ciphertext envelope; larger records fail closed.
+
+Route installation requires a trusted negotiated TLS metadata resolver in addition to the authenticated session resolver and origin allowlist. Its output must come from the actual terminating connection, not client input or hardcoded success. Do not mount in the existing room invitation server as if it were canonical authorization. Safe protected bootstrap, canonical store/ACL/custody implementation, real TLS terminator, runtime detail integration and physical-device acceptance remain release gates. Tests use native production cryptography with synthetic authorization/custody and synthetic trusted TLS metadata, not real production infrastructure.
+
+The shared evidence selector distinguishes metadata-only records, absent semantic values and error/unavailable statuses in canonical, Seal and presentation projections. Explicit protected markers are rejected by raw projection functions as well as existing host guards. Portable CI installs the same pinned aiohttp version as the existing Vivo service to remove the gateway-test import error.
+
+Original local evidence above is historical. PR #228's exact head later had a successful full Node regression job (3477 passed) in run 47529328850, while both portable jobs in run 47529328753 failed importing aiohttp. PR #230's exact final head subsequently passed run 47531098107 (15 tests, TLS test class skipped). Do not conflate those runs with this review commit's acceptance.

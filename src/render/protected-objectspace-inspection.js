@@ -10,12 +10,8 @@ const REGION_IDS=new Set([
 const FIELDS=['worldId','worldVersion','objectId','objectRevision','sourceRevision','regionId','sessionId'];
 const same=(a,b)=>!!a&&!!b&&FIELDS.every(k=>a[k]===b[k]);
 
-/** Existing raw projection paths must not accept an explicitly protected index.
- * This is a secondary guard, not a classifier or a replacement for safe bootstrap. */
-export function assertUnprotectedObjectSpaceProjection(record){
- if(record?.protected===true||record?.contentIndex?.protected===true)
-  throw new Error('PROTECTED_OBJECT_SPACE_REQUIRES_AUTHENTICATED_INSPECTION');
-}
+/** Same guard for raw canonical and renderer projections; not a classifier. */
+export {assertUnprotectedObjectSpaceProjection} from '../domains/object-interior-content-contract.js';
 
 /** Host supplies its real active context and synchronous object-local detail
  * mount/clear functions. Call invalidate BEFORE every path/session/epoch change,

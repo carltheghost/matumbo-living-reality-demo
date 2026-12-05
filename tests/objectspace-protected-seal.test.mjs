@@ -17,3 +17,13 @@ test('Original Seal projects four canonical regions, never invents evidence, and
  assert.equal(regions[2].content.find(x=>x.contentId==='seal:nested-objects').value[0].sourcePath,'information.content[1]');
  assert.throws(()=>buildOriginalSealInteriorContent({objectRecord:record,sealSnapshot:{objectId:'other',events:[]}}),/OBJECT_BINDING_MISMATCH/);
 });
+
+test('Seal metadata-only source and explicit error do not become available; direct protected projection refuses',()=>{
+ const record={schema:'matumbo.living-object',version:'3.1',identity:{objectId},
+  semanticSurface:{ownerObjectId:objectId,regions:[{regionId:'lens:form',label:'Form',value:null}]},
+  information:{evidence:{sixLenses:{writers:{status:'available',sourceRefs:['ref']},h2h:{status:'error',value:'bad'}}}}};
+ const sealSnapshot={objectId,events:[],title:'Seal'};
+ const regions=buildOriginalSealInteriorContent({objectRecord:record,sealSnapshot});
+ assert.deepEqual(regions[1].content.slice(0,3).map(x=>x.present),[false,false,false]);
+ assert.throws(()=>buildOriginalSealInteriorContent({objectRecord:{...record,protected:true},sealSnapshot}),/AUTHENTICATED_INSPECTION/);
+});

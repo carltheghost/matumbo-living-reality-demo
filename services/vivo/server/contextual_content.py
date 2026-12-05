@@ -3,12 +3,13 @@
 This module is not a second canonical store or an identity provider. Mount only
 with a real authenticated session resolver and a canonical authority that checks
 session, scope, current revisions and per-item ACL atomically on every operation.
-No encryption or key management is provided here. Do not send protected records
+The gateway verifies production cryptography. Key custody and canonical
+identity remain host responsibilities. Do not send protected records
 in world bootstrap, snapshots, renderer metadata, logs or presentation streams.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from collections import OrderedDict
 from typing import Any, Awaitable, Callable, Protocol
 import asyncio
@@ -18,11 +19,18 @@ import math
 import secrets
 import time
 from aiohttp import web
+from crypto_lab.production_crypto import (
+    CryptoBinding, CryptoError, HybridSigningPublicKeys,
+    decrypt_payload, encode_versioned_statement, verify_versioned_statement,
+    validate_tls13_hybrid_metadata,
+)
 
 KINDS = frozenset(("evidence", "history", "object", "information"))
 BASE = "/api/v1/object-space/contextual-content"
 MAX_REVISION = 2**53 - 1
-MAX_VALUE_BYTES = 65536
+# Bound plaintext to fit the exact imported encoded-envelope parser limit.
+MAX_VALUE_BYTES = 48 * 1024
+PAYLOAD_PURPOSE = "objectspace-contextual-content/v1"
 HEADERS = {"Cache-Control": "no-store, private", "Pragma": "no-cache", "X-Content-Type-Options": "nosniff"}
 
 class Denied(Exception):
@@ -86,6 +94,43 @@ class VisibleRef:
         if self.kind not in KINDS:
             raise InvalidRequest("unsupported content kind")
 
+@dataclass(frozen=True, slots=True)
+class AuthorizedEncryptedContent:
+    """Current encrypted record and keys from trusted canonical custody only.
+
+    Verification keys are pinned by that authority, not by the packet.
+    The authority enforces key lifecycle, ACL and revisions before read
+    and again on confirm. Never serialize this object to the browser.
+    """
+    ciphertext: bytes = field(repr=False)
+    signature_envelope: bytes = field(repr=False)
+    payload_key: bytes = field(repr=False)
+    signing_keys: HybridSigningPublicKeys = field(repr=False)
+
+
+def contextual_crypto_binding(scope: Scope, canonical_content_id: str) -> CryptoBinding:
+    # The canonical ID comes from the server's opaque handle, not the client.
+    return CryptoBinding(
+        world=scope.world_id, world_version=scope.world_version,
+        object_id=scope.object_id, region=scope.region_id,
+        content_id=canonical_content_id, revision=scope.object_revision,
+        source_revision=scope.source_revision,
+    )
+
+
+def contextual_content_statement(binding: CryptoBinding, kind: str, ciphertext: bytes) -> bytes:
+    """Exact versioned statement the authorized canonical writer must dual-sign."""
+    if kind not in KINDS or type(ciphertext) is not bytes:
+        raise Denied()
+    return encode_versioned_statement({
+        "kind": "objectspace-contextual-content",
+        "content_kind": kind,
+        "purpose": PAYLOAD_PURPOSE,
+        "binding_sha256": binding.digest().hex(),
+        "ciphertext_sha256": hashlib.sha256(ciphertext).hexdigest(),
+    })
+
+
 class CanonicalAuthority(Protocol):
     async def list_allowed(self, session: Session, scope: Scope, *, limit: int) -> tuple[VisibleRef, ...]:
         """Current canonical revision + session/region/item authorization in one trusted operation.
@@ -93,9 +138,19 @@ class CanonicalAuthority(Protocol):
         """
         ...
 
-    async def read_allowed(self, session: Session, scope: Scope, canonical_content_id: str) -> Any:
-        """Recheck current session, exact revision, object, region and per-item ACL and read
-        authorized JSON value in one trusted operation. Raise Denied on any failure.
+    async def read_allowed(self, session: Session, scope: Scope,
+                           canonical_content_id: str) -> AuthorizedEncryptedContent:
+        """Atomically check session, scope, ACL and current key custody;
+        return current ciphertext, signature and trusted keys, never plaintext.
+        """
+        ...
+
+    async def confirm_allowed(self, session: Session, scope: Scope,
+                              canonical_content_id: str,
+                              expected: AuthorizedEncryptedContent) -> bool:
+        """Atomically recheck current grant/epoch, exact scope/revisions,
+        ciphertext/signature and authorized key identities against expected.
+        Return True only for the same still-current record.
         """
         ...
 
@@ -118,8 +173,9 @@ class ContentGateway:
             raise ValueError("invalid handle capacity")
         if not isinstance(ttl_seconds, (int, float)) or not math.isfinite(ttl_seconds) or not 1 <= ttl_seconds <= 300:
             raise ValueError("invalid handle lifetime")
-        if not callable(getattr(authority, "list_allowed", None)) or not callable(getattr(authority, "read_allowed", None)):
-            raise TypeError("canonical authorization provider required")
+        if not all(callable(getattr(authority, method, None)) for method in
+                   ("list_allowed", "read_allowed", "confirm_allowed")):
+            raise TypeError("current encrypted canonical authorization provider required")
         self._authority = authority
         self._ttl, self._capacity, self._page_limit, self._clock = ttl_seconds, capacity, page_limit, clock
         self._handles: OrderedDict[str, _Handle] = OrderedDict()
@@ -178,18 +234,30 @@ class ContentGateway:
             if entry is None or entry.session != session or entry.scope != scope:
                 raise Denied()
         # Authorization must be rechecked by the canonical authority even for a valid handle.
-        value = await self._authority.read_allowed(session, scope, entry.ref.canonical_content_id)
-        async with self._lock:
-            # Expiry/revocation during an in-flight read must not release its result.
-            if self._handles.get(key) is not entry or entry.expires <= self._clock():
-                raise Denied()
+        sealed = await self._authority.read_allowed(session, scope, entry.ref.canonical_content_id)
+        if type(sealed) is not AuthorizedEncryptedContent:
+            raise Denied()
         try:
+            binding = contextual_crypto_binding(scope, entry.ref.canonical_content_id)
+            statement = contextual_content_statement(binding, entry.ref.kind, sealed.ciphertext)
+            if verify_versioned_statement(statement, sealed.signature_envelope, sealed.signing_keys) is not True:
+                raise Denied()
+            plaintext = decrypt_payload(sealed.payload_key, sealed.ciphertext, binding,
+                                        expected_purpose=PAYLOAD_PURPOSE)
+            if len(plaintext) > MAX_VALUE_BYTES:
+                raise Denied()
+            value = json.loads(plaintext.decode("utf-8"))
             encoded = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
             if len(encoded.encode("utf-8")) > MAX_VALUE_BYTES:
                 raise Denied()
-            value = json.loads(encoded)
-        except (ValueError, TypeError, UnicodeError, RecursionError, OverflowError) as exc:
-            raise Denied() from exc
+        except (CryptoError, ValueError, TypeError, UnicodeError, RecursionError, OverflowError):
+            raise Denied() from None
+        # A valid old signature does not prove current authorization or revision.
+        if await self._authority.confirm_allowed(session, scope, entry.ref.canonical_content_id, sealed) is not True:
+            raise Denied()
+        async with self._lock:
+            if self._handles.get(key) is not entry or entry.expires <= self._clock():
+                raise Denied()
         return {"schema": "matumbo.contextual-content/v1", **scope.public_binding(session),
                 "contentId": handle, "content": {"id": handle, "kind": entry.ref.kind, "value": value}, "readOnly": True}
 
@@ -213,20 +281,31 @@ def parse_request(body: Any, *, resolve: bool) -> tuple[Scope, str | None]:
 
 
 def install_contextual_content_routes(app: web.Application, gateway: ContentGateway, *,
-        authenticate: Callable[[web.Request], Awaitable[Session]], allowed_origins: frozenset[str]) -> None:
+        authenticate: Callable[[web.Request], Awaitable[Session]],
+        tls_metadata: Callable[[web.Request], Awaitable[tuple[str, str]]],
+        allowed_origins: frozenset[str]) -> None:
     """Attach only behind existing production authentication and HTTPS.
 
     `authenticate` must use trusted credentials, not JSON fields or browser-supplied
     principal/session IDs. Exact Origin allowlist protects cookie-authenticated
-    browser requests; no CORS bypass or public access. Configure request size,
+    browser requests; no CORS bypass or public access. tls_metadata must come
+    from the actual trusted terminating connection, never a client header,
+    client claim or hardcoded production default. Configure request size,
     global/principal rate limits and audit policy in the host app/proxy as well.
     """
-    if not callable(authenticate) or not allowed_origins or any(not isinstance(o, str) or not o.startswith("https://") or "*" in o or o.endswith("/") for o in allowed_origins):
+    if not callable(authenticate) or not callable(tls_metadata) or not allowed_origins or any(not isinstance(o, str) or not o.startswith("https://") or "*" in o or o.endswith("/") for o in allowed_origins):
         raise ValueError("authenticated exact HTTPS origins required")
     async def handle(request: web.Request, *, resolve: bool) -> web.Response:
         try:
             if request.headers.get("Origin") not in allowed_origins:
                 raise Denied()
+            try:
+                negotiated = await tls_metadata(request)
+                if type(negotiated) is not tuple or len(negotiated) != 2:
+                    raise Denied()
+                validate_tls13_hybrid_metadata(*negotiated)
+            except CryptoError:
+                raise Denied() from None
             session = await authenticate(request)
             if not isinstance(session, Session):
                 raise Denied()

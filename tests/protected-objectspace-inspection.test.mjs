@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createProtectedObjectSpaceInspection,assertUnprotectedObjectSpaceProjection} from '../src/render/protected-objectspace-inspection.js';
 import {buildCanonicalObjectInterior} from '../src/domains/object-interior-content-contract.js';
+import {projectObjectInformation} from '../src/render/object-space-information.js';
 
 const objectId='obj_'+'1'.repeat(32), handle='A'.repeat(43);
 const binding={worldId:'world',worldVersion:'v1',objectId,objectRevision:7,sourceRevision:3,regionId:'seal:ring:outer',sessionId:'s1'};
@@ -54,4 +55,29 @@ test('canonical missing evidence stays missing and history paths identify real s
  const [writers,h2h]=byId('object:evidence').content;assert.equal(writers.present,false);assert.equal(writers.value,null);assert.equal(h2h.present,true);
  assert.deepEqual(byId('object:history').content.map(x=>x.sourcePath),['information.forecastHistory.receipts[0]','information.event.history[0]','information.provenance[0]']);
  assert.equal(record.information.evidence.sixLenses.writers.status,'unavailable');
+});
+
+test('metadata-only and error evidence stay missing across both runtime and presentation projections',()=>{
+ const record={schema:'matumbo.living-object',version:'3.1',identity:{objectId},revision:{aggregate:7},
+  semanticSurface:{ownerObjectId:objectId,regions:[{regionId:'lens:form',label:'Form',status:'active',value:null},
+   {regionId:'lens:possession',label:'Possession',status:'active',value:0}]},
+  information:{evidence:{sixLenses:{writers:{status:'available',sourceRefs:['ref']},h2h:{status:'error',value:'bad'},
+   ownRead:{status:'available',value:false}}}}};
+ const canonical=buildCanonicalObjectInterior(record).regions.find(r=>r.regionId==='object:evidence').content;
+ const projected=projectObjectInformation(record).evidenceStates;
+ for(const items of [canonical,projected]){
+  assert.deepEqual(items.map(x=>x.present),[false,false,false,false,true,true]);
+  assert.equal(items[2].sourcePath,'semanticSurface.regions[0].value');
+  assert.equal(items[5].sourcePath,'semanticSurface.regions[1].value');
+  assert.equal(items[5].value,0);
+ }
+ assert.throws(()=>buildCanonicalObjectInterior({...record,protected:true}),/AUTHENTICATED_INSPECTION/);
+ assert.throws(()=>projectObjectInformation({...record,protected:true}),/AUTHENTICATED_INSPECTION/);
+});
+test('null attached values cannot crash the canonical projection',()=>{
+ const record={schema:'matumbo.living-object',version:'3.1',identity:{objectId},revision:{aggregate:7},
+  information:{content:[null],transformations:[null]}};
+ const projection=buildCanonicalObjectInterior(record);
+ assert.equal(projection.regions.find(r=>r.regionId==='object:contents').content[0].present,false);
+ assert.equal(projection.regions.find(r=>r.regionId==='object:history').content[0].present,false);
 });

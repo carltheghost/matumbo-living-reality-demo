@@ -37,7 +37,7 @@ jobs:
       - name: Install local test dependencies
         run: |
           npm install --no-save --package-lock=false fake-indexeddb@6.2.4
-          python -m pip install -r requirements-gpt.txt
+          python -m pip install -r requirements-gpt.txt aiohttp==3.13.3
       - name: Complete Node suite and owned Windows launch lifecycle
         run: python scripts/run_tests.py
       - name: Complete Python contracts, public package and extracted voice kit
