@@ -72,6 +72,7 @@ class MemoryCustody:
         self.private = {}
         self.packets = {}
         self.deny_release = False
+        self.fail_store = False
         self.release_calls = 0
 
     def generate_signing_keypair(self, key_ref, purpose):
@@ -117,6 +118,8 @@ class MemoryCustody:
         self, envelope_id, share_index, key_id, packet, *, actor, authorization
     ):
         self._authorize(actor, authorization, action="store")
+        if self.fail_store:
+            raise RuntimeError("simulated remote share-store failure")
         key = (envelope_id, share_index)
         if key in self.packets:
             raise ValueError("share packet already exists")
@@ -130,6 +133,12 @@ class MemoryCustody:
         self.release_calls += 1
         self._authorize(actor, authorization, action="release")
         return self.packets[(envelope_id, share_index)]
+
+    def delete_share_packet(
+        self, envelope_id, share_index, *, actor, authorization
+    ):
+        self._authorize(actor, authorization, action="abort")
+        self.packets.pop((envelope_id, share_index), None)
 
 
 class MemoryCheckpointAuthority:
@@ -306,6 +315,19 @@ class KeyRecoveryTests(unittest.TestCase):
             next(iter(signing.private.values()))["status"],
             "revoked",
         )
+
+    def test_partial_share_store_failure_rolls_back_attempted_packets(self):
+        before = [len(custodian.packets) for custodian in self.custodians]
+        self.custodians[1].fail_store = True
+        try:
+            with self.assertRaises(CustodyError):
+                self.recovery.create_recovery_envelope(
+                    b"P" * 32, BINDING, actor="owner", authorization=AUTH
+                )
+        finally:
+            self.custodians[1].fail_store = False
+        after = [len(custodian.packets) for custodian in self.custodians]
+        self.assertEqual(after, before)
 
     def test_recovery_checks_key_epoch_before_releasing_any_packet(self):
         envelope = self.recovery.create_recovery_envelope(
