@@ -169,7 +169,7 @@ class CompartmentPermissionAuthority:
     """
 
     def __init__(self, *, resolve_session, resolve_compartment, resolve_grant,
-                 pending_store: PendingBindingStore, now=time.time):
+                 pending_store: PendingBindingStore, now=time.time, permit_clock=time.monotonic):
         for name, port in (("resolve_session", resolve_session),
                            ("resolve_compartment", resolve_compartment),
                            ("resolve_grant", resolve_grant)):
@@ -178,13 +178,14 @@ class CompartmentPermissionAuthority:
         if not callable(getattr(pending_store, "record_pending_binding", None)) or not callable(
                 getattr(pending_store, "resolve_pending_binding", None)):
             raise TypeError("durable pending-binding store required")
-        if not callable(now):
-            raise TypeError("clock required")
+        if not callable(now) or not callable(permit_clock):
+            raise TypeError("wall and monotonic clocks required")
         self._resolve_session = resolve_session
         self._resolve_compartment = resolve_compartment
         self._resolve_grant = resolve_grant
         self._pending_store = pending_store
         self._now = now
+        self._permit_clock = permit_clock
         self._permits: dict[str, _PermitState] = {}
 
     def _validate_session(self, session: Any, session_id: str, session_authorization_epoch: str,
@@ -365,7 +366,7 @@ class CompartmentPermissionAuthority:
             second = self._security_snapshot(session2, canonical2, grant2, grant_id2)
             if first != second or principal_id != principal2 or device_id != device2:
                 raise ValueError("AUTHORITY_CHANGED_DURING_CHECK")
-            issued_at = _timestamp(self._now(), "permit_issued_at")
+            issued_at = _timestamp(self._permit_clock(), "permit_issued_at")
             for old_token, old_state in tuple(self._permits.items()):
                 if old_state.expires_at <= issued_at:
                     self._permits.pop(old_token, None)
@@ -388,14 +389,20 @@ class CompartmentPermissionAuthority:
     async def confirm_release(self, permit: ReleasePermit) -> AuthorizationDecision:
         """Recheck immediately before plaintext release and consume the permit once."""
         state = None
-        if isinstance(permit, ReleasePermit) and permit.schema == PERMIT_SCHEMA:
+        if (isinstance(permit, ReleasePermit) and permit.schema == PERMIT_SCHEMA
+                and isinstance(permit._token, str)):
             state = self._permits.get(permit._token)
-        if state is None or state.permit is not permit:
+            if state is not None and state.permit is permit:
+                # Consume synchronously before any await so concurrent confirmations
+                # cannot both pass the one-use permit check.
+                self._permits.pop(permit._token, None)
+            else:
+                state = None
+        if state is None:
             pending = await self._record_pending({})
             return AuthorizationDecision(False, "pending-binding", pending_binding=pending,
                                           reason_code="AUTHORIZATION_NOT_CONFIRMED")
-        if state.expires_at <= self._now():
-            self._permits.pop(permit._token, None)
+        if state.expires_at <= self._permit_clock():
             pending = await self._record_pending(state.request.as_dict())
             return AuthorizationDecision(False, "pending-binding", pending_binding=pending,
                                           reason_code="AUTHORIZATION_NOT_CONFIRMED")
@@ -405,13 +412,10 @@ class CompartmentPermissionAuthority:
             )
             if principal_id != state.principal_id or device_id != state.device_id or grant_id != state.grant_id:
                 raise ValueError("AUTHORITY_CHANGED_BEFORE_RELEASE")
-            self._permits.pop(permit._token, None)
             return AuthorizationDecision(True, "release-confirmed")
         except PendingBindingPersistenceError:
-            self._permits.pop(permit._token, None)
             raise
         except Exception:
-            self._permits.pop(permit._token, None)
             pending = await self._record_pending(state.request.as_dict())
             return AuthorizationDecision(False, "pending-binding", pending_binding=pending,
                                           reason_code="AUTHORIZATION_NOT_CONFIRMED")
@@ -442,7 +446,8 @@ class CompartmentPermissionAuthority:
 
     async def deny_permit(self, permit: ReleasePermit) -> bool:
         """Consume an uncompleted permit and persist a pending binding."""
-        if not isinstance(permit, ReleasePermit) or permit.schema != PERMIT_SCHEMA:
+        if (not isinstance(permit, ReleasePermit) or permit.schema != PERMIT_SCHEMA
+                or not isinstance(permit._token, str)):
             return False
         state = self._permits.get(permit._token)
         if state is None or state.permit is not permit:
