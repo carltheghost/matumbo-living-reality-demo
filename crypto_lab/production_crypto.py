@@ -3,8 +3,7 @@
 Production lock:
 - ML-KEM-768 for application-level share encapsulation.
 - TLS 1.3 X25519MLKEM768 for network-session hybrid key agreement (RFC 10024).
-- ML-DSA-65 + ECDSA-P256 dual signatures using the RFC 10073
-  Composite-ML-DSA-65-ECDSA-P256-SHA512 message representative.
+- ML-DSA-65 + ECDSA-P256 dual signatures over the same versioned statement.
 - AES-256-GCM for payload and share encryption.
 - HKDF-SHA256 for purpose-separated share-wrapping keys.
 
@@ -47,20 +46,15 @@ PRODUCTION_SUITE_ID = (
 )
 PRODUCTION_SUITE_SCHEMA = "matumbo.crypto-suite-selection/v1"
 STATEMENT_SCHEMA = "matumbo.signed-statement/v1"
-SIGNATURE_ENVELOPE_SCHEMA = "matumbo.composite-signature-envelope/v1"
+SIGNATURE_ENVELOPE_SCHEMA = "matumbo.dual-signature-envelope/v1"
 PAYLOAD_ENVELOPE_SCHEMA = "matumbo.encrypted-payload/v1"
 SHARE_PACKET_SCHEMA = "matumbo.mlkem-share-transport/v1"
 
 KEM_ALGORITHM = "ML-KEM-768"
 TLS_VERSION = "TLSv1.3"
 TLS_HYBRID_GROUP = "X25519MLKEM768"
-SIGNATURE_ALGORITHM = "id-MLDSA65-ECDSA-P256-SHA512"
-SIGNATURE_OID = "1.3.6.1.5.5.7.6.45"
-SIGNATURE_LABEL = b"COMPSIG-MLDSA65-ECDSA-P256-SHA512"
+SIGNATURE_ALGORITHM = "ML-DSA-65+ECDSA-P256-SHA256"
 SIGNATURE_CONTEXT = b"maTumbo.ObjectSpace.statement.v1"
-COMPOSITE_PREFIX = bytes.fromhex(
-    "436f6d706f73697465416c676f726974686d5369676e61747572657332303235"
-)
 
 AES_ALGORITHM = "AES-256-GCM"
 AES_KEY_BYTES = 32
@@ -77,7 +71,7 @@ MAX_SAFE_INTEGER = 2**53 - 1
 
 PAYLOAD_DOMAIN = b"maTumbo/ProductionCrypto/AES-256-GCM/payload/v1\x00"
 SHARE_DOMAIN = b"maTumbo/ProductionCrypto/ML-KEM-768/share-wrap/v1\x00"
-SIGNATURE_DOMAIN = b"maTumbo/ProductionCrypto/CompositeSignature/v1\x00"
+SIGNATURE_DOMAIN = b"maTumbo/ProductionCrypto/DualSignature/v1\x00"
 
 _B64URL_RE = re.compile(r"^[A-Za-z0-9_-]*$")
 
@@ -387,17 +381,12 @@ def public_signing_keys(keys: HybridSigningPrivateKeys) -> HybridSigningPublicKe
     return HybridSigningPublicKeys(keys.mldsa.public_key(), keys.classical.public_key())
 
 
-def _composite_message(statement: bytes, context: bytes) -> bytes:
+def _signature_message(statement: bytes, context: bytes) -> bytes:
+    """Bind the exact versioned statement and local signature context."""
     if type(context) is not bytes or len(context) > 255:
-        raise _deny("composite signature context must be at most 255 bytes")
+        raise _deny("signature context must be at most 255 bytes")
     _validate_versioned_statement(statement)
-    return (
-        COMPOSITE_PREFIX
-        + SIGNATURE_LABEL
-        + bytes([len(context)])
-        + context
-        + hashlib.sha512(statement).digest()
-    )
+    return SIGNATURE_DOMAIN + bytes([len(context)]) + context + statement
 
 
 def sign_versioned_statement(
@@ -406,14 +395,14 @@ def sign_versioned_statement(
     *,
     context: bytes = SIGNATURE_CONTEXT,
 ) -> bytes:
-    """Create the RFC 10073 ML-DSA-65/ECDSA-P-256 dual-signature envelope."""
+    """Create the dual-signature envelope; both components sign the same statement message."""
     if not isinstance(keys, HybridSigningPrivateKeys):
         raise _deny("hybrid signing private keys required")
     if not isinstance(keys.classical.curve, ec.SECP256R1):
         raise _deny("the classical signing key must be NIST P-256")
-    message = _composite_message(statement, context)
+    message = _signature_message(statement, context)
     try:
-        mldsa_signature = keys.mldsa.sign(message, context=SIGNATURE_LABEL)
+        mldsa_signature = keys.mldsa.sign(message, context=context)
         classical_signature = keys.classical.sign(
             message, ec.ECDSA(hashes.SHA256())
         )
@@ -422,7 +411,6 @@ def sign_versioned_statement(
     envelope = {
         "schema": SIGNATURE_ENVELOPE_SCHEMA,
         "suite": SIGNATURE_ALGORITHM,
-        "oid": SIGNATURE_OID,
         "statement_sha256": hashlib.sha256(statement).hexdigest(),
         "context": _b64url(context),
         "key_ids": {
@@ -444,7 +432,7 @@ def verify_versioned_statement(
     *,
     expected_context: bytes = SIGNATURE_CONTEXT,
 ) -> bool:
-    """Verify BOTH signature components. Either component failing rejects the whole."""
+    """Verify BOTH signature components over the same versioned statement. Either failure rejects."""
     if not isinstance(keys, HybridSigningPublicKeys):
         raise _deny("hybrid signing public keys required")
     if not isinstance(keys.classical.curve, ec.SECP256R1):
@@ -452,14 +440,13 @@ def verify_versioned_statement(
     _validate_versioned_statement(statement)
     envelope = _parse_canonical_json(signature_envelope, max_bytes=32 * 1024)
     required = {
-        "schema", "suite", "oid", "statement_sha256", "context", "key_ids", "signatures"
+        "schema", "suite", "statement_sha256", "context", "key_ids", "signatures"
     }
     if (
         not _is_record(envelope)
         or set(envelope) != required
         or envelope.get("schema") != SIGNATURE_ENVELOPE_SCHEMA
         or envelope.get("suite") != SIGNATURE_ALGORITHM
-        or envelope.get("oid") != SIGNATURE_OID
         or envelope.get("statement_sha256") != hashlib.sha256(statement).hexdigest()
     ):
         raise _deny("invalid hybrid signature envelope")
@@ -477,12 +464,11 @@ def verify_versioned_statement(
     context = _unb64url(envelope.get("context"), minimum=0, maximum=255)
     if not secrets.compare_digest(context, expected_context):
         raise _deny("hybrid signature context mismatch")
-    message = _composite_message(statement, context)
+    message = _signature_message(statement, context)
     mldsa_signature = _unb64url(signatures["mldsa"], minimum=1, maximum=4096)
     classical_signature = _unb64url(signatures["classical"], minimum=1, maximum=256)
     try:
-        # RFC 10073 requires the composite algorithm label as the ML-DSA ctx.
-        keys.mldsa.verify(mldsa_signature, message, context=SIGNATURE_LABEL)
+        keys.mldsa.verify(mldsa_signature, message, context=context)
         keys.classical.verify(
             classical_signature, message, ec.ECDSA(hashes.SHA256())
         )
@@ -731,7 +717,6 @@ __all__ = [
     "PRODUCTION_SUITE_ID",
     "RecoveredShare",
     "SIGNATURE_ALGORITHM",
-    "SIGNATURE_OID",
     "SuiteNegotiationError",
     "TLS_HYBRID_GROUP",
     "TLS_VERSION",
