@@ -8,9 +8,13 @@ they are not production custody implementations.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import itertools
 import sqlite3
 import unittest
+
+from cryptography.hazmat.primitives import serialization
 from dataclasses import FrozenInstanceError, replace
 
 from crypto_lab.key_recovery import (
@@ -37,7 +41,9 @@ from crypto_lab.production_crypto import (
     CryptoError,
     generate_hybrid_signing_keys as generate_test_signing_keys,
     generate_mlkem768_keypair as generate_test_mlkem_keypair,
+    encode_versioned_statement,
     public_signing_keys,
+    sign_versioned_statement,
 )
 
 
@@ -482,6 +488,57 @@ class KeyRecoveryTests(unittest.TestCase):
                 ),
                 content_key,
             )
+
+    def test_self_signed_record_cannot_replace_registered_signing_key(self):
+        registered = self.registry.active_key("relic-signing")
+        attacker_private = generate_test_signing_keys()
+        attacker_public = public_signing_keys(attacker_private)
+
+        def public_der(key):
+            return key.public_bytes(
+                serialization.Encoding.DER,
+                serialization.PublicFormat.SubjectPublicKeyInfo,
+            )
+
+        encode_public = lambda key: base64.urlsafe_b64encode(public_der(key)).rstrip(b"=").decode("ascii")
+        accepted_at = "2026-12-05T00:00:00.000Z"
+        event_id = "rel_self_signed"
+        payload = {
+            "kind": "relic-sealed",
+            "event_id": event_id,
+            "object_id": "object:forged",
+            "lineage_id": "lineage:forged",
+            "revision": 1,
+            "previous_digest": "0" * 64,
+            "accepted_at": accepted_at,
+            "policy_epoch": self.authority.current_epochs()[0],
+            "key_epoch": self.registry.key_epoch,
+            "signing_key": {
+                "key_id": registered.key_id,
+                "version": registered.version,
+                "mldsa_spki": encode_public(attacker_public.mldsa),
+                "classical_spki": encode_public(attacker_public.classical),
+            },
+            "core": {},
+        }
+        statement = encode_versioned_statement(payload)
+        signature = sign_versioned_statement(statement, attacker_private)
+        digest = hashlib.sha256(statement + b"\\x00" + signature).hexdigest()
+        forged = AcceptedRecord(
+            "object:forged",
+            1,
+            event_id,
+            digest,
+            "0" * 64,
+            statement,
+            signature,
+            registered.key_id,
+            registered.version,
+            accepted_at,
+        )
+        history = RelicHistoryService(self.registry, self.keys, self.authority)
+        with self.assertRaises(KeyRecoveryError):
+            history.verify_record(forged)
 
     def test_relic_history_is_dual_signed_and_append_only(self):
         history = RelicHistoryService(self.registry, self.keys, self.authority)
