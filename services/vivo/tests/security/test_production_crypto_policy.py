@@ -144,6 +144,18 @@ class ProductionCryptoPolicyTests(unittest.TestCase):
             )
 
 
+    def test_experimental_hybrid_protocol_reference_is_rejected(self):
+        selection = self.selection()
+        selection["hybrid_protocol_id"] = "Morphogenic Cipher Ω experimental"
+        with self.assertRaises(ProductionCryptoPolicyError):
+            assert_authenticated_production_suite(selection, verify_selection=lambda _: True)
+        with self.assertRaises(ProductionCryptoPolicyError):
+            assert_production_operation(
+                "classical-hybrid", "X25519",
+                hybrid_protocol_reviewed=True,
+                hybrid_protocol_id="Ω-Graph",
+            )
+
     def test_classical_hybrid_operation_requires_review_and_protocol_reference(self):
         with self.assertRaisesRegex(ProductionCryptoPolicyError, "REVIEWED_PROTOCOL"):
             assert_production_operation("classical-hybrid", "X25519")
