@@ -480,7 +480,7 @@ class KeyRecoveryTests(unittest.TestCase):
             actor="owner",
         )
         self.assertEqual([item.revision for item in recovered], [2])
-        self.assertEqual([item.revision for item in restored_registry.history("object:restore-1")], [2])
+        self.assertEqual([item.revision for item in restored_registry.history("object:restore-1")], [1, 2])
 
     def test_backup_from_wrong_digest_or_ahead_of_checkpoint_is_rejected(self):
         history = RelicHistoryService(self.registry, self.keys, self.authority)
