@@ -12,6 +12,7 @@ const expectedIds = [
   "runtime-sync",
   "migration",
   "asset-token",
+  "original-seal",
   "asset-market",
   "launch-distribution",
   "social-explorer",
@@ -87,7 +88,7 @@ test("spatial inspector routes describe the feature they actually open", async (
   assert.match(mainSource, /focusFeature\?\.\(feature\.id\)/);
   assert.match(mainSource, /genericNoAutoRefresh = \[[^\]]*'reality-assembly'\]/);
   assert.match(mainSource, /REALITY_ASSEMBLY_FEATURE_PANEL_IDS = Object\.freeze/);
-  assert.match(mainSource, /onNavigate:\(id\)=>\{featureNavigator\.select\(id,'reality-assembly',\{updateLocation:false\}\);featureNavigator\.close\(\);\}/);
+  assert.match(mainSource, /onNavigate:\(id\)=>\{featureNavigator\.select\(id,'reality-assembly',\{updateLocation:false\}\);featureNavigator\.close\(\);if\(id==='original-seal'\)attachOriginalSealViewer\(\);\}/);
   const assemblyCss = await readFile(new URL("../src/render/reality-assembly.css", import.meta.url), "utf8");
   assert.match(assemblyCss, /body\.assembly-mode \.reality-lens-feature-panel:not\(\[hidden\]\)\{display:flex!important;z-index:120!important\}/);
 });

@@ -19,6 +19,7 @@ const frameBridge=createObjectSpaceReceiverFrame({
 });
 
 function render(snapshot){
+  if(snapshot.clearInterior===true){title.textContent="Reality Lens world";fallback.replaceChildren();return;}
   title.textContent=snapshot.objectSpace.label??snapshot.objectSpace.objectId;
   fallback.replaceChildren();
   const region=document.createElement("section");
@@ -45,7 +46,7 @@ function render(snapshot){
 }
 
 function objectIndexForEnvelope(snapshot){
-  return {worldVersion:snapshot.worldVersion,objectIds:[snapshot.objectSpace?.objectId].filter(Boolean)};
+  return {worldVersion:snapshot.worldVersion,objectIds:[snapshot.objectSpace?.objectId,snapshot.viewContext?.selectedObjectId].filter(Boolean)};
 }
 function acceptSnapshot(snapshot,transport){
   const session={

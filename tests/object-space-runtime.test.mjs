@@ -1,0 +1,252 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {createObjectSpaceGateHandler} from "../src/render/object-space-gate-handler.js";
+import {createObjectSpaceRuntime,scaleAwareDiveDuration} from "../src/render/object-space-runtime.js";
+
+function fixture(options={}) {
+ const calls=[],listeners=new Map(),disposed=[],committed=[];
+ let selectedObjectId=null;
+ const records=[
+  {id:"root",name:"Root",worldVersion:"v1",revision:{aggregate:4},ownerId:"tumbo",
+   information:{evidence:{sixLenses:{writers:{value:"writer-source"},h2h:{value:"h2h-source"}}}},
+   relationships:[{id:"relation-child",targetObjectId:"child",sourceRegionId:"information",targetRegionId:"information",type:"contains"}]},
+  {id:"child",name:"Child",worldVersion:"v1",revision:{aggregate:2},parentObjectId:"root",
+   information:{evidence:{sixLenses:{writers:{value:"child-source"},h2h:{value:"child-h2h"},form:{value:"child-form"}}}}},
+ ];
+ const emit=type=>(listeners.get(type)??[]).forEach(fn=>fn({type,detail:{}}));
+ const movement={
+  enterInterior(args){calls.push(["enter",args]);if(options.rejectEnter)return false;if(!options.delayEnter)emit("interior-entered");return true;},
+  enterNestedInterior(args){calls.push(["nested-enter",args]);options.events?.push("camera-move");if(!options.delayEnter)emit("nested-interior-entered");return true;},
+  moveInside(delta){calls.push(["move",delta]);return true;},
+  exitInterior(args){calls.push(["exit",args]);if(!options.delayExit)emit("interior-exited");return true;},
+  exitNestedInterior(args){calls.push(["nested-exit",args]);if(!options.delayExit)emit("nested-interior-exited");return true;},
+  rollbackInteriorEntry(){calls.push(["rollback"]);return true;},
+  cancelInteriorTransition(){calls.push(["cancel"]);return true;},
+  subscribe(type,fn){const list=listeners.get(type)??new Set();list.add(fn);listeners.set(type,list);return()=>list.delete(fn);},
+  getSnapshot(){return {worldVersion:"v1",sessionId:"session-1",selectedObjectId:selectedObjectId};},
+  setSelectedObjectId(id){selectedObjectId=id;},
+  getSessionContext(){return {worldId:"w",worldVersion:"v1",sessionId:"session-1"};},
+ };
+ const runtime=createObjectSpaceRuntime({
+  movement,resolveRecord:async id=>records.find(r=>r.id===id),
+  resolveChildren:async id=>records.filter(r=>r.parentObjectId===id),
+  mountInterior:async(record,manifest,context)=>({
+   entry:{x:1,y:0,z:0},inside:{x:0,y:0,z:0},target:{x:0,y:0,z:0},solids:[],occluders:[],
+   scale:record.id==="root"?2:1,artifactCount:options.artifactCount??1,durationMs:800,
+   async commit(){committed.push(record.id);options.events?.push("resource-commit");if(options.failCommit||options.failCommitOnId===record.id)throw new Error("STAGE_COMMIT_FAILED");},
+   async dispose(){disposed.push(record.id);},
+  }),
+  worldId:"w",worldVersion:"v1",getSessionContext:()=>({sessionId:"session-1",principalId:"tumbo"}),
+  getDeviceCapabilities:()=>options.capabilities??({maxObjectSpaceDepth:4,maxMountedArtifacts:16}),
+  maxCacheEntries:options.maxCacheEntries??8,
+  resolveContentItem:options.resolveContentItem,
+  gateRegistry:options.gateRegistry,onEnterGate:options.onEnterGate,getPresentationPublisher:options.getPresentationPublisher,
+ });
+ return {runtime,movement,calls,disposed,committed,records,emit,get selectedObjectId(){return selectedObjectId;}};
+}
+test("scale-aware dive duration is bounded and reduced motion is honored",()=>{
+ assert.equal(scaleAwareDiveDuration({baseMs:800,fromScale:1,toScale:1}),800);
+ assert.ok(scaleAwareDiveDuration({baseMs:800,fromScale:1,toScale:64})>800);
+ assert.ok(scaleAwareDiveDuration({baseMs:800,fromScale:1,toScale:64})<=1800);
+ assert.equal(scaleAwareDiveDuration({baseMs:800,fromScale:1,toScale:64,reducedMotion:true}),160);
+});
+test("root entry validates canonical content and commits staged resources only after movement",async()=>{
+ const f=fixture();await f.runtime.enterInside("root");
+ assert.equal(f.calls[0][0],"enter");assert.equal(f.committed[0],"root");assert.equal(f.runtime.depth,1);
+ const snap=f.runtime.getInsideSnapshot();
+ assert.equal(snap.movementOwner,"world-movement");assert.equal(snap.objectPath[0].objectRevision,4);
+ assert.equal(snap.current.sessionId,"session-1");
+ const content=snap.current.region.content[0];
+ assert.equal(f.runtime.openContent(content.id).objectRevision,4);
+ assert.throws(()=>f.runtime.openContent(content.id,{objectRevision:3}),/STALE_INTERIOR_CONTENT_CONTEXT/);
+});
+test("failed resource commit rolls camera back and disposes staged geometry",async()=>{
+ const f=fixture({failCommit:true});
+ await assert.rejects(f.runtime.enterInside("root"),/STAGE_COMMIT_FAILED/);
+ assert.equal(f.runtime.depth,0);assert.deepEqual(f.calls.map(x=>x[0]),["enter","rollback"]);
+ assert.deepEqual(f.disposed,["root"]);
+});
+test("movement rejection disposes staging and leaves hierarchy outside",async()=>{
+ const f=fixture({rejectEnter:true});
+ await assert.rejects(f.runtime.enterInside("root"),/WORLD_MOVEMENT_REJECTED_INTERIOR_ENTRY/);
+ assert.equal(f.runtime.depth,0);assert.deepEqual(f.disposed,["root"]);
+});
+test("nested entry and exit use one movement runtime and commit hierarchy after transition events",async()=>{
+ const f=fixture();await f.runtime.enterInside("root");await f.runtime.enterNested("child");
+ assert.deepEqual(f.runtime.getInsideSnapshot().objectPath.map(x=>x.objectId),["root","child"]);
+ assert.equal(f.calls[1][0],"nested-enter");assert.equal(f.runtime.depth,2);
+ assert.equal((await f.runtime.exitInside()).depth,1);
+ assert.equal(f.runtime.depth,1);assert.deepEqual(f.disposed,["child"]);
+});
+test("ancestor-pointing nested references return to the ancestor instead of creating a cycle",async()=>{
+ const f=fixture();await f.runtime.enterInside("root");await f.runtime.enterNested("child");
+ await f.runtime.enterNested("root");
+ assert.equal(f.runtime.depth,1);assert.equal(f.runtime.getInsideSnapshot().objectPath[0].objectId,"root");
+ assert.equal(f.calls.filter(x=>x[0]==="nested-enter").length,1);
+});
+test("maximum depth and mounted-artifact budgets fail closed",async()=>{
+ const depth=fixture({capabilities:{maxObjectSpaceDepth:1,maxMountedArtifacts:16}});
+ await depth.runtime.enterInside("root");
+ await assert.rejects(depth.runtime.enterNested("child"),/OBJECT_SPACE_MAX_DEPTH/);
+ const artifacts=fixture({artifactCount:40,capabilities:{maxObjectSpaceDepth:4,maxMountedArtifacts:16}});
+ await assert.rejects(artifacts.runtime.enterInside("root"),/OBJECT_SPACE_MOUNTED_ARTIFACT_LIMIT/);
+ assert.deepEqual(artifacts.disposed,["root"]);
+});
+test("legacy registry entry is not accepted without the coordinated gate handler",async()=>{
+ const gateRegistry={get:()=>({gateId:"gate-child"}),listFor:()=>[{gateId:"gate-child"}],async enter(){throw new Error("legacy entry must never be called");}};
+ const f=fixture({gateRegistry});await f.runtime.enterInside("root");
+ await assert.rejects(f.runtime.enterGate("gate-child"),/AUTHENTICATED_INTERIOR_GATE_HANDLER_REQUIRED/);
+ assert.equal(f.runtime.depth,1);
+ assert.equal(f.calls.some(x=>x[0]==="nested-enter"),false);
+});
+test("unregistered relationship cannot become an unrestricted portal",async()=>{
+ const f=fixture();await f.runtime.enterInside("root");
+ await assert.rejects(f.runtime.enterGate("unregistered"),/AUTHENTICATED_INTERIOR_GATE_REGISTRY_REQUIRED/);
+});
+test("stale asynchronous content request is cancelled when the user changes region",async()=>{
+ let resolveContent;
+ const f=fixture({resolveContentItem:context=>new Promise(resolve=>{resolveContent=resolve;})});
+ await f.runtime.enterInside("root");
+ const pending=f.runtime.loadContent("lens:writers",{regionId:"information",objectRevision:4,sessionId:"session-1"});
+ f.runtime.selectRegion("lens:writers");
+ resolveContent({objectId:"root",objectRevision:4,regionId:"information",worldVersion:"v1",sessionId:"session-1",
+  contentId:"lens:writers",id:"lens:writers",value:"late data"});
+ await assert.rejects(pending,/STALE_INTERIOR_CONTENT_REQUEST/);
+});
+test("manifest LRU is bounded and content cache is isolated by session",async()=>{
+ const f=fixture({maxCacheEntries:1});await f.runtime.enterInside("root");await f.runtime.exitInside();
+ await f.runtime.enterInside("child");
+ assert.ok(f.runtime.getInsideSnapshot().manifestCacheEntries<=1);
+});
+test("destroy disposes all active geometry and clears navigation resources",async()=>{
+ const f=fixture();await f.runtime.enterInside("root");await f.runtime.enterNested("child");
+ f.runtime.destroy();
+ assert.equal(f.runtime.depth,0);assert.deepEqual(f.disposed.sort(),["child","root"]);
+});
+
+test("entry does not commit staged geometry or navigation before movement completion",async()=>{
+ const f=fixture({delayEnter:true});
+ const pending=f.runtime.enterInside("root");
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(f.runtime.depth,0);
+ assert.deepEqual(f.committed,[]);
+ f.emit("interior-entered");
+ await pending;
+ assert.equal(f.runtime.depth,1);
+ assert.deepEqual(f.committed,["root"]);
+});
+test("interrupted exit leaves deterministic cleanup and no half-committed hierarchy",async()=>{
+ const f=fixture({delayExit:true});
+ await f.runtime.enterInside("root");
+ const pending=f.runtime.exitInside();
+ await Promise.resolve();
+ assert.equal(f.runtime.depth,1,"hierarchy must remain committed until movement completes");
+ f.runtime.destroy();
+ await assert.rejects(pending,/OBJECT_SPACE_TRANSITION_ABORTED/);
+ assert.equal(f.runtime.depth,0);
+ assert.deepEqual(f.disposed,["root"]);
+});
+test("mounted artifact LRU evicts an inactive ancestor and remounts it on parent return",async()=>{
+ const f=fixture({artifactCount:10,capabilities:{maxObjectSpaceDepth:4,maxMountedArtifacts:16}});
+ await f.runtime.enterInside("root");
+ assert.equal(f.runtime.getInsideSnapshot().mountedArtifactCount,10);
+ await f.runtime.enterNested("child");
+ assert.equal(f.runtime.depth,2);
+ assert.equal(f.runtime.getInsideSnapshot().mountedArtifactCount,10);
+ assert.ok(f.disposed.includes("root"),"least-recently-used parent resources should be evicted");
+ await f.runtime.exitInside();
+ assert.equal(f.runtime.depth,1);
+ assert.equal(f.runtime.getInsideSnapshot().mountedArtifactCount,10);
+ assert.equal(f.committed.filter(id=>id==="root").length,2,"parent resources remount after child exit");
+});
+
+test("ViewContext selection follows the active nested object and restores its parent on return",async()=>{
+ const f=fixture();await f.runtime.enterInside("root");
+ assert.equal(f.selectedObjectId,"root");
+ await f.runtime.enterNested("child");
+ assert.equal(f.selectedObjectId,"child");
+ await f.runtime.exitInside();
+ assert.equal(f.selectedObjectId,"root");
+ await f.runtime.exitInside();
+ assert.equal(f.selectedObjectId,null);
+});
+
+test("self-referential nested entry is rejected while ancestor links unwind safely",async()=>{
+ const f=fixture();await f.runtime.enterInside("root");
+ await assert.rejects(f.runtime.enterNested("root"),/NESTED_CYCLE/);
+ await f.runtime.enterNested("child");
+ await f.runtime.enterNested("root");
+ assert.equal(f.runtime.depth,1);
+ assert.equal(f.runtime.getInsideSnapshot().current.objectId,"root");
+});
+
+test("the #218 ObjectSpace adapter contract validates an existing canonical connection before movement",async()=>{
+ const f=fixture();
+ const record=f.records.find(item=>item.id==="root");
+ record.objectSpace={connection:{
+  schema:"matumbo.object-space/1",anchorId:"home:root",anchorPosition:[0,0,0],position:[0,0,0],
+  allowedDrift:[-1,0,0],movePolicy:{mode:"owner"},returnDestination:{kind:"world"},coordinateFrame:"parent-local",
+ }};
+ await assert.rejects(f.runtime.enterInside("root"),/allowedDrift cannot be negative/);
+ assert.equal(f.calls.length,0,"invalid connection must fail before camera movement");
+ assert.equal(f.runtime.depth,0);
+});
+
+
+test("region-only gate routes fail closed before authorization commit without a camera adapter",async()=>{
+ const order=[],history={commits:0,aborts:0};
+ const gate={gateId:"gate-region",sourceObjectId:"root",sourceRegionId:"information",destination:{objectId:"root",regionId:"other-region"}};
+ const gateRegistry={
+  get:id=>id==="gate-region"?gate:null,listFor:()=>[gate],
+  prepareEntry:async args=>{order.push("gate-prepare");return {...args,destination:gate.destination,worldId:"world-1",worldVersion:"v1",expectedSequence:0};},
+  commitEntry:async prepared=>{order.push("gate-commit");history.commits++;return {destination:prepared.destination,historySequence:history.commits};},
+  abortEntry:async()=>{order.push("gate-abort");history.aborts++;return true;},
+ };
+ const onEnterGate=createObjectSpaceGateHandler({gateRegistry,
+  getAuthenticatedSession:async()=>({sessionId:"session-1",principalId:"tumbo",worldVersion:"v1",expiresAt:Date.now()+60000}),
+  resolveDestinationGeometry:async({objectId,regionId,worldVersion})=>({objectId,regionId,worldVersion,target:{x:0,y:0,z:0}}),
+ });
+ const f=fixture({gateRegistry,order,onEnterGate});
+ await f.runtime.enterInside("root");order.length=0;
+ await assert.rejects(f.runtime.enterGate("gate-region"),/INTERIOR_GATE_REGION_MOVEMENT_ADAPTER_REQUIRED/);
+ assert.equal(history.commits,0);assert.equal(history.aborts,1);assert.equal(f.runtime.depth,1);
+ assert.equal(f.runtime.getInsideSnapshot().objectPath.at(-1).objectId,"root");
+ assert.ok(!order.includes("gate-commit"));assert.ok(order.includes("gate-abort"));
+});
+
+test("gate entry orders prepare, geometry, camera, resources, durable history, then presentation",async()=>{
+ const events=[];
+ const publisher={async publish(){events.push("presentation");return {delivered:true};}};
+ const onEnterGate=async(_gate,{enterDestination})=>{
+  events.push("prepare-authorize");
+  const transition={destination:{objectId:"child",regionId:"information"}};
+  const geometry={objectId:"child",regionId:"information",worldVersion:"v1",target:{x:0,y:0,z:0}};
+  events.push("geometry-resolved");
+  return {result:await enterDestination({transition,geometry,
+   commit:async()=>{events.push("history-commit");return {historySequence:1};},
+   abort:async()=>{events.push("history-abort");return true;}})};
+ };
+ const f=fixture({events,onEnterGate,getPresentationPublisher:()=>publisher});
+ await f.runtime.enterInside("root");events.length=0;
+ await f.runtime.enterGate("gate-child");
+ assert.deepEqual(events,["prepare-authorize","geometry-resolved","camera-move","resource-commit","history-commit","presentation"]);
+ assert.equal(f.runtime.depth,2);
+});
+test("failed gate resource commit aborts prepared authorization and restores prior navigation",async()=>{
+ const events=[];
+ const onEnterGate=async(_gate,{enterDestination})=>{
+  events.push("prepare-authorize");
+  return {result:await enterDestination({
+   transition:{destination:{objectId:"child",regionId:"information"}},
+   geometry:{objectId:"child",regionId:"information",worldVersion:"v1",target:{x:0,y:0,z:0}},
+   commit:async()=>{events.push("history-commit");},abort:async()=>{events.push("history-abort");return true;}
+  })};
+ };
+ const f=fixture({events,onEnterGate,failCommitOnId:"child",getPresentationPublisher:()=>({async publish(){events.push("presentation");}})});
+ await f.runtime.enterInside("root");events.length=0;
+ await assert.rejects(f.runtime.enterGate("gate-child"),/STAGE_COMMIT_FAILED/);
+ assert.equal(f.runtime.depth,1);
+ assert.equal(f.runtime.getInsideSnapshot().objectPath[0].objectId,"root");
+ assert.deepEqual(events,["prepare-authorize","camera-move","resource-commit","history-abort","presentation"]);
+ assert.ok(f.calls.some(call=>call[0]==="rollback"));
+});

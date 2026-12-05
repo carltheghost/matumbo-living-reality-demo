@@ -6,14 +6,15 @@
 import {createObjectSpacePresentationHost} from "./object-space-presentation-host.js";
 import {
   createGoogleCastSenderAdapter,createPresentationApiSenderAdapter,createQrRelayEndpointAdapter,createXrObserverAdapter,
-  createMultiEndpointObjectSpacePublisher,mountOneTapPresentationControl,
+  mountOneTapPresentationControl,
 } from "./platform-endpoint-adapters.js";
+import {createMultiEndpointObjectSpacePublisher} from "./object-space-presentation.js";
 
 export function installObjectSpacePresentationBootstrap({
   globalRoot=globalThis.window,THREE,scene,onStatus=()=>{},onInspect=null,
 }={}) {
   if(!globalRoot?.addEventListener||!scene||!THREE)throw new TypeError("Browser world bootstrap dependencies required");
-  let host=null,disposed=false,castControl=null;
+  let host=null,hostRuntime=null,disposed=false,castControl=null;
   const priorDescriptor=Object.getOwnPropertyDescriptor(globalRoot,"__TUMBO_OBJECT_SPACE__");
   let runtimeValue=globalRoot.__TUMBO_OBJECT_SPACE__??null;
   const dispatchRuntimeReady=runtime=>{
@@ -21,12 +22,20 @@ export function installObjectSpacePresentationBootstrap({
     const records=globalRoot.__TUMBO_CANONICAL_OBJECT_RECORDS__??[
       ...(projection.entities??[]),...(projection.evidence??[]),...(projection.capabilities??[]),
     ].filter(record=>typeof record?.id==="string");
-    const recordMap=new Map(records.map(record=>[record.id,record]));
+    const recordId=record=>record?.identity?.objectId??record?.objectId??record?.id;
+    const recordMap=new Map(records.map(record=>[recordId(record),record]));
     queueMicrotask(()=>globalRoot.dispatchEvent(new CustomEvent("matumbo:object-space-runtime-ready",{detail:{
       runtime,movement:globalRoot.__TUMBO_WORLD_MOVEMENT__,
-      resolveRecord:id=>recordMap.get(id)??null,
-      resolveChildren:parentId=>records.filter(record=>record.parentObjectId===parentId),
+      resolveRecord:id=>(globalRoot.__TUMBO_CANONICAL_OBJECT_RECORDS__??records).find(record=>recordId(record)===id)??null,
+      resolveChildren:parentId=>(globalRoot.__TUMBO_CANONICAL_OBJECT_RECORDS__??records).filter(record=>(record.parentObjectId??record.identity?.parentObjectId)===parentId),
       resolveSealSnapshot:globalRoot.__TUMBO_ORIGINAL_SEAL_SNAPSHOT__??null,
+      publisher:globalRoot.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__??null,
+      endpointAdapters:globalRoot.__MATUMBO_PRESENTATION_ENDPOINTS__??[],
+      gateRegistry:globalRoot.__MATUMBO_INTERIOR_GATE_REGISTRY__??null,
+      getSessionContext:globalRoot.__MATUMBO_GET_SESSION_CONTEXT__??null,
+      getViewContext:globalRoot.__MATUMBO_GET_VIEW_CONTEXT__??(()=>globalRoot.__TUMBO_WORLD_MOVEMENT__?.getSnapshot?.()?.viewContext),
+      getObjectIndex:()=>({worldVersion:globalRoot.__TUMBO_WORLD_MOVEMENT__?.getSnapshot?.()?.worldVersion,
+        objectIds:new Set((globalRoot.__TUMBO_CANONICAL_OBJECT_RECORDS__??records).map(recordId))}),
     }})));
   };
   // #219 assigns this global only after constructing its canonical runtime.
@@ -40,11 +49,14 @@ export function installObjectSpacePresentationBootstrap({
     if(disposed)return;
     const detail=event?.detail??{};
     try {
-      if(host)await host.destroy();
       const runtime=detail.runtime??globalRoot.__TUMBO_OBJECT_SPACE__;
       const movement=detail.movement??globalRoot.__TUMBO_WORLD_MOVEMENT__;
-      const resolveRecord=detail.resolveRecord;
-      const resolveChildren=detail.resolveChildren??(()=>[]);
+      const canonicalRecords=()=>globalRoot.__TUMBO_CANONICAL_OBJECT_RECORDS__??[];
+      const recordId=record=>record?.identity?.objectId??record?.objectId??record?.id;
+      const resolveRecord=detail.resolveRecord??(id=>canonicalRecords().find(record=>recordId(record)===id)??null);
+      const resolveChildren=detail.resolveChildren??(id=>canonicalRecords().filter(record=>(record.parentObjectId??record.identity?.parentObjectId)===id));
+      if(host&&runtime===hostRuntime)return;
+      if(host){await host.destroy();castControl?.destroy?.();castControl=null;}
       if(typeof resolveRecord!=="function")throw new Error("CANONICAL_OBJECT_RECORD_RESOLVER_NOT_EXPOSED_BY_RUNTIME_BOOTSTRAP");
       const staging=new THREE.Group();
       const findContentRoot=objectId=>{
@@ -66,7 +78,7 @@ export function installObjectSpacePresentationBootstrap({
         unmount:group=>group.parent?.remove(group),
         registerTarget:target=>globalRoot.__TUMBO_REGISTER_INTERIOR_CONTENT_TARGET__?.(target),
       };
-      const endpoints=[...(detail.endpointAdapters??[])];
+      const endpoints=[...(detail.endpointAdapters??globalRoot.__MATUMBO_PRESENTATION_ENDPOINTS__??[])];
       const castAppId=detail.castApplicationId??globalRoot.__MATUMBO_CAST_APPLICATION_ID__;
       const presentationUrl=detail.presentationReceiverUrl??globalRoot.__MATUMBO_PRESENTATION_RECEIVER_URL__
         ??(typeof globalRoot.PresentationRequest==="function"&&globalRoot.location?.href
@@ -77,19 +89,24 @@ export function installObjectSpacePresentationBootstrap({
       if(qrClient&&!endpoints.some(x=>x.id==="qr-browser-receiver"))endpoints.push(createQrRelayEndpointAdapter({relayClient:qrClient}));
       const immersiveSession=detail.immersiveSession??globalRoot.__TUMBO_IMMERSIVE_SESSION__;
       const applyXrSnapshot=detail.applyXrSnapshot??globalRoot.__TUMBO_APPLY_XR_PRESENTATION_SNAPSHOT__;
+      const existingXrObserver=globalRoot.__TUMBO_XR_PRESENTATION_OBSERVER__;
+      if(existingXrObserver&&!endpoints.some(x=>x.id===existingXrObserver.id))endpoints.push(existingXrObserver);
       if(immersiveSession&&typeof applyXrSnapshot==="function"&&!endpoints.some(x=>x.id==="local-xr-observer")) {
         endpoints.push(createXrObserverAdapter({immersiveSession,applySnapshot:applyXrSnapshot}));
       }
-      const publisher=detail.publisher??(detail.getViewContext&&detail.getObjectIndex&&endpoints.length
+      const publisher=detail.publisher??globalRoot.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__??(detail.getViewContext&&detail.getObjectIndex&&endpoints.length
         ?createMultiEndpointObjectSpacePublisher({getViewContext:detail.getViewContext,getObjectIndex:detail.getObjectIndex,endpoints})
         :null);
+      if(publisher&&!globalRoot.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__)globalRoot.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__=publisher;
       host=createObjectSpacePresentationHost({
         runtime,movement,THREE,resolveRecord,resolveChildren,
         resolveSealSnapshot:detail.resolveSealSnapshot,sceneAdapter,
         publisher,endpointAdapters:endpoints,
-        gateRegistry:detail.gateRegistry,getSessionContext:detail.getSessionContext,
+        gateRegistry:detail.gateRegistry??globalRoot.__MATUMBO_INTERIOR_GATE_REGISTRY__,
+        getSessionContext:detail.getSessionContext??globalRoot.__MATUMBO_GET_SESSION_CONTEXT__,
         onInspect,onState:detail.onState,
       });
+      hostRuntime=runtime;
       globalRoot.__TUMBO_OBJECT_SPACE_PRESENTATION__=host;
       if(publisher&&endpoints.some(x=>x.id==="cast-receiver"||x.id==="presentation-projector"||x.id==="qr-browser-receiver")) {
         const container=globalRoot.document?.querySelector?.("#hud")??globalRoot.document?.body;
@@ -122,11 +139,11 @@ export function installObjectSpacePresentationBootstrap({
   };
   globalRoot.addEventListener("matumbo:object-space-runtime-ready",mountEvent);
   return Object.freeze({
-    async destroy(){
+    async destroy(options={}){
       if(disposed)return;disposed=true;
       globalRoot.removeEventListener("matumbo:object-space-runtime-ready",mountEvent);
       castControl?.destroy?.();castControl=null;
-      await host?.destroy?.();host=null;
+      await host?.destroy?.(options);host=null;hostRuntime=null;
       globalRoot.__TUMBO_OBJECT_SPACE_PRESENTATION__=null;
       globalRoot.__TUMBO_OPEN_OBJECT_INFORMATION__=null;
       globalRoot.__TUMBO_ENTER_NESTED_INFORMATION__=null;

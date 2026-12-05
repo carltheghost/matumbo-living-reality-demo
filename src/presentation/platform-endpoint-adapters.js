@@ -21,7 +21,7 @@ export function createGoogleCastSenderAdapter({
 }={}) {
   if(typeof applicationId!=="string"||!applicationId.trim())throw new TypeError("Registered Google Cast application ID required");
   const framework=castRoot?.framework;
-  if(!framework?.CastContext||!framework?.SessionState)throw new Error("GOOGLE_CAST_SDK_UNAVAILABLE");
+  if(!framework?.CastContext)throw new Error("GOOGLE_CAST_SDK_UNAVAILABLE");
   const context=framework.CastContext.getInstance();
   context.setOptions({receiverApplicationId:applicationId,autoJoinPolicy:framework.AutoJoinPolicy?.ORIGIN_SCOPED});
   let session=null,sessionId=null,connected=false;
@@ -209,22 +209,7 @@ export function createQrRelayEndpointAdapter({relayClient,id="qr-browser-receive
   });
 }
 
-/** XR adapter presents the same local ViewContext in the existing immersive renderer. */
-export function createXrObserverAdapter({immersiveSession,applySnapshot,id="local-xr-observer"}={}) {
-  if(!immersiveSession||typeof immersiveSession.start!=="function"||typeof applySnapshot!=="function")throw new TypeError("Existing immersive session and XR view adapter required");
-  let lastSnapshot=null;
-  return Object.freeze({
-    id,
-    async bindSnapshot(snapshot){lastSnapshot=snapshot;return bindSnapshotToReceiver(snapshot,snapshot.sessionId,id);},
-    async verifyBinding(_base,bound){return bound.receiverId===id&&bound.sessionId===_base.sessionId&&Boolean(immersiveSession.active);},
-    async publishSnapshot(snapshot){lastSnapshot=snapshot;await applySnapshot(snapshot);},
-    async publishUpdate(snapshot){lastSnapshot=snapshot;await applySnapshot(snapshot);},
-    async connect(){return immersiveSession.start("immersive-vr");},
-    async disconnect(){if(immersiveSession.active)await immersiveSession.session?.end?.();},
-    getSnapshot:()=>freeze({active:Boolean(immersiveSession.active),viewRevision:lastSnapshot?.viewRevision??null,localOnly:true}),
-  });
-}
-
+export {createXrObserverAdapter} from "./object-space-presentation.js";
 
 /** One visible tap: try Cast first, then browser Presentation, then hosted QR relay. */
 export function mountOneTapPresentationControl({

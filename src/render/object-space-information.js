@@ -39,7 +39,7 @@ function typedResource(item, index, ownerObjectId, sourcePath) {
     mediaType: item.mediaType ?? item.mimeType ?? null,
     uri: item.uri ?? item.url ?? null,
     objectRef: item.objectId ?? item.objectRef ?? null,
-    present: item.present ?? (item.value !== null && item.value !== undefined),
+    present: item.present ?? ((item.value ?? item.body ?? item.summary ?? item.uri ?? item.url ?? item.objectId ?? item.objectRef) != null),
     value: item.value ?? item.body ?? item.summary ?? null,
     metadata: item.metadata ?? null,
   });
@@ -53,11 +53,13 @@ export function projectObjectInformation(record,{children=[]}={}) {
   const semanticRegions=record.semanticSurface?.regions??[];
   const semanticById=new Map(semanticRegions.map(r=>[r.regionId,r]));
   const evidenceStates=SIX.map(([regionId,key])=>{
-    const sourcePath="information.evidence.sixLenses."+key;
+    const sourcePath=evidenceRoot[key]!=null?"information.evidence.sixLenses."+key
+      :semanticById.has(regionId)?"semanticSurface.regions."+regionId:"information.evidence.sixLenses."+key;
     const semantic=semanticById.get(regionId);
     const value=evidenceRoot[key]??semantic?.value??semantic??null;
     const status=value?.status??semantic?.status??"present";
     const present=value!==null&&value!==undefined&&value?.present!==false
+      &&!(typeof value==="object"&&value.value===null&&value.summary==null&&value.result==null)
       &&!["missing","unavailable","not-provided"].includes(String(status).toLowerCase());
     return freeze({
       id:regionId,kind:"evidence",ownerObjectId:objectId,sourceId:regionId,
@@ -67,6 +69,22 @@ export function projectObjectInformation(record,{children=[]}={}) {
     });
   });
   const items=[];
+  for(const [key,value] of [
+    ["description",record.description??record.information?.description],
+    ["summary",record.summary??record.information?.summary],
+    ["metadata",record.metadata??record.information?.metadata],
+  ]) {
+    if(value===null||value===undefined||value==="")continue;
+    if(typeof value==="object"&&!Object.keys(value).length)continue;
+    items.push({kind:"evidence",id:"information:"+key,sourceId:"record."+key,label:"Object "+key,
+      summary:typeof value==="string"?value:JSON.stringify(value)});
+  }
+  for(const item of record.information?.evidence?.items??record.evidence??[]) {
+    const sourceId=item?.evidenceId??item?.id;
+    if(typeof sourceId!=="string"||!sourceId.trim())continue;
+    items.push({kind:"evidence",id:"evidence:"+sourceId,sourceId,
+      label:String(item.label??item.title??item.kind??sourceId),...(item.summary?{summary:String(item.summary)}:{})});
+  }
   for(const state of evidenceStates) {
     // The canonical ObjectSpace directory still receives a resolvable item for
     // every lens; missing state remains explicit in evidenceStates and summary.
@@ -141,15 +159,16 @@ export function projectObjectInformation(record,{children=[]}={}) {
     }
     const values=Array.isArray(value)?value:[value];
     values.forEach((entry,index)=>resources.push(typedResource({
-      id:entry?.id??entry?.deedId??entry?.commitmentId??path+":"+index,kind,value:entry,label:entry?.label??kind,
+      id:entry?.id??entry?.deedId??entry?.commitmentId??(Array.isArray(value)?path+":"+index:path),kind,value:entry,label:entry?.label??kind,
       sourceRevision:entry?.revision??entry?.sourceRevision??sourceRevision,
-    },index,objectId,entry?.sourcePath??(Array.isArray(value)?path+"["+index+"]":path)));
+    },index,objectId,entry?.sourcePath??(Array.isArray(value)?path+"["+index+"]":path))));
   }
   if(items.length===0) throw new Error("EMPTY_OBJECT_INTERIOR");
   const objectSpace=validateObjectSpaceContent({schema:OBJECT_SPACE_CONTENT_SCHEMA,objectId,items});
   return freeze({
     schema:"matumbo.object-information-projection/2",
     objectId,sourceRevision,
+    items:objectSpace.items,
     objectSpace,
     evidenceStates,
     history,

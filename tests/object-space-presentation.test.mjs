@@ -99,7 +99,7 @@ test("typed document, media, deed, provenance, genesis and settlement refs retai
   assert.equal(byId.get("deed-1").kind,"deed");
   assert.equal(byId.get("prov-1").sourcePath,"information.provenance[0]");
   assert.equal(byId.get("integrity").sourcePath,"integrity");
-  assert.equal(byId.get("settlementCapsule").sourcePath,"settlementCapsule");
+  assert.equal(byId.get("settle-1").sourcePath,"settlementCapsule");
   assert.equal(byId.get("deed-1").sourceRevision,6);
 });
 
@@ -432,4 +432,73 @@ test("independent observer cannot claim another receiver's camera authority",asy
   const publisher=createMultiEndpointObjectSpacePublisher({getViewContext:async()=>view(),getObjectIndex:async()=>objectIndex,endpoints:[endpoint]});
   const result=await publisher.publish(interior,p.objectSpace);
   assert.equal(result.deliveries[0].delivered,false);
+});
+
+test("presentation host waits for the canonical runtime commit before reparenting artifacts",async()=>{
+  const {runtime,movement}=fakeRuntime(),THREE=fakeThree();
+  const enter=runtime.enterInside.bind(runtime);
+  let release,reparented=0;
+  runtime.enterInside=async id=>{await new Promise(resolve=>{release=resolve;});return enter(id);};
+  const host=createObjectSpacePresentationHost({runtime,movement,THREE,resolveRecord:record,
+    sceneAdapter:{mount(){},unmount(){},reparent(){reparented++;}}});
+  const pending=host.enterSelected(objectId);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(runtime.getInsideSnapshot().depth,0);
+  assert.equal(reparented,0);
+  release();await pending;
+  assert.equal(runtime.getInsideSnapshot().depth,1);
+  assert.equal(reparented,1);
+  await host.destroy();
+});
+
+test("presentation gates delegate to the canonical transaction without an eager registry commit",async()=>{
+  const {runtime,movement}=fakeRuntime(),THREE=fakeThree();
+  let transactions=0,eagerCommits=0;
+  runtime.enterGate=async gateId=>{assert.equal(gateId,"registered-gate");transactions++;return runtime.enterNested(childId);};
+  const host=createObjectSpacePresentationHost({runtime,movement,THREE,
+    resolveRecord:id=>id===objectId?record():record(childId,objectId),
+    resolveChildren:id=>id===objectId?[record(childId,objectId)]:[],
+    gateRegistry:{enter(){eagerCommits++;throw new Error("eager commit forbidden");}},
+    sceneAdapter:{mount(){},unmount(){}}});
+  await host.enterSelected(objectId);await host.enterGate("registered-gate");
+  assert.equal(transactions,1);assert.equal(eagerCommits,0);
+  assert.deepEqual(runtime.getInsideSnapshot().objectPath.map(item=>item.objectId),[objectId,childId]);
+  assert.equal(host.snapshot().mountedObjectId,childId);
+  await host.destroy();
+});
+
+test("interior exit publishes an authenticated empty snapshot to all bound endpoints",async()=>{
+  const p=projectObjectInformation(record());let revision=7,selectedObjectId=objectId;
+  const received=[];
+  const endpoint={id:"tv-clear",async bindSnapshot(snapshot){return {...snapshot,sessionId:"tv-session",receiverId:this.id,
+    viewContext:{...snapshot.viewContext,sessionId:"tv-session",receiverId:this.id}};},
+    async verifyBinding(){return true;},async publishSnapshot(snapshot){received.push(snapshot);},async publishUpdate(snapshot){received.push(snapshot);}};
+  const publisher=createMultiEndpointObjectSpacePublisher({getViewContext:()=>({...view(revision),selectedObjectId}),getObjectIndex:()=>objectIndex,endpoints:[endpoint]});
+  const interior={objectId,regionId:"information",content:p.evidenceStates.map(item=>({contentId:item.id,kind:item.kind,
+    sourcePath:item.sourcePath,ownerObjectId:objectId,present:item.present,value:item.value}))};
+  await publisher.publish(interior,p.objectSpace);
+  revision=8;selectedObjectId=null;
+  const cleared=await publisher.clear();
+  assert.equal(cleared.deliveries[0].delivered,true);assert.equal(received.length,2);
+  assert.equal(received[1].clearInterior,true);assert.equal(received[1].objectSpace,null);assert.equal(received[1].interior,null);
+  assert.equal((await validateObjectSpacePresentationSnapshot(received[1],{objectIndex,expectedSessionId:"tv-session",expectedReceiverId:endpoint.id})).viewRevision,8);
+  await assert.rejects(validateObjectSpacePresentationSnapshot({...received[1],interior},{objectIndex}),/CLEAR_CONTENT_MUST_BE_EMPTY/);
+});
+
+test("a queued XR clear never replays the prior interior when VR starts",async()=>{
+  const {createXrObserverAdapter}=await import("../src/presentation/object-space-presentation.js");
+  const immersive={active:false,start(){}},applied=[];
+  const observer=createXrObserverAdapter({immersiveSession:immersive,applySnapshot:snapshot=>applied.push(snapshot)});
+  const p=projectObjectInformation(record());
+  const interior={objectId,regionId:"information",content:p.evidenceStates.map(item=>({contentId:item.id,kind:item.kind,
+    sourcePath:item.sourcePath,ownerObjectId:objectId,present:item.present,value:item.value}))};
+  const snapshot=await createObjectSpacePresentationSnapshot({viewContext:view(),objectSpace:p.objectSpace,interior,objectIndex});
+  await observer.publishSnapshot(await observer.bindSnapshot(snapshot));
+  const clear=await createObjectSpacePresentationSnapshot({viewContext:{...view(8),selectedObjectId:null},objectSpace:null,interior:null,clearInterior:true,objectIndex});
+  const bound=await observer.bindSnapshot(clear);
+  assert.equal(await observer.verifyBinding(clear,bound),true);
+  await observer.publishUpdate(bound);
+  assert.equal(applied.length,0);
+  immersive.active=true;await observer.connect();
+  assert.deepEqual(applied,[null]);assert.equal(observer.getSnapshot().pending,false);
 });

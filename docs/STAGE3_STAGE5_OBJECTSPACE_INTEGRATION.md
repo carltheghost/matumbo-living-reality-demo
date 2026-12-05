@@ -1,8 +1,8 @@
 # Stage 3 + Stage 5 revision — ObjectSpace information host and endpoint parity
 
-Base: `22480b6b07e2da117855ae0b2b81e14207373341`  
-Runtime dependency: Eli's #219 `ObjectSpaceRuntime` and #205 `world-movement.js`  
-Public domain: existing main `src/domains/object-space.js`  
+Base: `22480b6b07e2da117855ae0b2b81e14207373341`
+Runtime dependency: Eli's #219 `ObjectSpaceRuntime` and #205 `world-movement.js`
+Public domain: existing main `src/domains/object-space.js`
 PR owner: Elia. PR-only; Tumbo merges.
 
 ## Implemented in this revision

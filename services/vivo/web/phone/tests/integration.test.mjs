@@ -173,6 +173,7 @@ test('the phone-owned tracker detects two complete hands without transporting fr
   const active = sw.match(/^const SHELL_CACHE = '(vivo-phone-shell-\d{4}-\d{2}-\d{2}-v\d+)';$/m)?.[1];
   assert.equal(active, current, 'service-worker shell must match the latest tested upgrade target');
   assert.match(sw, /phone\/projection-parameters\.mjs/);
+  for (const asset of ['phone/living-encounters.mjs', 'phone/encounter-store.mjs', 'phone/encounter-runtime.mjs']) assert.ok(sw.includes(asset), asset + ' must be in the offline shell');
   for (const asset of ['phone/material-contract.mjs', 'phone/material-patch.mjs', 'phone/material-input-runtime.mjs', 'phone/fingertip-input.mjs', 'application/conversation-transport.mjs', 'phone/companion.mjs']) assert.match(sw, new RegExp(asset.replaceAll('.', '\\.')));
   assert.doesNotMatch(worker, /\bfetch\s*\(|XMLHttpRequest|WebSocket/);
   assert.doesNotMatch(camera, /\bfetch\s*\(|XMLHttpRequest|WebSocket/);

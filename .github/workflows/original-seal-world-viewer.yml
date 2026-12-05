@@ -1,0 +1,73 @@
+name: Original Seal World Viewer
+
+on:
+  push:
+    branches:
+      - 6.2/contracts-seal-record-viewer-2026-12-04
+    paths:
+      - ".github/workflows/original-seal-world-viewer.yml"
+      - "src/contracts/session-contract.js"
+      - "src/domains/original-seal.js"
+      - "src/domains/original-seal-world.js"
+      - "src/render/original-seal-viewer.js"
+      - "src/render/feature-navigator.js"
+      - "src/main.js"
+      - "schemas/matumbo.object-seal.v1.schema.json"
+      - "schemas/matumbo.session-contract.v1.schema.json"
+      - "tests/original-seal.test.mjs"
+      - "tests/original-seal-world-viewer.test.mjs"
+      - "docs/ORIGINAL_SEAL_INSIDE_CONTENT.md"
+  pull_request:
+    paths:
+      - ".github/workflows/original-seal-world-viewer.yml"
+      - "src/contracts/session-contract.js"
+      - "src/domains/original-seal.js"
+      - "src/domains/original-seal-world.js"
+      - "src/render/original-seal-viewer.js"
+      - "src/render/feature-navigator.js"
+      - "src/main.js"
+      - "schemas/matumbo.object-seal.v1.schema.json"
+      - "schemas/matumbo.session-contract.v1.schema.json"
+      - "tests/original-seal.test.mjs"
+      - "tests/original-seal-world-viewer.test.mjs"
+      - "docs/ORIGINAL_SEAL_INSIDE_CONTENT.md"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install test-only IndexedDB shim
+        run: npm install --no-save fake-indexeddb@6.2.4
+
+      - name: Syntax checks
+        run: |
+          node --check src/contracts/session-contract.js
+          node --check src/domains/original-seal.js
+          node --check src/domains/original-seal-world.js
+          node --check src/render/original-seal-viewer.js
+          node --check src/render/feature-navigator.js
+          node --check src/main.js
+          node --check tests/original-seal.test.mjs
+          node --check tests/original-seal-world-viewer.test.mjs
+
+      - name: Validate JSON schemas
+        run: |
+          node --input-type=module -e "import fs from 'node:fs'; for (const file of ['schemas/matumbo.object-seal.v1.schema.json','schemas/matumbo.session-contract.v1.schema.json']) JSON.parse(fs.readFileSync(file, 'utf8')); console.log('Original Seal and SessionContract schemas parse successfully');"
+
+      - name: Focused Original Seal and viewer tests
+        run: node --test tests/original-seal.test.mjs tests/original-seal-world-viewer.test.mjs
+
+      - name: Full repository regression suite
+        run: npm test

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 from pathlib import Path
 import shutil
 import socket
@@ -217,7 +218,7 @@ class RemoteDeploymentContractTests(unittest.TestCase):
                 port = probe.getsockname()[1]
 
             origin = f"https://127.0.0.1:{port}"
-            token = "fixture-owner-token-0123456789abcdef"
+            token = secrets.token_urlsafe(32)
             environment = os.environ.copy()
             environment.update(
                 {

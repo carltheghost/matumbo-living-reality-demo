@@ -77,7 +77,7 @@ jobs:
           mkdir -p remote-browser-evidence
           data_dir="$(mktemp -d)"
           server_pid=''
-          owner_token='owner-test-0123456789abcdefghijklmnopqrstuvwxyz-ABCDE'
+          owner_token="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
           cleanup() {
             if [ -n "$server_pid" ] && kill -0 "$server_pid" 2>/dev/null; then
               kill "$server_pid" 2>/dev/null || true
@@ -140,7 +140,7 @@ jobs:
           data_dir="$(mktemp -d)"
           chmod 700 "$data_dir"
           trap 'rm -rf "$data_dir"' EXIT
-          export VIVO_OWNER_TOKEN='tls-gate-owner-0123456789abcdef0123456789abcdef'
+          export VIVO_OWNER_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
           if PYTHONPATH="$PWD/services/vivo:$PWD" python -m server.remote_application \
               --host 0.0.0.0 --port 8771 \
               --data-dir "$data_dir" \
@@ -169,7 +169,7 @@ jobs:
             -keyout "$work/key.pem" -out "$work/cert.pem" \
             -subj '/CN=127.0.0.1' \
             -addext 'subjectAltName=IP:127.0.0.1' >/dev/null 2>&1
-          export VIVO_TLS_OWNER='tls-owner-0123456789abcdef0123456789abcdef'
+          export VIVO_TLS_OWNER="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
           PYTHONPATH="$PWD/services/vivo:$PWD" python -m server.remote_application \
             --host 127.0.0.1 --port 8770 \
             --data-dir "$work/data" \

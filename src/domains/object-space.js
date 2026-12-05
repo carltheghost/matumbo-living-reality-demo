@@ -32,9 +32,18 @@ export function validateObjectConnection(connection) {
   if (!["object", "anchor", "world"].includes(returnKind)) throw new TypeError("returnDestination.kind must be object, anchor or world.");
   const returnId = returnKind === "world" ? null : id(returnDestination.id, "returnDestination.id");
   const frame = connection.coordinateFrame ?? "world";
-  if (!["world", "object-local"].includes(frame)) throw new TypeError("coordinateFrame must be world or object-local.");
+  if (!["world", "object-local", "parent-local"].includes(frame)) throw new TypeError("coordinateFrame must be world, object-local or parent-local.");
+  const scale = connection.scale === undefined ? Object.freeze([1,1,1]) : nonnegative3(connection.scale, "scale");
+  if (scale.some(value => value <= 0)) throw new RangeError("scale components must be positive.");
+  const toleranceFraction = connection.toleranceFraction ?? 0.05;
+  if (!Number.isFinite(toleranceFraction) || toleranceFraction < 0) throw new RangeError("toleranceFraction must be non-negative.");
+  const ownerId = connection.ownerId == null ? null : id(connection.ownerId, "ownerId");
+  const parentObjectId = connection.parentObjectId == null ? null : id(connection.parentObjectId, "parentObjectId");
+  const placementRevision = connection.placementRevision ?? 0;
+  if (!Number.isSafeInteger(placementRevision) || placementRevision < 0) throw new RangeError("placementRevision must be a non-negative safe integer.");
   return Object.freeze({
-    schema: OBJECT_SPACE_SCHEMA, anchorId, anchorPosition, position, allowedDrift,
+    schema: OBJECT_SPACE_SCHEMA, anchorId, anchorPosition, position, allowedDrift, scale, toleranceFraction,
+    parentObjectId, ownerId, placementRevision,
     movePolicy: Object.freeze({ mode: movePolicy.mode, ...(movePolicy.mode==="delegated"?{mayMove:Object.freeze([...new Set(movePolicy.mayMove)])}:{}) }),
     returnDestination: Object.freeze({ kind:returnKind, ...(returnId?{id:returnId}:{}) }),
     coordinateFrame: frame,
@@ -53,7 +62,7 @@ export function canMoveObject(connection, principalId) {
   const c = validateObjectConnection(connection);
   switch (c.movePolicy.mode) {
     case "fixed": return false;
-    case "owner": return principalId === "owner";
+    case "owner": return principalId === (c.ownerId ?? "owner");
     case "system": return principalId === "system";
     case "delegated": return c.movePolicy.mayMove.includes(principalId);
     default: return false;
@@ -78,7 +87,12 @@ export function validateObjectSpaceContent(content) {
     if (item.kind === "evidence") {
       const sourceId = id(item.sourceId, `items[${index}].sourceId`);
       const label = id(item.label, `items[${index}].label`);
-      return Object.freeze({ kind:item.kind, id:itemId, sourceId, label, ...(item.summary?{summary:String(item.summary)}:{}) });
+      if (item.present !== undefined && typeof item.present !== "boolean") throw new TypeError(`items[${index}].present must be boolean.`);
+      if (item.sourcePath !== undefined && (typeof item.sourcePath !== "string" || !item.sourcePath.trim())) throw new TypeError(`items[${index}].sourcePath must be a non-empty source path.`);
+      return Object.freeze({ kind:item.kind, id:itemId, sourceId, label,
+        ...(item.summary?{summary:String(item.summary)}:{}),
+        ...(item.present!==undefined?{present:item.present}:{}),
+        ...(item.sourcePath?{sourcePath:item.sourcePath}:{}) });
     }
     if (item.kind === "history") {
       const eventId = id(item.eventId, `items[${index}].eventId`);
@@ -98,4 +112,47 @@ export function buildObjectSpaceRecord({ objectId, connection, content } = {}) {
   const normalizedContent = validateObjectSpaceContent(content);
   if (normalizedContent.objectId !== objectId) throw new Error("ObjectSpace content must belong to the same canonical object ID.");
   return Object.freeze({ objectId:id(objectId,"objectId"), connection:normalizedConnection, content:normalizedContent });
+}
+
+/** Scale-aware placement envelope: Dmax = toleranceFraction × max(local scale). */
+export function objectSpaceDriftLimit(scale = [1,1,1], toleranceFraction = 0.05) {
+  const normalized = nonnegative3(scale, "scale");
+  if (normalized.some(value => value <= 0)) throw new RangeError("scale components must be positive.");
+  if (!Number.isFinite(toleranceFraction) || toleranceFraction < 0) throw new RangeError("toleranceFraction must be non-negative.");
+  return toleranceFraction * Math.max(...normalized);
+}
+
+/** Build the converged parent-relative ObjectSpace connection contract. */
+export function createObjectSpaceConnection({
+  anchorId, parentObjectId = null, anchorPosition, position = anchorPosition,
+  scale = [1,1,1], toleranceFraction = 0.05, ownerId,
+  movePolicy = { mode: "owner" }, returnDestination = null, placementRevision = 0,
+} = {}) {
+  const dmax = objectSpaceDriftLimit(scale, toleranceFraction);
+  const connection = {
+    schema: OBJECT_SPACE_SCHEMA, anchorId, parentObjectId,
+    anchorPosition, position, allowedDrift: [dmax,dmax,dmax],
+    coordinateFrame: "parent-local", movePolicy,
+    returnDestination: returnDestination ?? { kind: parentObjectId ? "object" : "world", ...(parentObjectId ? { id: parentObjectId } : {}) },
+    ownerId, placementRevision, toleranceFraction, scale,
+  };
+  return validateObjectConnection(connection);
+}
+
+/** Radial drift check against the scale-aware Dmax envelope. */
+export function isWithinScaleAwareDrift(connection, proposedPosition) {
+  const c = validateObjectConnection(connection);
+  const proposed = vector3(proposedPosition, "proposedPosition");
+  const distance = Math.hypot(...proposed.map((value, axis) => value - c.anchorPosition[axis]));
+  const scale = c.scale ?? [1,1,1];
+  const dmax = Number.isFinite(c.toleranceFraction)
+    ? objectSpaceDriftLimit(scale, c.toleranceFraction)
+    : Math.max(...c.allowedDrift);
+  return distance <= dmax;
+}
+
+/** Permanent relocation is stricter than temporary movement permission. */
+export function canCommitObjectRelocation(connection, principalId) {
+  const c = validateObjectConnection(connection);
+  return typeof c.ownerId === "string" && c.ownerId.length > 0 && principalId === c.ownerId;
 }

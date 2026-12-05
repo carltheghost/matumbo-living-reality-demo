@@ -128,6 +128,54 @@ export function summarizeParticipantHistory(entries, participant) {
   return summary;
 }
 
+const FORBIDDEN_AUDIT_FIELDS = new Set([
+  'apikey', 'privatekey', 'secret', 'token', 'accesstoken', 'refreshtoken',
+  'authorization', 'bearer', 'password', 'credential', 'mnemonic',
+  'seedphrase', 'signingkey', 'walletkey', 'secretkey', 'walletseed',
+]);
+const CREDENTIAL_VALUE_PATTERNS = [
+  /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i,
+  /\bBearer\s+[A-Za-z0-9._~+\/-]+=*/i,
+  /\b(?:sk-[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/,
+  /\bAKIA[0-9A-Z]{16}\b/,
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/,
+  /\b(?:api[_-]?key|access[_-]?token|private[_-]?key|client[_-]?secret)\s*[:=]\s*\S+/i,
+  /\b(?:secret|password|token|credential|authorization)\s*[:=]\s*\S+/i,
+];
+
+function safeAuditText(value, label) {
+  if (value == null) return value;
+  if (typeof value !== 'string') throw new TypeError(`Ledger ${label} must be text`);
+  if (CREDENTIAL_VALUE_PATTERNS.some((pattern) => pattern.test(value))) {
+    throw new TypeError('Credential material is forbidden in the contract ledger');
+  }
+  return value;
+}
+
+function safeAuditPayload(value, depth = 0) {
+  if (value === undefined) return undefined;
+  if (depth > 8) throw new TypeError('Ledger audit payload is too deeply nested');
+  if (value === null || typeof value === 'boolean') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') return safeAuditText(value, 'payload value');
+  if (Array.isArray(value)) return Object.freeze(value.map((entry) => safeAuditPayload(entry, depth + 1)));
+  if (value && typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value))) {
+    const copy = {};
+    for (const [key, item] of Object.entries(value)) {
+      const normalizedKey = key.replace(/[^a-z0-9]/gi, '').toLowerCase();
+      if (
+        FORBIDDEN_AUDIT_FIELDS.has(normalizedKey) ||
+        /(?:api|private|signing|wallet)key$/.test(normalizedKey) ||
+        /(?:secretkey|walletseed)$/.test(normalizedKey) ||
+        /(?:token|secret|password|credential)$/.test(normalizedKey)
+      ) throw new TypeError('Credential fields are forbidden in the contract ledger');
+      copy[key] = safeAuditPayload(item, depth + 1);
+    }
+    return Object.freeze(copy);
+  }
+  throw new TypeError('Ledger audit payload must be bounded plain data');
+}
+
 function makeId(prefix = 'led') {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -185,53 +233,60 @@ export function createContractLedger() {
       console.warn('[contract-ledger] record() missing contractId or type');
       return null;
     }
-
+    const contractId = safeAuditText(event.contractId, 'contractId');
+    const eventType = safeAuditText(event.type, 'event type');
+    const fromStatus = safeAuditText(event.fromStatus, 'fromStatus');
+    const toStatusInput = safeAuditText(event.toStatus, 'toStatus');
+    const participant = safeAuditText(event.participant, 'participant');
+    const side = safeAuditText(event.side, 'side');
+    const reason = safeAuditText(event.reason, 'reason');
+    const payload = event.payload == null ? null : safeAuditPayload(event.payload);
     const ts = typeof event.ts === 'number' ? event.ts : Date.now();
-    const prev = currentStatus(event.contractId);
+    const prev = currentStatus(contractId);
 
-    let toStatus = event.toStatus || null;
-    if (event.type === 'created') {
-      toStatus = event.toStatus || 'proposed';
-      statusMap.set(event.contractId, toStatus);
-    } else if (event.type === 'joined') {
+    let toStatus = toStatusInput || null;
+    if (eventType === 'created') {
+      toStatus = toStatusInput || 'proposed';
+      statusMap.set(contractId, toStatus);
+    } else if (eventType === 'joined') {
       // joining does not force status; optional open transition handled by caller
-    } else if (event.type === 'status_change' || event.type === 'graded' || event.type === 'claimed') {
+    } else if (eventType === 'status_change' || eventType === 'graded' || eventType === 'claimed') {
       const next = applyLifecycleEvent(prev || 'proposed', {
-        type: event.type === 'status_change' ? 'status_change' : event.type,
-        toStatus: event.toStatus,
+        type: eventType === 'status_change' ? 'status_change' : eventType,
+        toStatus: toStatusInput,
       });
       if (next) {
         toStatus = next;
-        statusMap.set(event.contractId, next);
+        statusMap.set(contractId, next);
       } else if (prev) {
-        // illegal transition — still record audit but do not change status
-        console.warn(`[contract-ledger] illegal transition ${prev} + ${event.type} for ${event.contractId}`);
+        // Illegal transition is recorded without logging caller-supplied data.
+        console.warn('[contract-ledger] illegal lifecycle transition');
       }
-    } else if (event.type === 'reversed') {
-      statusMap.set(event.contractId, 'reversed');
+    } else if (eventType === 'reversed') {
+      statusMap.set(contractId, 'reversed');
       toStatus = 'reversed';
-    } else if (event.type === 'cancelled') {
-      statusMap.set(event.contractId, 'cancelled');
+    } else if (eventType === 'cancelled') {
+      statusMap.set(contractId, 'cancelled');
       toStatus = 'cancelled';
     }
 
     const entry = Object.freeze({
       id: makeId(),
-      contractId: event.contractId,
-      type: event.type,
-      fromStatus: event.fromStatus != null ? event.fromStatus : prev,
-      toStatus: toStatus,
-      participant: event.participant || null,
+      contractId,
+      type: eventType,
+      fromStatus: fromStatus != null ? fromStatus : prev,
+      toStatus,
+      participant: participant || null,
       amount: typeof event.amount === 'number' ? event.amount : null,
-      side: event.side || null,
-      reason: event.reason || null,
-      payload: event.payload ? Object.freeze({ ...event.payload }) : null,
+      side: side || null,
+      reason: reason || null,
+      payload,
       ts,
       expiresAt: event.expiresAt === undefined ? null : event.expiresAt,
       claimed: event.claimed === true,
       graded: event.graded === true,
     });
-    return append(event.contractId, entry);
+    return append(contractId, entry);
   }
 
   /**

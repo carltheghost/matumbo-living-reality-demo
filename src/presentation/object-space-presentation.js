@@ -50,8 +50,15 @@ function assertInterior(interior,objectId){
       ||typeof item.present!=="boolean"||item.ownerObjectId!==objectId)throw new Error("OBJECT_SPACE_PRESENTATION_SOURCE_BINDING_INVALID");
   }
 }
-export async function createObjectSpacePresentationSnapshot({viewContext,objectSpace,interior,objectIndex,validateViewContext=validatePinnedViewContext}={}){
+export async function createObjectSpacePresentationSnapshot({viewContext,objectSpace,interior,objectIndex,clearInterior=false,validateViewContext=validatePinnedViewContext}={}){
   const view=validateViewContext(viewContext,objectIndex);
+  if(clearInterior===true) {
+    if(objectSpace!=null||interior!=null)throw new Error("OBJECT_SPACE_PRESENTATION_CLEAR_CONTENT_MUST_BE_EMPTY");
+    return freeze({schema:OBJECT_SPACE_PRESENTATION_SCHEMA,worldId:view.worldId,worldVersion:view.worldVersion,
+      sessionId:view.sessionId,presenterId:view.presenterId,receiverId:view.receiverId,viewRevision:view.viewRevision,
+      viewContext:view,objectSpace:null,interior:null,clearInterior:true,readOnly:true,canonicalMutation:false,
+      contentDigest:await digest({objectSpace:null,interior:null})});
+  }
   const content=validateObjectSpaceContent(objectSpace);
   if(view.selectedObjectId!==content.objectId)throw new Error("OBJECT_SPACE_PRESENTATION_SELECTION_MISMATCH");
   if(objectSpace.worldId&&objectSpace.worldId!==view.worldId)throw new Error("OBJECT_SPACE_PRESENTATION_WORLD_MISMATCH");
@@ -59,8 +66,8 @@ export async function createObjectSpacePresentationSnapshot({viewContext,objectS
   assertInterior(interior,content.objectId);
   const payload={schema:OBJECT_SPACE_PRESENTATION_SCHEMA,worldId:view.worldId,worldVersion:view.worldVersion,
     sessionId:view.sessionId,presenterId:view.presenterId,receiverId:view.receiverId,viewRevision:view.viewRevision,
-    viewContext:view,objectSpace:content,interior:freeze(interior),readOnly:true,canonicalMutation:false};
-  return freeze({...payload,contentDigest:await digest({objectSpace:content,interior})});
+    viewContext:view,objectSpace:content,interior:freeze({...interior,contentCount:interior.content.length}),readOnly:true,canonicalMutation:false};
+  return freeze({...payload,contentDigest:await digest({objectSpace:content,interior:payload.interior})});
 }
 export async function validateObjectSpacePresentationSnapshot(snapshot,{objectIndex,expectedSessionId,expectedReceiverId,validateViewContext=validatePinnedViewContext}={}){
   if(!snapshot||snapshot.schema!==OBJECT_SPACE_PRESENTATION_SCHEMA)throw new TypeError("OBJECT_SPACE_PRESENTATION_SCHEMA_REQUIRED");
@@ -71,6 +78,11 @@ export async function validateObjectSpacePresentationSnapshot(snapshot,{objectIn
   if(snapshot.readOnly!==true||snapshot.canonicalMutation!==false)throw new Error("OBJECT_SPACE_PRESENTATION_RECEIVER_MUST_BE_READ_ONLY");
   if(expectedSessionId&&snapshot.sessionId!==expectedSessionId)throw new Error("OBJECT_SPACE_PRESENTATION_SESSION_MISMATCH");
   if(expectedReceiverId&&snapshot.receiverId!==expectedReceiverId)throw new Error("OBJECT_SPACE_PRESENTATION_RECEIVER_MISMATCH");
+  if(snapshot.clearInterior===true) {
+    if(snapshot.objectSpace!==null||snapshot.interior!==null)throw new Error("OBJECT_SPACE_PRESENTATION_CLEAR_CONTENT_MUST_BE_EMPTY");
+    if(snapshot.contentDigest!==await digest({objectSpace:null,interior:null}))throw new Error("OBJECT_SPACE_PRESENTATION_CONTENT_DIGEST_MISMATCH");
+    return freeze(snapshot);
+  }
   const content=validateObjectSpaceContent(snapshot.objectSpace);
   assertInterior(snapshot.interior,content.objectId);
   if(content.objectId!==view.selectedObjectId)throw new Error("OBJECT_SPACE_PRESENTATION_CONTENT_BINDING_MISMATCH");
@@ -79,87 +91,165 @@ export async function validateObjectSpacePresentationSnapshot(snapshot,{objectIn
   return freeze(snapshot);
 }
 
-/**
- * Endpoints implement an authenticated bindSnapshot() handshake and transport
- * methods. This publisher verifies exact content equality after binding and
- * refuses partial/unbound updates. Transport adapters report real delivery.
- */
-export function createMultiEndpointObjectSpacePublisher({getViewContext,getObjectIndex,endpoints=[],onError=null}={}){
-  if(typeof getViewContext!=="function"||typeof getObjectIndex!=="function")throw new TypeError("Canonical ViewContext and pinned object index providers required");
-  const active=new Map(),endpointState=new Map();let lastRevision=-1,lastSnapshot=null;
-  for(const endpoint of endpoints){
+/** A canonical snapshot is authenticated independently for each read-only endpoint. */
+export function createMultiEndpointObjectSpacePublisher({
+  getViewContext,getObjectIndex,endpoints=[],onError=null,validateViewContext=validatePinnedViewContext,
+}={}) {
+  if(typeof getViewContext!=="function"||typeof getObjectIndex!=="function")
+    throw new TypeError("Canonical ViewContext and pinned object index providers required");
+  const active=new Map(),endpointState=new Map();
+  let lastRevision=-1,lastSnapshot=null,publicationQueue=Promise.resolve();
+  function addEndpoint(endpoint) {
     if(!endpoint||typeof endpoint.id!=="string"||!endpoint.id||typeof endpoint.bindSnapshot!=="function"
       ||typeof endpoint.publishSnapshot!=="function"||typeof endpoint.publishUpdate!=="function"
       ||typeof endpoint.verifyBinding!=="function")throw new TypeError("Authenticated endpoint adapter contract required");
-    if(active.has(endpoint.id))throw new Error("DUPLICATE_PRESENTATION_ENDPOINT");
-    active.set(endpoint.id,endpoint);endpointState.set(endpoint.id,{connected:true,sessionId:null,receiverId:endpoint.id,lastDigest:null});
+    if(active.has(endpoint.id)) {
+      if(active.get(endpoint.id)===endpoint)return false;
+      throw new Error("DUPLICATE_PRESENTATION_ENDPOINT");
+    }
+    active.set(endpoint.id,endpoint);
+    endpointState.set(endpoint.id,{connected:true,sessionId:null,receiverId:endpoint.id,lastDigest:null});
+    return true;
   }
-  function status(id){const state=endpointState.get(id);return Object.freeze({...state});}
-  async function bindAndVerify(endpoint,snapshot){
+  function removeEndpoint(id){endpointState.delete(id);return active.delete(id);}
+  for(const endpoint of endpoints)addEndpoint(endpoint);
+  function status(id){const state=endpointState.get(id);return state?Object.freeze({...state}):null;}
+  async function bindAndVerify(endpoint,snapshot) {
     const bound=await endpoint.bindSnapshot(snapshot);
-    if(!bound||bound.receiverId!==endpoint.id||typeof bound.sessionId!=="string"||!bound.sessionId)throw new Error("ENDPOINT_AUTHENTICATED_BINDING_REQUIRED");
-    const verified=await validateObjectSpacePresentationSnapshot(bound,{objectIndex:await getObjectIndex(),expectedSessionId:bound.sessionId,expectedReceiverId:endpoint.id,validateViewContext});
-    const authenticated=await endpoint.verifyBinding(snapshot,verified);
-    if(authenticated!==true)throw new Error("ENDPOINT_AUTHENTICATED_HANDSHAKE_FAILED");
+    if(!bound||bound.receiverId!==endpoint.id||typeof bound.sessionId!=="string"||!bound.sessionId)
+      throw new Error("ENDPOINT_AUTHENTICATED_BINDING_REQUIRED");
+    const verified=await validateObjectSpacePresentationSnapshot(bound,{
+      objectIndex:await getObjectIndex(),expectedSessionId:bound.sessionId,expectedReceiverId:endpoint.id,validateViewContext,
+    });
+    if(await endpoint.verifyBinding(snapshot,verified)!==true)throw new Error("ENDPOINT_AUTHENTICATED_HANDSHAKE_FAILED");
     const baseView=snapshot.viewContext,boundView=verified.viewContext;
     const sameViewIdentity=["worldId","worldVersion","presenterId","viewRevision","selectedObjectId"]
       .every(key=>boundView[key]===baseView[key]);
     const presenterViewPreserved=boundView.cameraMode==="presenter"
-      &&boundView.cameraAuthority===baseView.cameraAuthority
-      &&canonical(boundView.camera)===canonical(baseView.camera);
+      &&boundView.cameraAuthority===baseView.cameraAuthority&&canonical(boundView.camera)===canonical(baseView.camera);
     const independentViewAuthorized=boundView.cameraMode==="independent"
       &&boundView.receiverId===endpoint.id&&boundView.cameraAuthority===endpoint.id;
     if(verified.worldId!==snapshot.worldId||verified.worldVersion!==snapshot.worldVersion
-      ||verified.viewRevision!==snapshot.viewRevision||verified.objectSpace.objectId!==snapshot.objectSpace.objectId
-      ||verified.interior.regionId!==snapshot.interior.regionId||verified.contentDigest!==snapshot.contentDigest
-      ||canonical(verified.objectSpace)!==canonical(snapshot.objectSpace)
-      ||canonical(verified.interior)!==canonical(snapshot.interior)
-      ||!sameViewIdentity||(!presenterViewPreserved&&!independentViewAuthorized))throw new Error("ENDPOINT_CANONICAL_CONTENT_OR_VIEW_SUBSTITUTION");
+      ||verified.viewRevision!==snapshot.viewRevision||verified.contentDigest!==snapshot.contentDigest
+      ||verified.clearInterior!==snapshot.clearInterior
+      ||canonical(verified.objectSpace)!==canonical(snapshot.objectSpace)||canonical(verified.interior)!==canonical(snapshot.interior)
+      ||!sameViewIdentity||(!presenterViewPreserved&&!independentViewAuthorized))
+      throw new Error("ENDPOINT_CANONICAL_CONTENT_OR_VIEW_SUBSTITUTION");
     return verified;
   }
-  async function publish(interior,objectSpace){
-    const snapshot=await createObjectSpacePresentationSnapshot({viewContext:await getViewContext(),objectSpace,interior,objectIndex:await getObjectIndex(),validateViewContext});
+  async function deliver(snapshot,{update=false}={}) {
+    const entries=[...active.entries()];
+    const results=await Promise.allSettled(entries.map(async([id,endpoint])=>{
+      const state=endpointState.get(id);
+      if(!state?.connected)throw new Error("ENDPOINT_DISCONNECTED");
+      const bound=await bindAndVerify(endpoint,snapshot);
+      if(state.sessionId&&bound.sessionId!==state.sessionId)throw new Error("ENDPOINT_SESSION_CHANGED_REHANDSHAKE_REQUIRED");
+      const result=await (update?endpoint.publishUpdate(bound):endpoint.publishSnapshot(bound));
+      state.sessionId=bound.sessionId;state.receiverId=bound.receiverId;state.lastDigest=bound.contentDigest;
+      return result;
+    }));
+    const deliveries=results.map((result,index)=>Object.freeze({endpointId:entries[index][0],
+      delivered:result.status==="fulfilled",error:result.status==="rejected"?String(result.reason?.message??result.reason):null}));
+    for(const delivery of deliveries)if(!delivery.delivered)try{onError?.(delivery);}catch{}
+    return Object.freeze(deliveries);
+  }
+  function serial(operation) {
+    const pending=publicationQueue.then(operation);
+    publicationQueue=pending.catch(()=>{});
+    return pending;
+  }
+  async function publishCurrent(interior,objectSpace,clearInterior=false) {
+    const snapshot=await createObjectSpacePresentationSnapshot({viewContext:await getViewContext(),objectSpace,interior,
+      objectIndex:await getObjectIndex(),clearInterior,validateViewContext});
     if(snapshot.viewRevision<=lastRevision)throw new Error("OBJECT_SPACE_PRESENTATION_STALE_REVISION");
     lastRevision=snapshot.viewRevision;lastSnapshot=snapshot;
-    const entries=[...active.entries()];
-    const results=await Promise.allSettled(entries.map(async([id,endpoint])=>{
-      const state=endpointState.get(id);if(!state.connected)throw new Error("ENDPOINT_DISCONNECTED");
-      const bound=await bindAndVerify(endpoint,snapshot);
-      const delivered=await endpoint.publishSnapshot(bound);
-      state.sessionId=bound.sessionId;state.receiverId=bound.receiverId;state.lastDigest=bound.contentDigest;
-      return delivered;
-    }));
-    const deliveries=results.map((r,i)=>Object.freeze({endpointId:entries[i][0],delivered:r.status==="fulfilled",error:r.status==="rejected"?String(r.reason?.message??r.reason):null}));
-    deliveries.forEach(d=>{if(!d.delivered)try{onError?.(d)}catch{}});
-    return Object.freeze({snapshot,deliveries});
+    const deliveries=await deliver(snapshot,{update:clearInterior});
+    return Object.freeze({snapshot,deliveries,endpoints:deliveries});
   }
-  async function publishUpdate(update){
-    if(!lastSnapshot)throw new Error("PRESENTATION_SNAPSHOT_REQUIRED_BEFORE_UPDATE");
-    if(!update||!Number.isSafeInteger(update.viewRevision)||update.viewRevision!==lastRevision+1
-      ||!update.snapshot)throw new Error("FULL_CANONICAL_PRESENTATION_UPDATE_REQUIRED");
-    const candidate=await validateObjectSpacePresentationSnapshot(update.snapshot,{objectIndex:await getObjectIndex(),validateViewContext});
-    if(candidate.viewRevision!==update.viewRevision||candidate.worldId!==lastSnapshot.worldId
-      ||candidate.worldVersion!==lastSnapshot.worldVersion||candidate.objectSpace.objectId!==lastSnapshot.objectSpace.objectId)throw new Error("PRESENTATION_UPDATE_CONTEXT_MISMATCH");
-    lastRevision=candidate.viewRevision;lastSnapshot=candidate;
-    const entries=[...active.entries()];
-    const results=await Promise.allSettled(entries.map(async([id,endpoint])=>{
-      const state=endpointState.get(id);if(!state.connected)throw new Error("ENDPOINT_DISCONNECTED");
-      const bound=await bindAndVerify(endpoint,candidate);
-      if(state.sessionId&&bound.sessionId!==state.sessionId)throw new Error("ENDPOINT_SESSION_CHANGED_REHANDSHAKE_REQUIRED");
-      if(bound.contentDigest!==candidate.contentDigest)throw new Error("ENDPOINT_UPDATE_CONTENT_SUBSTITUTION");
-      await endpoint.publishUpdate(bound);
-      state.lastDigest=bound.contentDigest;return true;
-    }));
-    return Object.freeze(results.map((r,i)=>Object.freeze({endpointId:entries[i][0],delivered:r.status==="fulfilled",error:r.status==="rejected"?String(r.reason?.message??r.reason):null})));
+  function publish(interior,objectSpace){return serial(()=>publishCurrent(interior,objectSpace));}
+  function clear(){return serial(()=>lastSnapshot?publishCurrent(null,null,true):null);}
+  function publishUpdate(update) {
+    return serial(async()=>{
+      if(!lastSnapshot)throw new Error("PRESENTATION_SNAPSHOT_REQUIRED_BEFORE_UPDATE");
+      if(!update||!Number.isSafeInteger(update.viewRevision)||update.viewRevision<=lastRevision||!update.snapshot)
+        throw new Error("FULL_CANONICAL_PRESENTATION_UPDATE_REQUIRED");
+      const candidate=await validateObjectSpacePresentationSnapshot(update.snapshot,{objectIndex:await getObjectIndex(),validateViewContext});
+      if(candidate.viewRevision!==update.viewRevision||candidate.worldId!==lastSnapshot.worldId
+        ||candidate.worldVersion!==lastSnapshot.worldVersion)throw new Error("PRESENTATION_UPDATE_CONTEXT_MISMATCH");
+      lastRevision=candidate.viewRevision;lastSnapshot=candidate;
+      return deliver(candidate,{update:true});
+    });
   }
   async function disconnect(id){const endpoint=active.get(id);if(!endpoint)return false;endpointState.get(id).connected=false;await endpoint.disconnect?.();return true;}
-  async function reconnect(id){
+  function reconnect(id){return serial(async()=>{
     const endpoint=active.get(id);if(!endpoint||!lastSnapshot)return false;
-    const state=endpointState.get(id);await endpoint.connect?.();
+    const state=endpointState.get(id);await (endpoint.reconnect?.()??endpoint.connect?.());
     state.connected=true;state.sessionId=null;state.lastDigest=null;
     const bound=await bindAndVerify(endpoint,lastSnapshot);
     await endpoint.publishSnapshot(bound);state.sessionId=bound.sessionId;state.receiverId=bound.receiverId;state.lastDigest=bound.contentDigest;
     return true;
+  });}
+  return Object.freeze({publish,publishUpdate,clear,addEndpoint,removeEndpoint,disconnect,reconnect,status,
+    getSnapshot:()=>Object.freeze({endpointIds:Object.freeze([...active.keys()]),lastRevision,lastDigest:lastSnapshot?.contentDigest??null})});
+}
+
+/**
+ * Local read-only XR endpoint. It never starts WebXR; connect() only binds
+ * presentation after the user-gesture-driven immersiveSession.start() succeeds.
+ */
+export function createXrObserverAdapter({immersiveSession,applySnapshot,id="local-xr-observer"}={}) {
+  if(!immersiveSession||typeof immersiveSession.start!=="function"||typeof applySnapshot!=="function")
+   throw new TypeError("XR observer requires the shared immersive session and snapshot applier");
+  if(typeof id!=="string"||!id.trim()||id.length>128)throw new TypeError("XR observer ID required");
+  let connected=false,lastSnapshot=null,pendingClear=false,lastAppliedRevision=null;
+  async function bindSnapshot(snapshot){
+   if(!snapshot||![OBJECT_SPACE_PRESENTATION_SCHEMA,"matumbo.object-space-presentation/1"].includes(snapshot.schema)||!snapshot.viewContext||!snapshot.sessionId||(!snapshot.clearInterior&&(!snapshot.interior||!snapshot.objectSpace)))
+    throw new Error("XR_PRESENTATION_SNAPSHOT_REQUIRED");
+   const viewContext=freeze({...snapshot.viewContext,receiverId:id});
+   const bound=freeze({...snapshot,receiverId:id,viewContext});
+   if(!snapshot.clearInterior){lastSnapshot=bound;pendingClear=false;}return bound;
   }
-  return Object.freeze({publish,publishUpdate,disconnect,reconnect,status,getSnapshot:()=>Object.freeze({endpointIds:Object.freeze([...active.keys()]),lastRevision,lastDigest:lastSnapshot?.contentDigest??null})});
+  async function bindUpdate(update){
+   if(!lastSnapshot)throw new Error("XR_PRESENTATION_FULL_SNAPSHOT_REQUIRED");
+   const viewContext=freeze({...lastSnapshot.viewContext,sessionId:lastSnapshot.sessionId,receiverId:id,
+    viewRevision:update.viewRevision,selectedObjectId:update.objectId??null});
+   return freeze({...update,sessionId:lastSnapshot.sessionId,receiverId:id,viewContext});
+  }
+  async function deliver(snapshot){
+   if(!connected||!immersiveSession.active)return Object.freeze({queued:true,viewRevision:snapshot?.viewRevision??null});
+   await applySnapshot(snapshot);lastAppliedRevision=snapshot?.viewRevision??null;
+   return Object.freeze({applied:true,viewRevision:lastAppliedRevision});
+  }
+  return Object.freeze({
+   id,bindSnapshot,bindUpdate,
+   verifyBinding:async(_base,bound)=>Boolean(bound?.receiverId===id&&bound?.viewContext?.receiverId===id&&bound?.sessionId&&bound.sessionId===(_base.clearInterior?_base.sessionId:lastSnapshot?.sessionId)&&bound.viewContext?.sessionId===bound.sessionId),
+   publishSnapshot:async snapshot=>{
+    if(snapshot?.clearInterior===true){lastSnapshot=null;pendingClear=true;if(connected&&immersiveSession.active){await applySnapshot(null);pendingClear=false;lastAppliedRevision=null;}return Object.freeze({cleared:true,queued:pendingClear});}
+    lastSnapshot=freeze(snapshot);pendingClear=false;return deliver(lastSnapshot);
+   },
+   publishUpdate:async update=>{
+    if(update?.clearInterior===true){
+     lastSnapshot=null;pendingClear=true;
+     if(connected&&immersiveSession.active){await applySnapshot(null);pendingClear=false;lastAppliedRevision=null;return Object.freeze({cleared:true});}
+     return Object.freeze({queued:true,cleared:true});
+    }
+    if(update?.schema===OBJECT_SPACE_PRESENTATION_SCHEMA&&update.interior&&update.objectSpace){lastSnapshot=freeze(update);pendingClear=false;return deliver(lastSnapshot);}
+    if(!lastSnapshot||!Array.isArray(update?.content)||update.objectId!==lastSnapshot.interior.objectId||
+       update.regionId!==lastSnapshot.interior.regionId)throw new Error("XR_PRESENTATION_FULL_SNAPSHOT_REQUIRED");
+    lastSnapshot=freeze({...lastSnapshot,viewRevision:update.viewRevision,
+     viewContext:{...lastSnapshot.viewContext,viewRevision:update.viewRevision},
+     interior:{...lastSnapshot.interior,content:update.content,contentCount:update.content.length}});
+    return deliver(lastSnapshot);
+   },
+   async connect(){
+    if(!immersiveSession.active)throw new Error("XR_SESSION_START_REQUIRES_USER_GESTURE");
+    connected=true;
+    if(pendingClear){await applySnapshot(null);pendingClear=false;lastAppliedRevision=null;}
+    else if(lastSnapshot)await deliver(lastSnapshot);
+    return true;
+   },
+   async disconnect(){connected=false;return true;},
+   getSnapshot(){return freeze({id,connected,active:Boolean(immersiveSession.active),pending:Boolean(pendingClear||(lastSnapshot&&(!connected||!immersiveSession.active||lastAppliedRevision!==lastSnapshot.viewRevision))),
+    viewRevision:lastSnapshot?.viewRevision??null,lastAppliedRevision,localOnly:true,readOnly:true});},
+  });
 }

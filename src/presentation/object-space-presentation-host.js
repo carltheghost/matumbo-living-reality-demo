@@ -5,8 +5,8 @@
  * It validates canonical content, prepares artifacts before entry, delegates
  * entry/nested/exit to #219, and publishes the runtime's actual current path.
  */
-import {projectObjectInformation,projectOriginalSealRegions} from "./object-space-information.js";
-import {createInformationArtifacts} from "./object-space-artifacts.js";
+import {projectObjectInformation,projectOriginalSealRegions} from "../render/object-space-information.js";
+import {createInformationArtifacts} from "../render/object-space-artifacts.js";
 
 function waitForMovement(movement, eventType, timeoutMs=3000) {
   return new Promise((resolve,reject)=>{
@@ -39,9 +39,12 @@ export function createObjectSpacePresentationHost({
       ||record?.seal?.enabled===true||record?.type==="original-seal";
     if(seal) {
       if(typeof resolveSealSnapshot!=="function")throw new Error("CANONICAL_SEAL_RESOLVER_UNAVAILABLE");
-      return {kind:"seal",regions:projectOriginalSealRegions(await resolveSealSnapshot(record))};
+      const movementContext=movement.getSessionContext?.()??movement.getSnapshot?.()??{};
+      const session=await getSessionContext?.()??{};
+      const context={...movementContext,...session,objectRevision:record.revision?.aggregate??record.revision??0};
+      return {kind:"seal",regions:projectOriginalSealRegions(await resolveSealSnapshot(record,context))};
     }
-    return {kind:"object",projection:projectObjectInformation(record,{children:resolveChildren(objectIdOf(record))})};
+    return {kind:"object",projection:projectObjectInformation(record,{children:await resolveChildren(objectIdOf(record))})};
   }
   function itemsForRegion(projection,regionId=null) {
     if(projection.kind==="seal") {
@@ -117,7 +120,17 @@ export function createObjectSpacePresentationHost({
     if(!artifactMount)return;
     const current=artifactMount;artifactMount=null;disposeMount(current);
   }
-  async function publishCurrent() {
+  let pendingPublication=null;
+  function publishCurrent() {
+    const current=movement.getSnapshot?.()??{};
+    const revision=current.viewContext?.viewRevision??current.viewRevision??-1;
+    if(pendingPublication?.revision===revision)return pendingPublication.promise;
+    const promise=publishCurrentOnce();
+    const pending={revision,promise};pendingPublication=pending;
+    promise.finally(()=>{if(pendingPublication===pending)pendingPublication=null;}).catch(()=>{});
+    return promise;
+  }
+  async function publishCurrentOnce() {
     if(!publisherRef)return null;
     const movementSnapshot=movement.getSnapshot?.()??{};
     const currentViewRevision=movementSnapshot.viewContext?.viewRevision??movementSnapshot.viewRevision??-1;
@@ -174,7 +187,7 @@ export function createObjectSpacePresentationHost({
     if((current?.depth??0)>depthBefore) {
       const event=nested?"nested-interior-exited":(depthBefore>0?"nested-interior-exited":"interior-exited");
       const completed=waitForMovement(movement,event).catch(()=>null);
-      runtime.exitInside();
+      await runtime.exitInside();
       await completed;
       return;
     }
@@ -193,6 +206,7 @@ export function createObjectSpacePresentationHost({
     const record=resolveRecord(objectId);
     if(!record||objectIdOf(record)!==objectId)throw new Error("CANONICAL_OBJECT_NOT_FOUND");
     const projection=await project(record,{seal});
+    seal=projection.kind==="seal";
     const initialRegion=itemsForRegion(projection,regionId);
     if(!initialRegion.items.length)throw new Error("EMPTY_OBJECT_INTERIOR");
     // Pre-create all spatial artifacts off-scene before asking #219 to move.
@@ -207,7 +221,7 @@ export function createObjectSpacePresentationHost({
       mountAttempted=true;sceneAdapter.mount(group);mounted=true;
       artifactMount={group,artifacts,objectId,regionId:initialRegion.region.regionId,projection,seal};
       // #219 performs canonical object geometry mount and owns camera transitions.
-      const result=runtime.enterInside(objectId);
+      const result=await runtime.enterInside(objectId);
       if(result===false)throw new Error("CANONICAL_RUNTIME_ENTRY_REJECTED");
       entered=true;
       // Attach source-backed artifacts to the exact #219 interior content root,
@@ -249,6 +263,7 @@ export function createObjectSpacePresentationHost({
     const record=resolveRecord(objectId);
     if(!record||objectIdOf(record)!==objectId)throw new Error("NESTED_OBJECT_NOT_FOUND");
     const projection=await project(record,{seal});
+    seal=projection.kind==="seal";
     const region=itemsForRegion(projection,options.regionId??null);
     const nextArtifacts=createInformationArtifacts({THREE,contentItems:region.items.map(item=>({...item,id:item.id,kind:typedVisualKind(item.kind)})),objectId,regionId:region.regionId,onInspect});
     // Keep the parent artifacts mounted until child movement completes.
@@ -261,7 +276,7 @@ export function createObjectSpacePresentationHost({
       sceneAdapter.mount(childGroup);
       // Call #219's public enterInside facade directly. It invokes the same
       // nested camera stack without pre-pushing a second hierarchy breadcrumb.
-      const result=runtime.enterInside(objectId);
+      const result=await runtime.enterInside(objectId);
       if(result===false)throw new Error("CANONICAL_NESTED_ENTRY_REJECTED");
       if(typeof sceneAdapter.reparent==="function")sceneAdapter.reparent(childGroup,objectId);
       const targetDisposers=registerArtifactTargets(nextArtifacts);
@@ -287,7 +302,7 @@ export function createObjectSpacePresentationHost({
         if(item)break;
       }
     } else {
-      const p=activeProjection.projection;
+      const p=activeProjection.projection.projection;
       item=p.evidenceStates.find(entry=>entry.id===contentId)
         ??p.history.find(entry=>entry.id===contentId)
         ??p.nestedObjects.find(entry=>entry.id===contentId)
@@ -308,7 +323,7 @@ export function createObjectSpacePresentationHost({
     if(!activeProjection.seal&&typeof runtime.selectRegion==="function") {
       const runtimeRegionId=({information:"identity",nested:"nested-objects"})[regionId]??regionId;
       if(["identity","evidence","history","nested-objects","provenance"].includes(runtimeRegionId)) {
-        const selected=runtime.selectRegion(runtimeRegionId);
+        const selected=await runtime.selectRegion(runtimeRegionId);
         if(selected===false)throw new Error("CANONICAL_RUNTIME_REGION_SELECTION_REJECTED");
       }
     }
@@ -337,24 +352,49 @@ export function createObjectSpacePresentationHost({
     }
   }
   async function enterGate(gateId) {
-    if(!gateRegistry||typeof gateRegistry.enter!=="function"||typeof getSessionContext!=="function") {
-      throw new Error("AUTHENTICATED_INTERIOR_GATE_REGISTRY_REQUIRED");
+    if(typeof runtime.enterGate!=="function")throw new Error("AUTHENTICATED_INTERIOR_GATE_HANDLER_REQUIRED");
+    // The runtime owns prepare/authorize, movement, resource commit and durable
+    // history. Presentation must never call the registry's eager enter path.
+    const result=await runtime.enterGate(gateId);
+    const state=runtime.getInsideSnapshot();
+    const objectId=state.objectPath?.at(-1)?.objectId;
+    if(!objectId)throw new Error("CANONICAL_GATE_DESTINATION_NOT_COMMITTED");
+    let existing=artifactMount;
+    while(existing&&existing.objectId!==objectId)existing=existing.parentMount;
+    if(existing) {
+      while(artifactMount!==existing){const child=artifactMount;artifactMount=child.parentMount;disposeMount(child);}
+      activeProjection={objectId,projection:existing.projection,seal:existing.seal};
+    } else {
+      const record=await resolveRecord(objectId);
+      if(!record||objectIdOf(record)!==objectId)throw new Error("CANONICAL_GATE_OBJECT_NOT_FOUND");
+      const projection=await project(record),seal=projection.kind==="seal";
+      const regionId=state.current?.region?.id??state.current?.currentRegionId??null;
+      const region=itemsForRegion(projection,regionId);
+      const artifacts=createInformationArtifacts({THREE,contentItems:region.items.map(item=>({...item,id:item.id,kind:typedVisualKind(item.kind)})),
+        objectId,regionId:region.region.regionId,onInspect});
+      try {
+        sceneAdapter.mount(artifacts.group);
+        if(typeof sceneAdapter.reparent==="function")sceneAdapter.reparent(artifacts.group,objectId);
+        const targetDisposers=registerArtifactTargets(artifacts);
+        artifactMount={group:artifacts.group,artifacts,objectId,regionId:region.region.regionId,
+          parentMount:artifactMount,projection,seal,targetDisposers};
+        activeProjection={objectId,projection,seal};
+      } catch(error) {
+        try{sceneAdapter.unmount(artifacts.group);}finally{artifacts.dispose();}
+        onState?.({state:"gate-presentation-unavailable",objectId,error:String(error?.message??error)});
+        throw error;
+      }
     }
-    const context=await getSessionContext();
-    const route=await gateRegistry.enter({
-      gateId,sessionId:context.sessionId,principalId:context.principalId,
-    });
-    const sourceFrame=route.breadcrumbs?.at(-2);
-    const currentObjectId=runtime.getInsideSnapshot().objectPath?.at(-1)?.objectId;
-    if(sourceFrame?.objectId!==currentObjectId)throw new Error("INTERIOR_GATE_SOURCE_CONTEXT_MISMATCH");
-    return enterNested(route.destination.objectId,{regionId:route.destination.regionId,authorizedGate:true});
+    movement.setSelectedObjectId?.(objectId,{publishChange:false});
+    await publishCurrent();
+    return result;
   }
   async function exit() {
     if(!artifactMount)return false;
     const before=runtime.getInsideSnapshot();
     const event=before.depth>1?"nested-interior-exited":"interior-exited";
     const completed=waitForMovement(movement,event);
-    const started=runtime.exitInside();
+    const started=await runtime.exitInside();
     if(!started){completed.catch(()=>{});return false;}
     await completed;
     const child=artifactMount;
@@ -375,8 +415,9 @@ export function createObjectSpacePresentationHost({
       if(artifactMount&&publisherRef)publishCurrent().catch(error=>onState?.({state:"endpoint-update-failed",error:String(error?.message??error)}));
     });
   });
-  async function destroy(){
+  async function destroy({exitRuntime=true}={}){
     if(disposed)return;
+    if(!exitRuntime){while(artifactMount){const child=artifactMount;artifactMount=child.parentMount??null;disposeMount(child);}}
     while(artifactMount){
       const ok=await exit();
       if(!ok)throw new Error("OBJECT_SPACE_EXIT_REQUIRED_BEFORE_HOST_DESTROY");

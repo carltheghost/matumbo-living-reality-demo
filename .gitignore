@@ -5,3 +5,18 @@ __pycache__/
 # Historical dashboard stub is intentionally outside the canonical runtime.
 dashboard/
 runtime/merge4/node_modules/
+
+# Never commit local credentials, environment files, or private key material.
+.env
+.env.*
+!**/.env.example
+!**/REMOTE-DEPLOYMENT.env.example
+*.env
+*.pem
+*.key
+*.crt
+*.cer
+*.der
+*.p12
+*.pfx
+*.jks

@@ -271,6 +271,24 @@ export async function applyObjectSpaceReceiverSnapshot({
     throw new Error("RECEIVER_PRESENTER_CAMERA_AUTHORITY_REQUIRED");
   }
 
+  if(verified.clearInterior===true) {
+    const previousPath=currentObjectPath(runtime),previousRegionId=currentRegionId(runtime);
+    const previousCameraPose=captureCameraPose(camera,controls);
+    try {
+      while(currentObjectPath(runtime).length) {
+        if(await runtime.exitInside()===false)throw new Error("RECEIVER_RUNTIME_EXIT_REJECTED");
+      }
+      movement.setSelectedObjectId?.(verified.viewContext.selectedObjectId,{publishChange:false});
+      applyCameraPose(camera,controls,verified.viewContext.camera);
+      movement.syncFromRenderer("presentation-receiver-clear");
+      return freeze({objectId:null,regionId:null,objectPath:[],viewRevision:verified.viewRevision,
+        contentDigest:verified.contentDigest,runtimeSnapshot:runtime.getInsideSnapshot()});
+    } catch(error) {
+      try {await restoreRuntimePath(runtime,previousPath,previousRegionId);restoreCameraPose(camera,controls,previousCameraPose);}
+      catch(rollbackError){error.rollbackError=String(rollbackError?.message??rollbackError);}
+      throw error;
+    }
+  }
   const targetObjectId = verified.objectSpace.objectId;
   const targetRecord = records.find(record => recordIdOf(record) === targetObjectId);
   if (!targetRecord) throw new Error("PRESENTED_OBJECT_NOT_PINNED_IN_RECEIVER_WORLD");

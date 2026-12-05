@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://matumbo.dev/schemas/session-contract/v1",
+  "title": "maTumbo inspect-only SessionContract",
+  "description": "Local paired HMAC session, inspect/view commands, authenticated snapshots, and revocation notices. This schema does not define remote identity, wallet, custody, or transaction authority.",
+  "oneOf": [
+    { "$ref": "#/$defs/session" },
+    { "$ref": "#/$defs/command" },
+    { "$ref": "#/$defs/revocationNotice" },
+    { "$ref": "#/$defs/snapshotProof" }
+  ],
+  "$defs": {
+    "session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "version", "sessionId", "worldId", "worldVersion", "ownerId", "receiverId", "endpoint", "binding", "role", "permissions", "issuedAt", "expiresAt", "pairingSecretHash"],
+      "properties": {
+        "schema": { "const": "matumbo.session-contract" },
+        "version": { "const": 1 },
+        "sessionId": { "type": "string", "pattern": "^sess_[a-f0-9]{32}$" },
+        "worldId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "worldVersion": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "receiverId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "endpoint": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "binding": { "type": "object" },
+        "role": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["view", "inspect"],
+          "properties": {
+            "view": { "type": "boolean" },
+            "inspect": { "type": "boolean" }
+          }
+        },
+        "issuedAt": { "type": "integer", "minimum": 0 },
+        "expiresAt": { "type": "integer", "minimum": 1 },
+        "pairingSecretHash": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" }
+      }
+    },
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "version", "sessionId", "worldId", "worldVersion", "receiverId", "commandId", "sequence", "action", "payload", "issuedAt", "expiresAt", "proof"],
+      "properties": {
+        "schema": { "const": "matumbo.session-command" },
+        "version": { "const": 1 },
+        "sessionId": { "type": "string", "pattern": "^sess_[a-f0-9]{32}$" },
+        "worldId": { "type": "string", "minLength": 1 },
+        "worldVersion": { "type": "string", "minLength": 1 },
+        "receiverId": { "type": "string", "minLength": 1 },
+        "commandId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sequence": { "type": "integer", "minimum": 1 },
+        "action": { "enum": ["view.inspect", "view.snapshot"] },
+        "payload": {
+          "type": "object",
+          "required": ["objectId", "regionId"],
+          "properties": {
+            "objectId": { "type": "string", "pattern": "^obj_[a-f0-9]{32}$" },
+            "regionId": { "type": "string", "minLength": 1 },
+            "worldSnapshotHash": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" }
+          },
+          "additionalProperties": true
+        },
+        "issuedAt": { "type": "integer", "minimum": 0 },
+        "expiresAt": { "type": "integer", "minimum": 1 },
+        "proof": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    },
+    "revocationNotice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "purpose", "sessionId", "worldId", "worldVersion", "receiverId", "reason", "issuedAt", "proof"],
+      "properties": {
+        "protocol": { "const": "matumbo.session-contract" },
+        "purpose": { "const": "session-revocation" },
+        "sessionId": { "type": "string", "pattern": "^sess_[a-f0-9]{32}$" },
+        "worldId": { "type": "string", "minLength": 1 },
+        "worldVersion": { "type": "string", "minLength": 1 },
+        "receiverId": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "issuedAt": { "type": "integer", "minimum": 0 },
+        "proof": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    },
+    "snapshotProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "sessionId", "worldVersion", "snapshotHash", "signedAt", "signature"],
+      "properties": {
+        "algorithm": { "const": "HMAC-SHA-256" },
+        "sessionId": { "type": "string", "pattern": "^sess_[a-f0-9]{32}$" },
+        "worldVersion": { "type": "string", "minLength": 1 },
+        "snapshotHash": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+        "signedAt": { "type": "integer", "minimum": 0 },
+        "signature": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    }
+  }
+}

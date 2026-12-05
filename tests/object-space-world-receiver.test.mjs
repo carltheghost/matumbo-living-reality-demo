@@ -362,7 +362,7 @@ test("received snapshot enters the actual runtime, verifies the local canonical 
     records: fixture.records,
   });
   assert.equal(result.objectId, objectId);
-  assert.equal(result.regionId, "identity");
+  assert.equal(result.regionId, fixture.snapshot.interior.regionId);
   assert.deepEqual(local.path, [objectId]);
   assert.equal(movement.selectedObjectId, objectId);
   assert.equal(movement.syncCount, 1);

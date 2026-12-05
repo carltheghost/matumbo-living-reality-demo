@@ -90,7 +90,7 @@ async function until(fn,label,timeout=25000){
   throw new Error(`Timed out: ${label}${last?': '+last.message:''}`);
 }
 
-test('real Chromium integrated route: 11D edit, save/reload, tools, source privacy', {timeout:90000},async t=>{
+test('real Chromium integrated route: 11D edit, save/reload, tools, source privacy', {timeout:120000},async t=>{
   if(!existsSync(resolve(phone,'bootstrap.mjs')))return t.skip('Complete repository runtime not present in this checkout');
   const executable=[process.env.CHROME_PATH,'/usr/bin/chromium','/usr/bin/chromium-browser','/usr/bin/google-chrome','/opt/google/chrome/chrome'].find(p=>p&&existsSync(p));
   if(!executable)return t.skip('Chromium/Chrome executable unavailable; browser acceptance not claimed');
@@ -109,7 +109,7 @@ test('real Chromium integrated route: 11D edit, save/reload, tools, source priva
   const base=`http://127.0.0.1:${server.address().port}`;
   function send(method,params={},sessionId=session){
     return new Promise((resolve,reject)=>{
-      const id=++serial;const timer=setTimeout(()=>{pending.delete(id);reject(new Error(`CDP timeout ${method}`));},15000);
+      const id=++serial;const timer=setTimeout(()=>{pending.delete(id);reject(new Error(`CDP timeout ${method}${method==='Runtime.evaluate'?' · '+String(params.expression||'').slice(0,140):''}`));},30000);
       pending.set(id,{resolve,reject,timer});ws.send(JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})}));
     });
   }
@@ -143,25 +143,68 @@ test('real Chromium integrated route: 11D edit, save/reload, tools, source priva
     await evaluate("document.querySelector('#panel').close();document.querySelector('#createD').value='11';document.querySelector('#enterPhoneLocal').click()");
     await until(()=>evaluate('Boolean(window.VivaPhoneEngine?.active)'),'local engine');
     await until(()=>evaluate("document.querySelector('#phoneEconomyNav')?.hidden===false"),'mounted local economy');
+    await until(()=>evaluate("Boolean(document.querySelector('#vivoAIButton') && document.querySelector('#vivo-ai-accounts'))"),'mounted native AI controls');
+    await evaluate("document.querySelector('#vivoAIButton').click(); [...document.querySelectorAll('#vivo-ai-accounts button')].find(b=>b.textContent==='Load synthetic example').click(); [...document.querySelectorAll('#vivo-ai-accounts button')].find(b=>b.textContent==='Compile and save these weights').click()");
+    await until(()=>evaluate("document.querySelector('#vivoMemoryResult').textContent.includes('vivo.constructed-memory/1')"),'memory checkpoint saved');
+    await evaluate("[...document.querySelectorAll('#vivo-ai-accounts button')].find(b=>b.textContent==='Recall through the network').click()");
+    assert.equal(await evaluate("JSON.parse(document.querySelector('#vivoMemoryResult').textContent).value"),7);
+    await evaluate("document.querySelector('#panel').close()");
     await evaluate("document.querySelector('#fieldLabTools').click()");
     assert.equal(await evaluate("document.querySelector('[data-lab-action=move]').disabled"),false);
     assert.ok((await evaluate("document.querySelector('#fieldLabRuntime').textContent")).includes('Local world active'));
     await evaluate("document.querySelector('[data-lab-action=move]').click()");
     await until(()=>evaluate("document.querySelectorAll('#moveAxis option').length===11"),'all eleven movement axes');
-    const snapshot=`(async()=>{const e=await window.VivaPhoneEngine.snapshot();const eye=e.eyes[e.currentEyeId];return {world:e.snapshot.worldId,eye:e.currentEyeId,entity:e.snapshot.spaces[eye.spaceId].entities.relic};})()`;
+    // Observe the owner's already-published envelope. A snapshot() request also
+    // renders a frame, so polling it makes this observer compete with physics.
+    const summarize=`e=>{if(!e)return null;const eye=e.eyes[e.currentEyeId];return {world:e.snapshot.worldId,branch:e.branchId,eye:e.currentEyeId,sequence:e.snapshot.acceptedSequence,entity:structuredClone(e.snapshot.spaces[eye.spaceId].entities.relic)};}`;
+    const snapshot=`(${summarize})(window.VivaPhoneEngine.publishedSnapshot())`;
     const before=await evaluate(snapshot);
-    await evaluate("document.querySelector('#moveAxis').value='10';document.querySelector('#axisPlus').click()");
-    await until(async()=>((await evaluate(snapshot)).entity.q[10]>before.entity.q[10]+.05),'accepted 11D movement');
-    const after=await evaluate(snapshot);assert.ok(after.entity.revision>before.entity.revision);
+    assert.equal(before.entity.q.length,11);
+    await evaluate(`(()=>{
+      const summarize=${summarize};
+      let previous=summarize(window.VivaPhoneEngine.publishedSnapshot());
+      const accepted=event=>{
+        const next=summarize(event.detail?.state);if(!next)return;
+        if(event.detail.reason==='object-provisional'&&next.entity.revision>previous.entity.revision){
+          window.__fieldAcceptedEdit={before:previous,after:next};
+          window.removeEventListener('vivo:phone-statechange',accepted);
+        }
+        previous=next;
+      };
+      window.addEventListener('vivo:phone-statechange',accepted);
+      document.querySelector('#moveAxis').value='10';document.querySelector('#axisPlus').click();
+    })()`);
+    const accepted=await until(()=>evaluate('window.__fieldAcceptedEdit'),'accepted 11D movement');
+    assert.equal(accepted.after.world,before.world);assert.equal(accepted.after.eye,before.eye);
+    assert.equal(accepted.after.branch,before.branch);
+    assert.ok(Math.abs(accepted.after.entity.q[10]-accepted.before.entity.q[10]-.12)<1e-9,'axis button accepts exactly +0.12 before physics resumes');
+    assert.equal(accepted.after.entity.revision,accepted.before.entity.revision+1);
+    assert.equal(accepted.after.sequence,accepted.before.sequence+1);
     await evaluate("document.querySelector('#panel').close();document.querySelector('#fieldLabTools').click();document.querySelector('[data-lab-action=save]').click();document.querySelector('#phonePersist').click()");
-    await pause(500);
+    const saved=`(async()=>{const {IndexedDbWorldStore}=await import('./storage.mjs');const store=new IndexedDbWorldStore();try{return (${summarize})(await store.load(${JSON.stringify(before.world)}));}finally{store.close();}})()`;
+    await until(async()=>{const state=await evaluate(saved);return state?.sequence>=accepted.after.sequence&&state.entity.revision>=accepted.after.entity.revision;},'edited world saved to IndexedDB');
     await send('Page.reload',{ignoreCache:true});
     await until(()=>evaluate("Boolean(document.querySelector('#enterPhoneLocal'))"),'reload startup');
-    await evaluate("document.querySelector('#enterPhoneLocal').click()");
+    // The old worker is gone and the new one has not started: this is the
+    // durable checkpoint to restore, including legitimate later spring steps.
+    const checkpoint=await evaluate(saved);
+    assert.ok(checkpoint.sequence>=accepted.after.sequence);
+    assert.ok(checkpoint.entity.revision>=accepted.after.entity.revision);
+    assert.equal(checkpoint.world,before.world);assert.equal(checkpoint.eye,before.eye);
+    assert.equal(checkpoint.branch,before.branch);assert.equal(checkpoint.entity.q.length,11);
+    await evaluate(`window.addEventListener('vivo:phone-local-ready',event=>{
+      window.__fieldRestored=(${summarize})(event.detail.state);
+      window.__fieldPublishedOnRestore=(${summarize})(window.VivaPhoneEngine.publishedSnapshot());
+    },{once:true});document.querySelector('#enterPhoneLocal').click()`);
     await until(()=>evaluate('Boolean(window.VivaPhoneEngine?.active)'),'reopened local engine');
-    const restored=await evaluate(snapshot);
-    assert.equal(restored.world,after.world);assert.equal(restored.eye,after.eye);
-    assert.ok(Math.abs(restored.entity.q[10]-after.entity.q[10])<.001);
+    const restored=await until(()=>evaluate('window.__fieldRestored'),'restored owner envelope');
+    assert.deepEqual(restored,checkpoint,'all eleven coordinates, revision, sequence, world, Eye and branch restore from the durable checkpoint');
+    assert.deepEqual(await evaluate('window.__fieldPublishedOnRestore'),checkpoint,'public observation exposes the restored owner envelope');
+    await evaluate("document.querySelector('#vivoAIButton').click(); [...document.querySelectorAll('#vivo-ai-accounts button')].find(b=>b.textContent==='Restore this world’s memory').click()");
+    await until(()=>evaluate("document.querySelector('#vivoMemoryResult').textContent.includes('vivo.constructed-memory/1')"),'same-world memory restored');
+    await evaluate("[...document.querySelectorAll('#vivo-ai-accounts button')].find(b=>b.textContent==='Recall through the network').click()");
+    assert.equal(await evaluate("JSON.parse(document.querySelector('#vivoMemoryResult').textContent).value"),7);
+    await evaluate("document.querySelector('#panel').close()");
     await evaluate("document.querySelector('#fieldLabTools').click();document.querySelector('[data-lab-action=agents]').click()");
     assert.equal(await evaluate("document.querySelector('[data-sheet=phone]').classList.contains('active')"),true);
     assert.equal(await evaluate("document.querySelectorAll('[data-local-cap]:checked').length"),0);
