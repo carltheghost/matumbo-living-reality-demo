@@ -45,6 +45,7 @@ class GatewayScope:
 class GatewaySession:
     session_id = "session-1"
     authorization_epoch = "epoch-1"
+    principal_id = "owner-1"
 
 
 @dataclass(frozen=True)
@@ -155,7 +156,7 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_exact_current_grant_authorizes_and_permit_is_one_use(self):
-        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         self.assertTrue(decision.authorized)
         self.assertEqual(decision.status, "authorized")
         self.assertIsNotNone(decision.permit)
@@ -171,7 +172,7 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_grant_creates_recoverable_owner_visible_pending_record(self):
         self.grant = None
-        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         self.assertFalse(decision.authorized)
         self.assertEqual(decision.status, "pending-binding")
         self.assertTrue(decision.pending_binding["recoverable"])
@@ -185,47 +186,47 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_stale_revision_or_policy_epoch_fails_sealed(self):
         self.request["object_revision"] += 1
-        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         self.assertFalse(decision.authorized)
         self.assertEqual(decision.status, "pending-binding")
 
         self.request["object_revision"] -= 1
         self.request["policy_epoch"] += 1
-        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         self.assertFalse(decision.authorized)
         self.assertEqual(decision.status, "pending-binding")
 
     async def test_wrong_recipient_or_device_is_denied(self):
         self.grant["recipient_id"] = "other-person"
-        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         self.assertFalse(decision.authorized)
         self.grant["recipient_id"] = "owner-1"
         self.grant["device_id"] = "other-device"
-        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         self.assertFalse(decision.authorized)
 
     async def test_expired_and_revoked_grants_are_denied(self):
         self.grant["expires_at"] = self.clock[0]
-        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         self.assertFalse(decision.authorized)
         self.grant["expires_at"] = 1500.0
         self.grant["revoked"] = True
-        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         self.assertFalse(decision.authorized)
 
     async def test_delegation_is_disabled_unless_canonical_policy_and_grant_both_allow_it(self):
         self.grant["delegation"] = True
         self.grant["delegation_authorized_by"] = "owner-1"
-        denied = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+        denied = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         self.assertFalse(denied.authorized)
 
         self.canonical["delegation_allowed"] = True
         self.canonical["delegation_authorized_by"] = "owner-1"
-        allowed = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+        allowed = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         self.assertTrue(allowed.authorized)
 
     async def test_revocation_between_authorize_and_release_blocks_plaintext_release(self):
-        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         self.assertTrue(decision.authorized)
         self.grant["revoked"] = True
         release = await self.authority.confirm_release(decision.permit)
@@ -234,16 +235,16 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_expired_or_revoked_session_is_denied(self):
         self.session["revoked"] = True
-        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         self.assertFalse(decision.authorized)
         self.session["revoked"] = False
         self.session["expires_at"] = self.clock[0]
-        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         self.assertFalse(decision.authorized)
 
     async def test_request_cannot_smuggle_content_into_permission_or_pending_record(self):
         forged = {**self.request, "content": "private plaintext", "key": "secret"}
-        decision = await self.authority.authorize(forged, session_id="session-1", session_authorization_epoch="epoch-1")
+        decision = await self.authority.authorize(forged, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         self.assertFalse(decision.authorized)
         record = self.pending.records[decision.pending_binding["pending_id"]]
         self.assertNotIn("content", record)
@@ -252,7 +253,7 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_pending_binding_can_be_retried_and_resolved_after_owner_repairs_grant(self):
         self.grant = None
-        pending = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+        pending = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         pending_id = pending.pending_binding["pending_id"]
         self.grant = copy.deepcopy(self.grant) if self.grant else {
             "schema": COMPARTMENT_GRANT_SCHEMA,
@@ -267,7 +268,7 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
             "delegation": False,
             "delegation_authorized_by": None,
         }
-        retried = await self.authority.retry_pending(pending_id, self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+        retried = await self.authority.retry_pending(pending_id, self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         self.assertTrue(retried.authorized)
         self.assertEqual(self.pending.records[pending_id]["status"], "resolved")
 
@@ -275,7 +276,7 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
         self.grant = None
         self.pending.fail_writes = True
         with self.assertRaises(PendingBindingPersistenceError):
-            await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+            await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
 
 
 
@@ -299,7 +300,7 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
         release.set()
         decision = await authority.authorize(
             self.request, session_id="session-1",
-            session_authorization_epoch="epoch-1",
+            session_authorization_epoch="epoch-1", session_principal_id="owner-1",
         )
         self.assertTrue(decision.authorized)
         release.clear()
@@ -319,7 +320,7 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
     async def test_release_permit_expiry_uses_monotonic_clock_not_wall_clock(self):
         decision = await self.authority.authorize(
             self.request, session_id="session-1",
-            session_authorization_epoch="epoch-1",
+            session_authorization_epoch="epoch-1", session_principal_id="owner-1",
         )
         self.assertTrue(decision.authorized)
         self.clock[0] = 1200.0
@@ -327,7 +328,7 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(release.authorized)
 
     async def test_release_permit_secret_is_not_exposed_and_expires(self):
-        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+        decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         self.assertTrue(decision.authorized)
         permit = decision.permit
         self.assertNotEqual(permit.permit_id, permit._token)
@@ -384,6 +385,16 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
         protected = self.make_gateway_authority(canonical)
         stale_session = GatewaySession()
         stale_session.authorization_epoch = "epoch-stale"
+        with self.assertRaises(CompartmentDenied):
+            await protected.list_allowed(stale_session, GatewayScope(), limit=32)
+        self.assertEqual(canonical.calls, [])
+        self.assertEqual(len(self.pending.records), 1)
+
+    async def test_gateway_principal_mismatch_is_denied_before_repository_read(self):
+        canonical = CompartmentCanonicalAuthority()
+        protected = self.make_gateway_authority(canonical)
+        stale_session = GatewaySession()
+        stale_session.principal_id = "other-principal"
         with self.assertRaises(CompartmentDenied):
             await protected.list_allowed(stale_session, GatewayScope(), limit=32)
         self.assertEqual(canonical.calls, [])
@@ -449,7 +460,7 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
             now=lambda: self.clock[0],
             permit_clock=lambda: self.permit_clock[0],
         )
-        decision = await authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
+        decision = await authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1", session_principal_id="owner-1")
         self.assertFalse(decision.authorized)
         self.assertEqual(decision.status, "pending-binding")
 
