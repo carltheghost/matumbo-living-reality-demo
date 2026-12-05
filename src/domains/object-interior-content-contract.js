@@ -12,13 +12,38 @@ const SIX=Object.freeze([
  ["lens:transitive","transitive"],["lens:own-read","ownRead"],["lens:possession","possession"]
 ]);
 const objectIdOf=record=>record?.identity?.objectId;
+export function assertUnprotectedObjectSpaceProjection(record){
+ if(record?.protected===true||record?.contentIndex?.protected===true)
+  throw new Error("PROTECTED_OBJECT_SPACE_REQUIRES_AUTHENTICATED_INSPECTION");
+}
+export function hasInspectableSource(value,kind){
+ if(value===undefined||value===null||value?.present===false)return false;
+ const status=String(value?.status??"").toLowerCase();
+ if(kind==="evidence"&&(["missing","unavailable","error","not-provided"].includes(status)||(typeof value==="object"&&Object.hasOwn(value,"value")&&value.value==null)))return false;
+ return status!=="missing";
+}
+/** A lens record or region directory is not itself source content. */
+export function selectInspectableEvidence(evidence,key,regions,regionId){
+ const source=evidence?.[key];
+ const regionIndex=Array.isArray(regions)?regions.findIndex(r=>r?.regionId===regionId):-1;
+ const region=regionIndex<0?null:regions[regionIndex];
+ if(source!=null){
+  const actual=typeof source==="object"&&!Array.isArray(source)
+   ?(Object.hasOwn(source,"value")?source.value:source.summary??source.result??null):source;
+  return {value:actual!=null&&hasInspectableSource(source,"evidence")?source:null,
+   sourcePath:"information.evidence.sixLenses."+key,label:region?.label??regionId};
+ }
+ const value=hasInspectableSource(region,"evidence")&&hasInspectableSource(region?.value,"evidence")?region.value:null;
+ return {value,sourcePath:regionIndex<0?"information.evidence.sixLenses."+key:"semanticSurface.regions["+regionIndex+"].value",label:region?.label??regionId};
+}
 function item(contentId,kind,label,value,sourcePath,ownerObjectId){
- const present=value!==undefined&&value!==null&&value?.status!=="missing"&&value?.present!==false;
+ const present=hasInspectableSource(value,kind);
  return freeze({contentId,kind,label,value:present?value:null,sourcePath,ownerObjectId,present});
 }
 export const OBJECT_INTERIOR_CONTENT_SCHEMA="matumbo.object-interior-content/1";
 
 export function buildCanonicalObjectInterior(objectRecord,{resolveChild=()=>null}={}) {
+ assertUnprotectedObjectSpaceProjection(objectRecord);
  const objectId=objectIdOf(objectRecord);
  if(objectRecord?.schema!=="matumbo.living-object"||objectRecord?.version!=="3.1"||typeof objectId!=="string")throw new TypeError("canonical Object-One 3.1 record required");
  const info=objectRecord.information??{};
@@ -28,14 +53,18 @@ export function buildCanonicalObjectInterior(objectRecord,{resolveChild=()=>null
   item("identity:canonical","identity","Canonical identity",objectRecord.identity,"identity",objectId),
   item("identity:transform","transform","Current transform",objectRecord.transform,"transform",objectId),
  ];
- const lenses=SIX.map(([regionId,key])=>item(regionId,"evidence",regionId,evidence[key]??null,"information.evidence.sixLenses."+key,objectId));
- const attached=(Array.isArray(info.content)?info.content:[]).map((value,index)=>item(String(value.id??value.objectId??"content:"+index),value.objectId?"nested-object":"content",String(value.label??value.title??value.kind??"Attached information"),value,"information.content["+index+"]",objectId));
+ const lenses=SIX.map(([regionId,key])=>{
+  const source=selectInspectableEvidence(evidence,key,objectRecord.semanticSurface?.regions,regionId);
+  return item(regionId,"evidence",source.label,source.value,source.sourcePath,objectId);
+ });
+ const attached=(Array.isArray(info.content)?info.content:[]).map((value,index)=>item(String(value?.id??value?.objectId??"content:"+index),value?.objectId?"nested-object":"content",String(value?.label??value?.title??value?.kind??"Attached information"),value,"information.content["+index+"]",objectId));
  const history=[
-  ...(Array.isArray(info.forecastHistory?.receipts)?info.forecastHistory.receipts:[]),
-  ...(Array.isArray(info.event?.history)?info.event.history:[]),
-  ...(Array.isArray(info.provenance)?info.provenance:[]),
- ].map((value,index)=>item(String(value.id??value.receiptId??"history:"+index),"history",String(value.label??value.kind??value.type??"History record"),value,"information.history["+index+"]",objectId));
- const deeds=(Array.isArray(info.transformations)?info.transformations:[]).map((value,index)=>item(String(value.transformationId??"deed:"+index),"deed","Transformation deed",value,"information.transformations["+index+"]",objectId));
+  [info.forecastHistory?.receipts,"information.forecastHistory.receipts"],
+  [info.event?.history,"information.event.history"],
+  [info.provenance,"information.provenance"],
+ ].flatMap(([values,path])=>(Array.isArray(values)?values:[]).map((value,index)=>({value,path:path+"["+index+"]"})))
+ .map(({value,path},index)=>item(String(value?.id??value?.receiptId??"history:"+index),"history",String(value?.label??value?.kind??value?.type??"History record"),value,path,objectId));
+ const deeds=(Array.isArray(info.transformations)?info.transformations:[]).map((value,index)=>item(String(value?.transformationId??"deed:"+index),"deed","Transformation deed",value,"information.transformations["+index+"]",objectId));
  const resolvedChildren=resolveChild(objectId);
  const children=(Array.isArray(resolvedChildren)?resolvedChildren:[]).map(child=>{
   if(!child||(child.parentObjectId??child.identity?.parentObjectId)!==objectId)throw new Error("NESTED_OBJECT_PARENT_BINDING_INVALID");
@@ -50,7 +79,7 @@ export function buildCanonicalObjectInterior(objectRecord,{resolveChild=()=>null
   freeze({regionId:"object:integrity",label:"Integrity and commitments",depth:5,ownerObjectId:objectId,content:nonEmpty([
    item("object:integrity","integrity","Integrity commitment",objectRecord.integrity,"integrity",objectId),
    item("object:settlement","settlement","Settlement commitments",objectRecord.settlementCapsule,"settlementCapsule",objectId),
-   item("object:provenance","provenance","Provenance",info.provenance??[],"information.provenance",objectId),
+   item("object:provenance","provenance","Provenance",info.provenance,"information.provenance",objectId),
   ],"object:integrity")})
  );
  return freeze({schema:OBJECT_INTERIOR_CONTENT_SCHEMA,objectId,sourceRevision:objectRecord.revision?.aggregate??null,regions:regions.map(region=>({...region,contentCount:region.content.length,empty:region.content.length===0}))});

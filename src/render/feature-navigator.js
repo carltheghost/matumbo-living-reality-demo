@@ -385,6 +385,13 @@ export const FEATURE_FUTURE_OPTIONS = Object.freeze([
 
 const FEATURE_BY_ID = new Map(FEATURE_DEFINITIONS.map((feature) => [feature.id, feature]));
 
+// Music launchers and invitation links retain their public name while the
+// existing object, renderer slot, and saved feature identity remain `youtube`.
+export function resolveFeatureId(id) {
+  const canonical = id === 'music' ? 'youtube' : id;
+  return FEATURE_BY_ID.has(canonical) ? canonical : null;
+}
+
 // Only owners with a real replay operation expose this action. Navigation,
 // provider handoffs, and the Person Studio have no replay operation to claim.
 export const FEATURE_REPLAY_IDS = Object.freeze([
@@ -718,14 +725,14 @@ function capabilityStatus(capability) {
   return "projected";
 }
 
-function readRequestedFeature() {
-  const query = new URLSearchParams(globalThis.location?.search ?? "");
-  const queryId = query.get("feature");
-  if (FEATURE_BY_ID.has(queryId)) return queryId;
-  const hash = String(globalThis.location?.hash ?? "").replace(/^#/, "");
+export function readRequestedFeature(location = globalThis.location) {
+  const query = new URLSearchParams(location?.search ?? "");
+  const queryId = resolveFeatureId(query.get("feature"));
+  if (queryId) return queryId;
+  const hash = String(location?.hash ?? "").replace(/^#/, "");
   const hashParams = new URLSearchParams(hash.includes("=") ? hash : `feature=${hash}`);
   const hashId = hashParams.get("feature");
-  return FEATURE_BY_ID.has(hashId) ? hashId : null;
+  return resolveFeatureId(hashId);
 }
 
 /**
@@ -1013,6 +1020,7 @@ export function createFeatureNavigator({
   }
 
   function select(id, method = "button", options = {}) {
+    id = resolveFeatureId(id);
     const feature = FEATURE_BY_ID.get(id);
     if (!feature) return null;
     activeId = id;
@@ -1034,6 +1042,7 @@ export function createFeatureNavigator({
   // the feature's onFocus callback a second time. The owning surface then
   // performs its normal open/refresh sequence exactly once.
   function setActive(id, method = "surface") {
+    id = resolveFeatureId(id);
     const feature = FEATURE_BY_ID.get(id);
     if (!feature) return null;
     activeId = id;

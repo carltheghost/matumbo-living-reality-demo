@@ -57,3 +57,38 @@ test('initial checkpoint never overwrites existing or legacy recovery evidence a
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(rows.size, 0);
 });
+
+test('late simulation activity cannot replace malformed recovery bytes', async t => {
+  const recovery = '{unfinished';
+  const {rows} = browserStore(t, [[TOKEN_STORAGE_KEY, recovery]]);
+  const engine = createTokenEngine();
+  const api = bootToken({engine, seed: false, install: false});
+  t.after(() => api.dispose());
+  engine.faucet('u:checkpoint-test', 'TUMBO', 1, {idempotencyKey: 'synthetic:late-receipt'});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(rows.get(TOKEN_STORAGE_KEY), recovery);
+});
+
+test('late activity does not overwrite a separately changed checkpoint', async t => {
+  const {rows} = browserStore(t);
+  const engine = createTokenEngine();
+  const api = bootToken({engine, seed: false, install: false});
+  t.after(() => api.dispose());
+  const otherEngine = createTokenEngine();
+  otherEngine.faucet('u:other-checkpoint', 'TUMBO', 1, {idempotencyKey: 'synthetic:other'});
+  const newer = serializeTokenEngine(otherEngine);
+  rows.set(TOKEN_STORAGE_KEY, newer);
+  engine.faucet('u:checkpoint-test', 'TUMBO', 1, {idempotencyKey: 'synthetic:late-receipt'});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(rows.get(TOKEN_STORAGE_KEY), newer);
+});
+
+test('a fresh owner still persists ordinary later demo receipts', async t => {
+  const {rows} = browserStore(t);
+  const engine = createTokenEngine();
+  const api = bootToken({engine, seed: false, install: false});
+  t.after(() => api.dispose());
+  engine.faucet('u:checkpoint-test', 'TUMBO', 1, {idempotencyKey: 'synthetic:late-receipt'});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(rows.get(TOKEN_STORAGE_KEY), serializeTokenEngine(engine));
+});

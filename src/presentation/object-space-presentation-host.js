@@ -7,6 +7,7 @@
  */
 import {projectObjectInformation,projectOriginalSealRegions,projectObjectInformationRegion,normalizeObjectSpacePresentationContent,objectSpacePresentationKind as typedVisualKind} from "../render/object-space-information.js";
 import {createInformationArtifacts} from "../render/object-space-artifacts.js";
+import {assertUnprotectedObjectSpaceProjection} from "../render/protected-objectspace-inspection.js";
 
 function waitForMovement(movement, eventType, timeoutMs=3000) {
   return new Promise((resolve,reject)=>{
@@ -47,6 +48,7 @@ export function createObjectSpacePresentationHost({
   const publisherRef=publisher;
   const endpoints=[...endpointAdapters];
   async function project(record,{seal=false}={}) {
+    assertUnprotectedObjectSpaceProjection(record);
     seal=seal||record?.originalSeal===true||record?.originalSeal?.enabled===true
       ||record?.seal?.enabled===true||record?.type==="original-seal";
     if(seal) {
@@ -123,6 +125,7 @@ export function createObjectSpacePresentationHost({
     const objectId=snapshot.objectPath?.at(-1)?.objectId;
     if(!objectId||!current)throw new Error("CANONICAL_RUNTIME_INTERIOR_SNAPSHOT_MISSING");
     const record=resolveRecord(objectId);
+    assertUnprotectedObjectSpaceProjection(record);
     const projection=activeProjection?.objectId===objectId?activeProjection.projection:await project(record,{seal:activeProjection?.seal===true});
     const currentRegionId=artifactMount?.regionId??navigation?.currentNodeId??null;
     const regionData=itemsForRegion(projection,currentRegionId);
@@ -278,6 +281,7 @@ export function createObjectSpacePresentationHost({
   }
   function openContent(contentId) {
     if(!artifactMount||!activeProjection)throw new Error("OBJECT_SPACE_NOT_INSIDE");
+    assertUnprotectedObjectSpaceProjection(resolveRecord(artifactMount.objectId));
     let item=null;
     if(activeProjection.seal) {
       for(const region of activeProjection.projection.regions??[]) {
