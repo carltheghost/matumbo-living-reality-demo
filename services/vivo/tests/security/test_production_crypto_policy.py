@@ -145,7 +145,7 @@ class ProductionCryptoPolicyTests(unittest.TestCase):
 
 
     def test_experimental_hybrid_protocol_reference_is_rejected(self):
-        selection = self.selection()
+        selection = self.suite()
         selection["hybrid_protocol_id"] = "Morphogenic Cipher Ω experimental"
         with self.assertRaises(ProductionCryptoPolicyError):
             assert_authenticated_production_suite(selection, verify_selection=lambda _: True)
