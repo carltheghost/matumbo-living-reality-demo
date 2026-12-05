@@ -16,6 +16,12 @@ The module does not manage long-term keys, authenticate recipient enrollment, st
 
 The repository already pins `cryptography>=50,<52` in `requirements-gpt.txt`. On that supported production dependency, the module uses the native ML-KEM-768 and ML-DSA-65 APIs. `openssl_cli_provider.py` is a test-only compatibility adapter for older local Python environments; it does not replace the production dependency or provide key custody.
 
+## Key lifecycle, recovery and relic history
+
+See KEY_RECOVERY.md for the Eliana slice: active/retired/revoked key versions, independently authorized two-of-three Shamir recovery, ML-KEM share wrapping, dual-signed accepted relic history, trusted checkpoint recovery and Frozen Relics.
+
+The key/recovery layer requires host-provided KMS/HSM custody, three separately administered share custodians and an external monotonic checkpoint authority. Its in-memory test adapters are not production custody.
+
 ## Experimental boundary
 
 `omega_graph.py`, `omega_graph_v2.py`, and `omega_shield.py` are retained verbatim from the recovered appendix as research-only implementations. They are not imported by `production_crypto.py`. The graph is an unauthenticated reversible permutation and receives no security credit. AES-256-GCM supplies the confidentiality and integrity in Ω-Shield's experimental envelope.
