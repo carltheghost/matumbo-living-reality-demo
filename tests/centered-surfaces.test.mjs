@@ -261,6 +261,31 @@ test('desktop mount adds grips, places visible panels small, and leaves hidden p
   destroy();
 });
 
+test('the native assembly inspector keeps its own shape disclosure when ordinary panels are discovered', () => {
+  const h = makeHarness();
+  const inspector = new FakeElement('aside');
+  inspector.classList.add('assembly-inspector');
+  inspector.setAttribute('data-controller-owned', 'reality-inspector');
+  inspector.hidden = true;
+  const shapeControl = new FakeElement('select');
+  inspector.appendChild(shapeControl);
+  h.addPanel(inspector);
+  const destroy = mountCenteredSurfaces(h.doc, h.view);
+  h.flushRaf();
+  assert.equal(inspector.getAttribute('data-panel-space'), null, 'managed overlays are hidden by assembly-mode CSS, so this native owner must not be claimed');
+  assert.equal(h.gripOf(inspector), null);
+  inspector.hidden = false;
+  h.mutate(inspector);
+  h.flushRaf();
+  assert.equal(inspector.hidden, false);
+  assert.equal(inspector.getAttribute('data-panel-space'), null);
+  assert.equal(inspector.getAttribute('data-compact'), null);
+  assert.equal(shapeControl.parentNode, inspector);
+  assert.equal(inspector.style.position, undefined, 'the inspector keeps the assembly projection');
+  assert.equal(h.aside1.getAttribute('data-panel-space'), 'managed', 'ordinary overlays retain their existing behavior');
+  destroy();
+});
+
 test('opening a hidden panel places it small; tap toggles materialize; drag moves it', () => {
   const h = makeHarness();
   mountCenteredSurfaces(h.doc, h.view);
@@ -508,9 +533,9 @@ test('explicit floating View controls can close and reopen through the same in-p
   dock.engine.deactivate(toolbar.id);assert.equal(toolbar.hidden,true);dock.engine.activate(toolbar.id);assert.equal(toolbar.hidden,false);assert.equal(toolbar.id,'assembly-view-controls');dock.destroy();
 });
 
-test('desktop grips and dock never take over voice panels or their nested controls',()=>{
+for(const controller of ['voice','reality-inspector']) test(`desktop grips and dock never take over ${controller} panels or their nested controls`,()=>{
   const h=makeHarness();
-  h.aside1.setAttribute('data-controller-owned','voice');
+  h.aside1.setAttribute('data-controller-owned',controller);
   h.aside1.setAttribute('data-floating-panel','true');
   h.aside1.appendChild(h.aside2);
   h.aside2.hidden=false;

@@ -71,6 +71,9 @@ try:
                     'requestedVisible': visible, 'before': before, 'after': toggle.get_attribute('aria-pressed')})
                 expect(toggle).to_have_attribute('aria-pressed', expected)
                 if visible:
+                    inspector = page.locator('#reality-assembly .assembly-inspector')
+                    expect(inspector).to_have_attribute('data-controller-owned', 'reality-inspector')
+                    expect(inspector).not_to_have_attribute('data-panel-space', 'managed')
                     # A minimized inspector has its own visible disclosure.
                     fold = page.locator('#reality-assembly [data-fold-inspector]')
                     if fold.get_attribute('aria-expanded') == 'false':

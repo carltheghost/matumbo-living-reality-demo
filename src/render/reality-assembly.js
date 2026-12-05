@@ -277,6 +277,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   const directoryToggle=document.createElement('button');directoryToggle.type='button';directoryToggle.dataset.directoryToggle='';directoryToggle.textContent='Invenire';directoryToggle.setAttribute('aria-label','Find an object');directoryToggle.setAttribute('aria-controls',directory.id);directoryToggle.setAttribute('aria-expanded','false');find('.assembly-header').append(directoryToggle);
   const directoryClose=document.createElement('button');directoryClose.type='button';directoryClose.dataset.directoryClose='';directoryClose.textContent='Claude';directory.prepend(directoryClose);
   const selectedSurface=find('.assembly-inspector');selectedSurface.hidden=true;
+  selectedSurface.setAttribute('data-controller-owned','reality-inspector');
   find('.assembly-brand small').textContent='Homines · natura · possibilitas';
   find('.assembly-directory .assembly-eyebrow').textContent='Oculus Realitatis Ω';
   find('.assembly-directory h1').innerHTML='Plura loca.<br><em>Una realitas.</em>';
