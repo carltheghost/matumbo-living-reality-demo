@@ -25,8 +25,12 @@ import { createLunaCompanionContribution } from "../domains/luna-companion.js?v=
 import { createWardrobeAtelierContribution } from "../domains/wardrobe-atelier.js?v=20260922-cache2";
 import { createWhitePaperContribution } from "../domains/white-paper.js?v=20260922-cache2";
 import { createGestureLensContribution } from "../domains/gesture-lens.js?v=20260922-cache2";
+import { PUBLIC_BLOCK_WORLD_FIXTURE } from "../domains/public-block-world-fixture.js";
 
 export const LIVING_REALITY_SAMPLE_TIME = "2025-01-01T00:00:00.000Z";
+// Increment the public dataset revision when authored source records change.
+// The schema version alone cannot identify the world a presentation refers to.
+export const LIVING_REALITY_PUBLIC_WORLD_VERSION = `living-reality-public/1/block-world/${PUBLIC_BLOCK_WORLD_FIXTURE.revision}`;
 
 const provenance = (source, note) => ({
   source,
@@ -218,7 +222,7 @@ export function createLivingRealityProjection({ projectedAt = LIVING_REALITY_SAM
     }],
   });
 
-  return createProjectionEnvelope({
+  const projection = createProjectionEnvelope({
     projectedAt,
     contributions: [
       profileProjection,
@@ -248,6 +252,10 @@ export function createLivingRealityProjection({ projectedAt = LIVING_REALITY_SAM
       matterForge,
       gateway,
     ],
+  });
+  return Object.freeze({
+    ...projection,
+    world: Object.freeze({ ...projection.world, worldVersion: LIVING_REALITY_PUBLIC_WORLD_VERSION }),
   });
 }
 

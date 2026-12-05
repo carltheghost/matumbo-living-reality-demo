@@ -3,11 +3,11 @@
   "baselineCommit": "31b90619516ae9427ab1890a10b457bad26b7865",
   "fullNodeSuite": {
     "command": "npm test",
-    "tests": 2696,
-    "passed": 2696,
+    "tests": 2702,
+    "passed": 2702,
     "failed": 0,
     "exitCode": 0,
-    "outputSha256": "917bbd84a870f5cb19af4c94bbe23f2add3674708f08df6cade1e5d19354d21a"
+    "outputSha256": "133476799882c217b6f5005e1e8043f3646193f74349deed153b0d3c8e5d466a"
   },
   "combinedFocusedSuite": {
     "tests": 99,
@@ -21,9 +21,9 @@
     "failed": 0
   },
   "staticBundle": {
-    "copiedTrackedPublicFiles": 981,
+    "copiedTrackedPublicFiles": 982,
     "entrypointModuleCounts": {
-      "index.html": 272,
+      "index.html": 273,
       "cast-receiver.html": 5,
       "presentation-receiver.html": 5
     },
@@ -50,7 +50,8 @@
     "physical Cast/Presentation discovery and reconnect",
     "hosted QR relay",
     "real canonical transform commit adapter",
-    "physical phone/TV performance"
+    "physical phone/TV performance",
+    "general custom-world snapshot lineage and alias persistence"
   ],
   "bootstrapRegression": {
     "tests": 5,
@@ -58,5 +59,29 @@
     "failed": 0,
     "autoInsecurePreviewFailedBeforeFix": true,
     "explicitInsecureReceiverStillRejected": true
+  },
+  "publicFixtureIdentity": {
+    "newRegressions": 6,
+    "failedBefore": 6,
+    "passedAfter": 6,
+    "canonicalRecordCount": 360,
+    "authoredBlockCount": 102,
+    "worldVersion": "living-reality-public/1/block-world/1",
+    "completeProjectionEqualAcrossFreshProcesses": true,
+    "publicSnapshotEqualAcrossFreshProcesses": true,
+    "generalMintingRemainsRandom": true,
+    "browserIndependentContexts": "pending new head CI"
+  },
+  "firstProductionReceiverCi": {
+    "runId": 47487475495,
+    "jobId": 145572354860,
+    "head": "87e802450ad6aa8736d3d1e45e27f0240cbfabdd",
+    "testedMergeCommit": "81d490d2db79af470492dba7c84411d2410ec9e8",
+    "artifactId": 15919077446,
+    "desktopPhoneBootstrap": "pass",
+    "receiver": "reproduced VIEW_CONTEXT_SELECTED_OBJECT_NOT_PINNED before authored public identity receipt",
+    "senderRuntime": "ready",
+    "childRuntime": "ready",
+    "fallbackVisible": true
   }
 }

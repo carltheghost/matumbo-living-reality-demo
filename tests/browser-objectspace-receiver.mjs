@@ -114,15 +114,20 @@ try {
     const name = device.name + "-" + transport;
     const entry = { name, stage: "start", device, transportFixture: transport, passed: false, pageErrors: [] };
     result.cases.push(entry); await save();
-    const context = await browser.newContext({ viewport: device.viewport, isMobile: device.isMobile,
-      hasTouch: device.hasTouch, reducedMotion: device.reducedMotion });
+    const contextOptions = { viewport: device.viewport, isMobile: device.isMobile,
+      hasTouch: device.hasTouch, reducedMotion: device.reducedMotion };
+    const context = await browser.newContext(contextOptions);
+    const receiverContext = await browser.newContext(contextOptions);
+    entry.independentStorageContexts = true;
     // Keep all world bytes on the selected deployment. Third-party providers
     // and hardware SDK network calls are outside this fixture's scope.
-    await context.route("**/*", route => {
+    const routePublicWorld = route => {
       const url = new URL(route.request().url());
       return url.origin === base.origin || ["data:", "blob:"].includes(url.protocol) ? route.continue() : route.abort();
-    });
-    const sender = await context.newPage(), receiver = await context.newPage();
+    };
+    await context.route("**/*", routePublicWorld);
+    await receiverContext.route("**/*", routePublicWorld);
+    const sender = await context.newPage(), receiver = await receiverContext.newPage();
     sender.on("pageerror", error => entry.pageErrors.push({ page: "sender", message: error.message }));
     receiver.on("pageerror", error => entry.pageErrors.push({ page: "receiver", message: error.message }));
     try {
@@ -161,7 +166,9 @@ try {
         });
         if (!objectId) throw new Error("NO_PUBLIC_CANONICAL_OBJECT_FOR_RECEIVER_ACCEPTANCE");
         await window.__TUMBO_OBJECT_SPACE_PRESENTATION__.enterSelected(objectId);
-        return { objectId, host: window.__TUMBO_OBJECT_SPACE_PRESENTATION__.snapshot(),
+        return { objectId, canonicalRecord: JSON.stringify(records.find(record =>
+          (record.identity?.objectId ?? record.id ?? record.objectId) === objectId)),
+          host: window.__TUMBO_OBJECT_SPACE_PRESENTATION__.snapshot(),
           publisher: window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__?.getSnapshot?.() };
       });
       await sender.waitForFunction(id => window.__TV_TEST_PUBLISHED__?.some(snapshot => !snapshot.clearInterior &&
@@ -187,8 +194,9 @@ try {
       await receiver.evaluate(snapshot => window.__TV_TEST_RECEIVE__(snapshot), snapshot);
       await receiver.waitForFunction(revision => {
         const frame = document.querySelector("#full-world");
-        return frame?.contentWindow?.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__?.getSnapshot?.().appliedRevision === revision &&
-          document.querySelector("#fallback")?.hidden === true;
+        return (frame?.contentWindow?.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__?.getSnapshot?.().appliedRevision === revision &&
+          document.querySelector("#fallback")?.hidden === true) || window.__TV_TEST_MESSAGES__?.some(message =>
+            message.type === "matumbo:receiver-snapshot-rejected" && message.revision === revision);
       }, snapshot.viewRevision, { timeout: 90000 });
       await receiver.waitForFunction(() => ["ready", "error"].includes(
         document.querySelector("#full-world")?.contentWindow?.__MATUMBO_RUNTIME__?.getState?.()),
@@ -198,7 +206,8 @@ try {
       assert.equal(entry.applied.runtimeState, "ready", "production receiver runtime did not finish bootstrap");
       const acknowledgement = entry.applied.messages.find(message => message.type === "matumbo:receiver-snapshot-applied" &&
         message.revision === snapshot.viewRevision);
-      assert.ok(acknowledgement, "actual child acknowledgement was not observed");
+      assert.ok(acknowledgement, "actual child acknowledgement was not observed: " +
+        JSON.stringify(entry.applied.messages.filter(message => message.revision === snapshot.viewRevision)));
       assert.equal(acknowledgement.sessionId, sessionId); assert.equal(acknowledgement.receiverId, receiverId);
       assert.equal(acknowledgement.contentDigest, snapshot.contentDigest);
       assert.equal(acknowledgement.fallbackHiddenBeforeDelivery, false, "fallback cleared before its exact digest was acknowledged");
@@ -226,6 +235,11 @@ try {
       assert.equal(entry.production.sameRenderer, true); assert.equal(entry.production.sameCamera, true);
       assert.equal(entry.production.runtimeObjectId, source.objectId); assert.ok(entry.production.runtimeDepth >= 1);
       assert.equal(entry.production.canonicalRecordUnchanged, true);
+      entry.sameCanonicalRecordAcrossDevices = await child.evaluate(({ objectId, canonicalRecord }) =>
+        JSON.stringify(window.__TUMBO_CANONICAL_OBJECT_RECORDS__.find(record =>
+          (record.identity?.objectId ?? record.id ?? record.objectId) === objectId)) === canonicalRecord,
+        { objectId: source.objectId, canonicalRecord: source.canonicalRecord });
+      assert.equal(entry.sameCanonicalRecordAcrossDevices, true, "independent world boots changed the authored canonical record");
       assert.equal(entry.production.reducedMotion, device.reducedMotion === "reduce");
       for (const field of ["position", "target"]) for (const axis of ["x", "y", "z"]) {
         assert.ok(Math.abs(entry.production.camera[field][axis] - snapshot.viewContext.camera[field][axis]) < 0.001,
@@ -284,7 +298,7 @@ try {
       await sender.screenshot({ path: resolve(evidenceDir, name + "-sender-failure.png"), fullPage: true }).catch(() => {});
       await receiver.screenshot({ path: resolve(evidenceDir, name + "-receiver-failure.png"), fullPage: true }).catch(() => {});
       await save(); throw error;
-    } finally { await context.close(); }
+    } finally { await context.close(); await receiverContext.close(); }
   }
   result.passed = true; await save();
 } finally { await browser.close(); await save(); }
