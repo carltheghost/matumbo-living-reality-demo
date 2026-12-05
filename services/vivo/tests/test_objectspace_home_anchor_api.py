@@ -4,12 +4,18 @@ import hashlib
 import hmac
 import json
 import os
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
 from aiohttp.test_utils import TestClient, TestServer
+
+# The unchanged original runner starts in services/vivo, while the optional
+# extension is also tested from the repository root. Use one package identity
+# in both entry points without changing the frozen imported runner.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from services.vivo.server.objectspace_routes import make_app
 
 SECRET = "test-only-objectspace-jwt-secret-32-bytes-minimum"

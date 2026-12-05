@@ -1,6 +1,6 @@
 import {REALITY_TAB_FORMS,waveTabContour} from '../domains/reality-tab-layout.js?v=20260923-spatial-tabs16';
 import {REALITY_LENS_GROUPS,realityLensEngine,resolveRealityLensGroup} from '../domains/reality-lens-engine.js?v=20260923-lens-engine9';
-import {createLivingSurfaceMap} from '../domains/living-surface-layout-engine.js';
+import {createLivingSurfaceMap,surfaceLayout} from '../domains/living-surface-layout-engine.js';
 import {createTumboCoinVisual,readTumboCoinState} from './tumbo-coin.js';
 
 /** Shape-changing, image-bearing feature tabs only; the former central cube is
@@ -54,21 +54,26 @@ function wavePanelShape(THREE,width,height){
   });
   shape.closePath();return shape;
 }
+function polygonPanelShape(THREE,width,height,outline){
+  const shape=new THREE.Shape();
+  outline.forEach(([x,y],index)=>index?shape.lineTo(x*width,y*height):shape.moveTo(x*width,y*height));
+  shape.closePath();return shape;
+}
 function tabSurfaceDepth(node,x,y,extra=.012){
   if(node.coinVisual?.surfaceDepth)return node.coinVisual.surfaceDepth(x,y,extra);
-  const form=REALITY_TAB_FORMS[node.shape]??REALITY_TAB_FORMS.rectangle;
-  if(node.shape==='sphere'){
+  const form=node.profileLayout?.bodyBounds??REALITY_TAB_FORMS[node.shape]??REALITY_TAB_FORMS.rectangle;
+  if(node.shape==='sphere'||node.profileLayout?.wrapper.contour==='circle'){
     const radius=Math.min(form.width,form.height,form.depth)/2;
     return Math.sqrt(Math.max(.01,radius*radius-x*x-y*y))+extra;
   }
-  if(node.shape==='cylinder'){
+  if(node.shape==='cylinder'||node.profileLayout?.wrapper.contour==='cylinder'){
     const radius=Math.min(form.width,form.depth)/2;
     return Math.sqrt(Math.max(.01,radius*radius-x*x))+extra;
   }
-  return (node.shape==='cube'?form.depth/2:form.depth)+extra;
+  return (node.profileLayout?node.profileLayout.wrapper.frontDepth:(node.shape==='cube'?form.depth/2:form.depth))+extra;
 }
 function positionEmbeddedData(node){
-  const form=REALITY_TAB_FORMS[node.shape]??REALITY_TAB_FORMS.rectangle;
+  const form=node.profileLayout?.bodyBounds??REALITY_TAB_FORMS[node.shape]??REALITY_TAB_FORMS.rectangle;
   const sourceSlots=[[-.25*form.width,-.06*form.height],[.25*form.width,-.06*form.height],[-.25*form.width,-.18*form.height],[.25*form.width,-.18*form.height]];
   node.sourceObjects?.forEach((object,index)=>{
     const [x,y]=sourceSlots[index]??[0,-.18*form.height];
@@ -319,8 +324,13 @@ export function buildRealityAssemblyScene({THREE,parent,features,targets=[],rela
   const CORE=1.45,FACE=1.55,REST=CORE/2+.09;
   let lensMode=false;
   const tabShapes=Object.keys(REALITY_TAB_FORMS),tabSelectable=new Set();
+  const profileFor=(node,shape)=>node.requestedSurfaceProfile??node.feature.surfaceProfiles?.[shape]??(node.feature.initialTabShape===shape?node.feature.surfaceProfile:undefined);
   function makeTabForm(node,shapeName){
-    const form=REALITY_TAB_FORMS[shapeName]??REALITY_TAB_FORMS.rectangle;
+    const profile=profileFor(node,shapeName);
+    const profileLayout=profile?surfaceLayout({id:node.feature.id,shape:shapeName,size:node.size,profile}):null;
+    const form=profileLayout?{...profileLayout.bodyBounds,radius:profileLayout.wrapper.cornerRadius}:REALITY_TAB_FORMS[shapeName]??REALITY_TAB_FORMS.rectangle;
+    const contour=profileLayout?.wrapper.contour??(shapeName==='sphere'?'circle':shapeName==='cylinder'?'cylinder':shapeName==='wave'?'wave':'rounded-rectangle');
+    const centered=profile?Boolean(profile.centered??(contour==='circle'||contour==='cylinder'||shapeName==='cube')):shapeName==='cube';
     const oldGeometries=new Set(node.coinVisual?.geometries??[]),oldMaterials=new Set(node.coinVisual?.materials??[]);
     node.formParts?.forEach(part=>{
       part.removeFromParent();
@@ -334,9 +344,9 @@ export function buildRealityAssemblyScene({THREE,parent,features,targets=[],rela
       materials.delete(material);node.fadeMaterials?.delete(material);node.fadeMap?.delete(material.userData?.realityLensFadeSource);material.dispose();
     });
     const width=form.width,height=form.height,depth=form.depth;
-    const isTumboCoin=node.feature.id==='asset-token'&&shapeName==='cylinder';
-    const curved=['sphere','cylinder'].includes(shapeName),art=isTumboCoin?null:drawFeatureArtwork(THREE,node.feature,node.accent.color,shapeName);if(art)textures.add(art);
-    const sphereForm=shapeName==='sphere';
+    const isTumboCoin=!profile&&node.feature.id==='asset-token'&&shapeName==='cylinder';
+    const curved=contour==='circle'||contour==='cylinder',art=isTumboCoin?null:drawFeatureArtwork(THREE,node.feature,node.accent.color,shapeName);if(art)textures.add(art);
+    const sphereForm=contour==='circle';
     let shell=isTumboCoin?null:makeMaterial(sphereForm?'#a8874c':'#0c1c2c',{metalness:sphereForm?.72:.45,roughness:sphereForm?.24:.3,transparent:true,opacity:sphereForm?.64:curved?.42:.76,emissive:sphereForm?'#715625':'#000000',emissiveIntensity:sphereForm?.38:0,depthWrite:false,side:THREE.DoubleSide});
     const artMaterial=art?makeMaterial('#b99154',{map:art,metalness:.03,roughness:.52,transparent:true,opacity:.78,depthWrite:false,side:THREE.DoubleSide}):null;
     const parts=[];
@@ -364,18 +374,19 @@ export function buildRealityAssemblyScene({THREE,parent,features,targets=[],rela
       body.renderOrder=20;body.castShadow=false;body.receiveShadow=false;
       node.root.add(coinVisual.root);
       parts.push(...coinVisual.parts);
-    }else if(shapeName==='sphere')bodyGeometry=new THREE.SphereGeometry(Math.min(width,height,depth)/2,24,18);
-    else if(shapeName==='cylinder')bodyGeometry=new THREE.CylinderGeometry(Math.min(width,depth)/2,Math.min(width,depth)/2,height,24,1,false);
-    else if(shapeName==='cube')bodyGeometry=new THREE.BoxGeometry(width,height,depth);
+    }else if(contour==='circle')bodyGeometry=new THREE.SphereGeometry(Math.min(width,height,depth)/2,24,18);
+    else if(contour==='cylinder')bodyGeometry=new THREE.CylinderGeometry(Math.min(width,depth)/2,Math.min(width,depth)/2,height,24,1,false);
+    else if(shapeName==='cube'&&contour==='rounded-rectangle'&&centered)bodyGeometry=new THREE.BoxGeometry(width,height,depth);
     else{
-      const outline=shapeName==='wave'?wavePanelShape(THREE,width,height):roundedPanelShape(THREE,width,height,form.radius);
+      const outline=contour==='polygon'?polygonPanelShape(THREE,width,height,profileLayout.wrapper.outline):contour==='wave'?wavePanelShape(THREE,width,height):roundedPanelShape(THREE,width,height,form.radius);
       bodyGeometry=new THREE.ExtrudeGeometry(outline,{depth,bevelEnabled:true,bevelSegments:3,bevelSize:.035,bevelThickness:.035,curveSegments:10});
+      if(centered)bodyGeometry.translate(0,0,-depth/2);
     }
     if(curved&&!isTumboCoin){
       // A machined reading facet is part of this body. Clipping its front
       // vertices creates a flush cap instead of floating a browser plaque
       // beyond the sphere/cylinder's tangent. The rear silhouette remains.
-      const cap=createLivingSurfaceMap(shapeName).primary.position[2]-.018;
+      const cap=createLivingSurfaceMap(shapeName,{profile}).primary.position[2]-.018;
       const positions=bodyGeometry.getAttribute('position');
       for(let index=0;index<positions.count;index++)positions.setZ(index,Math.min(positions.getZ(index),cap));
       positions.needsUpdate=true;bodyGeometry.computeVertexNormals();
@@ -384,7 +395,7 @@ export function buildRealityAssemblyScene({THREE,parent,features,targets=[],rela
       geometry.add(bodyGeometry);
       // Information belongs to the object. Planar extrusions use their own cap
       // as the artwork surface instead of spawning a second PlaneGeometry card.
-      const bodyMaterial=shapeName==='cube'
+      const bodyMaterial=bodyGeometry.type==='BoxGeometry'
         ?[shell,shell,shell,shell,artMaterial??shell,shell]
         :(!curved&&artMaterial?[artMaterial,shell]:shell);
       body=new THREE.Mesh(bodyGeometry,bodyMaterial);body.userData.assemblyId=node.feature.id;body.name=`${node.feature.id}/spatial-tab/${shapeName}`;
@@ -397,6 +408,7 @@ export function buildRealityAssemblyScene({THREE,parent,features,targets=[],rela
     const indicatorGeometry=new THREE.SphereGeometry(.09,12,10);geometry.add(indicatorGeometry);
     const indicatorMaterial=makeMaterial(node.locked?'#d1ae70':'#659b91',{emissive:node.locked?'#9e7134':'#316e68',emissiveIntensity:.72,metalness:.1,roughness:.4});
     const indicator=mesh(indicatorGeometry,indicatorMaterial,[width*.36,height*.36,depth*.52+.08],[1,1,1],node.root);indicator.name=`${node.feature.id}/tab-lock-state`;
+    node.profileLayout=profileLayout;node.surfaceProfile=profile;node.profileKey=JSON.stringify(profile??null);
     node.formParts=[...parts,indicator];node.tabMesh=body;node.artMaterial=artMaterial;node.artTexture=art;node.shellMaterial=shell;node.edgeMaterial=edgeMaterial;node.indicator=indicator;node.shape=shapeName;node.coinVisual=coinVisual;positionEmbeddedData(node);
     applyTabDepthMode(node);
     prepareFadeMaterials(node);
@@ -636,10 +648,12 @@ function applyTabDepthMode(node){
       if(!position) return;
       node.position.set(position[0],position[1],position[2]);node.goalOpen=object.open?1:object.id===hovered?.23:0;
       if(node.isTab){
-        const nextShape=REALITY_TAB_FORMS[object.shape]?object.shape:'rectangle';
+        node.requestedSurfaceProfile=object.surfaceProfile;
+        const profile=profileFor(node,object.shape);
+        const nextShape=REALITY_TAB_FORMS[object.shape]||profile?object.shape:'rectangle';
         node.size=Number.isFinite(object.size)?object.size:1;
         node.locked=object.locked===true;
-        if(node.shape!==nextShape)makeTabForm(node,nextShape);
+        if(node.shape!==nextShape||node.profileKey!==JSON.stringify(profile??null))makeTabForm(node,nextShape);
         if(node.indicator){
           node.indicator.material.color.set(node.locked?'#f0ce8a':'#d4ad61');
           node.indicator.material.emissive.set(node.locked?'#c18b42':'#8f672d');

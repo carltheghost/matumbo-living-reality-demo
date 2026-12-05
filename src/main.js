@@ -30,7 +30,7 @@ import('./domains/token-transfers-ui.js?v=20260922-token-transfers-cube3').catch
 });
 import { initMobilePanelManager } from './render/mobile-panel-manager.js?v=20260922-cache2';
 import { installMobileFreezeGuard } from './render/mobile-freeze-guard.js?v=20260922-mfg1';
-import { mountPhotoMascot } from './render/photo-mascot-mount.js?v=20260922-cache2';
+import { mountPhotoMascot } from './render/photo-mascot-mount.js?v=20261204-window53';
 import { createPersonStudio } from './render/person-studio.js?v=20260918-avatar-chess';
 import { createRealityAssembly, CLEAN_LANDING_CAMERA } from './render/reality-assembly.js?v=20261011-assembly-acceptance1';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -107,6 +107,8 @@ import { MATTER_FORGE_SOURCE } from './domains/matter-forge.js?v=20260827-pictur
 import { PICTURE_MATTER_METADATA_SOURCE, createUnavailablePictureMatterMetadata, fetchPictureMatterMetadata } from './domains/picture-matter-metadata.js?v=20260828-picture-metadata1';
 import { PICTURE_MATTER_CONSOLE_SOURCE, createPictureMatterConsole } from './render/picture-matter.js?v=20260828-picture-metadata1';
 import { NFT_ATELIER_CONSOLE_SOURCE, createNftAtelierConsole } from './render/nft-atelier.js?v=20260918-nft1';
+import { mountCreatorStudioTools } from './render/creator-studio-tools.js';
+import { mountRealityVoiceTools } from './render/reality-voice-tools.js';
 import { FROZEN_RELICS_CONSOLE_SOURCE, createFrozenRelicsConsole } from './render/frozen-relics.js?v=20260918-fr1';
 import { MUSE_AGENT_CONSOLE_SOURCE, createMuseAgentConsole } from './render/muse-agent.js?v=20260918-muse1';
 import { BOT_PLAZA_CONSOLE_SOURCE, createBotPlazaConsole } from './render/bot-plaza.js?v=20260918-botplaza1';
@@ -147,6 +149,7 @@ import { WEB_AI_CONSOLE_SOURCE, createWebAiConsole } from './render/web-ai.js?v=
 import { SOCIAL_MIRROR_CONSOLE_SOURCE } from './domains/social-mirror.js?v=20260922-cache2';
 import { createSocialMirrorConsole } from './render/social-mirror.js?v=20260923-reality-lens1';
 import { createYoutubeSurface } from './render/youtube-surface.js?v=20260926-search-play1';
+import { openStaticFeatureRouteOnWebglFailure } from './render/static-feature-fallback.js';
 
 const runtimeStatus = globalThis.__MATUMBO_RUNTIME__;
 runtimeStatus?.setStage?.('projection', 'Preparing the canonical local world envelope…');
@@ -350,6 +353,8 @@ try {
   // path; report the local failure and let the browser error boundary stop
   // this module cleanly.
   runtimeStatus?.markFailed?.(error, 'WebGL renderer');
+  try { openStaticFeatureRouteOnWebglFailure({documentRoot:document,windowRoot:window,createWebAi:createWebAiConsole,createYoutube:createYoutubeSurface}); }
+  catch (fallbackError) { console.warn('[static-feature-route] panel unavailable:', fallbackError); }
   throw error;
 }
 runtimeStatus?.setStage?.('renderer', 'WebGL renderer online; assembling local organs…');
@@ -3194,6 +3199,11 @@ nftAtelierConsole = createNftAtelierConsole({
   })),
 });
 window.__TUMBO_NFT_ATELIER__ = nftAtelierConsole;
+const creatorStudioTools = mountCreatorStudioTools({
+  host: document.getElementById('nft-atelier-console'),
+  documentRoot: document,
+  windowRoot: window,
+});
 // Frozen Relics live as a section inside the NFT Atelier console: living
 // glass cubes with an immutable frozen core and an append-only life.
 // Selecting a relic focuses the proof organ — the world's relic aesthetic.
@@ -6895,6 +6905,7 @@ const REALITY_ASSEMBLY_FEATURE_PANEL_IDS = Object.freeze({
   'picture-matter': 'picture-matter-console',
   'nft-atelier': 'nft-atelier-console',
   'wardrobe-atelier': 'wardrobe-atelier-console',
+  'white-paper': 'white-paper-console',
   'gesture-lens': 'gesture-lens-console',
   gateway: 'live-gateway-console',
   'world-events': 'world-events-console',
@@ -9239,6 +9250,8 @@ window.__TUMBO_OBJECT_SPACE_SMOKE_CANDIDATES__ = canonicalObjectRecords
     const six = record.information?.evidence?.sixLenses;
     const hasObjectOne = record.schema === "matumbo.living-object" && record.version === "3.1";
     const hasGenericContent = (six && Object.keys(six).length > 0) ||
+      (record.kind === "semantic-block" && Array.isArray(record.contents) &&
+       record.contents.some(item => item?.kind === "semantic-block-content" && item.ownerBlockId === record.id)) ||
       (Array.isArray(record.evidence) && record.evidence.length > 0) ||
       (Array.isArray(record.history) && record.history.length > 0) ||
       (Array.isArray(record.events) && record.events.length > 0) ||
@@ -9876,6 +9889,14 @@ realityAssembly=createRealityAssembly({THREE,renderer,scene,camera,controls,worl
 window.__TUMBO_REALITY_ASSEMBLY__=realityAssembly;
 originalSealRendererReady=true;
 attachOriginalSealViewer();
+const realityVoiceTools = mountRealityVoiceTools({
+  documentRoot: document,
+  windowRoot: window,
+  featureNavigator,
+  triggerHost: document.querySelector('.assembly-header'),
+  searchField: document.querySelector('[data-quick-search]'),
+  getOwnerContext: () => [worldMovement.getSnapshot().selectedObjectId, objectSpaceRuntime.getInsideSnapshot().objectPath],
+});
 document.addEventListener('person-studio:enter-vr',()=>immersiveSession.start('immersive-vr'));
 if(featureNavigator.getSnapshot().activeId==='person'&&!new URLSearchParams(location.search).has('person'))personStudio.open();
 // The clean landing is owned by Reality Assembly itself. Do not make its
@@ -9922,7 +9943,7 @@ window.__TUMBO_MOBILE_PANEL_MANAGER__ = mobilePanelManager;
 // phone/desktop/AR viewports. Panels are registered in place; the dock never
 // moves, renames, or restyles them. Guarded dynamic import: a tab-dock failure
 // degrades to "no dock" and can never break the world boot.
-import("./render/tab-registry.js?v=20260922-tabs2")
+import("./render/tab-registry.js?v=20261204-window53")
   .then(({ initTabDock }) => {
     try {
       window.__TUMBO_TAB_DOCK__ = initTabDock({ documentRoot: document, windowRoot: window });
@@ -9967,6 +9988,8 @@ import("./render/persistent-user-blocks.js?v=20260922-cache2")
 
 addEventListener('pagehide',()=>{
   window.__TUMBO_PAGE_TEARDOWN__ = (async()=>{
+    realityVoiceTools.destroy();
+    creatorStudioTools.dispose();
     await objectSpacePresentationBootstrap.destroy({exitRuntime:false});
     objectSpaceRuntime.destroy();
     await immersiveSession.destroy();

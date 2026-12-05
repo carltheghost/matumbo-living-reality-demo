@@ -77,18 +77,27 @@ try {
    const runtime=window.__TUMBO_OBJECT_SPACE__;
    const snapshot=runtime.getInsideSnapshot();
    const region=snapshot.current.region;
-   const first=region.content[0];
+   // Open bytes already owned by the current Block World record. Missing lens
+   // placeholders and identity-only diagnostics are not acceptance evidence.
+   const first=region.content.find(item=>item.present===true && /^contents\[\d+\]$/.test(item.sourcePath));
+   if(!first)throw new Error("No owner-bound canonical block content in the opened interior");
    const content=runtime.openContent(first.contentId??first.id,{
     regionId:region.id,objectRevision:snapshot.objectPath.at(-1).objectRevision,
     worldVersion:region.worldVersion??snapshot.current.worldVersion,sessionId:snapshot.current.sessionId,
    });
    return {entered:!!result,inside:snapshot.inside,depth:snapshot.depth,objectId:snapshot.current.objectId,
-    regionId:region.id,contentId:content.contentId,readOnly:content.readOnly};
+    regionId:region.id,contentId:content.contentId,readOnly:content.readOnly,
+    sourcePath:content.sourcePath,sourceOwner:content.content.value.ownerBlockId,
+    sourceKind:content.content.value.kind,simulation:content.content.value.simulation};
   },boot.candidates[0]);
   assert.equal(entered.entered,true);
   assert.equal(entered.inside,true);
   assert.equal(entered.depth,1);
   assert.equal(entered.readOnly,true);
+  assert.match(entered.sourcePath,/^contents\[\d+\]$/);
+  assert.equal(entered.sourceOwner,entered.objectId);
+  assert.equal(entered.sourceKind,"semantic-block-content");
+  assert.equal(entered.simulation,true,"canonical local simulation labeling must be retained");
   const exited=await page.evaluate(async()=>{await window.__TUMBO_EXIT_OBJECT_INTERIOR__();return window.__TUMBO_OBJECT_SPACE__.getInsideSnapshot();});
   assert.equal(exited.inside,false,"ObjectSpace exit did not restore the world observer");
 

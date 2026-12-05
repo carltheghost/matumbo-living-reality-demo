@@ -132,7 +132,9 @@ class OfflineRuntimeTest {
             // includes any legitimate physics steps saved before destruction.
             js(s, """
                 window.__retained=null;window.__androidTestError=null;
-                import('./storage.mjs').then(async ({IndexedDbWorldStore})=>{
+                // evaluateJavascript has an opaque script URL in WebView. Resolve
+                // this observation module against the actual bundled document.
+                import(new URL('./storage.mjs',document.baseURI).href).then(async ({IndexedDbWorldStore})=>{
                     const store=new IndexedDbWorldStore();
                     try {
                         const v=await store.load(localStorage.getItem('vivo.phone.worldId'));

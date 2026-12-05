@@ -127,6 +127,22 @@ export function projectObjectInformation(record,{children=[]}={}) {
     creator:record.creator??null,createdAt:record.createdAt??record.mintedAt??null,
   };
   resources.push(typedResource({id:"canonical-identity",kind:"record",label:"Canonical identity",value:identityValue,sourceRevision},0,objectId,"identity"));
+  // Block World already owns typed local contents. Project those exact records
+  // in place; their simulation/source labels are part of the retained value.
+  // Do not infer remote evidence, child identities or executable capabilities.
+  if(record.kind === "semantic-block") {
+    for(const [index,item] of (Array.isArray(record.contents)?record.contents:[]).entries()) {
+      if(!item || item.kind !== "semantic-block-content" || item.ownerBlockId !== objectId)
+        throw new Error("SEMANTIC_BLOCK_CONTENT_OWNER_MISMATCH");
+      const sourceId=id(item.id,"semantic block content ID");
+      const sourcePath="contents["+index+"]";
+      const resource=typedResource({id:sourceId,sourceId,kind:"record",label:item.label,
+        value:item,sourceRevision},index,objectId,sourcePath);
+      resources.push(resource);
+      items.push({kind:"evidence",id:sourceId,sourceId,label:resource.label,
+        sourcePath,present:true,summary:JSON.stringify(item)});
+    }
+  }
   const attached=record.information?.content??record.content??[];
   for(const [index,item] of (Array.isArray(attached)?attached:[]).entries()) {
     if(!item||typeof item!=="object") continue;

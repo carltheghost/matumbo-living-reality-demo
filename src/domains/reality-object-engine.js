@@ -26,8 +26,8 @@ const freeze=value=>{if(value&&typeof value==='object'){Object.values(value).for
  * object. It describes what the object may show; it never grants feature,
  * provider, wallet, or tool authority. */
 export function createRealityObjectSurfaceEngine(){
-  function wrapLayout(shape='rectangle',{depthRatio=.42,clearance=.018}={}){
-    return livingSurfaceLayoutEngine.surfaceMap(shape,{depthRatio,clearance}).faces;
+  function wrapLayout(shape='rectangle',{depthRatio=.42,clearance=.018,profile}={}){
+    return livingSurfaceLayoutEngine.surfaceMap(shape,{depthRatio,clearance,profile}).faces;
   }
   // All shapes share the same readable-focus rule. While travelling, the
   // surrounding faces make the object feel volumetric; once that object is
@@ -65,15 +65,15 @@ export function createRealityObjectSurfaceEngine(){
       authority:Object.freeze({autonomousExecution:false,providerAuthority:false,walletAuthority:false,externalTransfer:false}),
     });
   }
-  function projectedBounds({shape='rectangle',size=1,distance=9,approachScale=1,viewportHeight=900,fov=60}={}){
-    const projected=livingSurfaceLayoutEngine.project({shape,size,distance,approachScale,viewportHeight,fov});
+  function projectedBounds({shape='rectangle',profile,size=1,distance=9,approachScale=1,viewportHeight=900,fov=60}={}){
+    const projected=livingSurfaceLayoutEngine.project({shape,profile,size,distance,approachScale,viewportHeight,fov});
     return Object.freeze({width:projected.width,height:projected.height,bodyWidth:projected.bodyWidth,bodyHeight:projected.bodyHeight,primary:projected.primary});
   }
-  function fitPanel({shape='rectangle',size=1,distance=9,approachScale=1,viewportWidth=1280,viewportHeight=900,fov=60,safeWidth=32,safeHeight=176,inset=0}={}){
-    return livingSurfaceLayoutEngine.fit({shape,size,distance,approachScale,viewportWidth,viewportHeight,fov,safeWidth,safeHeight,inset});
+  function fitPanel({shape='rectangle',profile,size=1,distance=9,approachScale=1,viewportWidth=1280,viewportHeight=900,fov=60,safeWidth=32,safeHeight=176,inset=0}={}){
+    return livingSurfaceLayoutEngine.fit({shape,profile,size,distance,approachScale,viewportWidth,viewportHeight,fov,safeWidth,safeHeight,inset});
   }
-  function focusFrame({shape='rectangle',size=1,approachScale=1,viewportWidth=1280,viewportHeight=900,fov=60,occupancy=.54,minDistance=7.4,maxDistance=190}={}){
-    return livingSurfaceLayoutEngine.focusFrame({shape,size,approachScale,viewportWidth,viewportHeight,fov,occupancy,minDistance,maxDistance});
+  function focusFrame({shape='rectangle',profile,size=1,approachScale=1,viewportWidth=1280,viewportHeight=900,fov=60,occupancy=.54,minDistance=7.4,maxDistance=190}={}){
+    return livingSurfaceLayoutEngine.focusFrame({shape,profile,size,approachScale,viewportWidth,viewportHeight,fov,occupancy,minDistance,maxDistance});
   }
   return Object.freeze({describe,projectedBounds,fitPanel,focusFrame,wrapLayout,shouldShowFace,compose:livingSurfaceLayoutEngine.compose,readingFrame:livingSurfaceLayoutEngine.readingFrame,readingProjection:livingSurfaceLayoutEngine.readingProjection,clipPath:livingSurfaceLayoutEngine.clipPath});
 }

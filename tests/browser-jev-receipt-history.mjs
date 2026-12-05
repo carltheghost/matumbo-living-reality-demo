@@ -281,8 +281,11 @@ async function runDevice(browser, device) {
     await search.fill(id);
     const label = {"paycore":"Pecunia · PAYCORE","web-ai":"Retia & AI","neural-mesh":"Rete Neurale"}[id];
     assert.ok(label,"explicit directory label required");
-    const match=assembly.locator(".assembly-domain-features").getByRole("button",{name:label,exact:true});
+    // The current catalog names its action explicitly ("Select …"). The
+    // visible text remains the feature title; both contracts must match.
+    const match=assembly.locator(".assembly-domain-features").getByRole("button",{name:`Select ${label}`,exact:true});
     await match.waitFor({state:"visible"}); assert.equal(await match.count(),1);
+    assert.equal((await match.textContent()).trim(),label);
     await activate(match);
     await page.waitForFunction(id => window.__TUMBO_REALITY_ASSEMBLY__.getSnapshot().selectedId === id, id);
     await waitNative(id,{"paycore":"paycore-console","web-ai":"web-ai-console","neural-mesh":"neural-mesh-console"}[id]);
@@ -699,7 +702,8 @@ async function runDevice(browser, device) {
         faces:[...(p?.querySelectorAll("[data-panel]")??[])].map(n=>({face:n.dataset.panel,...geometry(n)})),
         tabStates:[...(p?.querySelectorAll("[data-tab]")??[])].map(n=>({tab:n.dataset.tab,...geometry(n)})),
         directory:geometry(a?.querySelector(".assembly-directory")),searchValue:a?.querySelector("[data-search]")?.value,
-        visibleResults:[...(a?.querySelectorAll(".assembly-domain-features > button:not([hidden])")??[])].map(n=>n.textContent)};
+        visibleResults:[...(a?.querySelectorAll(".assembly-domain-features > button:not([hidden])")??[])].map(n=>n.textContent),
+        visibleResultNames:[...(a?.querySelectorAll(".assembly-domain-features > button:not([hidden])")??[])].map(n=>n.getAttribute("aria-label")||n.textContent)};
     }).catch(error=>({error:String(error)}));
     await page?.screenshot({path:resolve(out,device.name+"-failure.png")}).catch(()=>{});
   } finally { for (const c of contexts.reverse()) await c.close(); }

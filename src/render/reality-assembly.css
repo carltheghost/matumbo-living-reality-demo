@@ -515,3 +515,15 @@ body.assembly-mode.asset-registry-open #reality-assembly .reality-lens-feature-p
     padding:11px!important;
   }
 }
+
+/* A configured convex profile retains one native reading skin; padding keeps
+   controls inside the profile's inscribed safe rectangle at every density. */
+body.assembly-mode #reality-assembly .reality-lens-feature-panel[data-profiled-surface=true],
+#reality-assembly .assembly-wrap-fallback[data-profiled-surface=true]{
+  padding-inline:var(--surface-profile-inline,16px)!important;
+  padding-block:var(--surface-profile-block,20px)!important;
+}
+body.assembly-mode #reality-assembly .assembly-css3d-host[data-surface-fallback=true]>:is(.reality-lens-feature-panel,.assembly-wrap-fallback){
+  clip-path:none!important;padding:20px!important;background:#0b1720!important;
+  border:1px solid #c6a867!important;overflow:auto!important;
+}
