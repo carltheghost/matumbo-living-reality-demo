@@ -12,6 +12,7 @@ on:
       - 'index.html'
       - 'run_local.bat'
       - 'requirements-gpt.txt'
+      - 'services/vivo/requirements.txt'
       - '.github/workflows/reality-lens-portable-ci.yml'
   workflow_dispatch:
 
@@ -37,7 +38,7 @@ jobs:
       - name: Install local test dependencies
         run: |
           npm install --no-save --package-lock=false fake-indexeddb@6.2.4
-          python -m pip install -r requirements-gpt.txt
+          python -m pip install -r requirements-gpt.txt -r services/vivo/requirements.txt
       - name: Complete Node suite and owned Windows launch lifecycle
         run: python scripts/run_tests.py
       - name: Complete Python contracts, public package and extracted voice kit

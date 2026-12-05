@@ -8,6 +8,7 @@
  */
 import { createObjectId, createLineageId } from "./living-object-identity.js";
 import { assertCanonicalUniversalEntity } from "../universal/universal-entity.js";
+import { hasInspectableSource, selectInspectableEvidence, assertUnprotectedObjectSpaceProjection } from "./object-interior-content-contract.js";
 
 export const ORIGINAL_SEAL_SCHEMA = "matumbo.object-seal";
 export const ORIGINAL_SEAL_VERSION = 1;
@@ -260,14 +261,15 @@ const SIX_LENS_REGIONS = Object.freeze([
 ]);
 
 function contentItem(id, kind, label, value, sourcePath, objectId) {
+  const present = hasInspectableSource(value, kind);
   return freeze({
     contentId: id,
     kind,
     label,
-    value: value ?? null,
+    value: present ? value : null,
     sourcePath,
     ownerObjectId: objectId,
-    present: value !== undefined && value !== null,
+    present,
   });
 }
 
@@ -277,6 +279,8 @@ function contentItem(id, kind, label, value, sourcePath, objectId) {
  * and the seal's append-only deed/event history, not duplicated authority.
  */
 export function buildOriginalSealInteriorContent({ objectRecord, sealSnapshot } = {}) {
+  assertUnprotectedObjectSpaceProjection(objectRecord);
+  assertUnprotectedObjectSpaceProjection(sealSnapshot);
   const boundId = assertObjectOneShape(objectRecord);
   if (!sealSnapshot || sealSnapshot.objectId !== boundId) {
     throw new Error("SEAL_INTERIOR_OBJECT_BINDING_MISMATCH");
@@ -289,21 +293,17 @@ export function buildOriginalSealInteriorContent({ objectRecord, sealSnapshot } 
     ...sealSnapshot.events,
   ];
   const nested = (Array.isArray(information.content) ? information.content : [])
-    .filter(item => item && typeof item === "object")
-    .map((item, index) => contentItem(
+    .flatMap((item, index) => item && typeof item === "object" ? [contentItem(
       String(item.id ?? item.objectId ?? "nested:" + index),
       item.objectId ? "nested-object-reference" : "embedded-content",
       String(item.label ?? item.title ?? item.kind ?? "Nested content"),
       item,
       "information.content[" + index + "]",
       boundId,
-    ));
+    )] : []);
   const lensContent = SIX_LENS_REGIONS.map(([regionId, key]) => {
-    const evidence = six[key];
-    const canonicalRegion = objectRecord.semanticSurface.regions.find(region => region.regionId === regionId);
-    const value = evidence ?? canonicalRegion ?? null;
-    return contentItem(regionId, "evidence", canonicalRegion?.label ?? regionId, value,
-      evidence ? "information.evidence.sixLenses." + key : "semanticSurface.regions[" + regionId + "]", boundId);
+    const source = selectInspectableEvidence(six,key,objectRecord.semanticSurface.regions,regionId);
+    return contentItem(regionId, "evidence", source.label, source.value, source.sourcePath, boundId);
   });
   const regionContent = {
     "seal:ring:outer": [
@@ -321,8 +321,8 @@ export function buildOriginalSealInteriorContent({ objectRecord, sealSnapshot } 
     "seal:chamber": [
       contentItem("seal:ownership-history", "ownership-history", "Ownership and transfer history", sealSnapshot.events, "OriginalSeal.events", boundId),
       contentItem("seal:nested-objects", "nested-object-index", "Nested objects and embedded information", nested, "information.content", boundId),
-      contentItem("seal:transformations", "transformation-deeds", "Object transformations", information.transformations ?? [], "information.transformations", boundId),
-      contentItem("seal:provenance", "provenance-deeds", "Evidence provenance", information.provenance ?? [], "information.provenance", boundId),
+      contentItem("seal:transformations", "transformation-deeds", "Object transformations", information.transformations, "information.transformations", boundId),
+      contentItem("seal:provenance", "provenance-deeds", "Evidence provenance", information.provenance, "information.provenance", boundId),
     ],
     "seal:core": [
       contentItem("seal:genesis", "immutable-genesis", "Original genesis record", {

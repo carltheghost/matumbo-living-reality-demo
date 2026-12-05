@@ -1,0 +1,67 @@
+{
+  "schema": "matumbo.integration-verification/1",
+  "log_integrity": [
+    {
+      "path": "evidence/integration-2026-12-05/node-all.log",
+      "sha256": "4e3215f4544a9ea3380d889a53d7d993ca0eaba97a2d6e587896ba71dd278498",
+      "bytes": 316989
+    },
+    {
+      "path": "evidence/integration-2026-12-05/python-all.log",
+      "sha256": "4170289e5e0c829a73877a255cd8080b337724b18637a427101abf3a2ae6848c",
+      "bytes": 19638
+    },
+    {
+      "path": "evidence/integration-2026-12-05/crypto-all.log",
+      "sha256": "86fb1f4f42142771a8f3b6e2924e02f9ec6d3643aa39d24df62f43fc3b5df76f",
+      "bytes": 12684
+    },
+    {
+      "path": "evidence/integration-2026-12-05/safety-all.log",
+      "sha256": "ab1508a4fe82e6343132471b37b19a36d3e4a9b3b475a57158d9854970e25292",
+      "bytes": 8693
+    },
+    {
+      "path": "evidence/integration-2026-12-05/gateway-before.log",
+      "sha256": "cc38bd186b11c1ed82a4bb6061589f8c4f4ffddd7b696d4c353d2c4a72300b22",
+      "bytes": 40755
+    },
+    {
+      "path": "evidence/integration-2026-12-05/gateway-after.log",
+      "sha256": "0f90ebb761a35507b166ce0e7fa569a3f963f4af148d33e2b0d28492c6ca29bd",
+      "bytes": 2280
+    },
+    {
+      "path": "evidence/integration-2026-12-05/production-policy-before.log",
+      "sha256": "953aa07aae497de3f4a1c5204bbf0d9551447c15a0d0449a4545db6e34f561ad",
+      "bytes": 16127
+    }
+  ],
+  "results": {
+    "node": {
+      "tests": 3536,
+      "pass": 3536,
+      "skip": 0
+    },
+    "crypto": {
+      "tests": 71,
+      "pass": 71,
+      "skip": 0
+    },
+    "safety": {
+      "tests": 46,
+      "pass": 46,
+      "skip": 0
+    },
+    "python": {
+      "tests": 116,
+      "pass": 109,
+      "skip": 7,
+      "skip_reason": "PowerShell unavailable on Linux"
+    }
+  },
+  "native_crypto_version": "50.0.0",
+  "openssl": "3.5.9",
+  "physical_device_verified": false,
+  "protected_host_runtime_mounted": false
+}

@@ -18,9 +18,9 @@ export function assemblyInputGuidance(pointerType = "mouse") {
   const mode = pointerType === "mouse" || pointerType === "pen" ? "mouse" : pointerType === "hand" || pointerType === "xr" ? "hand" : "touch";
   return Object.freeze({
     mode,
-    text: `CURRENT ${mode.toUpperCase()} · touch tap · hand point + pinch · mouse drag + wheel · select enter`,
+    text: `CURRENT ${mode.toUpperCase()} · touch tap · hand point + pinch · mouse drag + wheel to zoom · select enter`,
     moveText: mode === "mouse"
-      ? "Mouse: drag a tab; hold Shift while dragging for depth; wheel resizes."
+      ? "Mouse: in Arrange, drag a tab; hold Shift while dragging for depth; wheel resizes."
       : mode === "hand"
         ? "Hand: point + pinch a tab; move to reposition; open hand releases."
         : "Touch: drag a tab; pinch to zoom; tap to select.",
@@ -308,7 +308,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   find('.assembly-toolbar [data-home]').textContent='Home';find('.assembly-toolbar [data-view="4d"]').textContent='IV · tempus';find('.assembly-toolbar [data-view="3d"]').textContent='III';
   find('.assembly-toolbar .assembly-view .assembly-eyebrow').textContent='Aspectus';
   find('[data-present]').textContent='Present';find('[data-export]').textContent='Export';
-  const readout=document.createElement('div');readout.className='assembly-size-readout';readout.innerHTML='<span>Magnitudo</span><strong data-size-readout>1.0×</strong><small>Scrolla super obiectum</small>';
+  const readout=document.createElement('div');readout.className='assembly-size-readout';readout.innerHTML='<span>Magnitudo</span><strong data-size-readout>1.0×</strong><small>Arrange · scroll over object to resize</small>';
   find('[data-tab-size]').closest('label').replaceWith(readout);find('.assembly-nudges').remove();
   find('.assembly-travel').remove();find('[data-interaction="orbit"]').remove();find('[data-interaction="move"]').textContent='Arrange';
   find('[data-edit-note]').textContent=assemblyInputGuidance(activeInputMode).moveText;
@@ -339,6 +339,13 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   };
   window.addEventListener('resize',resizeFocus);
   let active=false,saved=null,viewMode='3d',interaction='orbit',hovered=null,pointer=null,focusTarget=null,focusPosition=null,inspectorFolded=false,activeLensGroup=null;
+  // Native wheel, drag and pinch own the camera as soon as the user acts.
+  // A pending click-to-approach must not pull it back on the next frame.
+  const cancelCameraApproach=()=>{
+    if(!active)return;
+    focusTarget=null;focusPosition=null;cancelReadingAnchor();
+  };
+  controls.addEventListener('start',cancelCameraApproach);
   const labels=new Map(),catalog=new Map(),catalogSections=new Map();
   for(const domain of REALITY_LENS_GROUPS){
     const members=groupMembers.get(domain.id)??[];if(!members.length)continue;
@@ -809,7 +816,9 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   const locate=event=>{const rect=renderer.domElement.getBoundingClientRect();point.set((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(point,camera);return ray.intersectObjects(targets,false).find(hit=>{const id=spatial.resolve(hit.object);return id&&spatial.nodes.get(id)?.root.visible&&hit.object.visible;})??null;};
   const resizeOnScroll=guard(event=>{
     if(active)cancelReadingAnchor();
-    if(!active||event.ctrlKey||event.target?.closest?.('.assembly-inspector'))return;
+    // Normal navigation belongs to the existing OrbitControls, even over an
+    // object. Resizing is an explicit Arrange action, like moving a tab.
+    if(!active||interaction!=='move'||event.ctrlKey||event.target?.closest?.('.assembly-inspector'))return;
     const overFeatureSurface=event.target?.closest?.('.reality-lens-feature-panel[data-lens-surface-attached=true],.assembly-wrap-face');
     if(overFeatureSurface&&!event.shiftKey)return;
     const hit=locate(event),id=spatial.resolve(hit?.object),object=id&&owner.getSnapshot().objects.find(item=>item.id===id);
@@ -1046,5 +1055,5 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       }
       }
     },
-    destroy(){close();orbitNavigation.destroy();tracking.destroy();destroyed=true;clearFeatureSurface();globalThis.removeEventListener?.('pointerdown',inputPointer,true);window.removeEventListener('resize',resizeCss3d);window.removeEventListener('resize',resizeFocus);selectionObserver.disconnect();spatial.destroy();root.remove();stylesheet.remove();cssSurfaceHost.removeEventListener('pointerdown',downOnObjectSurface,true);cssSurfaceHost.removeEventListener('pointermove',move);cssSurfaceHost.removeEventListener('pointerup',release);cssSurfaceHost.removeEventListener('pointercancel',release);canvas.removeEventListener('pointerdown',down,true);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',release);canvas.removeEventListener('pointercancel',release);canvas.removeEventListener('wheel',resizeOnScroll,true);root.removeEventListener('wheel',resizeOnScroll,true);document.removeEventListener('keydown',keys);}};
+    destroy(){close();controls.removeEventListener('start',cancelCameraApproach);orbitNavigation.destroy();tracking.destroy();destroyed=true;clearFeatureSurface();globalThis.removeEventListener?.('pointerdown',inputPointer,true);window.removeEventListener('resize',resizeCss3d);window.removeEventListener('resize',resizeFocus);selectionObserver.disconnect();spatial.destroy();root.remove();stylesheet.remove();cssSurfaceHost.removeEventListener('pointerdown',downOnObjectSurface,true);cssSurfaceHost.removeEventListener('pointermove',move);cssSurfaceHost.removeEventListener('pointerup',release);cssSurfaceHost.removeEventListener('pointercancel',release);canvas.removeEventListener('pointerdown',down,true);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',release);canvas.removeEventListener('pointercancel',release);canvas.removeEventListener('wheel',resizeOnScroll,true);root.removeEventListener('wheel',resizeOnScroll,true);document.removeEventListener('keydown',keys);}};
 }

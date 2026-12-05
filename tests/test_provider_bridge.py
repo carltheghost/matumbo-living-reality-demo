@@ -97,6 +97,51 @@ class AcceptedBodyDeadlineTests(unittest.TestCase):
 
 
 class ProviderStateTests(unittest.TestCase):
+    def test_specialized_catalog_models_block_before_provider_and_budget(self):
+        self.assertEqual(len(bridge.NVIDIA_SPECIALIZED_TASKS), 15)
+        for model, task in bridge.NVIDIA_SPECIALIZED_TASKS.items():
+            with self.subTest(model=model):
+                requester = Mock(side_effect=AssertionError("Provider must not be invoked"))
+                state = bridge.ProviderState("unit-test-secret", model=model, requester=requester)
+                provider = state.status()["providers"][0]
+                self.assertEqual(provider["modelTask"], task)
+                self.assertEqual(provider["generalChatPolicy"], "blocked_specialized")
+                with self.assertRaises(bridge.BridgeError) as caught:
+                    state.chat({"prompt": "A harmless general chat question."})
+                self.assertEqual(caught.exception.code, "model_task_mismatch")
+                requester.assert_not_called()
+                self.assertFalse(state.in_flight)
+                self.assertEqual(len(state.requests), 0)
+                self.assertIsNone(state.verified_at)
+
+    def test_direct_specialized_request_cannot_reach_chat_endpoint(self):
+        with patch.object(bridge, "build_opener", side_effect=AssertionError("Unexpected network")) as opener:
+            for model in bridge.NVIDIA_SPECIALIZED_TASKS:
+                with self.subTest(model=model):
+                    with self.assertRaises(bridge.BridgeError) as caught:
+                        bridge.nvidia_request("A test", "unit-test-secret", model)
+                    self.assertEqual(caught.exception.code, "model_task_mismatch")
+            opener.assert_not_called()
+
+    def test_candidate_catalog_metadata_is_not_inference_evidence(self):
+        for model in bridge.NVIDIA_CHAT_CANDIDATES:
+            with self.subTest(model=model):
+                state = bridge.ProviderState("unit-test-secret", model=model, requester=reply)
+                provider = state.status()["providers"][0]
+                self.assertEqual(provider["modelTask"], "chat_candidate")
+                self.assertEqual(provider["generalChatPolicy"], "candidate")
+                self.assertEqual(provider["state"], "configured")
+                self.assertIsNone(provider["verifiedAt"])
+
+    def test_unclassified_owner_configured_model_preserves_explicit_send(self):
+        state = bridge.ProviderState("unit-test-secret", model="owner/new-model", requester=reply)
+        provider = state.status()["providers"][0]
+        self.assertEqual(provider["modelTask"], "unclassified")
+        self.assertEqual(provider["generalChatPolicy"], "owner_configured_unclassified")
+        self.assertIsNone(provider["verifiedAt"])
+        self.assertEqual(state.chat({"prompt": "Test."})["content"], "Advisory reply.")
+        self.assertEqual(state.status()["providers"][0]["state"], "verified")
+
     def test_status_does_not_expose_key_or_send_request(self):
         state = bridge.ProviderState("unit-test-secret", requester=lambda *args: self.fail("Unexpected inference"))
         status = state.status()
