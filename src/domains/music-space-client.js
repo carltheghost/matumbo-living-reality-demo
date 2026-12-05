@@ -1,3 +1,17 @@
+/** Public diagnostics are metadata only, never a copy of the protected view. */
+export function musicSpaceDiagnostics(state) {
+  const space = state.space;
+  return Object.freeze({
+    status: state.status, pending: Boolean(state.pending), hasError: Boolean(state.error),
+    session: state.session ? Object.freeze({role: state.session.role}) : null,
+    space: space ? Object.freeze({
+      objectId: space.objectId, lineageId: space.lineageId, role: space.role,
+      revision: space.revision, policyEpoch: space.policyEpoch,
+      hasSharedPlaylist: Boolean(space.sharedPlaylist), hasRelic: Boolean(space.relic),
+    }) : null,
+  });
+}
+
 /** Same-origin projection of the PC-local authority. No private browser cache. */
 export function createMusicSpaceClient({identity,fetchFn=globalThis.fetch,location=globalThis.location,history=globalThis.history,randomId=()=>globalThis.crypto.randomUUID()}={}) {
   let state={status:'disconnected',session:null,crypto:null,space:null,error:null,pending:false,lastReceipt:null};
@@ -93,7 +107,7 @@ export function createMusicSpaceClient({identity,fetchFn=globalThis.fetch,locati
     pending=freeze(JSON.parse(JSON.stringify({commandId:randomId(),expectedRevision:state.space.revision,operation,payload})));
     return sendPending();
   }
-  return Object.freeze({getSnapshot:snapshot,subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn);},connect,refresh,command,retry:sendPending,
+  return Object.freeze({getSnapshot:snapshot,getDiagnostics:()=>musicSpaceDiagnostics(state),subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn);},connect,refresh,command,retry:sendPending,
     async verify(){if(!state.space?.relic)throw Error('Seal the protected interior first.');return request('/'+encodeURIComponent(identity.objectId)+'/verify',state.space.relic);},
     destroy(){destroyed=true;++readGeneration;pending=null;state={status:'disconnected',session:null,space:null,crypto:null,error:null,pending:false,lastReceipt:null};listeners.clear();},
   });

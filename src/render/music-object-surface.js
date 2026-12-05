@@ -1,7 +1,7 @@
 import {createMusicObject, MUSIC_STORAGE_KEY} from '../domains/music-object.js';
 import {MUSIC_METADATA_TTL_MS, MUSIC_PROVIDERS, musicTrackFromInput, musicTrackLabel, musicTrackUrl, searchMusic} from '../domains/music-providers.js';
 import {createMusicPlayback, createBrowserMusicAdapterFactory, youtubeViewportIsUsable} from './music-playback.js';
-import {createMusicSpaceClient} from '../domains/music-space-client.js';
+import {createMusicSpaceClient, musicSpaceDiagnostics} from '../domains/music-space-client.js';
 import {createMusicInterior} from './music-interior.js';
 
 const STYLE=`
@@ -275,7 +275,7 @@ export function createMusicObjectSurface({documentRoot=globalThis.document,windo
   const api=Object.freeze({
     open(){panel.hidden=false;render();if(!connectedOnce){connectedOnce=true;if(windowRoot.location?.hash?.startsWith('#music-ticket=')){view='interior';interiorPath=['interior'];renderBody();}safe(()=>spaceClient.connect())();}else safe(()=>spaceClient.refresh())();},close,
     search(query){input.value=String(query??'');updateSearchLink();return safe(doSearch)();},
-    getSnapshot(){return Object.freeze({open:!panel.hidden,objectNative:true,attached,featureId:'youtube',identity:music.getSnapshot().identity,music:music.getSnapshot(),interiorPath:[...interiorPath],interior:spaceClient.getSnapshot(),playback:playback.getSnapshot(),query:lastQuery,searchProvider:lastProvider,resultCount,searchInObject:Boolean(searchAdapter||searchProviders.length),autoplayOnlyAfterUserAction:true,apiKeyRequired:false,externalProvider:current()?.provider??null});},
+    getSnapshot(){return Object.freeze({open:!panel.hidden,objectNative:true,attached,featureId:'youtube',identity:music.getSnapshot().identity,music:music.getSnapshot(),interiorPath:[...interiorPath],interior:spaceClient.getDiagnostics?.()??musicSpaceDiagnostics(spaceClient.getSnapshot()),playback:playback.getSnapshot(),query:lastQuery,searchProvider:lastProvider,resultCount,searchInObject:Boolean(searchAdapter||searchProviders.length),autoplayOnlyAfterUserAction:true,apiKeyRequired:false,externalProvider:current()?.provider??null});},
     store:music,
     destroy(){if(destroyed)return;destroyed=true;cancelSearch();captureBookmark();playback.destroy();unsubscribe();interior.destroy();spaceClient.destroy();if(watch!==null)windowRoot.clearInterval(watch);if(expiryTimer!==null)windowRoot.clearTimeout(expiryTimer);documentRoot.removeEventListener('matumbo:reality-lens-surface-attachment',onAttachment);documentRoot.removeEventListener('visibilitychange',onVisibility);windowRoot.removeEventListener('pagehide',captureBookmark);panel.remove();style.remove();surfaces.delete(documentRoot);},
   });

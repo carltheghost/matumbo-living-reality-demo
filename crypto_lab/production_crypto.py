@@ -65,6 +65,7 @@ MLKEM768_CIPHERTEXT_BYTES = 1088
 MLKEM_SHARED_SECRET_BYTES = 32
 SHARE_BYTES = 32
 MAX_PAYLOAD_BYTES = 64 * 1024
+MAX_PAYLOAD_PURPOSE_CHARS = 96
 MAX_STATEMENT_BYTES = 1024 * 1024
 MAX_BINDING_TEXT = 256
 MAX_SAFE_INTEGER = 2**53 - 1
@@ -164,11 +165,18 @@ def _b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
+def _b64url_size(byte_count: int) -> int:
+    """Exact ASCII length of an unpadded Base64URL encoding."""
+    return (4 * byte_count + 2) // 3
+
+
 def _unb64url(value: Any, *, minimum: int, maximum: int) -> bytes:
-    if type(value) is not str or not _B64URL_RE.fullmatch(value):
+    if type(value) is not str:
         raise _deny("invalid base64url field")
-    if len(value) > 4 * ((maximum + 2) // 3):
+    if len(value) > _b64url_size(maximum):
         raise _deny("oversized base64url field")
+    if not _B64URL_RE.fullmatch(value):
+        raise _deny("invalid base64url field")
     try:
         decoded = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
     except (ValueError, UnicodeError, binascii.Error):
@@ -281,7 +289,8 @@ def encode_versioned_statement(payload: Mapping[str, Any]) -> bytes:
     if not isinstance(payload, Mapping):
         raise _deny("statement payload must be a mapping")
     body = dict(payload)
-    _validate_json_value(body)
+    # The reader validates the complete statement: its payload starts at depth 1.
+    _validate_json_value(body, depth=1)
     statement = {
         "schema": STATEMENT_SCHEMA,
         "version": 1,
@@ -478,7 +487,7 @@ def verify_versioned_statement(
 
 
 def _payload_aad(binding: CryptoBinding, purpose: str) -> bytes:
-    if type(purpose) is not str or not 1 <= len(purpose) <= 96:
+    if type(purpose) is not str or not 1 <= len(purpose) <= MAX_PAYLOAD_PURPOSE_CHARS:
         raise _deny("invalid payload purpose")
     try:
         purpose_bytes = purpose.encode("ascii")
@@ -494,6 +503,34 @@ def _payload_aad(binding: CryptoBinding, purpose: str) -> bytes:
         + b"\x00"
         + purpose_bytes
     )
+
+
+def _encode_payload_envelope(
+    *, purpose: str, binding_sha256: str, nonce: str, ciphertext: str
+) -> bytes:
+    """One wire layout shared by the writer and its encoded-size budget."""
+    return _canonical_json({
+        "schema": PAYLOAD_ENVELOPE_SCHEMA,
+        "suite": PRODUCTION_SUITE_ID,
+        "algorithm": AES_ALGORITHM,
+        "purpose": purpose,
+        "binding_sha256": binding_sha256,
+        "nonce": nonce,
+        "ciphertext": ciphertext,
+    })
+
+
+# The cap bounds encoded JSON, not plaintext. The metadata template accounts for
+# fixed fields and the worst allowed ASCII purpose (quotes/backslashes double in
+# JSON). Only the binding digest is transmitted, regardless of binding text size.
+# Add the exact unpadded Base64URL length of plaintext + the GCM authentication tag.
+# Current v1 maximum: 462 metadata bytes + 87,403 ciphertext characters = 87,865.
+MAX_PAYLOAD_ENVELOPE_BYTES = len(_encode_payload_envelope(
+    purpose="\\" * MAX_PAYLOAD_PURPOSE_CHARS,
+    binding_sha256="0" * 64,
+    nonce=_b64url(b"\x00" * GCM_NONCE_BYTES),
+    ciphertext="",
+)) + _b64url_size(MAX_PAYLOAD_BYTES + GCM_TAG_BYTES)
 
 
 def encrypt_payload(
@@ -512,16 +549,12 @@ def encrypt_payload(
     nonce = secrets.token_bytes(GCM_NONCE_BYTES)
     aad = _payload_aad(binding, purpose)
     ciphertext = AESGCM(key).encrypt(nonce, plaintext, aad)
-    envelope = {
-        "schema": PAYLOAD_ENVELOPE_SCHEMA,
-        "suite": PRODUCTION_SUITE_ID,
-        "algorithm": AES_ALGORITHM,
-        "purpose": purpose,
-        "binding_sha256": binding.digest().hex(),
-        "nonce": _b64url(nonce),
-        "ciphertext": _b64url(ciphertext),
-    }
-    return _canonical_json(envelope)
+    return _encode_payload_envelope(
+        purpose=purpose,
+        binding_sha256=binding.digest().hex(),
+        nonce=_b64url(nonce),
+        ciphertext=_b64url(ciphertext),
+    )
 
 
 def decrypt_payload(
@@ -534,7 +567,7 @@ def decrypt_payload(
     _require_bytes(key, AES_KEY_BYTES, "AES key")
     if not isinstance(binding, CryptoBinding):
         raise _deny("trusted ObjectSpace binding required")
-    envelope = _parse_canonical_json(envelope_bytes, max_bytes=MAX_PAYLOAD_BYTES + 4096)
+    envelope = _parse_canonical_json(envelope_bytes, max_bytes=MAX_PAYLOAD_ENVELOPE_BYTES)
     required = {
         "schema", "suite", "algorithm", "purpose", "binding_sha256", "nonce", "ciphertext"
     }

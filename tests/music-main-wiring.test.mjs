@@ -7,7 +7,7 @@ const musicSurface = await readFile(new URL('../src/render/music-object-surface.
 
 test('the live Music object owns the existing YouTube Reality Assembly surface', () => {
   assert.match(main, /import\s+\{\s*createMusicObjectSurface\s*\}\s+from\s+['"]\.\/render\/music-object-surface\.js['"]/);
-  assert.match(main, /youtubeSurface\s*=\s*createMusicObjectSurface\(\{\s*documentRoot\s*:\s*document\s*\}\)/);
+  assert.match(main, /youtubeSurface\s*=\s*createMusicObjectSurface\(\{\s*documentRoot\s*:\s*document,searchAdapter:createAuthorizedYouTubeSearch\(\)\s*\}\)/);
   assert.match(main, /youtube:\s*'youtube-player-console'/);
   assert.match(main, /onPanelFrame:/);
   assert.match(main, /exposeRealityAssemblyFeaturePanel\(id\)/);

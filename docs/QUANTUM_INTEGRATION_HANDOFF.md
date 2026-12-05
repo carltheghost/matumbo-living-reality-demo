@@ -22,3 +22,16 @@ Use a clean checkout at the exact candidate head. Run the Node suite (`npm test`
 The prior corrected head `1141eff7f6a8cdbe2528ca8f0748fb82ea7ca784` passed 3518/3518 Node tests (run `47530090357`). The pre-resync integration head `4bc7af372ed1c767ab1a5e8abd2427a7950c46e6` also passed 3518/3518 Node tests with zero failures or skips (run `47530753598`), and its native gates passed 7 production crypto tests, 11 local Music authority tests, and 7 Music search tests under `cryptography 50.0.0`. On the exact re-synced review head `d0bc7572bfafa5f2f33d573237a577e5469188d7`, Converged ObjectSpace run `47561779303` passed 3519/3519 Node tests (zero failures/skips), including `music-main-wiring.test.mjs`, then passed the same 7 production crypto tests, 11 native Music authority tests, and 7 Music search tests. Portable run `47561779347` passed on Windows and Ubuntu: Windows completed 3520 Node tests, Ubuntu 3519, with zero failures/skips; both Python contract/package/launch jobs passed. Focused crypto run `47561779346` passed 15 tests on `cryptography 51.0.1`, with one documented TLS handshake skip because runner OpenSSL lacks `X25519MLKEM768`. `Native object tabs and YouTube search` run `47561779293`, `Original Seal World Viewer` run `47561779268`, `ObjectSpace browser smoke` run `47561779368`, and `Universal Reality browser proof` run `47561779341` passed. The browser proof exercised desktop and phone Chromium for the broader Lens/World path; it does not replace the outstanding Music owner/listener end-to-end journey against the loopback authority. All 18 pull_request workflows on the exact re-synced code head `d0bc7572bfafa5f2f33d573237a577e5469188d7` completed successfully (18/18). The exact crypto source sync and application entry wiring are now CI-verified; physical-device Music acceptance and a real TLS-group handshake remain open. Core research/CLI-provider files stay in `crypto_lab`; they are not a runtime lock.
 
 Owner authorized the direct hosted Foundry edit path only when the slice is ready. Current browser connection did not provide access to the originating browser context, and no hosted edit has been performed. Preserve the existing Foundry URL/access; use the PR -> owner merge -> Pages -> matumbo Foundry import fallback. Do not publish incomplete protected routes, and never claim a live change without verification. No Lens link changes.
+
+## Dec 5 payload serialization repair
+
+The originally imported core module now has the targeted payload-envelope sizing,
+early Base64URL bound, and statement-wrapper depth corrections described in
+[the serialization checkpoint](CRYPTO_SERIALIZATION_LIMITS.md). The shared 23-test
+boundary module is explicitly included in Converged ObjectSpace CI. Local native
+verification passed all 40 crypto tests (including both loopback TLS tests), the
+30-test workflow selection, 11 Music authority tests, and 7 Music search tests,
+with no skips. These are local results; check GitHub Actions on the updated head.
+The earlier signature-envelope format is preserved and still needs separate
+reconciliation with PR #230's newer design. No protected runtime was mounted and
+no merge or deployment was performed by this repair.

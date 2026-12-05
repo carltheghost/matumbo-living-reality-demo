@@ -1,9 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createMusicSpaceClient} from '../src/domains/music-space-client.js';
+import {createMusicSpaceClient, musicSpaceDiagnostics} from '../src/domains/music-space-client.js';
 
 // Synthetic identity only; real MusicSpaceClient, no cryptography mock.
 const fixtureIdentity = () => ({objectId:'obj_'+'1'.repeat(32),lineageId:'lin_'+'2'.repeat(32)});
+
+test('diagnostics exclude every protected value across roles, payload sizes and unknown fields', () => {
+  for (const role of ['owner', 'listener']) for (const length of [0, 1, 8000]) {
+    const secret = 'private-fixture-' + 'x'.repeat(length);
+    const state = {status:'ready', pending:false, error:secret, session:{role, ticket:secret},
+      crypto:{privateKey:secret}, lastReceipt:{result:{invitation:secret}},
+      space:{...fixtureIdentity(), role, revision:7, policyEpoch:3,
+        studio:{text:secret}, relic:{payload:secret, signature:secret},
+        sharedPlaylist:{name:secret, entries:[{title:secret}]}, grants:[{token:secret}], futurePrivateField:secret}};
+    const result = musicSpaceDiagnostics(state);
+    assert.deepEqual(result, {status:'ready', pending:false, hasError:true, session:{role},
+      space:{...fixtureIdentity(), role, revision:7, policyEpoch:3, hasSharedPlaylist:true, hasRelic:true}});
+    assert.equal(JSON.stringify(result).includes(secret), false);
+    assert.ok(Object.isFrozen(result) && Object.isFrozen(result.space));
+  }
+  assert.equal(musicSpaceDiagnostics({status:'locked', session:null, space:null}).space, null);
+});
 
 function clientFixture({loseCommand=false,listener=false}={}){
   const identity=fixtureIdentity(),requests=[];let revision=0,denied=false,lost=false;const commands=new Map();
