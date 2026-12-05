@@ -318,7 +318,7 @@ class ProductionCryptoTests(unittest.TestCase):
                     sign_versioned_statement(statement, HybridSigningPrivateKeys(wrong, self.signing_private.classical))
                 with self.assertRaises(CryptoError):
                     verify_versioned_statement(statement, envelope, HybridSigningPublicKeys(wrong.public_key(), self.signing_public.classical))
-            wrong_kem = mlkem.MLKEM512PrivateKey.generate()
+            wrong_kem = mlkem.MLKEM1024PrivateKey.generate()
             with self.assertRaises(CryptoError):
                 wrap_share(b"S" * 32, wrong_kem.public_key(), BINDING, envelope_id=b"E" * 32, index=1)
             packet = wrap_share(b"S" * 32, self.recipients[0].public_key(), BINDING, envelope_id=b"E" * 32, index=1)
