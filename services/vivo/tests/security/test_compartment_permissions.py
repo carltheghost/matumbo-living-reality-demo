@@ -1,3 +1,4 @@
+import asyncio
 import copy
 import unittest
 from dataclasses import dataclass
@@ -80,6 +81,7 @@ class CompartmentDenied(Exception):
 class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.clock = [1000.0]
+        self.permit_clock = [1000.0]
         self.request = {
             "world_id": "world-1",
             "world_version": "v7",
@@ -149,6 +151,7 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
             resolve_grant=resolve_grant,
             pending_store=self.pending,
             now=lambda: self.clock[0],
+            permit_clock=lambda: self.permit_clock[0],
         )
 
     async def test_exact_current_grant_authorizes_and_permit_is_one_use(self):
@@ -276,13 +279,60 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
 
 
 
+    async def test_release_permit_is_single_use_under_concurrent_confirmation(self):
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def resolve_session(session_id):
+            entered.set()
+            await release.wait()
+            return copy.deepcopy(self.session)
+
+        authority = CompartmentPermissionAuthority(
+            resolve_session=resolve_session,
+            resolve_compartment=lambda request: copy.deepcopy(self.canonical),
+            resolve_grant=lambda session, request: copy.deepcopy(self.grant),
+            pending_store=self.pending,
+            now=lambda: self.clock[0],
+            permit_clock=lambda: self.permit_clock[0],
+        )
+        release.set()
+        decision = await authority.authorize(
+            self.request, session_id="session-1",
+            session_authorization_epoch="epoch-1",
+        )
+        self.assertTrue(decision.authorized)
+        release.clear()
+        entered.clear()
+
+        first = asyncio.create_task(authority.confirm_release(decision.permit))
+        await entered.wait()
+        second = asyncio.create_task(authority.confirm_release(decision.permit))
+        second_result = await second
+        release.set()
+        first_result = await first
+
+        self.assertEqual(sum(result.authorized for result in (first_result, second_result)), 1)
+        self.assertEqual(len(self.pending.records), 1)
+        self.assertEqual(next(iter(self.pending.records.values()))["status"], "pending")
+
+    async def test_release_permit_expiry_uses_monotonic_clock_not_wall_clock(self):
+        decision = await self.authority.authorize(
+            self.request, session_id="session-1",
+            session_authorization_epoch="epoch-1",
+        )
+        self.assertTrue(decision.authorized)
+        self.clock[0] = 1200.0
+        release = await self.authority.confirm_release(decision.permit)
+        self.assertTrue(release.authorized)
+
     async def test_release_permit_secret_is_not_exposed_and_expires(self):
         decision = await self.authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
         self.assertTrue(decision.authorized)
         permit = decision.permit
         self.assertNotEqual(permit.permit_id, permit._token)
         self.assertNotIn(permit._token, repr(permit))
-        self.clock[0] += 31.0
+        self.permit_clock[0] += 31.0
         expired = await self.authority.confirm_release(permit)
         self.assertFalse(expired.authorized)
         self.assertEqual(expired.status, "pending-binding")
@@ -397,6 +447,7 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
             resolve_grant=resolve_grant,
             pending_store=self.pending,
             now=lambda: self.clock[0],
+            permit_clock=lambda: self.permit_clock[0],
         )
         decision = await authority.authorize(self.request, session_id="session-1", session_authorization_epoch="epoch-1")
         self.assertFalse(decision.authorized)
