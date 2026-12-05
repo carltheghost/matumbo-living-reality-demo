@@ -66,7 +66,9 @@ class ProductionCryptoPolicyTests(unittest.TestCase):
         seen = []
         result = assert_authenticated_production_suite(
             selection,
-            verify_selection=lambda exact: seen.append(copy.deepcopy(dict(exact))) or exact["selection_signature"] == "signed-suite-selection",
+            verify_selection=lambda exact: seen.append({
+                **dict(exact), "algorithms": dict(exact["algorithms"])
+            }) or exact["selection_signature"] == "signed-suite-selection",
         )
         self.assertEqual(result, selection)
         self.assertEqual(seen, [selection])
