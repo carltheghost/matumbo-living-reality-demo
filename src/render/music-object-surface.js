@@ -51,7 +51,10 @@ const STYLE=`
 #youtube-player-console[data-music-listener=true]>form,#youtube-player-console[data-music-listener=true]>a,#youtube-player-console[data-music-listener=true]>ul,#youtube-player-console[data-music-listener=true]>details,#youtube-player-console[data-music-listener=true]>[data-music-current],#youtube-player-console[data-music-listener=true] [data-music-view]:not([data-music-view=interior]){display:none!important}
 /* This surface supplies its own compact flow inside the existing object skin.
    Generic console composition otherwise stretches every row into a large card. */
-body.assembly-mode #reality-assembly #youtube-player-console[data-lens-surface-attached=true]{display:block!important;padding:16px var(--surface-inset,16px)!important}
+body.assembly-mode #reality-assembly #youtube-player-console[data-lens-surface-attached=true]{display:block!important}
+/* Keep controls inside the wave's inscribed rectangle. The canonical rules
+   continue to own sphere, native-facet, and custom-profile safe insets. */
+body.assembly-mode #reality-assembly #youtube-player-console[data-object-shape=wave]:not([data-profiled-surface=true]){padding-block:calc(var(--lens-surface-height)*.14 + 12px)!important;scroll-padding-block:calc(var(--lens-surface-height)*.14 + 12px)!important}
 body.assembly-mode #reality-assembly #youtube-player-console>header{display:flex!important;flex-wrap:nowrap!important;gap:8px!important;margin:0 0 6px!important}
 body.assembly-mode #reality-assembly #youtube-player-console>header>[data-music-back]{flex:0 0 auto!important;width:auto!important;min-width:64px!important}
 body.assembly-mode #reality-assembly #youtube-player-console:not([data-music-listener=true]) [data-yt-form]{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;gap:7px!important}

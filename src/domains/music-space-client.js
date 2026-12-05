@@ -52,17 +52,24 @@ export function createMusicSpaceClient({identity,fetchFn=globalThis.fetch,locati
     } catch(error){if(generation!==readGeneration||destroyed)return snapshot();failed(error);throw error;}
   }
   async function connect({ticket}={}) {
-    if(connecting)return connecting;
     if(inflightCommand)throw Error('Wait for the current command before reconnecting.');
+    // Consume a fresh launcher link even while an earlier connection is pending.
+    // Serialize claims (cookies are shared) and invalidate the old private read.
+    if(!ticket&&location?.hash?.startsWith('#music-ticket=')){
+      ticket=new URLSearchParams(location.hash.slice(1)).get('music-ticket');
+      history?.replaceState?.(history.state,'',location.pathname+location.search);
+    }
+    if(connecting){
+      if(!ticket)return connecting;
+      const previous=connecting;
+      ++readGeneration;setSession({session:null,cryptography:state.crypto});publish({status:'connecting'});
+      await previous.catch(()=>{});
+      if(destroyed)return snapshot();
+      return connect({ticket});
+    }
     const generation=++readGeneration;
     connecting=(async()=>{
       try {
-        // Fragments never travel in HTTP requests. Remove the ticket from the
-        // current history entry before attempting a claim; never persist it.
-        if(!ticket&&location?.hash?.startsWith('#music-ticket=')){
-          ticket=new URLSearchParams(location.hash.slice(1)).get('music-ticket');
-          history?.replaceState?.(history.state,'',location.pathname+location.search);
-        }
         setSession({session:null,cryptography:state.crypto});publish({status:'connecting'});
         if(ticket)await request('/session',{ticket});
         if(generation!==readGeneration||destroyed)return snapshot();

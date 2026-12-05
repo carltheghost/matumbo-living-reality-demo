@@ -34,6 +34,7 @@ const results = [];
 let browser;
 let stage = 'start';
 let activePage;
+let activeControl;
 const setStage = value => {stage = value; console.error('[Music browser] ' + value);};
 const evidence = process.env.MATUMBO_MUSIC_BROWSER_EVIDENCE;
 if (evidence) await mkdir(evidence, {recursive: true});
@@ -56,6 +57,7 @@ try {
     activePage = page;
     const errors = [];
     const activate = async locator => {
+      activeControl = locator;
       if (device.hasTouch) {await locator.scrollIntoViewIfNeeded(); await locator.tap();}
       else {await locator.focus(); await locator.press('Enter');}
     };
@@ -124,6 +126,14 @@ try {
     await expect(body).toHaveAttribute('data-music-path', 'interior');
     await back();
     await expect(body.getByRole('heading', {name: 'Queue · 0', exact: true})).toBeVisible();
+    const backControl = await panel.locator('[data-music-back]').evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      return {width:rect.width,height:rect.height,hit:hit===button||button.contains(hit),
+        inViewport:rect.left>=0&&rect.top>=0&&rect.right<=innerWidth&&rect.bottom<=innerHeight};
+    });
+    assert.ok(backControl.hit && backControl.inViewport && backControl.width >= 42 && backControl.height >= 42,
+      'Back must be a reachable control inside the object: ' + JSON.stringify(backControl));
 
     setStage(device.name + ': create local queue and playlist');
     await panel.getByLabel('Search music or paste a provider link', {exact: true}).fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
@@ -208,6 +218,13 @@ try {
     assert.equal(shared.lineageId, identity.lineageId);
     assert.equal(shared.sharedPlaylist.entries.length, 1);
     assert.equal(JSON.stringify(shared).includes(privateNote), false);
+    const reference = listenerPanel.getByRole('link', {name:'Open at provider ↗',exact:true});
+    if (device.hasTouch) await reference.scrollIntoViewIfNeeded(); else await reference.focus();
+    const listenerReferenceHit = await reference.evaluate(link => [...link.getClientRects()].some(rect => {
+      const x=rect.x+rect.width/2,y=rect.y+rect.height/2,hit=document.elementFromPoint(x,y);
+      return x>=0&&y>=0&&x<innerWidth&&y<innerHeight&&(hit===link||link.contains(hit));
+    }));
+    assert.equal(listenerReferenceHit,true,'Shared reference must be reachable within the object contour');
     const forged = await listenerContext.request.post(base + '/api/music/spaces/' + identity.objectId + '/command', {
       headers: {Origin: base, 'X-MaTumbo-Request': '1'},
       data: {commandId: 'listener-forgery', expectedRevision: shared.revision, operation: 'studio.write', payload: {text: 'forbidden'}},
@@ -284,7 +301,7 @@ try {
     assert.equal(new URL(deniedPage.url()).hash, '');
     await deniedContext.close();
     assert.deepEqual(errors, [], 'Uncaught page errors');
-    results.push({device: device.name, ownerOpenedMs, studioSaveMs, listenerOpenedMs, revokedRefreshMs, continuity, privateStateExcluded: true, signedRelicVerified: true, listenerBinding: true, revokedReadDenied: true, reloadPreserved: true, restartPreserved: true, revokedInvitationReplayDenied: true, authorizedSearchReached: true, pageErrors: errors});
+    results.push({device: device.name, ownerOpenedMs, studioSaveMs, listenerOpenedMs, revokedRefreshMs, backControl, listenerReferenceHit, continuity, privateStateExcluded: true, signedRelicVerified: true, listenerBinding: true, revokedReadDenied: true, reloadPreserved: true, restartPreserved: true, revokedInvitationReplayDenied: true, authorizedSearchReached: true, pageErrors: errors});
     await context.close();
   }
   const report = {schema: 'matumbo.music-owner-listener-browser/1', passed: true, physicalDevice: false, providerPlayback: false, results};
@@ -297,12 +314,19 @@ try {
   const surface = activePage && !activePage.isClosed() ? await activePage.evaluate(() => {
     const panel = document.getElementById('youtube-player-console');
     return {attached: panel?.dataset.lensSurfaceAttached, hidden: panel?.hidden, rect: panel?.getBoundingClientRect().toJSON(),
+      shape:panel?.dataset.objectShape,profiled:panel?.dataset.profiledSurface,
+      scroll:{x:scrollX,y:scrollY},
+      ancestors:[...function*(element){for(let item=element;item;item=item.parentElement)yield item;}(panel)].map(item=>({id:item.id,className:item.className,scrollLeft:item.scrollLeft,scrollTop:item.scrollTop,overflow:getComputedStyle(item).overflow})),
       path: panel?.querySelector('[data-music-body]')?.dataset.musicPath,
       authority: panel?.querySelector('[data-music-authority-status]')?.textContent,
       feature: window.__TUMBO_REALITY_ASSEMBLY__?.getSnapshot?.().selectedId};
   }).catch(() => null) : null;
+  const control = activeControl ? await activeControl.evaluate(element => ({rect:element.getBoundingClientRect().toJSON(),tag:element.tagName,label:element.getAttribute('aria-label')})).catch(() => null) : null;
   console.error(JSON.stringify(surface));
-  if (evidence) await writeFile(resolve(evidence, 'failure.json'), JSON.stringify({stage, error: message, surface, results}, null, 2) + '\n');
+  if (evidence) {
+    await writeFile(resolve(evidence, 'failure.json'), JSON.stringify({stage, error: message, surface, control, results}, null, 2) + '\n');
+    await activePage?.screenshot({path:resolve(evidence,'failure.png'),mask:[activePage.locator('[data-studio-note]'),activePage.locator('[data-music-invitation]')],timeout:15000}).catch(() => {});
+  }
   process.exitCode = 1;
 } finally {
   await browser?.close();
