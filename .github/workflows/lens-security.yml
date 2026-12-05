@@ -1,0 +1,62 @@
+name: Lens uncertainty and security checks
+
+on:
+  pull_request:
+    paths:
+      - 'src/render/simulated-economy-panel.js'
+      - 'src/domains/odds-feeds.js'
+      - 'services/vivo/web/phone/vendor/economy/src/render/simulated-economy-panel.js'
+      - 'services/vivo/compose.remote.yaml'
+      - 'services/vivo/Caddyfile.remote'
+      - 'services/vivo/docs/REMOTE-DEPLOYMENT.md'
+      - 'scripts/security/**'
+      - 'tests/odds-feeds.test.mjs'
+      - 'tests/prediction-uncertainty-ux.test.mjs'
+      - 'tests/browser-simulated-economy-panel.mjs'
+      - '.github/workflows/lens-security.yml'
+      - '.github/workflows/deploy-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  uncertainty-and-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated IndexedDB test dependency
+        run: npm install --no-save --no-package-lock fake-indexeddb
+      - name: Test prediction uncertainty and odds provenance
+        run: node --test tests/prediction-uncertainty-ux.test.mjs tests/odds-feeds.test.mjs
+      - name: Verify canonical and phone economy assets are staged identically
+        run: |
+          python3 scripts/vivo/stage_economy_dependencies.py --check
+          python3 scripts/vivo/verify_economy_asset_coverage.py
+      - name: Test public bundle secret scanner and remote exposure boundary
+        run: |
+          python3 scripts/security/test_public_bundle_scan.py
+          python3 scripts/security/test_remote_exposure.py
+      - name: Build a local-only static bundle and scan shipped source
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist/services/vivo/web
+          cp index.html favicon.svg vivo-phone-sw.js dist/
+          cp -R src vendor dist/
+          cp -R services/vivo/web/. dist/services/vivo/web/
+          find . -maxdepth 1 -type f \( -name '*.css' -o -name '*.html' \) -not -path './index.html' -exec cp {} dist/ \;
+          python3 scripts/security/scan_public_bundle.py dist
+      - name: Full repository regression suite
+        run: npm test
+      - name: Scope
+        run: echo 'Read-only CI validation. No secrets, external provider calls, public endpoints, deployment, or release actions.'

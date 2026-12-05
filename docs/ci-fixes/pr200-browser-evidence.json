@@ -1,0 +1,89 @@
+{
+  "schema": "matumbo.ci-repair-evidence/1",
+  "pr": 200,
+  "startingHead": "f97c7e2f2d277bce701ba3662b734276fb7d8f01",
+  "observedAt": "2026-12-04T16:51:36.020231+00:00",
+  "scope": "Local simulated browser evidence; not GitHub CI or physical-device acceptance",
+  "environment": {
+    "node": "24.22.3",
+    "python": "3.12.16",
+    "playwright": "1.57.0",
+    "chromium": "143.0.7499.0"
+  },
+  "sha256": {
+    "src/render/simulated-economy-panel.js": "194b5e742982a74c4c79b3887dd06bf1492ec61a84c1097694d23e88fcb724de",
+    "services/vivo/web/phone/vendor/economy/src/render/simulated-economy-panel.js": "194b5e742982a74c4c79b3887dd06bf1492ec61a84c1097694d23e88fcb724de",
+    "services/vivo/web/phone/tests/browser_economy_mounted.py": "4e2d78804dbd49e1c57b6cdbe040f7d0ccb24bd8653d26a7b5c72589cd0869e7"
+  },
+  "workflowSteps": {
+    "Run direct mounted economy flows against the phone source route": {
+      "exitCode": 0,
+      "scriptsCompleted": 7
+    },
+    "Run field-world and offline static browser smoke": {
+      "exitCode": 0,
+      "scriptsCompleted": 8,
+      "execution": "serial retry after a concurrent dimensional-contact timeout"
+    }
+  },
+  "economyReports": {
+    "source": {
+      "passed": true,
+      "route": "http://127.0.0.1:9897/services/vivo/web/phone/",
+      "desktop": {
+        "receiptCount": 40,
+        "storageStatus": "persisted-local-snapshot",
+        "staleHousePoolTwoTab": {
+          "message": "another simulated economy wrapper committed; reload before continuing",
+          "recovered": true
+        },
+        "staleTwoTab": {
+          "message": "another simulated economy wrapper committed; reload before continuing",
+          "recovered": true
+        },
+        "offlineReopen": true
+      },
+      "mobile": {
+        "receiptCount": 40,
+        "storageStatus": "persisted-local-snapshot",
+        "bounded": true
+      },
+      "quotaFailure": {
+        "initialWarning": "tumbo-sim \u00b7 local only \u00b7 storage unavailable; accepted in memory only and not saved \u00b7 simulated only \u00b7 reload will discard unsaved state",
+        "afterActionWarning": "tumbo-sim \u00b7 local only \u00b7 storage unavailable; accepted in memory only and not saved \u00b7 simulated only \u00b7 reload will discard unsaved state",
+        "afterReloadWarning": "tumbo-sim \u00b7 local only \u00b7 storage unavailable; accepted in memory only and not saved \u00b7 simulated only \u00b7 reload will discard unsaved state",
+        "acceptedInMemory": true,
+        "vanishedAfterReload": true
+      }
+    },
+    "built": {
+      "passed": true,
+      "route": "http://127.0.0.1:9896/services/vivo/web/phone/",
+      "desktop": {
+        "receiptCount": 40,
+        "storageStatus": "persisted-local-snapshot",
+        "staleHousePoolTwoTab": {
+          "message": "another simulated economy wrapper committed; reload before continuing",
+          "recovered": true
+        },
+        "staleTwoTab": {
+          "message": "another simulated economy wrapper committed; reload before continuing",
+          "recovered": true
+        },
+        "offlineReopen": true
+      },
+      "mobile": {
+        "receiptCount": 40,
+        "storageStatus": "persisted-local-snapshot",
+        "bounded": true
+      },
+      "quotaFailure": {
+        "initialWarning": "tumbo-sim \u00b7 local only \u00b7 storage unavailable; accepted in memory only and not saved \u00b7 simulated only \u00b7 reload will discard unsaved state",
+        "afterActionWarning": "tumbo-sim \u00b7 local only \u00b7 storage unavailable; accepted in memory only and not saved \u00b7 simulated only \u00b7 reload will discard unsaved state",
+        "afterReloadWarning": "tumbo-sim \u00b7 local only \u00b7 storage unavailable; accepted in memory only and not saved \u00b7 simulated only \u00b7 reload will discard unsaved state",
+        "acceptedInMemory": true,
+        "vanishedAfterReload": true
+      }
+    }
+  }
+}

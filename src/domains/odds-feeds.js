@@ -5,7 +5,7 @@
  * Read-only public market-data adapters for Kalshi and Polymarket.
  *
  * IMPORTANT:
- * - These feeds provide informational market probabilities only.
+ * - These feeds provide provider-reported market-implied prices only, never model confidence or verified outcomes.
  * - TUMBO contracts remain simulated points.
  * - No wallet, signing, custody, order placement, settlement, or mainnet
  *   functionality exists in this module.
@@ -538,6 +538,12 @@ function validateQuoteShape(quote) {
     return false;
   }
 
+  if (object.quoteType !== "market-implied-price") return false;
+  if (object.probabilityEstimate !== null) return false;
+  if (object.modelConfidence !== null) return false;
+  if (object.verificationStatus !== "provider-reported-unverified") return false;
+  if (object.outcomeVerified !== false) return false;
+
   return true;
 }
 
@@ -579,6 +585,11 @@ function quoteFromMarket(market, outcomeName) {
     unit: "TUMBO_POINTS",
     simulated: true,
     realMoney: false,
+    quoteType: "market-implied-price",
+    probabilityEstimate: null,
+    modelConfidence: null,
+    verificationStatus: "provider-reported-unverified",
+    outcomeVerified: false,
   };
 }
 
@@ -706,6 +717,11 @@ function attachOddsToDraft(draft, odds) {
   const base = {
     ...draftObject,
     oddsQuote: null,
+    oddsStatus: markets.length === 0 ? "unavailable" : "unmatched",
+    oddsModelEstimate: null,
+    oddsModelConfidence: null,
+    oddsVerificationStatus: "not-verified",
+    oddsOutcomeVerified: false,
     oddsUnavailable:
       asNonEmptyString(oddsObject.reason) ?? "No market matched this draft.",
   };
@@ -733,6 +749,7 @@ function attachOddsToDraft(draft, odds) {
     console.warn("Rejected malformed odds quote for draft.");
     return {
       ...base,
+      oddsStatus: "rejected-malformed",
       oddsUnavailable: "Rejected malformed odds quote.",
     };
   }
@@ -741,13 +758,19 @@ function attachOddsToDraft(draft, odds) {
     console.warn("Rejected stale odds quote for draft.");
     return {
       ...base,
+      oddsStatus: "rejected-stale",
       oddsUnavailable: "Rejected stale odds quote.",
     };
   }
 
   return {
     ...draftObject,
-    oddsQuote: quote,
+    oddsQuote: { ...quote, freshnessStatus: "fresh-at-attachment" },
+    oddsStatus: "market-price-observed",
+    oddsModelEstimate: null,
+    oddsModelConfidence: null,
+    oddsVerificationStatus: "provider-reported-unverified",
+    oddsOutcomeVerified: false,
     oddsUnavailable: null,
   };
 }
