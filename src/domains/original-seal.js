@@ -8,6 +8,7 @@
  */
 import { createObjectId, createLineageId } from "./living-object-identity.js";
 import { assertCanonicalUniversalEntity } from "../universal/universal-entity.js";
+import { hasInspectableSource } from "./object-interior-content-contract.js";
 
 export const ORIGINAL_SEAL_SCHEMA = "matumbo.object-seal";
 export const ORIGINAL_SEAL_VERSION = 1;
@@ -260,14 +261,15 @@ const SIX_LENS_REGIONS = Object.freeze([
 ]);
 
 function contentItem(id, kind, label, value, sourcePath, objectId) {
+  const present = hasInspectableSource(value, kind);
   return freeze({
     contentId: id,
     kind,
     label,
-    value: value ?? null,
+    value: present ? value : null,
     sourcePath,
     ownerObjectId: objectId,
-    present: value !== undefined && value !== null,
+    present,
   });
 }
 
@@ -289,21 +291,22 @@ export function buildOriginalSealInteriorContent({ objectRecord, sealSnapshot } 
     ...sealSnapshot.events,
   ];
   const nested = (Array.isArray(information.content) ? information.content : [])
-    .filter(item => item && typeof item === "object")
-    .map((item, index) => contentItem(
+    .flatMap((item, index) => item && typeof item === "object" ? [contentItem(
       String(item.id ?? item.objectId ?? "nested:" + index),
       item.objectId ? "nested-object-reference" : "embedded-content",
       String(item.label ?? item.title ?? item.kind ?? "Nested content"),
       item,
       "information.content[" + index + "]",
       boundId,
-    ));
+    )] : []);
   const lensContent = SIX_LENS_REGIONS.map(([regionId, key]) => {
     const evidence = six[key];
-    const canonicalRegion = objectRecord.semanticSurface.regions.find(region => region.regionId === regionId);
-    const value = evidence ?? canonicalRegion ?? null;
-    return contentItem(regionId, "evidence", canonicalRegion?.label ?? regionId, value,
-      evidence ? "information.evidence.sixLenses." + key : "semanticSurface.regions[" + regionId + "]", boundId);
+    const regionIndex = objectRecord.semanticSurface.regions.findIndex(region => region.regionId === regionId);
+    const canonicalRegion = objectRecord.semanticSurface.regions[regionIndex];
+    const value = evidence ?? canonicalRegion?.value ?? null;
+    const sourcePath = evidence != null || regionIndex < 0 ? "information.evidence.sixLenses." + key
+      : "semanticSurface.regions[" + regionIndex + "].value";
+    return contentItem(regionId, "evidence", canonicalRegion?.label ?? regionId, value, sourcePath, boundId);
   });
   const regionContent = {
     "seal:ring:outer": [
