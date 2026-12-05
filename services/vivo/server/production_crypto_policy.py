@@ -8,6 +8,7 @@ selection. Every production operation must pass these checks before execution.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+import re
 from typing import Any
 
 PRODUCTION_SUITE_SCHEMA = "matumbo.production-crypto-suite/1"
@@ -157,8 +158,24 @@ def assert_production_operation(operation: str, algorithm: str | None = None, *,
     return True
 
 
-def assert_hybrid_signature_verification(ml_dsa_verified: bool, classical_verified: bool) -> bool:
-    """Require both signatures over the same versioned statement to verify."""
+def assert_hybrid_signature_verification(
+    ml_dsa_verified: bool,
+    classical_verified: bool,
+    *,
+    statement_version: str,
+    ml_dsa_statement_digest: str,
+    classical_statement_digest: str,
+) -> bool:
+    """Require both signatures to verify the exact same versioned statement."""
     if ml_dsa_verified is not True or classical_verified is not True:
         raise ProductionCryptoPolicyError("HYBRID_SIGNATURE_VERIFICATION_REQUIRED")
+    if not isinstance(statement_version, str) or not statement_version.strip():
+        raise ProductionCryptoPolicyError("HYBRID_SIGNATURE_STATEMENT_VERSION_REQUIRED")
+    digest_pattern = re.compile(r"^sha256:[0-9a-f]{64}$")
+    if (not isinstance(ml_dsa_statement_digest, str)
+            or not isinstance(classical_statement_digest, str)
+            or not digest_pattern.fullmatch(ml_dsa_statement_digest)
+            or not digest_pattern.fullmatch(classical_statement_digest)
+            or ml_dsa_statement_digest != classical_statement_digest):
+        raise ProductionCryptoPolicyError("HYBRID_SIGNATURE_STATEMENT_BINDING_MISMATCH")
     return True

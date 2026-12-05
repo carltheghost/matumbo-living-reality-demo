@@ -118,12 +118,23 @@ class ProductionCryptoPolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(ProductionCryptoPolicyError, "CANONICAL_ACL"):
             assert_production_operation("authorize", authority="renderer-coordinate")
 
-    def test_both_hybrid_signature_components_must_verify(self):
-        self.assertTrue(assert_hybrid_signature_verification(True, True))
-        with self.assertRaisesRegex(ProductionCryptoPolicyError, "HYBRID_SIGNATURE"):
-            assert_hybrid_signature_verification(True, False)
-        with self.assertRaisesRegex(ProductionCryptoPolicyError, "HYBRID_SIGNATURE"):
-            assert_hybrid_signature_verification(False, True)
+
+    def test_both_hybrid_signature_components_must_verify_same_versioned_statement(self):
+        digest = "sha256:" + "b" * 64
+        kwargs = {
+            "statement_version": "matumbo.relic-statement/1",
+            "ml_dsa_statement_digest": digest,
+            "classical_statement_digest": digest,
+        }
+        self.assertTrue(assert_hybrid_signature_verification(True, True, **kwargs))
+        with self.assertRaisesRegex(ProductionCryptoPolicyError, "HYBRID_SIGNATURE_VERIFICATION"):
+            assert_hybrid_signature_verification(False, True, **kwargs)
+        with self.assertRaisesRegex(ProductionCryptoPolicyError, "HYBRID_SIGNATURE_VERIFICATION"):
+            assert_hybrid_signature_verification(True, False, **kwargs)
+        with self.assertRaisesRegex(ProductionCryptoPolicyError, "STATEMENT_BINDING"):
+            assert_hybrid_signature_verification(
+                True, True, **{**kwargs, "classical_statement_digest": "sha256:" + "c" * 64}
+            )
 
     def test_signing_encryption_and_key_encapsulation_operations_are_bound_to_allowlist(self):
         self.assertTrue(assert_production_operation("sign", "ML-DSA-65"))
