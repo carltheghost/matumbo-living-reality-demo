@@ -25,7 +25,7 @@ import hashlib
 import json
 import re
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from cryptography.exceptions import InvalidSignature, InvalidTag, UnsupportedAlgorithm
@@ -63,8 +63,11 @@ GCM_TAG_BYTES = 16
 MLKEM768_PUBLIC_BYTES = 1184
 MLKEM768_CIPHERTEXT_BYTES = 1088
 MLKEM_SHARED_SECRET_BYTES = 32
+MLDSA65_SIGNATURE_BYTES = 3309
 SHARE_BYTES = 32
 MAX_PAYLOAD_BYTES = 64 * 1024
+# JSON carries base64url ciphertext plus a bounded metadata envelope.
+MAX_PAYLOAD_ENVELOPE_BYTES = 4 * ((MAX_PAYLOAD_BYTES + GCM_TAG_BYTES + 2) // 3) + 4096
 MAX_STATEMENT_BYTES = 1024 * 1024
 MAX_BINDING_TEXT = 256
 MAX_SAFE_INTEGER = 2**53 - 1
@@ -281,16 +284,17 @@ def encode_versioned_statement(payload: Mapping[str, Any]) -> bytes:
     if not isinstance(payload, Mapping):
         raise _deny("statement payload must be a mapping")
     body = dict(payload)
-    _validate_json_value(body)
     statement = {
         "schema": STATEMENT_SCHEMA,
         "version": 1,
         "suite": PRODUCTION_SUITE_ID,
         "payload": body,
     }
+    _validate_json_value(statement)
     encoded = _canonical_json(statement)
     if len(encoded) > MAX_STATEMENT_BYTES:
         raise _deny("signed statement exceeds size limit")
+    _validate_versioned_statement(encoded)
     return encoded
 
 
@@ -300,6 +304,7 @@ def _validate_versioned_statement(statement: bytes) -> dict[str, Any]:
         not _is_record(value)
         or set(value) != {"schema", "version", "suite", "payload"}
         or value.get("schema") != STATEMENT_SCHEMA
+        or type(value.get("version")) is not int
         or value.get("version") != 1
         or value.get("suite") != PRODUCTION_SUITE_ID
         or not _is_record(value.get("payload"))
@@ -309,13 +314,14 @@ def _validate_versioned_statement(statement: bytes) -> dict[str, Any]:
     if payload.get("kind") == "suite-selection":
         offered = payload.get("offered_suites")
         if (
-            not isinstance(offered, list)
-            or PRODUCTION_SUITE_ID not in offered
+            set(payload) != {"kind", "offered_suites", "selected_suite", "tls_version", "tls_group"}
+            or not isinstance(offered, list)
             or payload.get("selected_suite") != PRODUCTION_SUITE_ID
             or payload.get("tls_version") != TLS_VERSION
             or payload.get("tls_group") != TLS_HYBRID_GROUP
         ):
-            raise SuiteNegotiationError("unauthenticated or downgraded suite selection")
+            raise SuiteNegotiationError("invalid or downgraded suite selection")
+        select_production_suite(offered)
     return value
 
 
@@ -342,8 +348,10 @@ class HybridSigningPublicKeys:
 def generate_hybrid_signing_keys(provider: Any = None) -> HybridSigningPrivateKeys:
     """Generate ML-DSA-65 and NIST P-256 ECDSA keys; custody remains external.
 
-    provider is an optional host/test adapter exposing
-    generate_mldsa65_private_key(). Normal production installations use the
+    provider is an optional adapter exposing generate_mldsa65_private_key().
+    The signing and transport operations enforce native key types when the
+    native API is available; the CLI test adapter is limited to older wheels.
+    Normal production installations use the
     cryptography ML-DSA-65 API supplied by the repository's cryptography>=50
     requirement.
     """
@@ -381,6 +389,18 @@ def public_signing_keys(keys: HybridSigningPrivateKeys) -> HybridSigningPublicKe
     return HybridSigningPublicKeys(keys.mldsa.public_key(), keys.classical.public_key())
 
 
+def _require_pqc_key(key: Any, module: Any, native_name: str, test_name: str) -> None:
+    """Require the named native algorithm; the older-wheel CLI path is test-only."""
+    if module is not None:
+        if isinstance(key, getattr(module, native_name)):
+            return
+    else:
+        from . import openssl_cli_provider
+        if type(key) is getattr(openssl_cli_provider, test_name):
+            return
+    raise _deny(f"{native_name} required")
+
+
 def _signature_message(statement: bytes, context: bytes) -> bytes:
     """Bind the exact versioned statement and local signature context."""
     if type(context) is not bytes or len(context) > 255:
@@ -398,11 +418,13 @@ def sign_versioned_statement(
     """Create the dual-signature envelope; both components sign the same statement message."""
     if not isinstance(keys, HybridSigningPrivateKeys):
         raise _deny("hybrid signing private keys required")
-    if not isinstance(keys.classical.curve, ec.SECP256R1):
+    if not isinstance(keys.classical, ec.EllipticCurvePrivateKey) or not isinstance(keys.classical.curve, ec.SECP256R1):
         raise _deny("the classical signing key must be NIST P-256")
+    _require_pqc_key(keys.mldsa, mldsa, "MLDSA65PrivateKey", "OpenSSLMLDSA65PrivateKey")
     message = _signature_message(statement, context)
     try:
         mldsa_signature = keys.mldsa.sign(message, context=context)
+        _require_bytes(mldsa_signature, MLDSA65_SIGNATURE_BYTES, "ML-DSA-65 signature")
         classical_signature = keys.classical.sign(
             message, ec.ECDSA(hashes.SHA256())
         )
@@ -435,8 +457,11 @@ def verify_versioned_statement(
     """Verify BOTH signature components over the same versioned statement. Either failure rejects."""
     if not isinstance(keys, HybridSigningPublicKeys):
         raise _deny("hybrid signing public keys required")
-    if not isinstance(keys.classical.curve, ec.SECP256R1):
+    if not isinstance(keys.classical, ec.EllipticCurvePublicKey) or not isinstance(keys.classical.curve, ec.SECP256R1):
         raise _deny("the classical verification key must be NIST P-256")
+    _require_pqc_key(keys.mldsa, mldsa, "MLDSA65PublicKey", "OpenSSLMLDSA65PublicKey")
+    if type(expected_context) is not bytes or len(expected_context) > 255:
+        raise _deny("invalid expected signature context")
     _validate_versioned_statement(statement)
     envelope = _parse_canonical_json(signature_envelope, max_bytes=32 * 1024)
     required = {
@@ -465,7 +490,9 @@ def verify_versioned_statement(
     if not secrets.compare_digest(context, expected_context):
         raise _deny("hybrid signature context mismatch")
     message = _signature_message(statement, context)
-    mldsa_signature = _unb64url(signatures["mldsa"], minimum=1, maximum=4096)
+    mldsa_signature = _unb64url(
+        signatures["mldsa"], minimum=MLDSA65_SIGNATURE_BYTES, maximum=MLDSA65_SIGNATURE_BYTES
+    )
     classical_signature = _unb64url(signatures["classical"], minimum=1, maximum=256)
     try:
         keys.mldsa.verify(mldsa_signature, message, context=context)
@@ -534,7 +561,7 @@ def decrypt_payload(
     _require_bytes(key, AES_KEY_BYTES, "AES key")
     if not isinstance(binding, CryptoBinding):
         raise _deny("trusted ObjectSpace binding required")
-    envelope = _parse_canonical_json(envelope_bytes, max_bytes=MAX_PAYLOAD_BYTES + 4096)
+    envelope = _parse_canonical_json(envelope_bytes, max_bytes=MAX_PAYLOAD_ENVELOPE_BYTES)
     required = {
         "schema", "suite", "algorithm", "purpose", "binding_sha256", "nonce", "ciphertext"
     }
@@ -566,7 +593,7 @@ def decrypt_payload(
 class RecoveredShare:
     envelope_id: bytes
     index: int
-    data: bytes
+    data: bytes = field(repr=False)
 
 
 def _share_aad(
@@ -615,11 +642,7 @@ def wrap_share(
         raise _deny("share index must be 1, 2 or 3")
     if not isinstance(binding, CryptoBinding):
         raise _deny("trusted ObjectSpace binding required")
-    if not (
-        callable(getattr(recipient_public_key, "public_bytes_raw", None))
-        and callable(getattr(recipient_public_key, "encapsulate", None))
-    ):
-        raise _deny("ML-KEM-768 recipient public key required")
+    _require_pqc_key(recipient_public_key, mlkem, "MLKEM768PublicKey", "OpenSSLMLKEM768PublicKey")
     try:
         public_bytes = recipient_public_key.public_bytes_raw()
         if len(public_bytes) != MLKEM768_PUBLIC_BYTES:
@@ -656,11 +679,7 @@ def unwrap_share(
     binding: CryptoBinding,
 ) -> RecoveredShare:
     """Decapsulate and authenticate a wrapped share; no plaintext fallback."""
-    if not (
-        callable(getattr(recipient_private_key, "public_key", None))
-        and callable(getattr(recipient_private_key, "decapsulate", None))
-    ):
-        raise _deny("ML-KEM-768 recipient private key required")
+    _require_pqc_key(recipient_private_key, mlkem, "MLKEM768PrivateKey", "OpenSSLMLKEM768PrivateKey")
     if not isinstance(binding, CryptoBinding):
         raise _deny("trusted ObjectSpace binding required")
     packet = _parse_canonical_json(packet_bytes, max_bytes=8192)
@@ -690,6 +709,7 @@ def unwrap_share(
     ciphertext = _unb64url(packet["ciphertext"], minimum=SHARE_BYTES + GCM_TAG_BYTES, maximum=SHARE_BYTES + GCM_TAG_BYTES)
     try:
         public_bytes = recipient_private_key.public_key().public_bytes_raw()
+        _require_bytes(public_bytes, MLKEM768_PUBLIC_BYTES, "ML-KEM-768 public key")
         expected_recipient = hashlib.sha256(public_bytes).digest()
         if packet["recipient"] != expected_recipient.hex():
             raise _deny("share recipient key mismatch")

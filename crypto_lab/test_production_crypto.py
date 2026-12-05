@@ -18,6 +18,9 @@ except ImportError:
 from crypto_lab.production_crypto import (
     CryptoBinding,
     CryptoError,
+    HybridSigningPrivateKeys,
+    HybridSigningPublicKeys,
+    MAX_PAYLOAD_BYTES,
     PRODUCTION_SUITE_ID,
     SHARE_PACKET_SCHEMA,
     SuiteNegotiationError,
@@ -262,6 +265,72 @@ class ProductionCryptoTests(unittest.TestCase):
         ).encode()
         with self.assertRaises(CryptoError):
             unwrap_share(changed_packet, recipient, BINDING)
+
+    def test_max_payload_roundtrips_and_oversized_input_is_rejected(self):
+        key = b"K" * 32
+        for plaintext in (b"", b"P" * MAX_PAYLOAD_BYTES):
+            with self.subTest(size=len(plaintext)):
+                envelope = encrypt_payload(key, plaintext, BINDING, purpose="object-content")
+                self.assertEqual(decrypt_payload(key, envelope, BINDING, expected_purpose="object-content"), plaintext)
+        with self.assertRaises(CryptoError):
+            encrypt_payload(key, b"P" * (MAX_PAYLOAD_BYTES + 1), BINDING, purpose="object-content")
+
+    def test_suite_statement_schema_and_offer_validation(self):
+        valid = json.loads(encode_suite_selection_statement([PRODUCTION_SUITE_ID]))
+        def encode(value):
+            return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        def reject(value):
+            with self.assertRaises(CryptoError):
+                sign_versioned_statement(encode(value), self.signing_private)
+        bad = dict(valid, version=True)
+        reject(bad)
+        for offered in (
+            [PRODUCTION_SUITE_ID, PRODUCTION_SUITE_ID],
+            [PRODUCTION_SUITE_ID, 42],
+            [PRODUCTION_SUITE_ID, ""],
+            ["legacy-classical-v1"],
+        ):
+            payload = dict(valid["payload"], offered_suites=offered)
+            reject(dict(valid, payload=payload))
+            with self.assertRaises(CryptoError):
+                encode_versioned_statement(payload)
+        reject(dict(valid, payload=dict(valid["payload"], unexpected=True)))
+        nested = None
+        for _ in range(30):
+            nested = [nested]
+        statement = encode_versioned_statement({"nested": nested})
+        envelope = sign_versioned_statement(statement, self.signing_private)
+        self.assertTrue(verify_versioned_statement(statement, envelope, self.signing_public))
+        with self.assertRaises(CryptoError):
+            encode_versioned_statement({"nested": [nested]})
+
+    def test_declared_pqc_key_algorithms_are_enforced(self):
+        statement = encode_versioned_statement({"kind": "relic-snapshot"})
+        envelope = sign_versioned_statement(statement, self.signing_private)
+        with self.assertRaises(CryptoError):
+            sign_versioned_statement(statement, HybridSigningPrivateKeys(object(), self.signing_private.classical))
+        with self.assertRaises(CryptoError):
+            verify_versioned_statement(statement, envelope, HybridSigningPublicKeys(object(), self.signing_public.classical))
+        if NATIVE_PQC_AVAILABLE:
+            for wrong_type in (mldsa.MLDSA44PrivateKey, mldsa.MLDSA87PrivateKey):
+                wrong = wrong_type.generate()
+                with self.assertRaises(CryptoError):
+                    sign_versioned_statement(statement, HybridSigningPrivateKeys(wrong, self.signing_private.classical))
+                with self.assertRaises(CryptoError):
+                    verify_versioned_statement(statement, envelope, HybridSigningPublicKeys(wrong.public_key(), self.signing_public.classical))
+            wrong_kem = mlkem.MLKEM512PrivateKey.generate()
+            with self.assertRaises(CryptoError):
+                wrap_share(b"S" * 32, wrong_kem.public_key(), BINDING, envelope_id=b"E" * 32, index=1)
+            packet = wrap_share(b"S" * 32, self.recipients[0].public_key(), BINDING, envelope_id=b"E" * 32, index=1)
+            with self.assertRaises(CryptoError):
+                unwrap_share(packet, wrong_kem, BINDING)
+
+    def test_recovered_share_repr_does_not_print_secret(self):
+        share = b"S" * 32
+        packet = wrap_share(share, self.recipients[0].public_key(), BINDING, envelope_id=b"E" * 32, index=1)
+        recovered = unwrap_share(packet, self.recipients[0], BINDING)
+        self.assertEqual(recovered.data, share)
+        self.assertNotIn(repr(share), repr(recovered))
 
     def test_tls_metadata_requires_exact_tls13_hybrid_group(self):
         validate_tls13_hybrid_metadata(TLS_VERSION, TLS_HYBRID_GROUP)
