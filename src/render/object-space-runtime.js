@@ -1,5 +1,5 @@
 import { validateObjectSpaceContent, buildObjectSpaceRecord, OBJECT_SPACE_SCHEMA, OBJECT_SPACE_CONTENT_SCHEMA } from "../domains/object-space.js";
-import { projectObjectInformation, projectOriginalSealRegions } from "./object-space-information.js";
+import { projectObjectInformation, projectOriginalSealRegions, projectObjectInformationRegion, normalizeObjectSpacePresentationContent, OBJECT_SPACE_PRESENTATION_REGION_IDS } from "./object-space-information.js";
 import { buildCanonicalObjectInterior } from "../domains/object-interior-content-contract.js";
 import { classifyInteriorContent } from "../domains/interior-content-status.js";
 import { createObjectInteriorHierarchy } from "./object-interior-hierarchy.js";
@@ -87,10 +87,22 @@ function buildGenericManifest(record,{children,worldId,worldVersion,objectRevisi
    sourceRevision:item.sourceRevision??objectRevision}));
  const nodes=[
   {id:"information",parentId:null,label:record.name??record.title??"Object information",regionId:"information",depth:1,
-   content,contentCount:content.length},
+   content,contentCount:content.length,presentation:projectObjectInformationRegion(projection)},
   ...content.map(item=>({id:item.id,parentId:"information",label:item.label,regionId:item.id,depth:2,
-    objectRef:item.kind==="object"?item.objectRef:null,content:[item],contentCount:1})),
+    objectRef:item.kind==="object"?item.objectRef:null,content:[item],contentCount:1,
+    presentation:projectObjectInformationRegion(projection,item.id)})),
  ];
+ // Aggregate navigation regions reference the same canonical items. Their
+ // per-item geometry stays mounted once; presentation may select a whole lens
+ // group without inventing a second content store or changing existing IDs.
+ for(const regionId of OBJECT_SPACE_PRESENTATION_REGION_IDS){
+  const presentation=projectObjectInformationRegion(projection,regionId);
+  const members=presentation.items.map(item=>content.find(entry=>entry.contentId===item.id)).filter(Boolean);
+  if(!members.length)continue;
+  if(nodes.some(node=>node.id===regionId))throw new Error("OBJECT_INTERIOR_REGION_ALIAS_COLLISION:"+regionId);
+  nodes.push({id:regionId,parentId:"information",label:presentation.region.label,regionId,depth:2,
+   content:members,contentCount:members.length,navigationOnly:true,presentation});
+ }
  return freeze({schema:"matumbo.object-interior/v1",objectId:objectSpace.objectId,worldId,worldVersion,objectRevision,sessionId,
   source:"canonical-objectspace-projection",sourceRevision:objectRevision,nodes,objectSpace});
 }
@@ -121,9 +133,12 @@ export function createObjectSpaceRuntime({
   const publisher=getPresentationPublisher?.();
   if(publisher&&stack.length){
    const current=stack.at(-1);
-   return publisher.publish({objectId:current.objectId,regionId:current.regionId??"root",
-    depth:stack.length,navigationTarget:current.regionId??"root",content:current.manifest.nodes.find(n=>n.id===current.regionId)?.content??[]},
-    current.manifest.objectSpace);
+   const region=current.manifest.nodes.find(node=>node.id===current.regionId);
+   const regionId=region?.presentation?.region.regionId??current.regionId??"root";
+   const content=region?.presentation?.content??normalizeObjectSpacePresentationContent(region?.content??[],{
+    objectId:current.objectId,sourceRevision:current.manifest.sourceRevision??current.objectRevision});
+   return publisher.publish({objectId:current.objectId,regionId,
+    depth:stack.length,navigationTarget:regionId,content},current.manifest.objectSpace);
   }
   if(publisher&&typeof publisher.clear==="function")return publisher.clear();
   return null;
@@ -318,7 +333,8 @@ export function createObjectSpaceRuntime({
     onEnterNested:({targetObjectId,targetRegionId})=>enterInside(targetObjectId,targetRegionId??null),
    });
    if(regionId)hierarchy.selectRegion(selectedRegion.id);
-   previousSelectedObjectId=movement.getSnapshot()?.selectedObjectId??null;
+   const previousMovement=movement.getSnapshot();
+   previousSelectedObjectId=previousMovement?.viewContext?.selectedObjectId??previousMovement?.view?.selectedObjectId??previousMovement?.selectedObjectId??null;
    movement.setSelectedObjectId?.(targetId,{publishChange:false});selectionChanged=true;
    // Stage local navigation before the durable history append. If that append
    // rejects, the catch path removes this frame and restores the previous camera.
@@ -473,7 +489,7 @@ export function createObjectSpaceRuntime({
   try{
    const type=nested?"nested-interior-exited":"interior-exited";
    const transition=waitFor(type,controller.signal);transition.catch(()=>{});
-   const started=nested?movement.exitNestedInterior({reducedMotion}):movement.exitInterior({solids:item.geometry.solids??[],reducedMotion});
+   const started=nested?movement.exitNestedInterior({reducedMotion}):movement.exitInterior({solids:item.geometry.solids??[],clearanceRadius:item.geometry.clearanceRadius??.18,reducedMotion});
    if(!started){controller.abort();return false;}
    await transition;
    if(requestId!==generation||destroyed)throw new Error("OBJECT_SPACE_EXIT_INTERRUPTED");

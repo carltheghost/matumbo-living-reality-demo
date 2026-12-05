@@ -123,6 +123,10 @@ try{
       };
     },expectedFeatureIds);
 
+    // Preserve the actual runtime state before assertions: a failed bundle
+    // must leave enough evidence to identify the missing module or bad boot.
+    await writeFile(resolve(output,`${mode}-state.json`),JSON.stringify({mode,proof,diagnostics,pageErrors,consoleErrors,failedRequests,expectedBuild,screenshotPending:true},null,2));
+
     assert.equal(proof.route,'reality-lens');
     assert.equal(proof.runtime,'ready');
     assert.equal(proof.active,true);

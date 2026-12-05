@@ -53,7 +53,7 @@ test('real canonical block content enters and exits using the existing movement 
     resolveRecord: id => id === block.id ? block : null,
     getSessionContext: () => movement.getSessionContext(), reducedMotion: true,
     mountInterior(record, manifest, context) {
-      const regions = manifest.nodes.filter(node => node.parentId === 'information').map(node => ({
+      const regions = manifest.nodes.filter(node => node.parentId === 'information' && node.navigationOnly !== true).map(node => ({
         id: node.id, label: node.label, kind: node.content[0].kind, entries: node.content, count: node.content.length,
       }));
       const interior = createObjectInteriorScene({ THREE, scene, record,

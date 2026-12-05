@@ -1,0 +1,259 @@
+{
+  "schema": "matumbo.tv-integration-local-verification/1",
+  "baselineCommit": "31b90619516ae9427ab1890a10b457bad26b7865",
+  "fullNodeSuite": {
+    "command": "npm test",
+    "tests": 2722,
+    "passed": 2722,
+    "failed": 0,
+    "exitCode": 0,
+    "outputSha256": "5c6f20e3aee188b504c507ef78bedc44789893574342351b03c1b61abfa5e9e8"
+  },
+  "combinedFocusedSuite": {
+    "tests": 104,
+    "passed": 104,
+    "failed": 0
+  },
+  "packagingRegression": {
+    "command": "python3 scripts/test_static_bundle.py",
+    "tests": 3,
+    "passed": 3,
+    "failed": 0
+  },
+  "staticBundle": {
+    "copiedTrackedPublicFiles": 982,
+    "entrypointModuleCounts": {
+      "index.html": 273,
+      "cast-receiver.html": 5,
+      "presentation-receiver.html": 5
+    },
+    "localModuleClosure": "pass",
+    "credentialScan": "pass"
+  },
+  "syntaxAndDiff": {
+    "npm run check": "pass",
+    "browserReceiverScript": "pass",
+    "git diff --check": "pass"
+  },
+  "redBeforeFix": {
+    "nestedRuntimeHostCases": 8,
+    "joinedCastPresentationEnvelopeCases": 4,
+    "transformAuthorizationCases": 2,
+    "everyProducerNormalizationCases": 1
+  },
+  "browserStatus": "pending GitHub exact-bundle proof; local Chromium download unavailable",
+  "physicalHardwareTested": false,
+  "remainingAcceptance": [
+    "native Object-One 3.1 contents/integrity parity",
+    "authenticated Original Seal receiver",
+    "region-changing Interior Gate movement adapter",
+    "physical Cast/Presentation discovery and reconnect",
+    "hosted QR relay",
+    "real canonical transform commit adapter",
+    "physical phone/TV performance",
+    "general custom-world snapshot lineage and alias persistence"
+  ],
+  "bootstrapRegression": {
+    "tests": 5,
+    "passed": 5,
+    "failed": 0,
+    "autoInsecurePreviewFailedBeforeFix": true,
+    "explicitInsecureReceiverStillRejected": true
+  },
+  "publicFixtureIdentity": {
+    "newRegressions": 6,
+    "failedBefore": 6,
+    "passedAfter": 6,
+    "canonicalRecordCount": 360,
+    "authoredBlockCount": 102,
+    "worldVersion": "living-reality-public/1/block-world/1",
+    "completeProjectionEqualAcrossFreshProcesses": true,
+    "publicSnapshotEqualAcrossFreshProcesses": true,
+    "generalMintingRemainsRandom": true,
+    "browserIndependentContexts": "passed desktop Cast in independent contexts; full matrix pending final head CI"
+  },
+  "firstProductionReceiverCi": {
+    "runId": 47487475495,
+    "jobId": 145572354860,
+    "head": "87e802450ad6aa8736d3d1e45e27f0240cbfabdd",
+    "testedMergeCommit": "81d490d2db79af470492dba7c84411d2410ec9e8",
+    "artifactId": 15919077446,
+    "desktopPhoneBootstrap": "pass",
+    "receiver": "reproduced VIEW_CONTEXT_SELECTED_OBJECT_NOT_PINNED before authored public identity receipt",
+    "senderRuntime": "ready",
+    "childRuntime": "ready",
+    "fallbackVisible": true
+  },
+  "receiverInputRegression": {
+    "newCases": 8,
+    "failedBefore": 4,
+    "passedAfter": 8,
+    "ordinaryRootPreserved": true,
+    "authenticatedStartupOnly": true,
+    "nativeEditableInputPreserved": true,
+    "independentReviewTests": 11,
+    "browserTrustedKeyboard": "pending next head CI",
+    "nativeSelectionBridge": {
+      "newCases": 2,
+      "failedBefore": 2,
+      "passedAfter": 2,
+      "independentReviewTests": 88,
+      "noSelectionFeedback": true,
+      "nativeCapturePreserved": true
+    }
+  },
+  "secondProductionReceiverCi": {
+    "runId": 47488184009,
+    "head": "35a57e55ebfb00130a877a4ce2bc86dc3a8d5817",
+    "testedMergeCommit": "1afe83124bde8c5cd9b3ffd570062b279123cd54",
+    "artifactId": 15918904191,
+    "desktopPhoneBootstrap": "pass",
+    "independentDesktopCastApplication": "pass",
+    "sameCanonicalRecordAcrossDevices": true,
+    "rendererAndCameraIdentity": "pass",
+    "cameraPose": "pass",
+    "digestAcknowledgement": "pass",
+    "clear": "pass",
+    "keyboard": "reproduced startup Assembly overlay and Enter ownership collision",
+    "bootAndApplyMs": 9689
+  },
+  "genericInteriorFraming": {
+    "newCases": 3,
+    "framingFailedBefore": 2,
+    "passedAfter": 3,
+    "focusedSuiteTests": 127,
+    "independentReviewTests": 29,
+    "viewports": [
+      "desktop",
+      "320x844 phone"
+    ],
+    "presentSourceArtifact": "contents[0]",
+    "artifactIntersectsFrustum": true,
+    "completeLabelInside95PercentViewport": true,
+    "entryAndExitClear": true,
+    "wallCollisionPreserved": true,
+    "canonicalRecordUnchanged": true,
+    "sealUnchanged": true,
+    "allArtifactsSimultaneouslyVisible": false
+  },
+  "thirdProductionReceiverCi": {
+    "runId": 47489587289,
+    "jobId": 145579019781,
+    "head": "c3dcb968be7a35fe1fe369965babcb13796988e7",
+    "testedMergeCommit": "2664f46ff0c1c4c5161215879f96e84df0cb18a8",
+    "artifactId": 15920475389,
+    "desktopPhoneBootstrap": "pass",
+    "independentDesktopCastApplication": "pass",
+    "assemblyInactive": true,
+    "actualCanvasFocused": true,
+    "pointerObserver": "late pointerup observer suppressed by native window capture",
+    "visualEvidence": "mounted content outside actual camera frustum; reproduced with real source geometry",
+    "fixedHeadBrowserProof": "pending"
+  },
+  "fourthProductionReceiverCi": {
+    "runId": 47491198440,
+    "jobId": 145584094828,
+    "head": "8cebd35a72f32521f2f9342ac2532be42ce01c12",
+    "testedMergeCommit": "982f4a2a5881e50b690e490000178085b4c91695",
+    "artifactId": 15920776249,
+    "artifactSha256": "99b099ab9b13e5eef7be4994d1ac504f893d955e9d63a332da7aaadcbc20ec05",
+    "desktopPhoneBootstrap": "pass",
+    "nonUniversalWorkflowsPassed": 14,
+    "cases": [
+      {
+        "name": "desktop-cast",
+        "passed": true,
+        "stage": "complete",
+        "bootAndApplyMs": 6344,
+        "trustedNativeSelection": {
+          "native": "obj_01a244d7521271e383de6f63ff22a6f6",
+          "movement": "obj_01a244d7521271e383de6f63ff22a6f6",
+          "receiver": "obj_01a244d7521271e383de6f63ff22a6f6"
+        },
+        "presentContentAndWholeLabelInFrustum": true,
+        "uncaughtPageErrors": []
+      },
+      {
+        "name": "desktop-presentation",
+        "passed": true,
+        "stage": "complete",
+        "bootAndApplyMs": 6461,
+        "trustedNativeSelection": {
+          "native": "obj_01a244d7521271e383de6f63ff22a6f6",
+          "movement": "obj_01a244d7521271e383de6f63ff22a6f6",
+          "receiver": "obj_01a244d7521271e383de6f63ff22a6f6"
+        },
+        "presentContentAndWholeLabelInFrustum": true,
+        "uncaughtPageErrors": []
+      },
+      {
+        "name": "phone-reduced-motion-cast",
+        "passed": true,
+        "stage": "complete",
+        "bootAndApplyMs": 3942,
+        "trustedNativeSelection": {
+          "native": "obj_01a244d75216742e8fe8e6c4499b2212",
+          "movement": "obj_01a244d75216742e8fe8e6c4499b2212",
+          "receiver": "obj_01a244d75216742e8fe8e6c4499b2212"
+        },
+        "presentContentAndWholeLabelInFrustum": true,
+        "uncaughtPageErrors": []
+      },
+      {
+        "name": "phone-reduced-motion-presentation",
+        "passed": false,
+        "stage": "receiver-local-input",
+        "bootAndApplyMs": 4201,
+        "trustedNativeSelection": {
+          "native": "obj_01a244d75216742e8fe8e6c4499b2212",
+          "movement": "obj_01a244d75216742e8fe8e6c4499b2212",
+          "receiver": "obj_01a244d75216742e8fe8e6c4499b2212"
+        },
+        "presentContentAndWholeLabelInFrustum": true,
+        "uncaughtPageErrors": []
+      }
+    ],
+    "remainingFailure": "phone Presentation immediate Escape did not leave runtime; actual OrbitControls reproduces collision-blocked exit",
+    "manualVisualFinding": "legacy phone dock covers content; canonical ID heading causes horizontal overflow",
+    "nextGate": "actual canvas occlusion, no parent overflow, actual OrbitControls and validated entry/return route"
+  },
+  "realOrbitControlsRegression": {
+    "newCases": 7,
+    "passedAfter": 7,
+    "focusedChecks": 131,
+    "independentReviewChecks": 72,
+    "frameIntervalsMs": [
+      16,
+      50,
+      160
+    ],
+    "actualVendoredOrbitControls": true,
+    "actualProductionMount": true,
+    "actualHostTrailingUpdate": true,
+    "entryUsesValidatedDoorway": true,
+    "returnReversesValidatedDoorway": true,
+    "clearancePreserved": true,
+    "boundedElapsedClock": true,
+    "pendingPanAndRotationCleared": true,
+    "exactObserverRestored": true,
+    "nestedCancellationCovered": true,
+    "freeInteriorOrbitPreserved": true,
+    "solidWallCollisionPreserved": true
+  },
+  "receiverChromeCorrection": {
+    "files": [
+      "index.html",
+      "cast-receiver.html",
+      "presentation-receiver.html"
+    ],
+    "stylesOnly": true,
+    "authenticatedReceiverOnly": true,
+    "worldOwnersRetained": true,
+    "loadingAndErrorStatusPreserved": true,
+    "longIdentifiersWrap": true,
+    "worldUsesRemainingViewport": true,
+    "ordinaryRootUnchanged": true,
+    "browserGate": "requires actual canvas at content and label corners plus no horizontal overflow"
+  },
+  "finalReleaseReceipt": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/225"
+}
