@@ -151,7 +151,51 @@ class NoRedirects(HTTPRedirectHandler):
         return None
 
 
+# Exact model IDs from the owner's December 5 catalog snapshot.
+# A category is routing metadata, not proof of entitlement or inference.
+NVIDIA_SPECIALIZED_TASKS = {
+    "fastino/gliner2-pii": "pii_extraction",
+    "nvidia/ai-synthetic-video-detector": "video_detection",
+    "nvidia/embed-qa-4": "embedding",
+    "nvidia/ising-calibration-1.5-31b": "calibration",
+    "nvidia/llama-3.1-nemoguard-8b-topic-control": "safety",
+    "nvidia/llama-3.1-nemotron-safety-guard-8b-v3": "safety",
+    "nvidia/llama-3.2-nemoretriever-1b-vlm-embed-v1": "embedding",
+    "nvidia/llama-3.2-nv-embedqa-1b-v1": "embedding",
+    "nvidia/nemotron-3.5-content-safety": "safety",
+    "nvidia/nemotron-3.5-embed-1b": "embedding",
+    "nvidia/nemotron-3.5-embed-8b": "embedding",
+    "nvidia/nv-embedqa-mistral-7b-v2": "embedding",
+    "nvidia/nvclip": "embedding",
+    "nvidia/riva-translate-4b-instruct-v2": "translation",
+    "snowflake/arctic-embed-l": "embedding",
+}
+NVIDIA_CHAT_CANDIDATES = frozenset({
+    DEFAULT_MODEL,
+    "mistralai/mistral-large-4-1t-a52b",
+    "moonshotai/kimi-k3.1-pro",
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "minimaxai/minimax-m3.1-flash",
+    "stepfun-ai/step-5-preview",
+})
+
+
+def nvidia_task_capability(model):
+    """Classify without network access; never infer account readiness."""
+    if model in NVIDIA_SPECIALIZED_TASKS:
+        return {"modelTask": NVIDIA_SPECIALIZED_TASKS[model], "generalChatPolicy": "blocked_specialized"}
+    if model in NVIDIA_CHAT_CANDIDATES:
+        return {"modelTask": "chat_candidate", "generalChatPolicy": "candidate"}
+    return {"modelTask": "unclassified", "generalChatPolicy": "owner_configured_unclassified"}
+
+
+def require_nvidia_general_chat(model):
+    if model in NVIDIA_SPECIALIZED_TASKS:
+        raise BridgeError(400, "model_task_mismatch", "This NVIDIA model needs a dedicated task adapter; general chat was not sent.")
+
+
 def nvidia_request(prompt, api_key, model):
+    require_nvidia_general_chat(model)
     payload = {
         "model": model,
         "messages": [
@@ -286,6 +330,7 @@ class ProviderState:
                 "checkedAt": utc_now(), "credentialsInBrowser": False,
                 "providers": [{"id": "nvidia", "label": "NVIDIA NIM", "state": state,
                     "configured": bool(self.api_key), "model": self.model,
+                    **nvidia_task_capability(self.model),
                     "verifiedAt": self.verified_at, "error": self.last_error,
                     "retryAfter": max(0, int(self.retry_until - self.clock() + 0.999)),
                     "keySetupUrl": "https://build.nvidia.com/",
@@ -302,6 +347,7 @@ class ProviderState:
         with self.lock:
             if not self.api_key:
                 raise BridgeError(503, "key_needed", "Set NVIDIA_API_KEY in the server environment and restart the bridge.")
+            require_nvidia_general_chat(self.model)
             if self.in_flight:
                 raise BridgeError(409, "request_in_progress", "One NVIDIA request is already in progress.")
             now = self.clock()
