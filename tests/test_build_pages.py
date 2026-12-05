@@ -1,7 +1,9 @@
 """Check the portable public build against realistic current routes and boundaries."""
 import importlib.util
+import faulthandler
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -12,6 +14,12 @@ import build_pages
 
 
 class PublicBuildTests(unittest.TestCase):
+    def setUp(self):
+        # If a runner's filesystem or subprocess stalls, preserve the actual
+        # Python stack before the workflow deadline. This changes no gate.
+        faulthandler.dump_traceback_later(30, repeat=True)
+        self.addCleanup(faulthandler.cancel_dump_traceback_later)
+
     def fixture(self, root):
         for name, content in {
             "index.html": "<body>maTumbo</body>",
@@ -37,7 +45,7 @@ class PublicBuildTests(unittest.TestCase):
             output = Path(temporary) / "public"
             self.fixture(root)
             with patch.object(build_pages, "ROOT", root):
-                build_pages.build(output)
+                build_pages.build(output, progress=lambda stage: print("[public-build] " + stage, file=sys.stderr, flush=True))
             for name in ("services/vivo/web/phone/index.html", "services/vivo/web/phone/bootstrap.mjs",
                          "vivo-phone-sw.js", "vendor/vision/model.task", "mobile-chrome.js", "build.txt"):
                 self.assertTrue((output / name).is_file(), name)
@@ -56,6 +64,39 @@ class PublicBuildTests(unittest.TestCase):
             (root / "src/credentials.json").write_text('{"fixture": true}')
             with patch.object(build_pages, "ROOT", root), self.assertRaisesRegex(ValueError, "credential scan failed"):
                 build_pages.build(Path(temporary) / "public")
+
+    def test_unversioned_package_never_launches_git_discovery(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "source"
+            self.fixture(root)
+            with patch.object(build_pages, "ROOT", root), patch.object(build_pages.subprocess, "check_output") as git:
+                build_pages.build(Path(temporary) / "public")
+            git.assert_not_called()
+            self.assertEqual((Path(temporary) / "public/build.txt").read_text(), "unversioned-local-package\n")
+
+    def test_a_stalled_git_process_fails_the_versioned_build_with_a_deadline(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "source"
+            self.fixture(root)
+            (root / ".git").mkdir()
+            stalled = subprocess.TimeoutExpired(["git", "rev-parse", "HEAD"], 5)
+            with patch.object(build_pages, "ROOT", root), patch.object(build_pages.subprocess, "check_output", side_effect=stalled) as git:
+                with self.assertRaisesRegex(ValueError, "revision lookup timed out"):
+                    build_pages.build(Path(temporary) / "public")
+            self.assertEqual(git.call_count, 1)
+            self.assertEqual(git.call_args.kwargs["timeout"], 5)
+            self.assertEqual(git.call_args.kwargs["stdin"], subprocess.DEVNULL)
+
+    def test_worktree_metadata_keeps_the_exact_commit_in_the_public_receipt(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "source"
+            self.fixture(root)
+            (root / ".git").write_text("gitdir: fixture-metadata\n")
+            commit = "1" * 40
+            with patch.object(build_pages, "ROOT", root), patch.object(build_pages.subprocess, "check_output", return_value=commit + "\n") as git:
+                build_pages.build(Path(temporary) / "public")
+            self.assertEqual(git.call_count, 1)
+            self.assertEqual((Path(temporary) / "public/build.txt").read_text(), commit + "\n")
 
 
 if __name__ == "__main__":
