@@ -1038,6 +1038,18 @@ class ThresholdRecoveryService:
     def __init__(self, key_manager: KeyLifecycleManager):
         self.keys = key_manager
 
+    @staticmethod
+    def _custodian_grant(
+        authorization: Mapping[str, Any], custodian_id: str
+    ) -> Mapping[str, Any]:
+        grants = authorization.get("custodian_grants")
+        if not isinstance(grants, Mapping):
+            raise RecoveryDenied("separate custodian-scoped authorization grants are required")
+        grant = grants.get(custodian_id)
+        if not isinstance(grant, Mapping) or grant.get("custodian_id") != custodian_id:
+            raise RecoveryDenied("missing or mismatched authorization grant for custodian " + custodian_id)
+        return grant
+
     def create_recovery_envelope(
         self,
         content_key: bytes,
@@ -1053,14 +1065,19 @@ class ThresholdRecoveryService:
         _identifier(actor, "actor")
         if not isinstance(authorization, Mapping):
             raise _deny("custody write authorization required")
+        ordered_custodians = tuple(self.keys.custodians.values())
+        custodian_grants = {
+            custodian.custodian_id: self._custodian_grant(authorization, custodian.custodian_id)
+            for custodian in ordered_custodians
+        }
         self.keys.assert_epoch_synced()
         envelope_id = secrets.token_bytes(32)
         shares = split_secret(content_key, envelope_id)
         refs: list[CustodyShareRef] = []
-        attempted: list[tuple[ShareCustodian, int]] = []
-        ordered_custodians = tuple(self.keys.custodians.values())
+        attempted: list[tuple[ShareCustodian, int, Mapping[str, Any]]] = []
         try:
             for share, custodian in zip(shares, ordered_custodians):
+                grant = custodian_grants[custodian.custodian_id]
                 key_record = self.keys.active_custodian_key(custodian.custodian_id)
                 public_key = self.keys.custodian_public(key_record.key_id)
                 # Eli's production wrap_share performs ML-KEM-768 encapsulation,
@@ -1074,25 +1091,25 @@ class ThresholdRecoveryService:
                 )
                 # Record the attempted write before the network call: a remote
                 # service may persist and then lose its acknowledgement.
-                attempted.append((custodian, share.index))
+                attempted.append((custodian, share.index, grant))
                 custodian.store_share_packet(
                     envelope_id,
                     share.index,
                     key_record.key_id,
                     packet,
                     actor=actor,
-                    authorization=authorization,
+                    authorization=grant,
                 )
                 refs.append(CustodyShareRef(custodian.custodian_id, share.index, key_record.key_id))
         except Exception:
             rollback_failed = False
-            for custodian, share_index in reversed(attempted):
+            for custodian, share_index, grant in reversed(attempted):
                 try:
                     custodian.delete_share_packet(
                         envelope_id,
                         share_index,
                         actor=actor,
-                        authorization=authorization,
+                        authorization=grant,
                     )
                 except Exception:
                     rollback_failed = True
@@ -1126,8 +1143,12 @@ class ThresholdRecoveryService:
         _identifier(actor, "actor")
         if not isinstance(authorization, Mapping):
             raise RecoveryDenied("independent custody authorization is required")
-        # Check the trusted key epoch before asking any custodian to release even
-        # an encrypted packet. Each custodian must then authorize its own release.
+        # Each custodian gets only its own scoped grant. Check the trusted key
+        # epoch before asking any custodian to release even an encrypted packet.
+        custodian_grants = {
+            custodian_id: self._custodian_grant(authorization, custodian_id)
+            for custodian_id in normalized_custodian_ids
+        }
         self.keys.assert_epoch_synced()
         refs = {ref.custodian_id: ref for ref in envelope.shares}
         recovered: list[Share] = []
@@ -1140,7 +1161,7 @@ class ThresholdRecoveryService:
                 envelope.envelope_id,
                 ref.share_index,
                 actor=actor,
-                authorization=authorization,
+                authorization=custodian_grants[custodian_id],
             )
             if (
                 not isinstance(stored, CustodiedSharePacket)
