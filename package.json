@@ -10,7 +10,7 @@
     "test:token": "node --test tests/token-*.test.mjs",
     "test:browser:jev-receipts": "node tests/browser-jev-receipt-history.mjs",
     "dev": "node scripts/public-preview.mjs",
-    "test:music": "node --test tests/music-object.test.mjs tests/music-providers.test.mjs tests/music-playback.test.mjs tests/music-space-client.test.mjs tests/music-canonical-binding.test.mjs",
+    "test:music": "node --test tests/music-object.test.mjs tests/music-providers.test.mjs tests/music-playback.test.mjs tests/music-space-client.test.mjs tests/music-canonical-binding.test.mjs tests/music-main-wiring.test.mjs",
     "test:music:server": "python tests/music_search_server_test.py",
     "test:music:authority": "python tests/music-space-authority_test.py"
   }

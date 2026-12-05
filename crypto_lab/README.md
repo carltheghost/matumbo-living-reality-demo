@@ -6,7 +6,7 @@
 
 - ML-KEM-768 for per-recipient share wrapping.
 - TLS 1.3 `X25519MLKEM768` for the network-session hybrid key exchange (RFC 10024).
-- ML-DSA-65 plus NIST P-256 ECDSA for dual signatures over the same versioned statement. The signature representative follows the `id-MLDSA65-ECDSA-P256-SHA512` construction in RFC 10073; the envelope is an application wrapper, not an X.509 certificate.
+- ML-DSA-65 plus NIST P-256 ECDSA for dual signatures over the same versioned statement. This is a maTumbo application envelope around two standard signature primitives, not a claim of an X.509 composite-signature profile.
 - AES-256-GCM for payload and share encryption with associated data.
 - HKDF-SHA256 for share-wrapping key derivation.
 
