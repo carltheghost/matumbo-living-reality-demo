@@ -2,6 +2,7 @@ import copy
 import unittest
 
 from services.vivo.server.production_crypto_policy import (
+    ALGORITHMS_BY_PURPOSE,
     PRODUCTION_SUITE_SCHEMA,
     ProductionCryptoPolicyError,
     assert_authenticated_production_suite,
@@ -30,6 +31,10 @@ class ProductionCryptoPolicyTests(unittest.TestCase):
             "hybrid_protocol_reviewed": True,
             "selection_signature": "signed-suite-selection",
         }
+
+    def test_production_allowlist_cannot_be_mutated_at_runtime(self):
+        with self.assertRaises(TypeError):
+            ALGORITHMS_BY_PURPOSE["payload-encryption"] = frozenset({"Morphogenic Cipher Ω"})
 
     def test_approved_primitives_are_allowlisted_by_purpose(self):
         self.assertEqual(assert_production_algorithm("payload-encryption", "AES-256-GCM"), "AES-256-GCM")
