@@ -47,7 +47,16 @@ from crypto_lab.production_crypto import (
 )
 
 
-AUTH = {"allow": True, "grant": "owner-test"}
+AUTH = {
+    "custodian_grants": {
+        f"custodian-{index}": {
+            "custodian_id": f"custodian-{index}",
+            "allow": True,
+            "grant": f"owner-test-{index}",
+        }
+        for index in range(1, SHARE_COUNT + 1)
+    }
+}
 BINDING = CryptoBinding(
     "world:test",
     "v1",
@@ -110,6 +119,7 @@ class MemoryCustody:
     def _authorize(self, actor, authorization, *, action):
         if (
             actor != "owner"
+            or authorization.get("custodian_id") != self.custodian_id
             or authorization.get("allow") is not True
             or (action == "release" and self.deny_release)
         ):
@@ -274,6 +284,23 @@ class KeyRecoveryTests(unittest.TestCase):
         )
         cls.keys.initialize("owner")
         cls.recovery = ThresholdRecoveryService(cls.keys)
+
+    def test_shared_boolean_is_not_a_custodian_authorization(self):
+        with self.assertRaises(RecoveryDenied):
+            self.recovery.create_recovery_envelope(
+                b"G" * 32,
+                BINDING,
+                actor="owner",
+                authorization={"allow": True, "grant": "shared-owner-token"},
+            )
+        swapped = {
+            "custodian_grants": dict(AUTH["custodian_grants"])
+        }
+        swapped["custodian_grants"]["custodian-2"] = AUTH["custodian_grants"]["custodian-1"]
+        with self.assertRaises(RecoveryDenied):
+            self.recovery.create_recovery_envelope(
+                b"H" * 32, BINDING, actor="owner", authorization=swapped
+            )
 
     def test_memory_adapters_require_explicit_test_opt_in(self):
         with self.assertRaises(CustodyError):
