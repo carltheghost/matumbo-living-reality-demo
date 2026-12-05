@@ -326,6 +326,8 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
             await protected.list_allowed(GatewaySession(), GatewayScope(), limit=32)
         self.assertEqual(canonical.calls, [])
         self.assertEqual(len(self.pending.records), 1)
+        pending_record = next(iter(self.pending.records.values()))
+        self.assertEqual(pending_record["scope_hint"]["region_id"], "seal:ring:core")
 
     async def test_gateway_authorization_epoch_mismatch_is_denied_before_repository_read(self):
         canonical = CompartmentCanonicalAuthority()
