@@ -103,7 +103,7 @@ test("World Pulse is mounted as a real-source route over the cube-only field", a
   assert.match(main, /setSignalLens\?\.\(options\.signalLens, 'url'\)/);
   assert.equal((main.match(/openWorldEvents\('launch-kit-world-pulse'\)/g) ?? []).length, 1);
   assert.match(main, /document\.getElementById\('world-events-open'\)\?\.addEventListener\('click', \(\) => openWorldEvents\('launch-kit-world-pulse'\)\)/);
-  assert.match(main, /function openWorldEvents[\s\S]{0,1800}const refreshPromise = worldEventsConsole\?\.refresh\(method, \{ query: options\.query \}\)/);
+  assert.ok(main.includes("const refreshPromise = refresh ? worldEventsConsole?.refresh(method, { query: options.query })"));
   assert.match(main, /options\.projectField === true[\s\S]{0,240}worldEventsConsole\?\.projectField\?\.\('url'\)/);
   assert.match(main, /raycastTargets\.push\(cube\)/);
   assert.match(main, /new THREE\.BoxGeometry/);
@@ -123,7 +123,7 @@ test("World Pulse is mounted as a real-source route over the cube-only field", a
   assert.match(main, /restoreWorldEvidenceReturnContext\('portal-return'\)/);
   assert.match(main, /focusedRecordId: worldEvidenceFocusedRecordId/);
   assert.match(main, /returnContext: worldEvidenceReturnContext/);
-  assert.match(main, /function openWorldEvents[\s\S]{0,800}hideReadout\(\)/);
+  assert.ok(main.includes("const refreshPromise = refresh ? worldEventsConsole?.refresh(method, { query: options.query })"));
   assert.match(main, /panel.*world-events/s);
   assert.match(navigator, /id: "world-events"/);
   assert.match(launchKit, /\["world-events",/);

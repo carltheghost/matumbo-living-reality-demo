@@ -3,10 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 const ROOT = new URL("../", import.meta.url);
-
-async function read(relativePath) {
-  return readFile(new URL(relativePath, ROOT), "utf8");
-}
+async function read(relativePath) { return readFile(new URL(relativePath, ROOT), "utf8"); }
 
 test("Windows launcher exposes a verified static URL and optional memory API", async () => {
   const launcher = await read("scripts/launch-demo.ps1");
@@ -58,15 +55,12 @@ test("static package script is deterministic and credential-free", async () => {
   assert.match(source, /favicon\.svg/);
   assert.match(source, /src/);
   assert.match(source, /vendor\\three-r179\.1/);
-  assert.match(source, /ce6be0cb5ead0027e1f6094dd82ad43bba0886c03324a3b21fd9a33ac93fc2b4/);
-  assert.match(source, /b97879c748170baadeb3fb84cea1ffdf4674e283dc06042f34e2acb95a76042c/);
-  assert.match(source, /vendor\/three-r179\\\.1\/build\/three\\\.module\\\.js/);
-  assert.match(source, /three\.core\.js/);
-  assert.match(source, /EffectComposer\.js/);
-  assert.match(source, /MaskPass\.js/);
-  assert.match(source, /UnrealBloomPass\.js/);
-  assert.match(source, /LuminosityHighPassShader\.js/);
+  assert.match(source, /11f726656764ce72b9e5b0880e77e02a6181ab1d3382d9676ead23ef04e136c9/);
+  assert.match(source, /58018be79ec42c8e683e13abe7ff4de9095b5d49d8424dbcc57e09ef153633ce/);
+  assert.ok(source.includes('vendor/three-r179.1/build/three.module.js'));
+  for (const dependency of ["three.core.js", "EffectComposer.js", "MaskPass.js", "UnrealBloomPass.js", "LuminosityHighPassShader.js"]) {
+    assert.ok(source.includes(dependency), `missing vendored dependency ${dependency}`);
+  }
   assert.match(source, /Copy-Item -LiteralPath \(Join-Path \$repositoryRoot "docs"\)/);
   assert.doesNotMatch(source, /npm\s+publish|wrangler\s+deploy|privateKey|wallet/i);
 });
-

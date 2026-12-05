@@ -88,7 +88,18 @@ def dispatch_clicks_same_task(page: Page, locator) -> None:
     )
 
 
-def flow(page: Page) -> dict[str, Any]:
+def assert_settled_provenance(page: Page, title: str, source: str) -> None:
+    card = page.locator(".sim-economy-record").filter(has_text=title)
+    provenance = card.locator(".sim-economy-prediction-provenance")
+    assert provenance.inner_text() == f"explicit demo provenance · {source}"
+    assert provenance.locator("*").count() == 0, "provenance must render as literal text"
+    trust = card.locator(".sim-economy-prediction-trust")
+    assert trust.get_attribute("data-verification") == "unverified"
+    assert "Outcome verification · NOT VERIFIED" in trust.inner_text()
+    assert "SETTLED IN LOCAL SIMULATION" in card.inner_text()
+
+
+def flow(page: Page, provenance_source: str | None = None) -> dict[str, Any]:
     """Run exchange, prediction and contract flows entirely through controls."""
     # The seeded local account owns TUMBO-SIM, while the demo market maker
     # owns the opposing sMIMAS inventory. Sell first to acquire sMIMAS, then
@@ -143,11 +154,18 @@ def flow(page: Page) -> dict[str, Any]:
     market.locator('[data-action^="prediction:buy:"]').click()
     committed(page)
     market = page.locator(f'[data-market-id="{market_id}"]')
+    source_control = market.get_by_label("Provenance source")
+    if provenance_source is None:
+        provenance_source = source_control.input_value()
+        assert provenance_source == "user-entered-demo-outcome"
+    else:
+        source_control.fill(provenance_source)
     market.locator('[data-action^="prediction:settle:"]').click()
     committed(page)
     settled_market = page.locator(".sim-economy-record").filter(has_text="Will the selected field marker glow?")
     assert "SETTLED" in settled_market.inner_text()
     assert "explicit demo provenance" in settled_market.inner_text()
+    assert_settled_provenance(page, "Will the selected field marker glow?", provenance_source)
 
     page.locator('[data-action="tab:contracts"]').click()
     page.locator("#sim-economy-contract-title").fill("Complete selected field marker")
@@ -325,6 +343,10 @@ def reopen_and_compare(page: Page, route: str, expected: dict[str, Any]) -> dict
     assert actual["contractStatuses"] == [[contract["title"], contract["status"], contract["funding"]["status"]] for contract in expected["contracts"]]
     assert actual["housePools"] == expected["housePools"]
     assert actual["receiptCount"] == expected["receiptCount"]
+    page.locator('[data-action="tab:prediction"]').click()
+    for market in expected["markets"]:
+        if market["status"] == "settled":
+            assert_settled_provenance(page, market["title"], market["settlement"]["provenance"]["source"])
     return actual
 
 
@@ -515,7 +537,7 @@ def run(base_url: str) -> dict[str, Any]:
             mobile_context.on("request", lambda request: mobile_requests.append(request.url))
             mobile = mobile_context.new_page()
             wait_for_local(mobile, route)
-            mobile_state = flow(mobile)
+            mobile_state = flow(mobile, "phone <b data-provenance-probe>literal demo source</b>")
             panel_box = mobile.locator("#simulated-economy-panel").bounding_box()
             assert panel_box and panel_box["x"] >= 0 and panel_box["x"] + panel_box["width"] <= 390 and panel_box["y"] + panel_box["height"] <= 844, panel_box
             assert mobile.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")

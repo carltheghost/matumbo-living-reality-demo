@@ -59,6 +59,53 @@ The remote authority uses its existing owner/invitation capability policy. It
 does not accept arbitrary proxy URLs, anonymous paid requests, model tools,
 world mutations from model output, or a client-supplied authorization scope.
 
+## Host firewall and SSH baseline
+
+The host firewall is default-deny for inbound traffic. Permit only the public
+HTTPS proxy and, when remote administration is required, SSH:
+
+    sudo ufw default deny incoming
+    sudo ufw default allow outgoing
+    sudo ufw allow 80/tcp
+    sudo ufw allow 443/tcp
+    # Add only when SSH administration is required:
+    sudo ufw allow 22/tcp
+    sudo ufw enable
+    sudo ufw status verbose
+
+Configure SSH for public-key authentication only. Disable password and root
+login after confirming a working key-based administrative session. Restrict
+SSH to trusted management source addresses where practical. Closed ports must
+be dropped by the host firewall rather than advertised as application services.
+
+Do not open backend port 8768, Docker unauthenticated remote API port 2375,
+database ports, or debug ports on the host. The backend binds inside the
+private Compose network and uses expose-only wiring; only Caddy publishes
+ports 80 and 443. Do not mount the Docker socket into either service.
+
+## Public surface inventory
+
+Treat every DNS name, route, and TLS certificate as public and discoverable.
+Certificate-transparency logs can reveal newly issued hostnames and subdomains;
+never rely on an obscure or unlisted name as an access-control boundary.
+Document each public listener, authenticate it independently, and keep unused
+hostnames and routes disabled. This repository change creates no DNS name or
+remote service; the optional remote-host recipe below remains disabled.
+
+## Digital Way credential rule
+
+Owner credentials are PC-only. SSH private keys, owner bearer tokens, provider API
+keys, TLS private keys, and other credentials must remain on Tumbo's PC only. They
+must not be copied to a remote host, CI secret store, browser storage, chat, Git,
+container image, or public page. Example environment files contain placeholders
+only; never populate them with real credentials in a repository checkout.
+
+Because this optional remote-host recipe requires an owner token and TLS private
+key on the host, it is NOT authorized for activation under the current PC-only
+rule. Keep it stopped. Public Lens remains the static GitHub Pages app until an
+owner-approved PC-resident access design exists. Do not move a secret off the PC
+to make this recipe work.
+
 ## Validate and start
 
 From the repository root, after filling the untracked env file:

@@ -1,0 +1,55 @@
+name: Object-One Stage 1
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/object-one-stage1.yml"
+      - "schemas/matumbo.living-object-3.1.schema.json"
+      - "src/domains/living-object-identity.js"
+      - "src/domains/geometry-artifact-store.js"
+      - "src/domains/geometry-artifact-fs-store.node.js"
+      - "src/domains/geometry-artifact-indexeddb.js"
+      - "src/domains/living-object-integrity.js"
+      - "src/domains/block-world.js"
+      - "src/render/block-world.js"
+      - "src/domains/block-world-snapshot.js"
+      - "src/universal/universal-entity.js"
+      - "src/universal/universal-object-renderer.js"
+      - "src/render/universal-reality-bridge.js"
+      - "scripts/object-one-validator.mjs"
+      - "tests/object-one-*.test.mjs"
+      - "tests/geometry-artifact-store.test.mjs"
+      - "tests/geometry-artifact-indexeddb.test.mjs"
+      - "tests/universal-reality-bridge.test.mjs"
+      - "tests/block-world.test.mjs"
+      - "tests/block-world-snapshot.test.mjs"
+      - "tests/block-migration.test.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  object-one-stage1:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install browser IndexedDB test implementation
+        run: npm install --no-save --package-lock=false fake-indexeddb@6.2.4
+      - name: Validate schema JSON
+        run: node -e "JSON.parse(require('node:fs').readFileSync('schemas/matumbo.living-object-3.1.schema.json','utf8'))"
+      - name: Run the 19-test Object-One validator suite
+        run: node --test tests/object-one-validator.test.mjs
+      - name: Run geometry registry, GLB and CAS storage tests
+        run: node --test tests/geometry-artifact-store.test.mjs tests/geometry-artifact-indexeddb.test.mjs
+      - name: Run browser IndexedDB and all 18 universal geometry families
+        run: node --test tests/geometry-artifact-indexeddb.test.mjs tests/universal-reality-bridge.test.mjs
+      - name: Run complete Block World domain suite
+        run: node --test tests/block-world.test.mjs
+      - name: Run Object-One identity and Block World regressions
+        run: node --test tests/object-one-universal-identity.test.mjs tests/block-world-object-identity.test.mjs tests/block-world-snapshot.test.mjs tests/block-world-grab.test.mjs tests/block-world-direct-input.test.mjs tests/block-migration.test.mjs
+      - name: Run FULL repository test suite
+        run: npm test

@@ -1,4 +1,4 @@
-import { isExpired } from './opaque-handle.js';
+import { isExpired, isAuthenticHandle } from './opaque-handle.js';
 
 const sessions = new WeakMap();
 const HANDLE_ID = /^h_[0-9a-f]{8}$/i;
@@ -7,6 +7,7 @@ function assertHandle(handle, now) {
   if (
     !handle ||
     typeof handle !== 'object' ||
+    !isAuthenticHandle(handle) ||
     !Object.isFrozen(handle) ||
     typeof handle.handleId !== 'string' ||
     !HANDLE_ID.test(handle.handleId) ||

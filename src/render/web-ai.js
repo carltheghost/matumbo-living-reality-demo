@@ -1,3 +1,7 @@
+import { createCouncilMemory } from "../domains/council-memory.js";
+import { prepareCouncilDownload, requestCouncilDownload } from "./council-download.js";
+import { createJevUsageJournal } from "../domains/jev-advice-receipt.js";
+import { parseCouncilReport, summarizeCouncilMission, COUNCIL_MISSION_SCHEMA, COUNCIL_STORAGE_KEY } from "../domains/provider-council-evidence.js";
 /**
  * web-ai.js — Web + AI glass console renderer.
  *
@@ -527,6 +531,203 @@ export function createWebAiConsole({
   economyStatus.dataset.kind = "info";
   form.appendChild(economyStatus);
   economySection.appendChild(form);
+  // Imported observations belong to the Compute object, before the demo
+  // wallet/router/labs. Keep them visually and semantically separate from
+  // verified spend, rewards and the page-session accounting timeline.
+  const receiptSection = el(doc, "div", "web-ai-economy-section");
+  receiptSection.setAttribute("role", "region");
+  receiptSection.setAttribute("aria-label", "Imported Jev usage — not billing");
+  receiptSection.appendChild(el(doc, "strong", "web-ai-economy-title", "IMPORTED JEV USAGE · NOT BILLING"));
+  economySection.insertBefore(receiptSection, metrics);
+  const receiptLabel = el(doc, "label", "web-ai-economy-statusline", "Import a Vivo Jev usage receipt");
+  const receiptFile = el(doc, "input");
+  receiptFile.type = "file";
+  receiptFile.accept = ".json,application/json";
+  receiptFile.setAttribute("aria-describedby", "web-ai-jev-import-boundary");
+  receiptLabel.appendChild(receiptFile);
+  const receiptStatus = el(doc, "p", "web-ai-status");
+  receiptStatus.setAttribute("role", "status");
+  receiptSection.append(receiptLabel, receiptStatus);
+  const jevJournal = createJevUsageJournal({ storage: sessionStore });
+  const receiptHistory = el(doc, "div", "web-ai-economy-section");
+  receiptHistory.setAttribute("aria-label", "Saved Jev receipt history");
+  receiptSection.appendChild(receiptHistory);
+
+  function renderJevHistory() {
+    receiptHistory.replaceChildren();
+    receiptHistory.appendChild(el(doc, "strong", "web-ai-economy-title", "SAVED USAGE · THIS TAB"));
+    try {
+      const rows = jevJournal.snapshot();
+      const total = rows.reduce((sum, row) => sum + (row.usage
+        ? BigInt(row.usage.input_tokens) + BigInt(row.usage.output_tokens) : 0n), 0n);
+      const unknown = rows.filter(row => row.usage === null).length;
+      receiptHistory.appendChild(el(doc, "p", "web-ai-economy-statusline",
+        rows.length + " saved receipts · " + total.toLocaleString() + " reported tokens · " + unknown + " without counts"));
+      rows.slice(-5).reverse().forEach(row => {
+        receiptHistory.appendChild(el(doc, "div", "web-ai-economy-statusline",
+          row.model + " · " + (row.usage
+            ? row.usage.input_tokens.toLocaleString() + " in / " + row.usage.output_tokens.toLocaleString() + " out"
+            : "counts unavailable")));
+      });
+    } catch (error) {
+      receiptHistory.appendChild(el(doc, "p", "web-ai-status", error.message));
+    }
+  }
+
+  receiptFile.addEventListener("change", async () => {
+    const file = receiptFile.files?.[0];
+    if (!file) return;
+    receiptFile.disabled = true;
+    try {
+      if (file.size > 64 * 1024) throw new Error("Choose a receipt no larger than 64 KB.");
+      const imported = await jevJournal.importReceipt(JSON.parse(await file.text()));
+      renderJevHistory();
+      if (imported.status === "duplicate") {
+        receiptStatus.textContent = "This request is already in the saved usage history.";
+        return;
+      }
+      const row = imported.row;
+      try {
+        appendEconomicEvent("provider.usage-observed", "typesafe", {
+          model: row.model, usage: row.usage, receiptSha256: row.receiptSha256,
+        });
+      } catch {
+        receiptStatus.textContent = "Receipt saved; the page-session timeline could not be updated.";
+        return;
+      }
+      receiptStatus.textContent = row.usage
+        ? "Saved " + row.usage.input_tokens + " input and " + row.usage.output_tokens + " output tokens."
+        : "Saved the receipt. Token counts were unavailable.";
+    } catch (error) {
+      receiptStatus.textContent = error instanceof SyntaxError ? "The receipt is not valid JSON." : error.message;
+    } finally {
+      receiptFile.value = "";
+      receiptFile.disabled = false;
+    }
+  });
+  renderJevHistory();
+  const receiptBoundary = el(doc, "p", "web-ai-economy-statusline",
+    "Saved history survives reloads in this tab, not guaranteed after closing it. Imported receipts are not provider-authenticated and do not change demo credits, rewards or posted charges. Provider billing remains authoritative.");
+  receiptBoundary.id = "web-ai-jev-import-boundary";
+  receiptSection.appendChild(receiptBoundary);
+
+  // Owner-side multi-provider probe reports are read-only evidence, not
+  // live provider connections or financial receipts. Keep them on this object.
+  const councilSection = el(doc, "div", "web-ai-economy-section");
+  councilSection.setAttribute("role","region");
+  councilSection.setAttribute("aria-label","Provider Council evidence — not billing");
+  councilSection.appendChild(el(doc,"strong","web-ai-economy-title","PROVIDER COUNCIL · EVIDENCE ONLY"));
+  const councilLabel=el(doc,"label","web-ai-economy-statusline","Import a provider council report");
+  const councilFile=el(doc,"input");
+  councilFile.type="file";councilFile.accept=".json,application/json";
+  councilLabel.appendChild(councilFile);councilSection.appendChild(councilLabel);
+  const councilStatus=el(doc,"p","web-ai-status","No provider council report imported.");
+  councilStatus.setAttribute("role","status");councilSection.appendChild(councilStatus);
+  const councilRows=el(doc,"div","web-ai-economy-section");
+  councilRows.setAttribute("aria-label","Latest provider council report");councilSection.appendChild(councilRows);
+  const councilMemory=createCouncilMemory({storage:sessionStore});
+  let acceptedCouncilEnvelope=null;
+  const rememberCouncil=el(doc,"button","web-ai-btn","Remember in Neural Mesh");
+  rememberCouncil.type="button";rememberCouncil.disabled=true;councilSection.appendChild(rememberCouncil);
+  const downloadCouncil=el(doc,"button","web-ai-btn","Download Council report");
+  downloadCouncil.type="button";downloadCouncil.disabled=true;councilSection.appendChild(downloadCouncil);
+  const downloadNotice=el(doc,"p","web-ai-economy-statusline","Optional file transfer. A downloaded copy is outside server sharing controls; nothing is uploaded.");
+  downloadNotice.setAttribute("aria-live","polite");downloadNotice.setAttribute("aria-label","Council download status");
+  councilSection.appendChild(downloadNotice);
+  let downloadBusy=false;
+  function updateCouncilDownload(){downloadCouncil.disabled=downloadBusy||councilFile.disabled||!acceptedCouncilEnvelope;}
+  downloadCouncil.addEventListener("click",async()=>{
+    if(downloadCouncil.disabled||!acceptedCouncilEnvelope)return;
+    const envelope=acceptedCouncilEnvelope,epoch=councilEpoch;
+    downloadBusy=true;updateCouncilDownload();
+    try{
+      const prepared=await prepareCouncilDownload(envelope,{expectedDigest:envelope.reportSha256});
+      if(epoch!==councilEpoch||acceptedCouncilEnvelope!==envelope)return;
+      requestCouncilDownload(doc,prepared);
+      downloadNotice.textContent="Download requested. The original report digest is unchanged.";
+    }catch(error){if(epoch===councilEpoch)downloadNotice.textContent=error.message;}
+    finally{downloadBusy=false;updateCouncilDownload();}
+  });
+  const memoryNotice=el(doc,"p","web-ai-economy-statusline","Optional: archive this validated report for later recall on Neural Mesh in this tab.");
+  memoryNotice.setAttribute("aria-live","polite");memoryNotice.setAttribute("aria-label","Council memory status");
+  councilSection.appendChild(memoryNotice);
+  rememberCouncil.addEventListener("click",async()=>{
+    if(!acceptedCouncilEnvelope||rememberCouncil.disabled)return;
+    const envelope=acceptedCouncilEnvelope;
+    rememberCouncil.disabled=true;councilFile.disabled=true;updateCouncilDownload();
+    try{
+      const result=await councilMemory.archive(envelope);
+      memoryNotice.textContent=result.status==="duplicate"?"Already remembered in Neural Mesh.":"Evidence remembered in Neural Mesh.";
+    }catch(error){memoryNotice.textContent=error.message;}
+    finally{rememberCouncil.disabled=!acceptedCouncilEnvelope;councilFile.disabled=false;updateCouncilDownload();}
+  });
+  councilSection.appendChild(el(doc,"p","web-ai-economy-statusline",
+    "Report contents are not provider-authenticated. Fixture results never establish live availability. Imported observations cannot execute a model, change demo credits, rewards or posted charges. Latest report only, saved in this tab when storage is available."));
+  economySection.insertBefore(councilSection,metrics);
+  let councilEpoch=0;
+  function renderCouncil(report){
+    councilRows.replaceChildren();
+    const source=report.mode==="fixture"?"Fixture report · not live":"Host-reported live probe · not authenticated";
+    const attempted=report.rows.filter(row=>row.attempted).length,correct=report.rows.filter(row=>row.answerCorrect===true).length;
+    councilRows.appendChild(el(doc,"strong","web-ai-economy-title",source));
+    councilRows.appendChild(el(doc,"p","web-ai-economy-statusline",
+      attempted+" attempted · "+correct+" correct answers · actual charges unknown"));
+    const mission=report.schema===COUNCIL_MISSION_SCHEMA?summarizeCouncilMission(report):null;
+    if(mission){
+      councilRows.appendChild(el(doc,"strong","web-ai-economy-title","CONSTRAINED PLANNING MISSION"));
+      councilRows.appendChild(el(doc,"p","web-ai-economy-statusline",
+        "Local optimum: "+mission.optimum.candidate+" · cost "+mission.optimum.cost+" / 7 · value "+mission.optimum.value));
+      councilRows.appendChild(el(doc,"p","web-ai-economy-statusline",
+        mission.supporting.length+" optimal · "+mission.disagreements.length+" alternative · "+mission.invalid.length+" invalid · "+mission.unknown.length+" unknown"));
+      councilRows.appendChild(el(doc,"p","web-ai-economy-statusline",
+        mission.supporting.length?"Verified provider proposal observed; advisory only.":"No verified provider proposal observed; advisory only."));
+    }
+    for(const row of report.rows){
+      const label=row.provider+" · "+(row.resolvedModel??row.requestedModel??"no model")+" · "+row.status;
+      const evidence=row.usage?row.usage.inputTokens.toLocaleString()+" input / "+row.usage.outputTokens.toLocaleString()+" output tokens":"token counts unavailable";
+      const judgment=mission?.rows.find(item=>item.provider===row.provider);
+      const verdict=judgment?" · "+(judgment.plan?judgment.plan.candidate+" · ":"")+judgment.verdict:
+        (row.answerCorrect===null?"":row.answerCorrect?" · correct arithmetic task":" · incorrect arithmetic task");
+      councilRows.appendChild(el(doc,"p","web-ai-economy-statusline",label+" · "+evidence+verdict));
+    }
+  }
+  async function acceptCouncil(envelope,epoch,save){
+    const report=await parseCouncilReport(envelope);
+    if(epoch!==councilEpoch)return;
+    acceptedCouncilEnvelope=JSON.parse(JSON.stringify(envelope));
+    rememberCouncil.disabled=false;updateCouncilDownload();
+    downloadNotice.textContent="Optional file transfer. A downloaded copy is outside server sharing controls; nothing is uploaded.";
+    memoryNotice.textContent="Optional: archive this validated report for later recall on Neural Mesh in this tab.";
+    renderCouncil(report);
+    if(!save){councilStatus.textContent="Restored latest report for this tab.";return;}
+    const bytes=JSON.stringify(envelope);
+    try{
+      if(!sessionStore)throw new Error();
+      sessionStore.setItem(COUNCIL_STORAGE_KEY,bytes);
+      if(sessionStore.getItem(COUNCIL_STORAGE_KEY)!==bytes)throw new Error();
+      councilStatus.textContent="Latest report saved for this tab.";
+    }catch{councilStatus.textContent="Report displayed; tab storage unavailable.";}
+  }
+  try{
+    const saved=sessionStore?.getItem(COUNCIL_STORAGE_KEY);
+    if(saved){
+      if(saved.length>65536)throw new Error("Saved report too large.");
+      acceptCouncil(JSON.parse(saved),councilEpoch,false).catch(()=>{
+        if(councilEpoch===0)councilStatus.textContent="Saved provider report could not be validated.";
+      });
+    }
+  }catch{councilStatus.textContent="Saved provider report could not be read.";}
+  councilFile.addEventListener("change",async()=>{
+    const file=councilFile.files?.[0];if(!file)return;
+    const epoch=++councilEpoch;councilFile.disabled=true;rememberCouncil.disabled=true;updateCouncilDownload();
+    try{
+      if(file.size>65536)throw new Error("Report too large.");
+      await acceptCouncil(JSON.parse(await file.text()),epoch,true);
+    }catch{councilStatus.textContent="Report rejected. Existing evidence and balances were not changed.";}
+    finally{councilFile.value="";councilFile.disabled=false;rememberCouncil.disabled=!acceptedCouncilEnvelope;updateCouncilDownload();}
+  });
+
+
 
   const treasurySection = el(doc, "div", "web-ai-economy-section");
   const treasuryTitle = el(doc, "div", "web-ai-economy-title", "PLAN + TREASURY LAB");

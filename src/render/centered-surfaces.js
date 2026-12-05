@@ -28,6 +28,25 @@ export function clampSurface(x, y, width, height, viewportWidth, viewportHeight)
   return { x: Math.max(8, Math.min(x, Math.max(8, viewportWidth - width - 8))), y: Math.max(8, Math.min(y, Math.max(8, viewportHeight - height - 42))) };
 }
 
+export const PANEL_WIDTH_MIN = 220;
+export const PANEL_HEIGHT_MIN = 160;
+
+export function clampSurfaceSize(width,height,viewportWidth,viewportHeight) {
+  const maxWidth=Math.max(PANEL_WIDTH_MIN,Number(viewportWidth)-24);
+  const maxHeight=Math.max(PANEL_HEIGHT_MIN,Number(viewportHeight)-54);
+  const nextWidth=Number.isFinite(Number(width))?Number(width):PANEL_WIDTH_MIN;
+  const nextHeight=Number.isFinite(Number(height))?Number(height):PANEL_HEIGHT_MIN;
+  return {
+    width:Math.round(Math.max(PANEL_WIDTH_MIN,Math.min(nextWidth,maxWidth))),
+    height:Math.round(Math.max(PANEL_HEIGHT_MIN,Math.min(nextHeight,maxHeight))),
+  };
+}
+
+const PANEL_ARRANGEMENTS = new Set(["free","left","right","top","bottom","front","back"]);
+export function normalizePanelArrangement(value) {
+  const normalized=String(value??"free").trim().toLowerCase();
+  return PANEL_ARRANGEMENTS.has(normalized)?normalized:"free";
+}
 export const PANEL_DEPTH_MIN = -800;
 export const PANEL_DEPTH_MAX = 500;
 const PANEL_PERSPECTIVE = 1400;

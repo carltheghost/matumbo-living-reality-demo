@@ -1,3 +1,4 @@
+import {readingAnchorTarget,readingControlHit} from './reading-anchor.js';
 import {createRealityWorkspace} from '../domains/reality-workspace.js?v=20260923-spatial-tabs16';
 import {REALITY_TAB_FORMS,REALITY_TAB_SIZE_MIN,REALITY_TAB_SIZE_MAX,resolveRealityTabPosition} from '../domains/reality-tab-layout.js?v=20260923-spatial-tabs16';
 import {REALITY_LENS_GROUPS,realityLensEngine,resolveRealityLensGroup} from '../domains/reality-lens-engine.js?v=20260923-lens-engine9';
@@ -160,7 +161,43 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   const cssSurfaceHost=document.createElement('div');cssSurfaceHost.className='assembly-css3d-host';cssSurfaceHost.setAttribute('aria-label','Interactive surfaces attached to selected object');root.prepend(cssSurfaceHost);
   document.body.append(root);
   let css3dRenderer=null,CSS3DObject=null,mountedSurface=null,css3dFailed=false,destroyed=false;
-  const resizeCss3d=()=>{if(!css3dRenderer)return;css3dRenderer.setSize(innerWidth,innerHeight);if(active&&mountedSurface)focus();};
+  // A resize changes only the projection. Retain the user's currently
+  // focused control on the same mounted skin, not a screen-coordinate scroll
+  // offset that is meaningless once the object has reflowed.
+  const resizeCss3d=()=>{
+    if(!css3dRenderer)return;
+    if(active&&mountedSurface){
+      const control=document.activeElement;
+      mountedSurface.resizeAnchor=mountedSurface.livePanel&&mountedSurface.front.contains(control)
+        &&control?.matches?.('input,textarea,select,button,summary,a[href],[contenteditable="true"]')
+        ?{control,frames:0,stableFrames:0,composition:null,lastTarget:null}:null;
+    }
+    css3dRenderer.setSize(innerWidth,innerHeight);
+    if(active&&mountedSurface)focus();
+  };
+  function keepFocusedReadingControl(record){
+    const anchor=record?.resizeAnchor;
+    if(!anchor)return;
+    if(document.activeElement!==anchor.control||!record.front.contains(anchor.control)){
+      record.resizeAnchor=null;return;
+    }
+    // The same input may move thousands of local CSS pixels after reflow.
+    // Center it in the owning scroll skin in layout coordinates; never use
+    // transformed screen rectangles or scroll the outer world/document.
+    const skin=record.livePanel,target=readingAnchorTarget(anchor.control,skin);
+    if(target!==null&&Math.abs(skin.scrollTop-target)>1)skin.scrollTop=target;
+    const hit=readingControlHit(anchor.control,skin,innerWidth,innerHeight,(x,y)=>document.elementFromPoint(x,y));
+    const stable=hit&&target!==null&&!focusTarget&&anchor.composition===record.composition
+      &&anchor.lastTarget!==null&&Math.abs(anchor.lastTarget-target)<=1;
+    anchor.stableFrames=stable?anchor.stableFrames+1:0;
+    anchor.composition=record.composition;anchor.lastTarget=target;
+    // Count actual rendered frames, not a short wall-clock timeout: software
+    // rendering and expensive responsive layout can take seconds per frame.
+    // Stop after a stable, reachable control or a finite number of attempts.
+    // Pointer, keyboard and wheel intent still cancel immediately.
+    if(anchor.stableFrames>=3||++anchor.frames>=90)record.resizeAnchor=null;
+  }
+  function cancelReadingAnchor(){if(mountedSurface)mountedSurface.resizeAnchor=null;}
   import('three/addons/renderers/CSS3DRenderer.js').then(module=>{
     if(destroyed)return;
     CSS3DObject=module.CSS3DObject;
@@ -197,7 +234,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   let activeInputMode=globalThis.matchMedia?.('(pointer: coarse)').matches?'touch':'mouse';
   const updateInputGuidance=(pointerType=activeInputMode, label=null)=>{const guidance=assemblyInputGuidance(pointerType);activeInputMode=guidance.mode;const text=label?`${label} · ${guidance.text}`:guidance.text;root.dataset.inputMode=guidance.mode;inputHint.textContent=text;inputHint.setAttribute('aria-label',text);};
   updateInputGuidance(activeInputMode);
-  const inputPointer=event=>{if(!root.hidden)updateInputGuidance(event.pointerType);};
+  const inputPointer=event=>{if(!root.hidden){cancelReadingAnchor();updateInputGuidance(event.pointerType);}};
   globalThis.addEventListener?.('pointerdown',inputPointer,{passive:true,capture:true});
   find('.assembly-inspector .assembly-eyebrow').textContent='Oculus Realitatis · instrumentum apertum';
   find('.assembly-tab-controls h3').textContent='Mutabilitas';
@@ -643,6 +680,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   inspectorToggle.onclick=()=>foldInspector(!inspectorFolded);
   const locate=event=>{const rect=renderer.domElement.getBoundingClientRect();point.set((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(point,camera);return ray.intersectObjects(targets,false).find(hit=>{const id=spatial.resolve(hit.object);return id&&spatial.nodes.get(id)?.root.visible&&hit.object.visible;})??null;};
   const resizeOnScroll=guard(event=>{
+    if(active)cancelReadingAnchor();
     if(!active||event.ctrlKey||event.target?.closest?.('.assembly-inspector'))return;
     const overFeatureSurface=event.target?.closest?.('.reality-lens-feature-panel[data-lens-surface-attached=true],.assembly-wrap-face');
     if(overFeatureSurface&&!event.shiftKey)return;
@@ -691,6 +729,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     if(event.type==='pointerup'&&previous.objectId&&Math.hypot(event.clientX-previous.x,event.clientY-previous.y)<7){if(interaction!=='move')activateObjectTab(previous.objectId);else select(previous.objectId,{approach:false});}
   });
   const keys=guard(event=>{
+    if(active)cancelReadingAnchor();
     if(active&&event.key==='Escape'&&root.classList.contains('assembly-directory-open')){setDirectory(false,{restoreFocus:true});event.preventDefault();return;}
     if(!active||/input|textarea|select/i.test(event.target?.tagName))return;
     if(event.target?.closest?.('button,a,summary,[contenteditable="true"]')&&event.key==='Enter')return;
@@ -745,7 +784,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       const cameraDistance=camera.position.distanceTo(controls.target);
       spatial.update(dt,time,{reducedMotion,cameraDistance,cameraPosition:camera.position});spatial.layer.updateMatrixWorld(true);camera.updateMatrixWorld();
       cssSurfaceHost.hidden=Boolean(renderer.xr?.isPresenting);
-      if(mountedSurface&&!cssSurfaceHost.hidden){materializeSurfaceObjects(mountedSurface);sizeAndPlaceSurface(mountedSurface);css3dRenderer?.render(scene,camera);}
+      if(mountedSurface&&!cssSurfaceHost.hidden){materializeSurfaceObjects(mountedSurface);sizeAndPlaceSurface(mountedSurface);css3dRenderer?.render(scene,camera);keepFocusedReadingControl(mountedSurface);}
       onPanelFrame(owner.getSnapshot().selectedId);
       const overlaps=(a,b)=>a.left<b.right+4&&a.right>b.left-4&&a.top<b.bottom+4&&a.bottom>b.top-4;
       const occupied=[...all('.assembly-header,.assembly-directory,.assembly-inspector,.assembly-toolbar,.assembly-branches,.assembly-selection-hint,.assembly-world-label,.assembly-status'),...document.querySelectorAll('body.assembly-mode #immersive-toolbar')].filter(element=>!element.hidden&&getComputedStyle(element).display!=='none'&&getComputedStyle(element).visibility!=='hidden').map(element=>element.getBoundingClientRect());

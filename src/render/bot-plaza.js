@@ -50,6 +50,7 @@ export function createBotPlazaConsole({
   registry = null,
   runtime = null,
   onReplay = null,
+  now = Date.now,
 } = {}) {
   const $ = (id) => documentRoot?.getElementById?.(id);
   const panel = $("bot-plaza-console");
@@ -351,8 +352,10 @@ export function createBotPlazaConsole({
 
   function formatExpiry(proposal) {
     if (proposal.status !== "pending") return null;
-    const ms = Date.parse(proposal.expiresAt) - Date.now();
-    if (!Number.isFinite(ms) || ms <= 0) return "expiring now";
+    const current = typeof now === "function" ? now() : now;
+    const ms = Date.parse(proposal.expiresAt) - Number(current);
+    if (!Number.isFinite(ms)) return "expiry unavailable";
+    if (ms <= 0) return "expires in 0m (expired)";
     const hours = Math.floor(ms / 3600000);
     const minutes = Math.floor((ms % 3600000) / 60000);
     if (hours >= 48) return `expires in ${Math.floor(hours / 24)}d ${hours % 24}h`;

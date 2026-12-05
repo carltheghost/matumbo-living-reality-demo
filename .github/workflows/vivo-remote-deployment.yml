@@ -82,7 +82,7 @@ jobs:
           fixture_dir="$(mktemp -d)"
           # Deliberately nonsecret, ephemeral fixture material. It is never
           # persisted, uploaded, or used outside this runner-local container.
-          owner_token='ci-fixture-owner-0123456789abcdef0123456789'
+          owner_token="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
           result=0
           cleanup() {
             result=$?
@@ -99,7 +99,7 @@ jobs:
           }
           trap cleanup EXIT
 
-          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -sha256 \
             -keyout "$fixture_dir/ca.key" -out "$fixture_dir/ca.pem" \
             -subj '/CN=Vivo CI CA' \
             -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' \

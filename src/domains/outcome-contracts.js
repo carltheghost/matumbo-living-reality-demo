@@ -78,14 +78,28 @@ export const OUTCOME_TRANSITIONS = freeze({
 export const OUTCOME_PAYOUT_KINDS = Object.freeze(["award", "refund", "no_stakes"]);
 
 export const OUTCOME_CONTRACTS_BOUNDARY =
-  "Outcome contracts are a fictional local rehearsal. Stakes and awards are simulated TUMBO points with zero real value: no wallet, no chain, no custody, no settlement, no wagering, no real money. Grading is deterministic local logic — winners and losers are computed from the recorded result with no human in the loop and no one required to be online. The lifecycle is draft → open → locked → graded → settled → claimed (or voided before grading); every transition is guarded and recorded. Escrow claims never expire and never decay: the exact awarded amount is claimable forever.";
+  "Outcome contracts are a fictional local rehearsal. Stakes and awards are simulated TUMBO points with zero real value: no wallet, no chain, no custody, no external settlement, no wagering, no real money. Grading is deterministic local logic — winners and losers are computed from the recorded result with no human in the loop and no one required to be online. Every graded book carries an immutable settlement receipt that independently recomputes the canonical plan, checks integer-cent pool conservation, and verifies award-to-escrow-to-NFT identity before a claim is accepted. The receipt uses an explicitly non-cryptographic local consistency checksum; it is not a signature, consensus proof, or production finality. The lifecycle is draft → open → locked → graded → settled → claimed (or voided before grading); every transition is guarded and recorded. Escrow claims never expire and never decay: the exact awarded amount is claimable forever.";
 
 /** Fictional unit label carried on every stake, award, and claim. */
 export const OUTCOME_CONTRACTS_NO_VALUE = "Stakes and awards are simulated TUMBO points with zero real value.";
 
+const CREDENTIAL_VALUE_PATTERNS = Object.freeze([
+  /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i,
+  /\bBearer\s+[A-Za-z0-9._~+\/-]+=*/i,
+  /\b(?:sk-[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/,
+  /\bAKIA[0-9A-Z]{16}\b/,
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/,
+  /\b(?:api[_-]?key|access[_-]?token|private[_-]?key|client[_-]?secret)\s*[:=]\s*\S+/i,
+  /\b(?:secret|password|token|credential|authorization)\s*[:=]\s*\S+/i,
+]);
+
 function safeText(value, fallback = "") {
   if (value === null || value === undefined) return fallback;
-  return String(value);
+  const text = String(value);
+  if (CREDENTIAL_VALUE_PATTERNS.some((pattern) => pattern.test(text))) {
+    throw new TypeError("Credential material is forbidden in outcome records");
+  }
+  return text;
 }
 
 /** Deterministic FNV-1a hash; keeps IDs and plan digests stable per input. */
@@ -430,6 +444,185 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
     return freeze([...contract.lifecycle]);
   }
 
+  function settlementReceiptPayload(contract, verifiedAt, receiptRows = null) {
+    if (!contract?.grading) throw new Error("settlement blocked: grading record is missing");
+    const grading = contract.grading;
+    const plan = planGrading({
+      eventId: contract.eventId,
+      outcomes: contract.outcomes,
+      stakes: contract.stakes.map((stake) => ({
+        participant: stake.participant,
+        outcome: stake.outcome,
+        amount: stake.amount,
+      })),
+    }, grading.result);
+    if (plan.plan !== grading.plan || plan.digest !== grading.planDigest) {
+      throw new Error("settlement blocked: grading plan verification failed");
+    }
+    const expectedAwards = plan.payouts.flatMap((payout, index) => payout.amountCents > 0 ? [{
+      stakeId: contract.stakes[index].id,
+      participant: payout.participant,
+      amount: payout.amountCents / 100,
+    }] : []);
+    if (canonicalJson(expectedAwards) !== canonicalJson(grading.awards)) {
+      throw new Error("settlement blocked: recorded awards differ from the independently recomputed plan");
+    }
+    if (typeof verifiedAt !== "string" || !Number.isFinite(Date.parse(verifiedAt))) {
+      throw new Error("settlement blocked: receipt timestamp is invalid");
+    }
+    const contractEscrows = grading.escrowIds.map((id) => escrows.get(id));
+    const contractNfts = grading.nftIds.map((id) => nfts.get(id));
+    if (new Set(grading.escrowIds).size !== grading.escrowIds.length || new Set(grading.nftIds).size !== grading.nftIds.length) {
+      throw new Error("settlement blocked: duplicate escrow or award identity");
+    }
+    if (contractEscrows.length !== grading.awards.length || contractNfts.length !== grading.awards.length) {
+      throw new Error("settlement blocked: award, escrow and NFT counts differ");
+    }
+    if (contractEscrows.some((entry) => !entry) || contractNfts.some((entry) => !entry)) {
+      throw new Error("settlement blocked: an escrow or award NFT is missing");
+    }
+    const rows = contractEscrows.map((escrow, index) => {
+      const nft = contractNfts[index];
+      const award = grading.awards[index];
+      if (
+        !escrow.nftId || escrow.nftId !== nft.id ||
+        nft.escrowId !== escrow.id ||
+        escrow.contractId !== contract.id ||
+        nft.contractId !== contract.id ||
+        escrow.participant !== award.participant ||
+        nft.amount !== award.amount ||
+        escrow.amount !== award.amount ||
+        nft.kind !== grading.kind ||
+        escrow.kind !== grading.kind ||
+        escrow.expiresAt !== null
+      ) {
+        throw new Error("settlement blocked: award-to-escrow identity or amount mismatch");
+      }
+      const holderAtSettlement = receiptRows?.[index]?.holderAtSettlement ?? nft.holder;
+      const knownHolders = [nft.transfers?.[0]?.from ?? nft.holder, ...(nft.transfers ?? []).map((transfer) => transfer.to)];
+      if (!knownHolders.includes(holderAtSettlement)) {
+        throw new Error("settlement blocked: receipt holder is absent from award transfer history");
+      }
+      return {
+        stakeId: award.stakeId,
+        participant: award.participant,
+        amountCents: toCents(award.amount),
+        escrowId: escrow.id,
+        nftId: nft.id,
+        holderAtSettlement,
+        kind: escrow.kind,
+        expiresAt: escrow.expiresAt,
+      };
+    });
+    const poolCents = toCents(grading.totalPool);
+    const awardsCents = grading.awards.reduce((sum, award) => sum + toCents(award.amount), 0);
+    assertAccounting({
+      stakes: contract.stakes,
+      poolCents,
+      awardsCents,
+      escrows: contractEscrows,
+      kind: grading.kind,
+      context: "settlement-receipt",
+    });
+    return {
+      schemaVersion: 1,
+      type: "matumbo.outcome-settlement-receipt/1",
+      contractId: contract.id,
+      eventId: contract.eventId,
+      result: grading.result,
+      plan: plan.plan,
+      planDigest: plan.digest,
+      poolCents,
+      awardsCents,
+      rows,
+      verifiedAt,
+      integrityAlgorithm: "fnv1a-32-non-cryptographic",
+      simulation: true,
+      realMoney: false,
+      authority: "none",
+    };
+  }
+
+  function buildSettlementReceipt(contract) {
+    const payload = settlementReceiptPayload(contract, nowIso(now));
+    const receiptDigest = hashOutcomeSeed(canonicalJson(payload));
+    return freeze({
+      ...payload,
+      receiptId: `settlement:${receiptDigest}`,
+      receiptDigest,
+    });
+  }
+
+  function verifySettlementReceiptFor(contract, candidate = contract?.settlementReceipt) {
+    try {
+      if (!contract || !candidate || typeof candidate !== "object") {
+        return freeze({ valid: false, reason: "settlement receipt is missing" });
+      }
+      const { receiptId, receiptDigest, ...payload } = candidate;
+      const expectedDigest = hashOutcomeSeed(canonicalJson(payload));
+      if (receiptDigest !== expectedDigest || receiptId !== `settlement:${expectedDigest}`) {
+        return freeze({ valid: false, reason: "settlement receipt checksum mismatch" });
+      }
+      const expectedPayload = settlementReceiptPayload(contract, candidate.verifiedAt, candidate.rows);
+      if (canonicalJson(payload) !== canonicalJson(expectedPayload)) {
+        return freeze({ valid: false, reason: "settlement receipt does not match current verified ledger state" });
+      }
+      return freeze({
+        valid: true,
+        receiptId,
+        receiptDigest,
+        planDigest: expectedPayload.planDigest,
+        poolCents: expectedPayload.poolCents,
+        awardsCents: expectedPayload.awardsCents,
+        checks: freeze(["canonical-plan", "receipt-checksum", "pool-conservation", "award-escrow-nft-links", "eternal-escrow"]),
+        integrityAlgorithm: expectedPayload.integrityAlgorithm,
+        simulation: true,
+        authority: "none",
+      });
+    } catch {
+      return freeze({ valid: false, reason: "settlement receipt verification failed" });
+    }
+  }
+
+  function verifySettlementReceipt({ contractId, receipt = null } = {}) {
+    const contract = get(contractId);
+    if (!contract) return freeze({ valid: false, reason: "unknown outcome contract id" });
+    return verifySettlementReceiptFor(contract, receipt ?? contract.settlementReceipt);
+  }
+
+  function getClaimReceipt({ nftId } = {}) {
+    const prior = claimLedger.get(safeText(nftId));
+    return prior?.receipt ?? null;
+  }
+
+  function verifyClaimReceipt({ nftId, receipt = null } = {}) {
+    const nft = getNft(nftId);
+    if (!nft) return freeze({ valid: false, reason: "unknown award nft id" });
+    const prior = claimLedger.get(nft.id);
+    const candidate = receipt ?? prior?.receipt;
+    if (!candidate || !prior) return freeze({ valid: false, reason: "claim receipt is missing" });
+    const contract = get(nft.contractId);
+    const settlement = verifySettlementReceiptFor(contract);
+    if (!settlement.valid) return freeze({ valid: false, reason: "linked settlement receipt is not verified" });
+    if (canonicalJson(candidate) !== canonicalJson(prior.receipt)) {
+      return freeze({ valid: false, reason: "claim receipt differs from the stored immutable receipt" });
+    }
+    const { receiptId, receiptDigest, ...payload } = candidate;
+    const expectedDigest = hashOutcomeSeed(canonicalJson(payload));
+    if (
+      receiptDigest !== expectedDigest ||
+      receiptId !== `claim:${expectedDigest}` ||
+      candidate.settlementReceiptId !== settlement.receiptId ||
+      candidate.settlementReceiptDigest !== settlement.receiptDigest ||
+      candidate.nftId !== nft.id ||
+      candidate.escrowId !== nft.escrowId ||
+      candidate.contractId !== nft.contractId ||
+      candidate.holder !== nft.holder ||
+      toCents(candidate.amount) !== toCents(nft.amount)
+    ) return freeze({ valid: false, reason: "claim receipt does not match its verified settlement" });
+    return freeze({ valid: true, receiptId, receiptDigest, settlementReceiptId: settlement.receiptId });
+  }
+
   function createContract({ eventId, eventLabel, outcomes, creator, status = "open" } = {}) {
     const initial = safeText(status).trim().toLowerCase() || "open";
     if (initial !== "open" && initial !== "draft") {
@@ -667,12 +860,16 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
     for (const hop of chain) {
       settled = applyTransition(settled, hop, transitionReason);
     }
-    const finished = freeze({
+    let finished = freeze({
       ...settled,
       result: freeze({ outcome: landed, at: nowIso(now) }),
       grading,
       voidReason: voidReason !== null ? safeText(voidReason).slice(0, 160) : null,
     });
+    const settlementReceipt = buildSettlementReceipt(finished);
+    const verification = verifySettlementReceiptFor(finished, settlementReceipt);
+    if (!verification.valid) throw new Error("settlement blocked: " + verification.reason);
+    finished = freeze({ ...finished, settlementReceipt, settlementVerification: verification });
     contracts.set(finished.id, finished);
     recordTrace(voidReason !== null ? "void" : "grade", finished.id, `${landed} · ${kind.toUpperCase()} · ${escrowIds.length} escrowed`);
     return finished;
@@ -715,29 +912,21 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
   function settle({ contractId } = {}) {
     const contract = get(contractId);
     if (!contract) throw new TypeError("unknown outcome contract id");
-    if (contract.status === "settled" || contract.status === "claimed") return contract;
+    if (contract.status === "settled" || contract.status === "claimed") {
+      const verification = verifySettlementReceiptFor(contract);
+      if (!verification.valid) throw new Error("settlement blocked: " + verification.reason);
+      return contract;
+    }
     if (contract.status !== "graded") {
       throw new TypeError(`only a graded book can settle (status: "${contract.status}")`);
     }
-    const grading = contract.grading;
-    const contractEscrows = grading.escrowIds.map((id) => escrows.get(id));
-    if (contractEscrows.some((escrow) => !escrow)) {
-      throw new Error("settlement blocked: an escrow row is missing for this book");
-    }
-    for (const escrow of contractEscrows) {
-      if (!escrow.nftId || !nfts.get(escrow.nftId)) {
-        throw new Error(`settlement blocked: escrow ${escrow.id} has no linked award NFT`);
-      }
-    }
-    assertAccounting({
-      stakes: contract.stakes,
-      poolCents: toCents(grading.totalPool),
-      awardsCents: grading.awards.reduce((sum, award) => sum + toCents(award.amount), 0),
-      escrows: contractEscrows,
-      kind: grading.kind,
-      context: "settle",
-    });
-    return applyTransition(contract, "settled", "escrow fully settled: every award/refund accounted to the cent");
+    const settlementReceipt = contract.settlementReceipt ?? buildSettlementReceipt(contract);
+    const verification = verifySettlementReceiptFor(contract, settlementReceipt);
+    if (!verification.valid) throw new Error("settlement blocked: " + verification.reason);
+    const settled = applyTransition(contract, "settled", "settlement receipt verified: plan, pool, awards and escrow identities agree");
+    const finished = freeze({ ...settled, settlementReceipt, settlementVerification: verification });
+    contracts.set(finished.id, finished);
+    return finished;
   }
 
   /**
@@ -805,6 +994,13 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
     const key = idempotencyKey === undefined || idempotencyKey === null || idempotencyKey === ""
       ? null
       : safeText(idempotencyKey);
+    let contract = get(nft.contractId);
+    if (!contract) throw new Error("claim blocked: contract is missing");
+    if (!["graded", "settled", "voided", "claimed"].includes(contract.status)) {
+      throw new Error("claim blocked: settlement has not reached a verified final state");
+    }
+    const settlementVerification = verifySettlementReceiptFor(contract);
+    if (!settlementVerification.valid) throw new Error("claim blocked: " + settlementVerification.reason);
     if (nft.claimed) {
       const prior = claimLedger.get(nft.id);
       if (key !== null && prior && prior.idempotencyKey === key) return prior.receipt;
@@ -822,7 +1018,7 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
     const claimedNft = freeze({ ...nft, claimed: true, claimedAt });
     nfts.set(nft.id, claimedNft);
     escrows.set(escrow.id, freeze({ ...escrow, claimedAt }));
-    const receipt = freeze({
+    const claimPayload = {
       nftId: nft.id,
       escrowId: escrow.id,
       contractId: nft.contractId,
@@ -832,9 +1028,20 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
       kind: escrow.kind,
       claimedAt,
       idempotencyKey: key,
+      settlementReceiptId: settlementVerification.receiptId,
+      settlementReceiptDigest: settlementVerification.receiptDigest,
+      gradingPlanDigest: contract.grading.planDigest,
+      integrityAlgorithm: "fnv1a-32-non-cryptographic",
       simulation: true,
       realMoney: false,
+      authority: "none",
       note: "Simulated claim. The exact escrowed amount is paid to the holder; no real value moves.",
+    };
+    const claimDigest = hashOutcomeSeed(canonicalJson(claimPayload));
+    const receipt = freeze({
+      ...claimPayload,
+      receiptId: `claim:${claimDigest}`,
+      receiptDigest: claimDigest,
     });
     claimLedger.set(nft.id, { receipt, idempotencyKey: key });
     recordTrace("claim", nft.id, `${receipt.holder} claimed ${receipt.amount} ${OUTCOME_STAKE_UNIT}`);
@@ -852,7 +1059,9 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
     if (!book.every((nft) => nft.claimed)) return;
     let current = contract;
     if (current.status === "graded") {
-      current = applyTransition(current, "settled", "escrow fully settled: every award accounted to the cent");
+      const verification = verifySettlementReceiptFor(current);
+      if (!verification.valid) throw new Error("claim completion blocked: " + verification.reason);
+      current = applyTransition(current, "settled", "settlement receipt verified: every award accounted to the cent");
     }
     applyTransition(current, "claimed", "every award claimed — the book is complete");
   }
@@ -921,6 +1130,9 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
         lifecycle: contract.lifecycle.map((entry) => entry.status),
         stakeCount: contract.stakes.length,
         totalStaked: Math.round(contract.stakes.reduce((sum, stake) => sum + stake.amount, 0) * 100) / 100,
+        settlementReceiptId: contract.settlementReceipt?.receiptId ?? null,
+        settlementReceiptDigest: contract.settlementReceipt?.receiptDigest ?? null,
+        settlementVerified: contract.settlementReceipt ? verifySettlementReceiptFor(contract).valid : false,
       })),
       escrows: escrowList.map((escrow) => freeze({
         id: escrow.id,
@@ -939,6 +1151,8 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
         relicId: nft.relicId ?? null,
         claimed: nft.claimed,
         transfers: nft.transfers.length,
+        claimReceiptId: claimLedger.get(nft.id)?.receipt?.receiptId ?? null,
+        claimReceiptDigest: claimLedger.get(nft.id)?.receipt?.receiptDigest ?? null,
       })),
       trace: freeze([...trace].slice(-24)),
       boundary: OUTCOME_CONTRACTS_BOUNDARY,
@@ -983,13 +1197,36 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
           simulation: true,
         })),
       ],
-      evidence: [{
-        id: "outcome-contracts:eternal-escrow-log",
-        kind: "simulated-escrow-log",
-        contractIds: all.map((contract) => contract.id),
-        escrowIds: listEscrows().map((escrow) => escrow.id),
-        status: "local",
-      }],
+      evidence: [
+        {
+          id: "outcome-contracts:eternal-escrow-log",
+          kind: "simulated-escrow-log",
+          contractIds: all.map((contract) => contract.id),
+          escrowIds: listEscrows().map((escrow) => escrow.id),
+          status: "local",
+        },
+        ...all.filter((contract) => contract.settlementReceipt).map((contract) => ({
+          id: contract.settlementReceipt.receiptId,
+          kind: "verified-simulated-settlement-receipt",
+          contractId: contract.id,
+          receiptDigest: contract.settlementReceipt.receiptDigest,
+          planDigest: contract.settlementReceipt.planDigest,
+          integrityAlgorithm: contract.settlementReceipt.integrityAlgorithm,
+          verified: verifySettlementReceiptFor(contract).valid,
+          simulation: true,
+          authority: "none",
+        })),
+        ...[...claimLedger.values()].map(({ receipt }) => ({
+          id: receipt.receiptId,
+          kind: "verified-simulated-claim-receipt",
+          contractId: receipt.contractId,
+          nftId: receipt.nftId,
+          receiptDigest: receipt.receiptDigest,
+          settlementReceiptId: receipt.settlementReceiptId,
+          simulation: true,
+          authority: "none",
+        })),
+      ],
       capabilities: [
         { id: "outcome-contracts.grade", mode: "local-rehearsal", authority: "none", executable: false },
         { id: "outcome-contracts.claim", mode: "local-rehearsal", authority: "none", executable: false },
@@ -1029,6 +1266,9 @@ export function createOutcomeContracts({ seed = "local-outcomes", now = null, re
     listEscrows,
     listNfts,
     claimableFor,
+    getClaimReceipt,
+    verifySettlementReceipt,
+    verifyClaimReceipt,
     reset,
     getSnapshot,
     createContribution,

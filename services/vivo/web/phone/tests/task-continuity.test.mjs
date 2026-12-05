@@ -148,6 +148,22 @@ test('task prerequisite inputs are copied before storage and must refer to exist
   await assert.rejects(f.bridge.admin.create('b','Invalid',['missing']),{code:'TASK_DEPENDENCIES_INVALID'});
   await assert.rejects(f.bridge.admin.create('b','Invalid',[a.taskId,a.taskId]),{code:'TASK_DEPENDENCIES_INVALID'});
 });
+test('direct prerequisite sharing preserves private titles across owner completion and reload',async()=>{
+  for(let seed=0;seed<8;seed++){
+    const f=fixture(),title='Private prerequisite '+seed+' / owner-only';
+    const parent=await f.bridge.admin.create('a',title);await run(f);
+    await complete(f,'a',(await progress(f)).task);
+    const child=await f.bridge.admin.create('b','Shared evidence consumer',[parent.taskId]);
+    for(let reload=0;reload<2;reload++){
+      if(reload){f.bridge=f.build();await f.bridge.admin.resume('b',child.taskId);}
+      const packet=await progress(f,'b');
+      assert.equal(packet.mission.dependencies[0].receipts[0].operationId,'op1');
+      assert.equal(packet.mission.dependencies[0].taskId,parent.taskId);
+      assert.ok(!JSON.stringify(packet).includes(title),'receipt sharing must not disclose the owner-only prerequisite title');
+      assert.equal((await inspect(f)).find(t=>t.id===parent.taskId).title,title);
+    }
+  }
+});
 test('an attached agent sees only the explicit direct prerequisite evidence, not unrelated task records',async()=>{
   const f=fixture(),a=await attach(f);await run(f);await complete(f,'a',(await progress(f)).task);
   await f.bridge.admin.create('a','Private unrelated task');await run(f,'private-op');await complete(f,'a',(await progress(f)).task);

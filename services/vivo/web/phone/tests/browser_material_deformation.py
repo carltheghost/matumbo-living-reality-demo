@@ -12,8 +12,9 @@ import json
 import os
 import shutil
 import sys
+import time
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 
 def dispatch_pointer(page, kind: str, pointer_id: int, x: float, y: float) -> None:
@@ -233,6 +234,103 @@ def node_point(page, suffix: str = "r1c2") -> dict[str, float]:
     )
 
 
+def touch_material_node(page, pointer_id: int, suffix: str = "r1c2") -> dict:
+    """Resolve and hit the same actual renderer frame in one browser task."""
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        hit = page.evaluate(
+            """
+            ({ suffix, pointerId }) => {
+              const renderer = window.VivaShared.R;
+              const p = renderer.materialNodePoints.find(point =>
+                point.visible && point.nodeId.endsWith(suffix) &&
+                renderer.at(point.x, point.y) === 'workpiece' &&
+                renderer.atMaterialNode(point.x, point.y)?.nodeId === point.nodeId);
+              if (!p) return null;
+              const hit = { x: p.x, y: p.y, nodeId: p.nodeId, frame: renderer._lastDraw };
+              document.querySelector('#world').dispatchEvent(new PointerEvent('pointerdown', {
+                bubbles: true, cancelable: true, pointerId, pointerType: 'touch',
+                isPrimary: true, clientX: hit.x, clientY: hit.y, buttons: 1,
+              }));
+              return hit;
+            }
+            """,
+            {"suffix": suffix, "pointerId": pointer_id},
+        )
+        if hit:
+            return hit
+        page.wait_for_timeout(25)
+    raise AssertionError("No visible Workpiece node resolves to the intended material hit target")
+
+
+def wait_material_admission(page, pointer_id: int, point: dict) -> None:
+    probe = page.evaluate_handle(
+        "expected => ({ expected, waitingFor: 'adapter', lastWorkerContacts: null })",
+        {"contactId": f"touch:{pointer_id}", "nodeId": point["nodeId"]},
+    )
+    try:
+        page.wait_for_function(
+            """probe => {
+              const engine = window.VivaPhoneEngine;
+              const matches = contact => contact.contactId === probe.expected.contactId &&
+                contact.nodeId === probe.expected.nodeId;
+              if (!engine.materialContacts().some(matches)) {
+                probe.waitingFor = 'adapter';
+                return false;
+              }
+              probe.waitingFor = 'worker';
+              if (probe.workerError) throw new Error(probe.workerError);
+              if (probe.lastWorkerContacts?.some(matches)) return true;
+              // Playwright 1.57 polls the predicate's immediate truthiness.
+              // A Promise is truthy even when its eventual value is false.
+              if (!probe.reading) {
+                probe.reading = true;
+                engine.materialSnapshot().then(({ activeContacts }) => {
+                  probe.lastWorkerContacts = activeContacts.map(({ contactId, nodeId }) => ({ contactId, nodeId }));
+                }).catch(error => { probe.workerError = String(error); })
+                  .finally(() => { probe.reading = false; });
+              }
+              return false;
+            }""",
+            arg=probe,
+        ).dispose()
+    except PlaywrightTimeoutError as error:
+        # The worker may be the reason we timed out. Read only the last reply
+        # and synchronous page state so diagnostics cannot wait on it again.
+        details = probe.evaluate(
+            """probe => ({
+              ...probe,
+              status: (document.querySelector('#phoneStatus') || document.querySelector('#status'))?.textContent,
+              contacts: window.VivaPhoneEngine.materialContacts(),
+              rigid: window.VivaPhoneEngine.interaction?.()?.contacts,
+              lastDraw: window.VivaShared?.R?._lastDraw,
+            })"""
+        )
+        raise AssertionError("Material contact admission failed: " + json.dumps({"hit": point, "state": details})) from error
+    finally:
+        probe.dispose()
+
+
+def check_delayed_admission_probe(browser) -> None:
+    """Exercise the wait itself before running the real mounted worker flows."""
+    page = browser.new_page()
+    try:
+        page.set_default_timeout(12000)
+        page.evaluate("""() => {
+          const contact = { contactId: 'touch:701', nodeId: 'expected' };
+          const replies = [[], [{ ...contact, nodeId: 'other' }], [contact]];
+          window.probeReads = 0;
+          window.VivaPhoneEngine = {
+            materialContacts: () => [contact],
+            materialSnapshot: async () => ({ activeContacts: replies[window.probeReads++] || [] }),
+          };
+        }""")
+        wait_material_admission(page, 701, {"nodeId": "expected"})
+        assert page.evaluate("window.probeReads") == 3, "Admission must wait for the exact worker contact and node"
+    finally:
+        page.close()
+
+
 def pinch_hand_at(screen_x: float, screen_y: float, width: float, height: float) -> list[dict[str, float]]:
     video_width, video_height = 640.0, 480.0
     scale = max(width / video_width, height / video_height)
@@ -273,10 +371,10 @@ def run_flow(page, route: str, world_id: str, include_hand: bool) -> dict:
     before = material_snapshot(page)
     body_before = before["body"]
     geometry_scale = page.evaluate("() => window.VivaPhoneEngine.snapshot().then(value => value.snapshot.spaces.root.entities.workpiece.geometry.scale)")
-    point = node_point(page)
-    dispatch_pointer(page, "pointerdown", 701, point["x"], point["y"])
-    page.wait_for_function("() => window.VivaPhoneEngine.materialContacts().length === 1")
-    page.wait_for_function("() => window.VivaPhoneEngine.materialSnapshot().then(value => value.activeContacts.length === 1)")
+    point = touch_material_node(page, 701)
+    wait_material_admission(page, 701, point)
+    assert len(page.evaluate("() => window.VivaPhoneEngine.materialContacts()")) == 1
+    assert len(material_snapshot(page)["activeContacts"]) == 1
 
     accepted_before_preview = material_snapshot(page)
     preview = page.evaluate(
@@ -295,12 +393,9 @@ def run_flow(page, route: str, world_id: str, include_hand: bool) -> dict:
     dispatch_pointer(page, "pointermove", 701, point["x"] + 36, point["y"] + 18)
     dispatch_pointer(page, "pointerup", 701, point["x"] + 36, point["y"] + 18)
     page.wait_for_function("() => window.VivaPhoneEngine.materialContacts().length === 0")
-    page.wait_for_function(
-        "revision => window.VivaPhoneEngine.materialSnapshot().then(value => Number(value.body.bodyRevision) > revision)",
-        arg=body_before["bodyRevision"],
-    )
     after = material_snapshot(page)
     body_after = after["body"]
+    assert body_after["bodyRevision"] > body_before["bodyRevision"], after
     moved = body_after["nodes"][point["nodeId"]]["q"] != body_before["nodes"][point["nodeId"]]["q"]
     assert moved, {"before": body_before, "after": body_after}
     assert geometry_scale == page.evaluate("() => window.VivaPhoneEngine.snapshot().then(value => value.snapshot.spaces.root.entities.workpiece.geometry.scale)")
@@ -314,8 +409,8 @@ def run_flow(page, route: str, world_id: str, include_hand: bool) -> dict:
     page.get_by_role("button", name="Enter local Vivo").click()
     page.wait_for_selector("#phoneFieldAtlas", state="attached")
     page.wait_for_function("Boolean(window.VivaPhoneEngine && window.VivaPhoneEngine.active)")
-    page.wait_for_function("() => window.VivaPhoneEngine.materialSnapshot().then(value => value.activeContacts.length === 0)")
     reloaded = material_snapshot(page)
+    assert not reloaded["activeContacts"], reloaded["activeContacts"]
     assert reloaded["body"]["bodyRevision"] >= body_after["bodyRevision"], reloaded
     assert reloaded["body"]["nodes"][point["nodeId"]]["q"] == body_after["nodes"][point["nodeId"]]["q"], reloaded
     assert_coherent_material_state(coherent_material_state(page))
@@ -356,6 +451,7 @@ def run_flow(page, route: str, world_id: str, include_hand: bool) -> dict:
     return {
         "bodyRevision": body_after["bodyRevision"],
         "movedNode": point["nodeId"],
+        "admittedRenderFrame": point["frame"],
         "reloadedRevision": reloaded["body"]["bodyRevision"],
         "handContacts": len(hand_result or []),
         "cameraCalls": 0,
@@ -370,6 +466,7 @@ def main(base_url: str) -> None:
         if executable:
             launch_options["executable_path"] = executable
         browser = playwright.chromium.launch(**launch_options)
+        check_delayed_admission_probe(browser)
         init_script = """
         (() => {
           window.__phoneCameraCalls = 0;
