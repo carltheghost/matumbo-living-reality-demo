@@ -523,7 +523,7 @@ class KeyRecoveryTests(unittest.TestCase):
         }
         statement = encode_versioned_statement(payload)
         signature = sign_versioned_statement(statement, attacker_private)
-        digest = hashlib.sha256(statement + b"\\x00" + signature).hexdigest()
+        digest = hashlib.sha256(statement + b"\x00" + signature).hexdigest()
         forged = AcceptedRecord(
             "object:forged",
             1,
