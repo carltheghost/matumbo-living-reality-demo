@@ -299,7 +299,7 @@ class CompartmentPermissionAuthority:
     def _safe_hint(raw: Any) -> dict[str, Any]:
         if not isinstance(raw, Mapping):
             return {}
-        fields = ("world_id", "world_version", "object_id", "compartment_id", "resource_class", "action", "audience")
+        fields = ("world_id", "world_version", "object_id", "compartment_id", "region_id", "resource_class", "action", "audience")
         hint = {}
         for key in fields:
             value = raw.get(key)
