@@ -100,12 +100,16 @@ export function bootToken({ persist = true, engine = null, seed = true, install 
   // Compute credits can change without a token receipt. Save the initial
   // canonical owner before any paired economic checkpoint can reference it.
   // Existing and legacy documents remain evidence for validated restoration.
+  let expectedSnapshot;
   if (persist) {
     try {
       const ls = storage();
-      if (ls && ls.getItem(TOKEN_STORAGE_KEY) === null && ls.getItem(LEGACY_STORAGE_KEY) === null) {
-        LedgerStore.save(owner);
+      const current = ls?.getItem(TOKEN_STORAGE_KEY);
+      if (ls && current === null && ls.getItem(LEGACY_STORAGE_KEY) === null) {
+        expectedSnapshot = LedgerStore.save(owner);
         storageStatus = "saved-initial-local-snapshot";
+      } else if (current && (storageStatus === "restored-local-snapshot" || storageStatus === "migrated-legacy-snapshot")) {
+        expectedSnapshot = current;
       }
     } catch { /* Unavailable storage leaves the existing in-memory owner usable. */ }
   }
@@ -117,7 +121,12 @@ export function bootToken({ persist = true, engine = null, seed = true, install 
     queued = true;
     queueMicrotask(() => {
       queued = false;
-      try { LedgerStore.save(owner); } catch { /* blocked/full local storage is non-fatal */ }
+      try {
+        const ls = storage();
+        if (expectedSnapshot !== undefined && ls?.getItem(TOKEN_STORAGE_KEY) === expectedSnapshot) {
+          expectedSnapshot = LedgerStore.save(owner);
+        }
+      } catch { /* blocked/full local storage is non-fatal */ }
     });
   };
   const off = owner.on("receipt", queuePersist);
