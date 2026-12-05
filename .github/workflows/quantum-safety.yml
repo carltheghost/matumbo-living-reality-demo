@@ -1,0 +1,48 @@
+name: Quantum safety boundaries
+
+on:
+  pull_request:
+    paths:
+      - "services/vivo/server/compartment_permissions.py"
+      - "services/vivo/server/binding_disputes.py"
+      - "services/vivo/server/production_crypto_policy.py"
+      - "services/vivo/tests/security/**"
+      - "docs/QUANTUM_SAFETY_BOUNDARY.md"
+      - ".github/workflows/quantum-safety.yml"
+  push:
+    branches:
+      - "quantum/safety"
+    paths:
+      - "services/vivo/server/compartment_permissions.py"
+      - "services/vivo/server/binding_disputes.py"
+      - "services/vivo/server/production_crypto_policy.py"
+      - "services/vivo/tests/security/**"
+      - "docs/QUANTUM_SAFETY_BOUNDARY.md"
+      - ".github/workflows/quantum-safety.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  safety-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile safety modules and tests
+        run: |
+          python -m py_compile services/vivo/server/compartment_permissions.py
+          python -m py_compile services/vivo/server/binding_disputes.py
+          python -m py_compile services/vivo/server/production_crypto_policy.py
+          python -m py_compile services/vivo/tests/security/test_compartment_permissions.py
+          python -m py_compile services/vivo/tests/security/test_binding_disputes.py
+          python -m py_compile services/vivo/tests/security/test_production_crypto_policy.py
+      - name: Run safety contract tests
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s services/vivo/tests/security -p 'test_*.py' -v
+      - name: State release boundary
+        run: echo "Safety-contract tests do not establish crypto-module integration, ObjectSpace release-path integration, physical-device acceptance, or deployment."

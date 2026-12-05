@@ -1,0 +1,164 @@
+"""Production crypto allowlist and Morphogenic Cipher Ω exclusion guard.
+
+This module does not implement cryptography or authenticate a suite selection.
+The crypto implementation supplies a trusted verifier for the exact signed
+selection. Every production operation must pass these checks before execution.
+Ω-Graph / Ω-Shield remain research-only and receive no production security credit.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from typing import Any
+
+PRODUCTION_SUITE_SCHEMA = "matumbo.production-crypto-suite/1"
+EXPERIMENTAL_MARKERS = ("omega", "morphogenic", "ω", "Ω")
+
+ALGORITHMS_BY_PURPOSE = {
+    "payload-encryption": frozenset({"AES-256-GCM"}),
+    "key-encapsulation": frozenset({"ML-KEM-768"}),
+    "signature": frozenset({"ML-DSA-65"}),
+    "classical-signature": frozenset({"ECDSA-P256"}),
+    "additional-signature": frozenset({"SLH-DSA"}),
+    "key-derivation": frozenset({"HKDF-SHA256"}),
+    "digest": frozenset({"SHA-256"}),
+    "classical-hybrid": frozenset({"X25519"}),
+}
+
+
+class ProductionCryptoPolicyError(ValueError):
+    """Production cryptographic operation rejected by the safety allowlist."""
+
+
+def _contains_experimental(value: Any) -> bool:
+    if isinstance(value, str):
+        lowered = value.casefold()
+        return any(marker.casefold() in lowered for marker in EXPERIMENTAL_MARKERS)
+    if isinstance(value, Mapping):
+        return any(_contains_experimental(key) or _contains_experimental(item)
+                   for key, item in value.items())
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return any(_contains_experimental(item) for item in value)
+    return False
+
+
+def assert_production_algorithm(purpose: str, algorithm: str, *,
+                                hybrid_protocol_reviewed: bool = False) -> str:
+    if not isinstance(purpose, str) or not isinstance(algorithm, str):
+        raise ProductionCryptoPolicyError("PRODUCTION_ALGORITHM_NOT_ALLOWLISTED")
+    if _contains_experimental(algorithm):
+        raise ProductionCryptoPolicyError("PRODUCTION_EXPERIMENTAL_ALGORITHM_FORBIDDEN")
+    allowed = ALGORITHMS_BY_PURPOSE.get(purpose)
+    if allowed is None or algorithm not in allowed:
+        raise ProductionCryptoPolicyError("PRODUCTION_ALGORITHM_NOT_ALLOWLISTED")
+    if purpose == "classical-hybrid" and hybrid_protocol_reviewed is not True:
+        raise ProductionCryptoPolicyError("CLASSICAL_HYBRID_REQUIRES_REVIEWED_PROTOCOL")
+    return algorithm
+
+
+def assert_authenticated_production_suite(selection: Mapping[str, Any], *,
+                                          verify_selection: Callable[[Mapping[str, Any]], bool]) -> Mapping[str, Any]:
+    """Validate an authenticated, versioned suite selection; never choose a fallback.
+
+    Required selection shape:
+      schema, suite_id, algorithms, hybrid_protocol_id,
+      hybrid_protocol_reviewed, selection_signature
+
+    algorithms keys are the purpose names in ALGORITHMS_BY_PURPOSE. The required
+    production set is ML-KEM-768 + AES-256-GCM + ML-DSA-65 + reviewed X25519
+    hybrid establishment. SLH-DSA is accepted as an additional NIST signature.
+    The host verifier must authenticate the exact mapping, including the suite
+    ID, algorithm list, hybrid review reference, version and signature metadata.
+    """
+    if not isinstance(selection, Mapping):
+        raise ProductionCryptoPolicyError("PRODUCTION_SUITE_SELECTION_REQUIRED")
+    required_fields = {
+        "schema", "suite_id", "algorithms", "hybrid_protocol_id",
+        "hybrid_protocol_reviewed", "selection_signature",
+    }
+    if set(selection) != required_fields:
+        raise ProductionCryptoPolicyError("PRODUCTION_SUITE_SELECTION_SHAPE_INVALID")
+    if selection.get("schema") != PRODUCTION_SUITE_SCHEMA:
+        raise ProductionCryptoPolicyError("PRODUCTION_SUITE_SCHEMA_UNSUPPORTED")
+    suite_id = selection.get("suite_id")
+    if not isinstance(suite_id, str) or not suite_id.strip() or _contains_experimental(suite_id):
+        raise ProductionCryptoPolicyError("PRODUCTION_SUITE_ID_INVALID")
+    if not isinstance(selection.get("selection_signature"), (str, bytes)) or not selection["selection_signature"]:
+        raise ProductionCryptoPolicyError("PRODUCTION_SUITE_AUTHENTICATION_REQUIRED")
+    if not callable(verify_selection) or verify_selection(selection) is not True:
+        raise ProductionCryptoPolicyError("PRODUCTION_SUITE_AUTHENTICATION_FAILED")
+
+    algorithms = selection.get("algorithms")
+    if not isinstance(algorithms, Mapping):
+        raise ProductionCryptoPolicyError("PRODUCTION_SUITE_ALGORITHMS_INVALID")
+    allowed_roles = set(ALGORITHMS_BY_PURPOSE)
+    if set(algorithms) - allowed_roles:
+        raise ProductionCryptoPolicyError("PRODUCTION_SUITE_ALGORITHM_ROLE_UNKNOWN")
+    required_roles = {
+        "payload-encryption", "key-encapsulation", "signature",
+        "classical-signature", "classical-hybrid",
+    }
+    if not required_roles.issubset(algorithms):
+        raise ProductionCryptoPolicyError("PRODUCTION_SUITE_COMPONENT_MISSING")
+    if algorithms.get("payload-encryption") != "AES-256-GCM":
+        raise ProductionCryptoPolicyError("PRODUCTION_AEAD_REQUIRED")
+    if algorithms.get("key-encapsulation") != "ML-KEM-768":
+        raise ProductionCryptoPolicyError("PRODUCTION_KEM_REQUIRED")
+    if algorithms.get("signature") != "ML-DSA-65":
+        raise ProductionCryptoPolicyError("PRODUCTION_ML_DSA_REQUIRED")
+    if algorithms.get("classical-signature") != "ECDSA-P256":
+        raise ProductionCryptoPolicyError("PRODUCTION_CLASSICAL_SIGNATURE_REQUIRED")
+    if selection.get("hybrid_protocol_reviewed") is not True:
+        raise ProductionCryptoPolicyError("CLASSICAL_HYBRID_REQUIRES_REVIEWED_PROTOCOL")
+    protocol_id = selection.get("hybrid_protocol_id")
+    if not isinstance(protocol_id, str) or not protocol_id.strip():
+        raise ProductionCryptoPolicyError("HYBRID_PROTOCOL_REFERENCE_REQUIRED")
+
+    for purpose, algorithm in algorithms.items():
+        assert_production_algorithm(
+            purpose, algorithm,
+            hybrid_protocol_reviewed=selection.get("hybrid_protocol_reviewed") is True,
+        )
+    return dict(selection)
+
+
+def assert_production_operation(operation: str, algorithm: str | None = None, *,
+                                authority: str | None = None,
+                                research_only: bool = False) -> bool:
+    """Guard sign/seal/authorize paths as well as individual primitive calls."""
+    if not isinstance(operation, str):
+        raise ProductionCryptoPolicyError("PRODUCTION_OPERATION_NOT_ALLOWLISTED")
+    if research_only or _contains_experimental((operation, algorithm, authority)):
+        raise ProductionCryptoPolicyError("PRODUCTION_EXPERIMENTAL_OPERATION_FORBIDDEN")
+    if operation == "authorize":
+        if algorithm is not None or authority != "canonical-compartment-acl":
+            raise ProductionCryptoPolicyError("PRODUCTION_AUTHORIZATION_REQUIRES_CANONICAL_ACL")
+        return True
+    if operation == "seal":
+        if algorithm not in {"AES-256-GCM", "ML-DSA-65", "ECDSA-P256", "SLH-DSA"}:
+            raise ProductionCryptoPolicyError("PRODUCTION_SEAL_ALGORITHM_NOT_ALLOWLISTED")
+        return True
+    purpose_by_operation = {
+        "encrypt": "payload-encryption",
+        "encapsulate": "key-encapsulation",
+        "sign": "signature",
+        "verify": "signature",
+        "sign-additional": "additional-signature",
+        "verify-additional-signature": "additional-signature",
+        "classical-sign": "classical-signature",
+        "verify-classical-signature": "classical-signature",
+        "derive": "key-derivation",
+        "hash": "digest",
+        "classical-hybrid": "classical-hybrid",
+    }
+    purpose = purpose_by_operation.get(operation)
+    if purpose is None or algorithm is None:
+        raise ProductionCryptoPolicyError("PRODUCTION_OPERATION_NOT_ALLOWLISTED")
+    assert_production_algorithm(purpose, algorithm, hybrid_protocol_reviewed=purpose == "classical-hybrid")
+    return True
+
+
+def assert_hybrid_signature_verification(ml_dsa_verified: bool, classical_verified: bool) -> bool:
+    """Require both signatures over the same versioned statement to verify."""
+    if ml_dsa_verified is not True or classical_verified is not True:
+        raise ProductionCryptoPolicyError("HYBRID_SIGNATURE_VERIFICATION_REQUIRED")
+    return True
