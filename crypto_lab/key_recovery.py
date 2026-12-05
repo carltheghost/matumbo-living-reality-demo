@@ -47,9 +47,7 @@ from .production_crypto import (
     decrypt_payload,
     encode_versioned_statement,
     encrypt_payload,
-    generate_hybrid_signing_keys,
-    generate_mlkem768_keypair,
-    public_signing_keys,
+    MLKEM768_PUBLIC_BYTES,
     sign_versioned_statement,
     unwrap_share,
     verify_versioned_statement,
@@ -269,21 +267,39 @@ class FrozenRelic:
 
 
 class PrivateKeyCustody(Protocol):
-    """Host KMS/HSM adapter. Private objects never enter the SQLite registry."""
+    """KMS/HSM boundary. Private material is generated and retained inside custody.
+
+    load_private_key must return a non-exportable signing/decapsulation handle,
+    not serialized private-key bytes.
+    """
 
     custody_id: str
 
-    def store_private_key(self, key_ref: str, purpose: str, private_key: Any) -> None: ...
     def load_private_key(self, key_ref: str, purpose: str) -> Any: ...
     def set_private_key_status(self, key_ref: str, purpose: str, status: str) -> None: ...
 
 
+class SigningKeyCustody(PrivateKeyCustody, Protocol):
+    """Owner signing-key service; generates ML-DSA-65 and P-256 inside the KMS/HSM."""
+
+    def generate_signing_keypair(
+        self, key_ref: str, purpose: str
+    ) -> HybridSigningPublicKeys: ...
+
+
 class ShareCustodian(PrivateKeyCustody, Protocol):
-    """One separately administered share store and recipient-key custody service."""
+    """One independently administered ML-KEM key and encrypted-share service.
+
+    Production release_share_packet implementations must authenticate and
+    authorize each request using that custodian's own service credentials and
+    current policy. A caller-supplied boolean is not an authorization service.
+    """
 
     custodian_id: str
     provider_id: str
     authority_domain: str
+
+    def generate_mlkem768_keypair(self, key_ref: str, purpose: str) -> Any: ...
 
     def store_share_packet(
         self,
@@ -624,29 +640,81 @@ class KeyLifecycleManager:
     def __init__(
         self,
         registry: SQLiteKeyRegistry,
-        signing_custody: PrivateKeyCustody,
+        signing_custody: SigningKeyCustody,
         custodians: Sequence[ShareCustodian],
         epoch_authority: TrustedCheckpointAuthority,
+        *,
+        allow_test_adapters: bool = False,
     ):
-        if len(custodians) != SHARE_COUNT:
-            raise _deny("exactly three share custodians are required")
+        if not isinstance(registry, SQLiteKeyRegistry):
+            raise CustodyError("a local SQLite key registry is required")
+        if signing_custody is None or custodians is None or epoch_authority is None:
+            raise CustodyError(
+                "owner KMS/HSM, all three share custodians, and trusted checkpoint authority are required"
+            )
+        try:
+            custodians = tuple(custodians)
+        except TypeError:
+            raise CustodyError("three explicit share-custody services are required") from None
+        if len(custodians) != SHARE_COUNT or any(item is None for item in custodians):
+            raise CustodyError("exactly three configured share-custody services are required")
+        if type(allow_test_adapters) is not bool:
+            raise CustodyError("test-adapter opt-in must be an explicit boolean")
+
+        services = (signing_custody, *custodians, epoch_authority)
+        if len({id(service) for service in services}) != len(services):
+            raise CustodyError("signing, share-custody, and checkpoint services must be distinct instances")
+        if allow_test_adapters:
+            if any(getattr(service, "TEST_ONLY", False) is not True for service in services):
+                raise CustodyError("test mode accepts only explicitly test-only adapters")
+        elif any(
+            getattr(service, "TEST_ONLY", False) is True
+            or getattr(service, "PRODUCTION_READY", False) is not True
+            for service in services
+        ):
+            raise CustodyError(
+                "production mode requires explicitly provisioned KMS/HSM, three production custodians, and a production checkpoint authority; test adapters are disabled"
+            )
+
+        required_methods = (
+            (signing_custody, ("generate_signing_keypair", "load_private_key", "set_private_key_status"), "signing KMS/HSM"),
+            *(
+                (custodian, ("generate_mlkem768_keypair", "load_private_key", "set_private_key_status", "store_share_packet", "release_share_packet"), "share custodian")
+                for custodian in custodians
+            ),
+            (epoch_authority, ("current_epochs", "advance_key_epoch", "read_latest", "compare_and_advance", "read_records_after"), "trusted checkpoint authority"),
+        )
+        for service, methods, label in required_methods:
+            for method in methods:
+                if not callable(getattr(service, method, None)):
+                    raise CustodyError(label + " is missing required operation: " + method)
+
         for name in ("custodian_id", "provider_id", "authority_domain"):
             values = [_identifier(getattr(c, name, None), name) for c in custodians]
             if len(set(values)) != SHARE_COUNT:
-                raise _deny("three distinct " + name + " values are required")
+                raise CustodyError("three distinct " + name + " values are required")
         _identifier(getattr(signing_custody, "custody_id", None), "signing custody ID")
+
         self.registry = registry
         self.signing_custody = signing_custody
         self.custodians = {c.custodian_id: c for c in custodians}
         self.epoch_authority = epoch_authority
+        self.allow_test_adapters = allow_test_adapters
 
     def _sync_epoch(self, before: int, after: int, actor: str) -> None:
-        if not self.epoch_authority.advance_key_epoch(before, after, actor=actor):
+        try:
+            advanced = self.epoch_authority.advance_key_epoch(before, after, actor=actor)
+        except Exception:
+            raise EpochMismatch("trusted key epoch service is unavailable; key operations are frozen") from None
+        if not advanced:
             raise EpochMismatch("trusted key epoch did not advance; key operations are frozen")
         self.assert_epoch_synced()
 
     def assert_epoch_synced(self) -> None:
-        _policy_epoch, trusted_key_epoch = self.epoch_authority.current_epochs()
+        try:
+            _policy_epoch, trusted_key_epoch = self.epoch_authority.current_epochs()
+        except Exception:
+            raise EpochMismatch("trusted checkpoint authority is unavailable; key operations are frozen") from None
         if trusted_key_epoch != self.registry.key_epoch:
             raise EpochMismatch("local key registry differs from trusted key epoch")
 
@@ -671,12 +739,20 @@ class KeyLifecycleManager:
             previous = self.registry.active_key("relic-signing")
         except KeyRecoveryError:
             previous = None
-        private = generate_hybrid_signing_keys()
-        public = public_signing_keys(private)
         key_id = "key_" + secrets.token_hex(16)
         key_ref = "ref_" + secrets.token_urlsafe(24)
         purpose = "relic-signing"
-        self.signing_custody.store_private_key(key_ref, purpose, private)
+        try:
+            public = self.signing_custody.generate_signing_keypair(key_ref, purpose)
+        except Exception:
+            raise CustodyError("signing KMS/HSM failed to generate and retain the key") from None
+        if (
+            not isinstance(public, HybridSigningPublicKeys)
+            or not callable(getattr(public.mldsa, "verify", None))
+            or not callable(getattr(public.classical, "verify", None))
+            or getattr(getattr(public.classical, "curve", None), "name", None) != "secp256r1"
+        ):
+            raise CustodyError("signing KMS/HSM returned invalid ML-DSA-65/P-256 public keys")
         material = {
             "mldsa_spki": _b64(_public_der(public.mldsa)),
             "classical_spki": _b64(_public_der(public.classical)),
@@ -710,10 +786,24 @@ class KeyLifecycleManager:
             previous = self.registry.active_key(purpose)
         except KeyRecoveryError:
             previous = None
-        private, public = generate_mlkem768_keypair()
         key_id = "key_" + secrets.token_hex(16)
         key_ref = "ref_" + secrets.token_urlsafe(24)
-        custodian.store_private_key(key_ref, purpose, private)
+        try:
+            public = custodian.generate_mlkem768_keypair(key_ref, purpose)
+        except Exception:
+            raise CustodyError("share custodian failed to generate and retain its ML-KEM-768 key") from None
+        if (
+            not callable(getattr(public, "public_bytes_raw", None))
+            or not callable(getattr(public, "encapsulate", None))
+        ):
+            raise CustodyError("share custodian returned an invalid ML-KEM-768 public key")
+        try:
+            if len(public.public_bytes_raw()) != MLKEM768_PUBLIC_BYTES:
+                raise CustodyError("share custodian returned an invalid ML-KEM-768 public-key size")
+        except CustodyError:
+            raise
+        except Exception:
+            raise CustodyError("share custodian could not validate its ML-KEM-768 public key") from None
         material = {"public_spki": _b64(_public_der(public))}
         record, before, after = self.registry.register_rotated_key(
             key_id=key_id,
@@ -798,7 +888,13 @@ class KeyLifecycleManager:
         ):
             raise _deny("ML-KEM key is revoked or unavailable")
         custodian = self._custodian(record.custodian_id)
-        return custodian.load_private_key(record.key_ref, record.purpose)
+        private_key = custodian.load_private_key(record.key_ref, record.purpose)
+        if (
+            not callable(getattr(private_key, "public_key", None))
+            or not callable(getattr(private_key, "decapsulate", None))
+        ):
+            raise CustodyError("share custodian returned an invalid ML-KEM-768 private-key handle")
+        return private_key
 
     def _custodian(self, custodian_id: str | None) -> ShareCustodian:
         if custodian_id is None or custodian_id not in self.custodians:
@@ -939,18 +1035,22 @@ class ThresholdRecoveryService:
     ) -> bytes:
         if not isinstance(envelope, RecoveryEnvelope):
             raise _deny("recovery envelope required")
-        if (
-            not isinstance(custodian_ids, (tuple, list))
-            or len(custodian_ids) not in (2, 3)
-            or len(set(custodian_ids)) != len(custodian_ids)
-        ):
+        if not isinstance(custodian_ids, (tuple, list)) or len(custodian_ids) not in (2, 3):
             raise _deny("select any two or all three distinct custodians")
+        normalized_custodian_ids = tuple(
+            _identifier(custodian_id, "custodian ID") for custodian_id in custodian_ids
+        )
+        if len(set(normalized_custodian_ids)) != len(normalized_custodian_ids):
+            raise _deny("select distinct custodians")
         _identifier(actor, "actor")
         if not isinstance(authorization, Mapping):
             raise RecoveryDenied("independent custody authorization is required")
+        # Check the trusted key epoch before asking any custodian to release even
+        # an encrypted packet. Each custodian must then authorize its own release.
+        self.keys.assert_epoch_synced()
         refs = {ref.custodian_id: ref for ref in envelope.shares}
         recovered: list[Share] = []
-        for custodian_id in custodian_ids:
+        for custodian_id in normalized_custodian_ids:
             if custodian_id not in refs:
                 raise _deny("custodian is not assigned a share in this envelope")
             ref = refs[custodian_id]
@@ -1021,9 +1121,15 @@ class RelicHistoryService:
         key_manager: KeyLifecycleManager,
         checkpoint_authority: TrustedCheckpointAuthority,
     ):
+        if not isinstance(registry, SQLiteKeyRegistry) or not isinstance(key_manager, KeyLifecycleManager):
+            raise CustodyError("a local registry and initialized key lifecycle manager are required")
+        if checkpoint_authority is None or checkpoint_authority is not key_manager.epoch_authority:
+            raise CustodyError(
+                "relic history must use the exact trusted checkpoint authority bound to its key manager"
+            )
         self.registry = registry
         self.keys = key_manager
-        self.checkpoints = checkpoint_authority
+        self.checkpoints = key_manager.epoch_authority
 
     def append_accepted(
         self,
@@ -1095,6 +1201,9 @@ class RelicHistoryService:
             signing_key.version,
             accepted_at,
         )
+        # Verify against the registered signing-key identity, not public keys
+        # supplied only by the statement being verified.
+        self.verify_record(record)
         checkpoint = TrustedCheckpoint(
             object_id,
             record.revision,
@@ -1109,19 +1218,28 @@ class RelicHistoryService:
         )
         # External monotonic CAS is the acceptance boundary. Local SQLite is a
         # rebuildable mirror and cannot declare a record accepted by itself.
-        if not self.checkpoints.compare_and_advance(
-            object_id,
-            current_revision,
-            current_digest,
-            checkpoint,
-            actor=actor,
-        ):
+        try:
+            accepted = self.checkpoints.compare_and_advance(
+                object_id,
+                current_revision,
+                current_digest,
+                checkpoint,
+                actor=actor,
+            )
+        except Exception:
+            raise CustodyError("trusted checkpoint CAS failed; acceptance is unconfirmed") from None
+        if not accepted:
             raise StaleHistory("trusted checkpoint rejected stale or conflicting revision")
+        try:
+            confirmed = self.checkpoints.read_latest(object_id)
+        except Exception:
+            raise CustodyError("trusted checkpoint read-back failed; acceptance is unconfirmed") from None
+        if confirmed != checkpoint:
+            raise CustodyError("trusted checkpoint did not confirm the exact accepted record")
         self.registry.append_history(record)
         return record
 
-    @staticmethod
-    def verify_record(record: AcceptedRecord) -> bool:
+    def verify_record(self, record: AcceptedRecord) -> bool:
         if not isinstance(record, AcceptedRecord):
             raise _deny("accepted history record required")
         if _digest_record(record.statement, record.signature_envelope) != record.digest:
@@ -1130,13 +1248,24 @@ class RelicHistoryService:
             wrapper = json.loads(record.statement.decode("utf-8"))
             payload = wrapper["payload"]
             signing_key = payload["signing_key"]
-            mldsa_public = _load_public_der(_unb64(signing_key["mldsa_spki"]))
-            classical_public = _load_public_der(_unb64(signing_key["classical_spki"]))
-            public_keys = HybridSigningPublicKeys(mldsa_public, classical_public)
+            if not isinstance(payload, dict) or not isinstance(signing_key, dict):
+                raise TypeError("invalid signed record structure")
+            registered = self.keys.registry.get_key(record.signing_key_id)
+            if (
+                registered.purpose != "relic-signing"
+                or registered.version != record.signing_key_version
+                or signing_key.get("mldsa_spki") != registered.public_material.get("mldsa_spki")
+                or signing_key.get("classical_spki") != registered.public_material.get("classical_spki")
+            ):
+                raise _deny("embedded verification keys do not match the registered signing identity")
+            public_keys = self.keys.signing_public(record.signing_key_id)
+        except KeyRecoveryError:
+            raise
         except (KeyError, TypeError, ValueError, UnicodeError):
             raise _deny("accepted history verification material is malformed") from None
         if (
-            payload.get("event_id") != record.event_id
+            payload.get("kind") not in HISTORY_KINDS
+            or payload.get("event_id") != record.event_id
             or payload.get("object_id") != record.object_id
             or payload.get("revision") != record.revision
             or payload.get("previous_digest") != record.previous_digest
@@ -1151,9 +1280,8 @@ class RelicHistoryService:
             public_keys,
         )
 
-    @classmethod
     def verify_chain(
-        cls,
+        self,
         records: Sequence[AcceptedRecord],
         *,
         object_id: str,
@@ -1169,7 +1297,7 @@ class RelicHistoryService:
                 or record.previous_digest != previous_digest
             ):
                 raise RollbackDetected("accepted history chain is discontinuous")
-            cls.verify_record(record)
+            self.verify_record(record)
             previous_revision = record.revision
             previous_digest = record.digest
         return previous_digest
@@ -1343,6 +1471,7 @@ __all__ = [
     "KeyRecord",
     "KeyRecoveryError",
     "PrivateKeyCustody",
+    "SigningKeyCustody",
     "RecoveryDenied",
     "RecoveryEnvelope",
     "RelicHistoryService",
