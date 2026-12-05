@@ -20,7 +20,7 @@ The production suite selection must be authenticated by the host's trusted verif
 
 - recipient principal and device;
 - world and world version;
-- canonical object and compartment;
+- canonical object and compartment, with the gateway region ID bound separately;
 - resource class and requested action;
 - audience;
 - object revision, source revision, and policy epoch;
