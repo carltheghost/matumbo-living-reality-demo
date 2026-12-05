@@ -1098,7 +1098,8 @@ class ThresholdRecoveryService:
                     rollback_failed = True
             if rollback_failed:
                 raise CustodyError(
-                    "recovery-envelope storage failed and at least one staged packet could not be deleted; manual quarantine is required"
+                    "recovery-envelope storage failed and at least one staged packet could not be deleted; manual quarantine is required for envelope "
+                    + envelope_id.hex()
                 ) from None
             raise CustodyError(
                 "recovery-envelope storage failed; all attempted packet writes were rolled back"
