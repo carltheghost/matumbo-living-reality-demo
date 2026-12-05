@@ -1046,8 +1046,8 @@ class RelicHistoryService:
             raise _deny("invalid expected revision")
         self.keys.assert_epoch_synced()
         policy_epoch, key_epoch = self.checkpoints.current_epochs()
-        if key_epoch != self.registry.key_epoch:
-            raise EpochMismatch("trusted key epoch differs from the local key registry")
+        if key_epoch != self.keys.registry.key_epoch:
+            raise EpochMismatch("trusted key epoch differs from the authoritative key registry")
         latest = self.checkpoints.read_latest(object_id)
         current_revision = 0 if latest is None else latest.revision
         current_digest = ZERO_DIGEST if latest is None else latest.digest
@@ -1191,8 +1191,8 @@ class RelicHistoryService:
             raise _deny("invalid backup digest")
         self.keys.assert_epoch_synced()
         policy_epoch, key_epoch = self.checkpoints.current_epochs()
-        if key_epoch != self.registry.key_epoch:
-            raise EpochMismatch("trusted key epoch differs from the local key registry")
+        if key_epoch != self.keys.registry.key_epoch:
+            raise EpochMismatch("trusted key epoch differs from the authoritative key registry")
         latest = self.checkpoints.read_latest(object_id)
         if latest is None:
             if backup_revision == 0 and backup_digest == ZERO_DIGEST:
