@@ -114,6 +114,8 @@ def assert_authenticated_production_suite(selection: Mapping[str, Any], *,
     protocol_id = selection_snapshot.get("hybrid_protocol_id")
     if not isinstance(protocol_id, str) or not protocol_id.strip():
         raise ProductionCryptoPolicyError("HYBRID_PROTOCOL_REFERENCE_REQUIRED")
+    if _contains_experimental(protocol_id):
+        raise ProductionCryptoPolicyError("PRODUCTION_EXPERIMENTAL_PROTOCOL_FORBIDDEN")
 
     for purpose, algorithm in algorithms.items():
         assert_production_algorithm(
@@ -137,7 +139,7 @@ def assert_production_operation(operation: str, algorithm: str | None = None, *,
     """Guard sign/seal/authorize paths as well as individual primitive calls."""
     if not isinstance(operation, str):
         raise ProductionCryptoPolicyError("PRODUCTION_OPERATION_NOT_ALLOWLISTED")
-    if research_only or _contains_experimental((operation, algorithm, authority)):
+    if research_only or _contains_experimental((operation, algorithm, authority, hybrid_protocol_id)):
         raise ProductionCryptoPolicyError("PRODUCTION_EXPERIMENTAL_OPERATION_FORBIDDEN")
     if operation == "authorize":
         if algorithm is not None or authority != "canonical-compartment-acl":
