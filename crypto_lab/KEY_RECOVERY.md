@@ -87,10 +87,13 @@ AES-256-GCM. The production API binds its own suite and purpose in AAD.
 The code checks that the three configured custodians have distinct custodian,
 provider and administrative-domain identifiers and distinct service
 instances. **That is only a configuration guard. It does not prove three
-independent organizations.** Each production release call must be authenticated
-and authorized by that custodian's own service, credentials and current
-policy. A shared caller-supplied boolean is not independent custody. The host
-must separately administer the three services, their credentials, private-key
+independent organizations.** The orchestration requires a separate grant
+scoped to each custodian ID and sends each service only its own grant. Each
+production store/release/delete operation must verify the grant's issuer and
+signature, object and compartment, recipient, action, audience, current policy
+epoch and validity window using that custodian's own credentials and policy.
+A shared caller-supplied boolean is not independent custody. The host must
+separately administer the three services, their credentials, private-key
 stores, packet stores, authentication and release authorization.
 
 After a recipient-key rotation, call rewrap_after_rotation with any two
