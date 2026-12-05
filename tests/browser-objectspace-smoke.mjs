@@ -49,16 +49,22 @@ try {
 
   const assemblyJourney=await page.evaluate(()=>{
     const assembly=window.__TUMBO_REALITY_ASSEMBLY__,camera=window.__TUMBO_WORLD_CAMERA__,controls=window.__TUMBO_WORLD_CONTROLS__;
+    // The default landing is already inside Assembly. Establish the outside
+    // pose before testing a new open/close cycle; open() is intentionally
+    // idempotent and must not replace its saved return pose when already open.
+    const initiallyActive=assembly.active;
+    if(initiallyActive)assembly.close();
     const before={position:camera.position.toArray(),target:controls.target.toArray(),min:controls.minDistance,max:controls.maxDistance};
     assembly.open({lensMode:true});
     const opened={active:assembly.active,mode:assembly.getSnapshot().viewMode};
+    assembly.open({lensMode:true});
     assembly.close();
     const after={position:camera.position.toArray(),target:controls.target.toArray(),min:controls.minDistance,max:controls.maxDistance};
-    return {opened,closed:!assembly.active,restored:JSON.stringify(before)===JSON.stringify(after),controlsEnabled:controls.enabled};
+    return {initiallyActive,before,after,opened,closed:!assembly.active,restored:JSON.stringify(before)===JSON.stringify(after),controlsEnabled:controls.enabled};
   });
   assert.equal(assemblyJourney.opened.active,true,"Reality Assembly failed to open");
   assert.equal(assemblyJourney.closed,true,"Reality Assembly failed to close");
-  assert.equal(assemblyJourney.restored,true,"Reality Assembly did not restore the prior camera/controls pose");
+  assert.equal(assemblyJourney.restored,true,"Reality Assembly did not restore the prior camera/controls pose: "+JSON.stringify(assemblyJourney));
   assert.equal(assemblyJourney.controlsEnabled,true,"Reality Assembly did not restore OrbitControls");
 
   await page.evaluate(()=>window.__TUMBO_WORLD_MOVEMENT__.setMode("orbit"));

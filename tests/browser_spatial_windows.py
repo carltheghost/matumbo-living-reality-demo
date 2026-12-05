@@ -55,7 +55,21 @@ try:
                 resize.press('ArrowRight')
                 assert alpha.evaluate('(el)=>parseFloat(el.style.width)') == width + 10
                 alpha.locator('.surface-grip-arrange').select_option('left')
-                assert alpha.evaluate('(el)=>el.style.transform').startswith('translate3d(18.0px')
+                placement = alpha.evaluate('''(el)=>{
+                    const transform = getComputedStyle(el).transform;
+                    const matrix = new DOMMatrixReadOnly(transform);
+                    const bounds = el.getBoundingClientRect();
+                    return {inline:el.style.transform,transform,x:matrix.m41,y:matrix.m42,
+                        left:bounds.left,top:bounds.top,width:bounds.width,height:bounds.height,
+                        arrangement:el.querySelector('.surface-grip-arrange').value};
+                }''')
+                report['leftPlacement'] = placement
+                # CSSOM serializes numeric CSS values (18.0px can become 18px).
+                # Assert the actual rendered 18px gutter, not its text spelling.
+                assert placement['arrangement'] == 'left', placement
+                assert abs(placement['x'] - 18) < 0.1, placement
+                assert abs(placement['left'] - 18) < 0.1, placement
+                assert abs(placement['top'] - (900 - placement['height']) / 2) < 0.1, placement
                 assert page.locator('#beta').evaluate('(el)=>el.style.transform') == neighbor
                 assert alpha.locator('.surface-mini-cube').evaluate('(el)=>getComputedStyle(el).animationName') == 'none'
                 page.get_by_role('button', name='Close alpha', exact=True).press('Enter')

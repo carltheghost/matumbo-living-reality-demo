@@ -123,7 +123,13 @@ test('real Chromium integrated route: 11D edit, save/reload, tools, source priva
       '--disable-component-update','--no-first-run','--no-default-browser-check','--use-gl=angle','--use-angle=swiftshader',
       '--enable-unsafe-swiftshader','--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'],{stdio:['ignore','ignore','pipe']});
     let stderr='';browser.stderr.on('data',chunk=>{stderr+=chunk.toString();if(stderr.length>50000)stderr=stderr.slice(-50000);});
-    const endpoint=await until(()=>stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/)?.[1],'Chromium debugging endpoint');
+    const endpoint=await Promise.race([
+      until(()=>stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/)?.[1],'Chromium debugging endpoint'),
+      new Promise((_,reject)=>{
+        browser.once('error',reject);
+        browser.once('exit',(code,signal)=>reject(new Error(`Chromium exited before acceptance (${code??signal}): ${stderr.slice(-6000)}`)));
+      }),
+    ]);
     ws=new WebSocket(endpoint);await new Promise((res,rej)=>{ws.addEventListener('open',res,{once:true});ws.addEventListener('error',rej,{once:true});});
     ws.addEventListener('message',event=>{
       const m=JSON.parse(event.data);if(m.id){const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}
@@ -180,9 +186,24 @@ test('real Chromium integrated route: 11D edit, save/reload, tools, source priva
     assert.ok(Math.abs(accepted.after.entity.q[10]-accepted.before.entity.q[10]-.12)<1e-9,'axis button accepts exactly +0.12 before physics resumes');
     assert.equal(accepted.after.entity.revision,accepted.before.entity.revision+1);
     assert.equal(accepted.after.sequence,accepted.before.sequence+1);
-    await evaluate("document.querySelector('#panel').close();document.querySelector('#fieldLabTools').click();document.querySelector('[data-lab-action=save]').click();document.querySelector('#phonePersist').click()");
-    const saved=`(async()=>{const {IndexedDbWorldStore}=await import('./storage.mjs');const store=new IndexedDbWorldStore();try{return (${summarize})(await store.load(${JSON.stringify(before.world)}));}finally{store.close();}})()`;
-    await until(async()=>{const state=await evaluate(saved);return state?.sequence>=accepted.after.sequence&&state.entity.revision>=accepted.after.entity.revision;},'edited world saved to IndexedDB');
+    await evaluate(`(()=>{
+      document.querySelector('#panel').close();document.querySelector('#fieldLabTools').click();document.querySelector('[data-lab-action=save]').click();
+      const button=document.querySelector('#phonePersist'),nativeSave=button.onclick;
+      window.__fieldSaveComplete=null;window.__fieldSaveError=null;
+      button.onclick=async function(event){
+        try{await nativeSave.call(this,event);window.__fieldSaveComplete={status:document.querySelector('#phoneStatus')?.textContent??document.querySelector('#status')?.textContent};}
+        catch(error){window.__fieldSaveError=String(error);}
+        finally{button.onclick=nativeSave;}
+      };
+      button.click();
+    })()`);
+    // Observe completion of the actual Save button before reloading. Opening
+    // a second database connection while the 11D solver renders adds observer
+    // work to the active page. The durable proof below happens after reload,
+    // with the old worker gone and before another worker can write anything.
+    const saveResult=await until(()=>evaluate('window.__fieldSaveComplete||window.__fieldSaveError'),'native Save action completed');
+    assert.equal(saveResult.status,'Saved locally on this device.');
+    const saved=`(async()=>{const {IndexedDbWorldStore}=await import(new URL('./storage.mjs',document.baseURI).href);const store=new IndexedDbWorldStore();try{return (${summarize})(await store.load(${JSON.stringify(before.world)}));}finally{store.close();}})()`;
     await send('Page.reload',{ignoreCache:true});
     await until(()=>evaluate("Boolean(document.querySelector('#enterPhoneLocal'))"),'reload startup');
     // The old worker is gone and the new one has not started: this is the

@@ -53,7 +53,7 @@ try{
     assert.equal(projection.geometry.attached,true);assert.equal(projection.geometry.idleAnimation,false);
     assert.ok(projection.geometry.relationshipCount>0);assert.ok(projection.worldRelationships>projection.geometry.relationshipCount);
     assert.equal(projection.panel.horizontalOverflow,false);assert.equal(projection.panel.onscreen,true);
-    await page.screenshot({path:resolve(output,`${mode}-contract-completed.png`)});
+    await page.screenshot({path:resolve(output,`${mode}-contract-completed.png`),timeout:60000});
 
     // Carry the real persisted contract into the canonical Reality Lens and
     // prove that the universal renderer reads the actual contract domain
@@ -79,7 +79,7 @@ try{
     assert.equal(universal.feed.available,true);
     assert.match(universal.feed.sourceName,/CONTRACT_/);
     assert.ok(universal.universalObjectCount>0);
-    await page.screenshot({path:resolve(output,`${mode}-reality-lens-contract-universal.png`),fullPage:false,timeout:15000});
+    await page.screenshot({path:resolve(output,`${mode}-reality-lens-contract-universal.png`),fullPage:false,timeout:60000});
     assert.deepEqual(errors,[]);
     results.push({mode,completed,projection,universal,errors});
     await context.close();

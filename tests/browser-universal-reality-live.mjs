@@ -142,7 +142,10 @@ try{
     assert.deepEqual(failedRequests,[]);
 
     const screenshot=resolve(output,`${mode}-reality-lens-universal.png`);
-    await page.screenshot({path:screenshot,fullPage:false,timeout:15000});
+    // Keep the completed functional observations even if a software GPU is
+    // slow to copy its framebuffer. Capturing the PNG remains a required gate.
+    await writeFile(resolve(output,`${mode}-state.json`),JSON.stringify({mode,proof,pageErrors,consoleErrors,failedRequests,expectedBuild,screenshotPending:true},null,2));
+    await page.screenshot({path:screenshot,fullPage:false,timeout:60000});
     results.push({mode,proof,pageErrors,consoleErrors,failedRequests,screenshot});
     await context.close();
   }
