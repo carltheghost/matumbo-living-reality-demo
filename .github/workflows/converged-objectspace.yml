@@ -2,7 +2,7 @@ name: Converged ObjectSpace
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, quantum/integration]
     paths:
       - "src/main.js"
       - "src/domains/object-space.js"
