@@ -200,6 +200,65 @@ export function projectObjectInformation(record,{children=[]}={}) {
   });
 }
 
+/** The runtime, host and receiver use one source-addressed presentation shape. */
+export function objectSpacePresentationKind(kind) {
+  if(["evidence","history","object"].includes(kind))return kind;
+  if(kind==="nested-object"||kind==="nested-object-reference")return "object";
+  if(["integrity","settlement","integrity-commitment","settlement-commitment","deed-commitments"].includes(kind))return "integrity-commitment";
+  if(["collectible-title","canonical-identity","immutable-genesis","lifecycle","nested-object-index","interior-index"].includes(kind))return "record";
+  if(kind==="ownership-history")return "history";
+  if(["deed-index","transformation-deeds","provenance-deeds","deed","transformation-deed"].includes(kind))return "deed";
+  if(kind==="provenance"||kind==="provenance-deed")return "provenance";
+  if(kind==="document"||kind==="embedded-content")return "document";
+  if(["media","audio","video","image"].includes(kind))return "media";
+  if(kind==="link"||kind==="record")return kind;
+  throw new Error("UNSUPPORTED_CANONICAL_RESOURCE_KIND:"+kind);
+}
+
+export function normalizeObjectSpacePresentationContent(items,{objectId,sourceRevision=null}={}) {
+  return freeze(items.map(item=>({
+    contentId:item.contentId??item.id,
+    kind:item.metadata?.canonicalKind??item.kind,
+    label:item.label??item.contentId??item.id,
+    value:item.present===false?null:item.value??item.summary??null,
+    sourcePath:item.sourcePath??item.metadata?.sourcePath??item.sourceId??("ObjectSpace.items."+(item.contentId??item.id)),
+    sourceRevision:item.sourceRevision??sourceRevision,
+    ownerObjectId:objectId,
+    present:item.present??true,
+  })));
+}
+
+export const OBJECT_SPACE_PRESENTATION_REGION_IDS=Object.freeze([
+  "object:identity","object:evidence","object:history","object:nested-objects","object:provenance","object:operations",
+]);
+
+export function projectObjectInformationRegion(projection,regionId=null) {
+  const resources=projection.resources.map(item=>({...item,id:item.resourceId,kind:objectSpacePresentationKind(item.kind)}));
+  const evidence=projection.evidenceStates.map(item=>({...item,kind:"evidence"}));
+  const history=projection.history.map(item=>({...item,kind:"history"}));
+  const nested=projection.nestedObjects.map(item=>({...item,kind:"object"}));
+  const all=[...evidence,...history,...nested,...resources];
+  const known=new Set(all.map(item=>item.id));
+  // Descriptions and ordinary evidence already belong to the ObjectSpace
+  // directory. Retain those actual records alongside typed resources.
+  for(const item of projection.objectSpace.items)if(!known.has(item.id))all.push(item);
+  const groups={
+    information:resources.filter(item=>item.kind==="record"),evidence,history,nested,
+    provenance:resources.filter(item=>item.kind==="provenance"),
+    operations:resources.filter(item=>["deed","integrity-commitment","document","media","link"].includes(item.kind)),
+  };
+  const key=({identity:"information","nested-objects":"nested","object:identity":"information",
+    "object:evidence":"evidence","object:history":"history","object:nested-objects":"nested",
+    "object:provenance":"provenance","object:operations":"operations"})[regionId]??regionId;
+  const exact=all.find(item=>item.id===regionId);
+  const items=regionId&&groups[key]?groups[key]:exact?[exact]:all;
+  return freeze({
+    region:{regionId:regionId??"object:information",label:regionId??"Object information",depth:1,content:items},
+    items,
+    content:normalizeObjectSpacePresentationContent(items,{objectId:projection.objectId,sourceRevision:projection.sourceRevision}),
+  });
+}
+
 /** Preserve Elisa's typed Object-One Seal region payloads without flattening. */
 export function projectOriginalSealRegions(sealSnapshot) {
   if(!sealSnapshot||typeof sealSnapshot.objectId!=="string"||!Array.isArray(sealSnapshot.interiorRegions)||sealSnapshot.interiorRegions.length!==4) {

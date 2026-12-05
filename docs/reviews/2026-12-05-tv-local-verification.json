@@ -1,0 +1,62 @@
+{
+  "schema": "matumbo.tv-integration-local-verification/1",
+  "baselineCommit": "31b90619516ae9427ab1890a10b457bad26b7865",
+  "fullNodeSuite": {
+    "command": "npm test",
+    "tests": 2696,
+    "passed": 2696,
+    "failed": 0,
+    "exitCode": 0,
+    "outputSha256": "917bbd84a870f5cb19af4c94bbe23f2add3674708f08df6cade1e5d19354d21a"
+  },
+  "combinedFocusedSuite": {
+    "tests": 99,
+    "passed": 99,
+    "failed": 0
+  },
+  "packagingRegression": {
+    "command": "python3 scripts/test_static_bundle.py",
+    "tests": 3,
+    "passed": 3,
+    "failed": 0
+  },
+  "staticBundle": {
+    "copiedTrackedPublicFiles": 981,
+    "entrypointModuleCounts": {
+      "index.html": 272,
+      "cast-receiver.html": 5,
+      "presentation-receiver.html": 5
+    },
+    "localModuleClosure": "pass",
+    "credentialScan": "pass"
+  },
+  "syntaxAndDiff": {
+    "npm run check": "pass",
+    "browserReceiverScript": "pass",
+    "git diff --check": "pass"
+  },
+  "redBeforeFix": {
+    "nestedRuntimeHostCases": 8,
+    "joinedCastPresentationEnvelopeCases": 4,
+    "transformAuthorizationCases": 2,
+    "everyProducerNormalizationCases": 1
+  },
+  "browserStatus": "pending GitHub exact-bundle proof; local Chromium download unavailable",
+  "physicalHardwareTested": false,
+  "remainingAcceptance": [
+    "native Object-One 3.1 contents/integrity parity",
+    "authenticated Original Seal receiver",
+    "region-changing Interior Gate movement adapter",
+    "physical Cast/Presentation discovery and reconnect",
+    "hosted QR relay",
+    "real canonical transform commit adapter",
+    "physical phone/TV performance"
+  ],
+  "bootstrapRegression": {
+    "tests": 5,
+    "passed": 5,
+    "failed": 0,
+    "autoInsecurePreviewFailedBeforeFix": true,
+    "explicitInsecureReceiverStillRejected": true
+  }
+}

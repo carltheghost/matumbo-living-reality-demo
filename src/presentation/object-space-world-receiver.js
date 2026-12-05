@@ -1,6 +1,6 @@
 import { validateObjectSpacePresentationSnapshot } from "./object-space-presentation.js";
 import { validateObjectSpaceReceiverSession } from "./object-space-receiver-frame.js";
-import { projectObjectInformation } from "../render/object-space-information.js";
+import { projectObjectInformation, projectObjectInformationRegion, normalizeObjectSpacePresentationContent } from "../render/object-space-information.js";
 
 const freeze = value => Object.freeze(value);
 
@@ -25,77 +25,35 @@ function objectSpaceFingerprint(value) {
   return stableSerialize({ ...value, items });
 }
 
-function typedVisualKind(kind) {
-  if (["evidence", "history", "object"].includes(kind)) return kind;
-  if (kind === "nested-object-reference") return "object";
-  if (["integrity", "settlement", "integrity-commitment", "settlement-commitment", "deed-commitments"].includes(kind)) return "integrity-commitment";
-  if (["collectible-title", "canonical-identity", "immutable-genesis", "lifecycle", "nested-object-index", "interior-index"].includes(kind)) return "record";
-  if (kind === "ownership-history") return "history";
-  if (["deed-index", "transformation-deeds", "provenance-deeds", "deed"].includes(kind)) return "deed";
-  if (["provenance", "provenance-deed"].includes(kind)) return "provenance";
-  if (kind === "document" || kind === "embedded-content") return "document";
-  if (["media", "audio", "video", "image"].includes(kind)) return "media";
-  if (kind === "link" || kind === "record") return kind;
-  throw new Error("UNSUPPORTED_CANONICAL_RESOURCE_KIND:" + kind);
-}
-
 function buildPresentationInteriorContent(record, children, regionId) {
-  const projection = projectObjectInformation(record, { children });
-  const resources = projection.resources.map(item => ({
-    ...item, id: item.resourceId, sourceId: item.sourceId, kind: typedVisualKind(item.kind),
-  }));
-  const evidence = projection.evidenceStates.map(item => ({ ...item, id: item.id, kind: "evidence" }));
-  const history = projection.history.map(item => ({ ...item, id: item.id, kind: "history" }));
-  const nested = projection.nestedObjects.map(item => ({ ...item, id: item.id, kind: "object" }));
-  const groups = {
-    information: resources.filter(item => item.kind === "record"),
-    evidence,
-    history,
-    nested,
-    provenance: resources.filter(item => item.kind === "provenance"),
-    operations: resources.filter(item =>
-      ["deed", "integrity-commitment", "document", "media", "link", "record"].includes(item.kind)
-      && item.kind !== "record"),
-  };
-  const groupKey = ({ identity: "information", "nested-objects": "nested" })[regionId] ?? regionId;
-  const items = regionId && groups[groupKey]
-    ? groups[groupKey]
-    : [...evidence, ...history, ...nested, ...resources];
-  return items.map(item => ({
-    contentId: item.id,
-    kind: item.metadata?.canonicalKind ?? item.kind,
-    label: item.label ?? item.id,
-    value: item.present === false ? null : item.value ?? item.summary ?? null,
-    sourcePath: item.sourcePath ?? item.metadata?.sourcePath ?? ("ObjectSpace.items." + item.id),
-    sourceRevision: item.sourceRevision ?? projection.sourceRevision ?? null,
-    ownerObjectId: recordIdOf(record),
-    present: item.present ?? true,
-  }));
+  return projectObjectInformationRegion(projectObjectInformation(record, { children }), regionId).content;
 }
 
 function resolveRuntimeRegionId(runtimeSnapshot, requestedRegionId) {
   const current = runtimeSnapshot?.current;
   const root = current?.region;
   if (!root) throw new Error("RECEIVER_CANONICAL_REGION_NOT_MOUNTED");
-  const available = [root, ...(Array.isArray(current.children) ? current.children : [])].filter(Boolean);
+  const available = [root, ...(Array.isArray(current.children) ? current.children : []),
+    ...(Array.isArray(current.regionIds) ? current.regionIds.map(id => ({ id })) : [])].filter(Boolean);
   const idOf = node => node?.id ?? node?.regionId ?? null;
   const exact = available.find(node => idOf(node) === requestedRegionId);
-  if (exact) return idOf(exact);
   const aliases = {
-    "object:information": [idOf(root)],
-    information: ["information", "object:information", "identity", "object:identity", idOf(root)],
-    identity: ["identity", "object:identity", "information", "object:information", idOf(root)],
-    evidence: ["evidence", "object:evidence"],
-    history: ["history", "object:history"],
+    "object:information": ["information", "object:information", "object:identity", idOf(root)],
+    information: ["object:identity", "identity", "information", "object:information", idOf(root)],
+    identity: ["object:identity", "identity", "information", "object:information", idOf(root)],
+    evidence: ["object:evidence", "evidence"],
+    history: ["object:history", "history"],
     "nested-objects": ["nested-objects", "nested", "object:nested-objects"],
     nested: ["nested", "nested-objects", "object:nested-objects"],
-    provenance: ["provenance", "object:provenance"],
+    provenance: ["object:provenance", "provenance"],
+    operations: ["object:operations", "operations"],
     contents: ["contents", "object:contents"],
     integrity: ["integrity", "object:integrity"],
   };
   const candidates = aliases[requestedRegionId] ?? [];
   const match = candidates.find(candidate => candidate && available.some(node => idOf(node) === candidate));
   if (match) return match;
+  if (exact) return idOf(exact);
   throw new Error("RECEIVER_CANONICAL_REGION_NOT_PINNED:" + requestedRegionId);
 }
 
@@ -208,16 +166,7 @@ function assertCanonicalRegionParity(interior, runtimeSnapshot, runtimeRegionId,
     return true;
   }
   const localContent = Array.isArray(localRegion.content) ? localRegion.content : [];
-  const normalized = localContent.map(item => ({
-    contentId: item.contentId ?? item.id,
-    kind: item.kind,
-    label: item.label ?? item.contentId ?? item.id,
-    value: item.present === false ? null : item.value ?? item.summary ?? null,
-    sourcePath: item.sourcePath ?? item.sourceId ?? null,
-    sourceRevision: item.sourceRevision ?? null,
-    ownerObjectId: item.ownerObjectId ?? item.objectId ?? interior.objectId,
-    present: item.present ?? true,
-  }));
+  const normalized = normalizeObjectSpacePresentationContent(localContent,{objectId:interior.objectId});
   if (stableSerialize(normalized) !== stableSerialize(interior.content)) {
     throw new Error("RECEIVER_CANONICAL_SEAL_CONTENT_MISMATCH");
   }
@@ -427,6 +376,7 @@ export function installObjectSpaceWorldReceiver({
   let latestReceivedRevision = -1;
   let applyChain = Promise.resolve();
   let dragStartTransform = null;
+  let controlAuthorizationRevision = 0;
 
   function postParent(message) {
     globalRoot.parent?.postMessage({
@@ -469,7 +419,15 @@ export function installObjectSpaceWorldReceiver({
   }
 
   async function refreshTransformAuthorization() {
-    if (!transformControls || !transformHelper || !selectedObjectId) return false;
+    const authorizationRevision = ++controlAuthorizationRevision;
+    const objectId = selectedObjectId;
+    if (!transformControls || !transformHelper) return false;
+    transformControls.enabled = false;
+    transformHelper.visible = false;
+    if (!objectId) {
+      transformControls.detach?.();
+      return false;
+    }
     const authorize = globalRoot.__MATUMBO_AUTHORIZE_PRESENTATION_CONTROL__;
     const commit = globalRoot.__TUMBO_COMMIT_CANONICAL_OBJECT_TRANSFORM__;
     if (typeof authorize !== "function" || typeof commit !== "function") {
@@ -480,18 +438,20 @@ export function installObjectSpaceWorldReceiver({
     try {
       const grant = await authorize({
         session: receiverSession,
-        objectId: selectedObjectId,
+        objectId,
         permission: "object:transform",
       });
+      if (disposed || authorizationRevision !== controlAuthorizationRevision) return false;
       const allowed = grant?.authenticated === true
         && grant.sessionId === receiverSession.sessionId
-        && grant.objectId === selectedObjectId
+        && grant.objectId === objectId && selectedObjectId === objectId
         && Array.isArray(grant.permissions)
         && grant.permissions.includes("object:transform");
       transformControls.enabled = allowed;
       transformHelper.visible = allowed;
       return allowed;
     } catch {
+      if (disposed || authorizationRevision !== controlAuthorizationRevision) return false;
       transformControls.enabled = false;
       transformHelper.visible = false;
       return false;

@@ -7,6 +7,13 @@ on:
   pull_request:
     paths:
       - 'index.html'
+      - 'mobile-chrome.js'
+      - 'cast-receiver.html'
+      - 'presentation-receiver.html'
+      - 'src/presentation/**'
+      - 'scripts/build_static_site.py'
+      - 'scripts/verify_static_entrypoints.py'
+      - 'scripts/test_static_bundle.py'
       - 'src/render/universal-reality-bridge.js'
       - 'src/render/universal-feature-feeds.js'
       - 'tests/universal-feature-feeds.test.mjs'
@@ -16,6 +23,7 @@ on:
       - 'src/render/surface-semantic-field-three.js'
       - 'src/render/topology-surface-object.js'
       - 'tests/browser-universal-reality-live.mjs'
+      - 'tests/browser-objectspace-receiver.mjs'
       - 'tests/browser-contract-workflow.mjs'
       - '.github/workflows/universal-browser-proof.yml'
       - '.github/workflows/deploy-pages.yml'
@@ -32,15 +40,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Build and verify the exact public bundle
+        run: |
+          python3 scripts/test_static_bundle.py
+          python3 scripts/build_static_site.py --output dist
+          python3 scripts/security/scan_public_bundle.py dist
       - name: Install Playwright
         run: |
           npm install --no-save --ignore-scripts playwright@1.57.0
           npx playwright install --with-deps chromium
-      - name: Start exact checkout
+      - name: Serve the exact staged public bundle
         shell: bash
         run: |
-          git rev-parse HEAD > build.txt
-          python3 -m http.server 4184 --bind 127.0.0.1 > /tmp/matumbo-http.log 2>&1 &
+          python3 -m http.server 4184 --bind 127.0.0.1 --directory dist > /tmp/matumbo-http.log 2>&1 &
           echo $! > /tmp/matumbo-http.pid
           for i in {1..30}; do
             if curl --fail --silent http://127.0.0.1:4184/index.html >/dev/null; then exit 0; fi
@@ -54,6 +66,12 @@ jobs:
           MATUMBO_PREVIEW_URL: http://127.0.0.1:4184/
           MATUMBO_EXPECTED_BUILD: ${{ github.sha }}
         run: node tests/browser-universal-reality-live.mjs
+      - name: Prove full-world receiver handshake and exit on the staged bundle
+        env:
+          MATUMBO_NODE_DEPENDENCIES: ${{ github.workspace }}/package.json
+          MATUMBO_PREVIEW_URL: http://127.0.0.1:4184/
+          MATUMBO_EXPECTED_BUILD: ${{ github.sha }}
+        run: node tests/browser-objectspace-receiver.mjs
       - name: Prove real Contract + Covenant Slip + Contractor handoff
         env:
           MATUMBO_NODE_DEPENDENCIES: ${{ github.workspace }}/package.json
@@ -66,6 +84,7 @@ jobs:
           name: universal-reality-browser-proof-${{ github.sha }}
           path: |
             artifacts/universal-browser
+            artifacts/receiver-world
             artifacts/contract-browser
           if-no-files-found: warn
           retention-days: 14

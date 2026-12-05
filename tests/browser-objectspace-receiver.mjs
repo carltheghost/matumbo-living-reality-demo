@@ -1,0 +1,291 @@
+// Production sender -> platform fixture -> real receiver page -> production
+// Reality Lens iframe. Cast/Presentation platform connections are fixtures;
+// the renderer, canonical objects, host, runtime, snapshot/digest and messaging
+// code are the deployed application. This is not physical TV certification.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdir, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+const require = createRequire(process.env.MATUMBO_NODE_DEPENDENCIES ?? new URL("../package.json", import.meta.url));
+const { chromium } = require("playwright");
+const base = new URL(process.env.MATUMBO_PREVIEW_URL ?? "http://127.0.0.1:8123/index.html");
+const local = ["127.0.0.1", "localhost", "[::1]"].includes(base.hostname);
+assert.ok(local || (base.origin === "https://carltheghost.github.io" && base.pathname.startsWith("/matumbo-living-reality-demo/")), "Only loopback or the existing Living Reality Pages site is accepted");
+const expectedBuild = process.env.MATUMBO_EXPECTED_BUILD ?? null;
+if (!local) assert.match(expectedBuild ?? "", /^[0-9a-f]{40}$/, "Live receiver proof requires the expected commit");
+const evidenceDir = resolve(process.env.MATUMBO_RECEIVER_EVIDENCE ?? "artifacts/receiver-world");
+await mkdir(evidenceDir, { recursive: true });
+const result = { schema: "matumbo.objectspace-receiver-browser/1", base: base.href, expectedBuild,
+  physicalHardwareTested: false, transport: "explicit platform fixture", fullProductionChild: true, passed: false, cases: [] };
+const save = () => writeFile(resolve(evidenceDir, "result.json"), JSON.stringify(result, null, 2) + "\n");
+const browser = await chromium.launch({ headless: true,
+  ...(process.env.MATUMBO_CHROMIUM_EXECUTABLE ? { executablePath: process.env.MATUMBO_CHROMIUM_EXECUTABLE } : {}),
+  args: ["--no-sandbox"] });
+
+function senderFixture({ receiverId, sessionId }) {
+  if (new URLSearchParams(location.search).get("object-space-receiver") === "1") return;
+  window.__TV_TEST_PUBLISHED__ = [];
+  window.__MATUMBO_GET_SESSION_CONTEXT__ = () => ({ authenticated: true,
+    sessionId: "fixture:phone-session", presenterId: "fixture:phone-owner", principalId: "fixture:phone-owner",
+    expiresAt: Date.now() + 600000 });
+  const capture = snapshot => { window.__TV_TEST_PUBLISHED__.push(structuredClone(snapshot)); };
+  window.__MATUMBO_PRESENTATION_ENDPOINTS__ = [{
+    id: receiverId,
+    async connect() { return true; }, async disconnect() {},
+    async bindSnapshot(snapshot) {
+      return { ...snapshot, sessionId, receiverId,
+        viewContext: { ...snapshot.viewContext, sessionId, receiverId } };
+    },
+    async verifyBinding(source, bound) {
+      return bound.sessionId === sessionId && bound.receiverId === receiverId && bound.presenterId === source.presenterId;
+    },
+    async publishSnapshot(snapshot) { capture(snapshot); },
+    async publishUpdate(snapshot) { capture(snapshot); },
+  }];
+}
+
+function receiverPlatformFixture({ transport, receiverId, sessionId, objectId }) {
+  if (new URLSearchParams(location.search).get("object-space-receiver") === "1") {
+    window.addEventListener("matumbo:object-space-runtime-ready", () => {
+      if (!window.__TUMBO_CANONICAL_OBJECT_RECORDS__) return;
+      if (!window.__TV_TEST_RENDERER_AT_BOOT__) window.__TV_TEST_RENDERER_AT_BOOT__ = window.__TUMBO_WORLD_RENDERER__;
+      if (!window.__TV_TEST_CAMERA_AT_BOOT__) window.__TV_TEST_CAMERA_AT_BOOT__ = window.__TUMBO_WORLD_CAMERA__;
+      if (!window.__TV_TEST_CANONICAL_AT_BOOT__) {
+        const record = window.__TUMBO_CANONICAL_OBJECT_RECORDS__.find(record => (record.identity?.objectId ?? record.id ?? record.objectId) === objectId);
+        window.__TV_TEST_CANONICAL_AT_BOOT__ = record ? JSON.stringify(record) : null;
+      }
+    });
+    return;
+  }
+  window.__TV_TEST_MESSAGES__ = [];
+  window.addEventListener("message", event => {
+    const frame = document.querySelector("#full-world");
+    if (event.origin !== location.origin || event.source !== frame?.contentWindow ||
+      !event.data?.type?.startsWith("matumbo:receiver-")) return;
+    window.__TV_TEST_MESSAGES__.push({ type: event.data.type, revision: event.data.revision ?? null,
+      sessionId: event.data.sessionId ?? null, receiverId: event.data.receiverId ?? null,
+      contentDigest: event.data.contentDigest ?? null, reason: event.data.reason ?? null,
+      fallbackHiddenBeforeDelivery: document.querySelector("#fallback")?.hidden ?? null });
+  });
+  if (transport === "cast") {
+    const context = {
+      addCustomMessageListener(namespace, handler) {
+        window.__TV_TEST_RECEIVE__ = snapshot => handler({ data: { type: "snapshot", snapshot }, senderId: "fixture:cast-sender" });
+      },
+      getSenders: () => [{ senderId: "fixture:cast-sender" }],
+      removeCustomMessageListener() {}, start() {}, stop() {},
+    };
+    window.cast = { framework: { CastReceiverContext: { getInstance: () => context } } };
+  } else {
+    const connection = { id: sessionId, state: "connected",
+      addEventListener(type, handler) {
+        if (type === "message") window.__TV_TEST_RECEIVE__ = snapshot => handler({ data: JSON.stringify(snapshot) });
+      },
+      terminate() { this.state = "closed"; },
+    };
+    Object.defineProperty(navigator, "presentation", { configurable: true, value: {
+      receiver: { connectionList: Promise.resolve({ connections: [connection], addEventListener() {} }) },
+    } });
+  }
+  window.__TV_TEST_PLATFORM__ = { transport, receiverId, sessionId, fixture: true };
+}
+
+async function receiverDiagnostics(page) {
+  return page.evaluate(() => {
+    const frame = document.querySelector("#full-world"), child = frame?.contentWindow;
+    return { status: document.querySelector("#status")?.textContent ?? null,
+      fallbackVisible: document.querySelector("#fallback") ? !document.querySelector("#fallback").hidden : null,
+      frameUrl: frame?.src ?? null, frameVisibility: frame?.style?.visibility ?? null,
+      messages: window.__TV_TEST_MESSAGES__ ?? [],
+      receiver: child?.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__?.getSnapshot?.() ?? null,
+      runtime: child?.__TUMBO_OBJECT_SPACE__?.getInsideSnapshot?.() ?? null,
+      runtimeState: child?.__MATUMBO_RUNTIME__?.getState?.() ?? null,
+      runtimeBanner: child?.document?.querySelector("#runtime-status-message")?.textContent ?? null,
+      runtimeDetails: child?.document?.querySelector("#runtime-status-details")?.textContent ?? null };
+  }).catch(error => ({ diagnosticError: String(error.message) }));
+}
+
+try {
+  for (const device of [
+    { name: "desktop", viewport: { width: 1365, height: 900 }, isMobile: false, hasTouch: false, reducedMotion: "no-preference" },
+    { name: "phone-reduced-motion", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" },
+  ]) for (const transport of ["cast", "presentation"]) {
+    const name = device.name + "-" + transport;
+    const entry = { name, stage: "start", device, transportFixture: transport, passed: false, pageErrors: [] };
+    result.cases.push(entry); await save();
+    const context = await browser.newContext({ viewport: device.viewport, isMobile: device.isMobile,
+      hasTouch: device.hasTouch, reducedMotion: device.reducedMotion });
+    // Keep all world bytes on the selected deployment. Third-party providers
+    // and hardware SDK network calls are outside this fixture's scope.
+    await context.route("**/*", route => {
+      const url = new URL(route.request().url());
+      return url.origin === base.origin || ["data:", "blob:"].includes(url.protocol) ? route.continue() : route.abort();
+    });
+    const sender = await context.newPage(), receiver = await context.newPage();
+    sender.on("pageerror", error => entry.pageErrors.push({ page: "sender", message: error.message }));
+    receiver.on("pageerror", error => entry.pageErrors.push({ page: "receiver", message: error.message }));
+    try {
+      if (expectedBuild) {
+        const buildUrl = new URL("./build.txt", base); buildUrl.searchParams.set("receiver-proof", String(Date.now()));
+        const response = await context.request.get(buildUrl.href, { timeout: 20000 });
+        entry.observedBuild = (await response.text()).trim(); entry.buildStatus = response.status(); await save();
+        assert.equal(entry.buildStatus, 200); assert.equal(entry.observedBuild, expectedBuild);
+      }
+      const receiverId = transport === "cast" ? "cast-receiver" : "presentation-projector";
+      const sessionId = "fixture:" + name;
+      await sender.addInitScript(senderFixture, { receiverId, sessionId });
+      entry.stage = "sender-boot"; await save();
+      await sender.goto(new URL("./index.html", base).href, { waitUntil: "domcontentloaded", timeout: 60000 });
+      await sender.waitForFunction(() => window.__TUMBO_OBJECT_SPACE_PRESENTATION__?.enterSelected &&
+        window.__TUMBO_WORLD_RENDERER__?.isWebGLRenderer && window.__TUMBO_CANONICAL_OBJECT_RECORDS__?.length,
+        null, { timeout: 90000 });
+      await sender.waitForFunction(() => ["ready", "error"].includes(window.__MATUMBO_RUNTIME__?.getState?.()),
+        null, { timeout: 90000 });
+      entry.senderRuntime = await sender.evaluate(() => ({ state: window.__MATUMBO_RUNTIME__?.getState?.(),
+        banner: document.querySelector("#runtime-status-message")?.textContent ?? null,
+        details: document.querySelector("#runtime-status-details")?.textContent ?? null }));
+      await save();
+      assert.equal(entry.senderRuntime.state, "ready", "production sender runtime did not finish bootstrap");
+      entry.stage = "sender-open-canonical-object"; await save();
+      const source = await sender.evaluate(async () => {
+        window.__TUMBO_REALITY_ASSEMBLY__?.close?.();
+        const records = window.__TUMBO_CANONICAL_OBJECT_RECORDS__;
+        const candidates = window.__TUMBO_OBJECT_SPACE_SMOKE_CANDIDATES__ ?? [];
+        const objectId = candidates.find(id => {
+          const record = records.find(record => (record.identity?.objectId ?? record.id ?? record.objectId) === id);
+          return record?.kind === "semantic-block" && !record.parentObjectId && !record.identity?.parentObjectId;
+        }) ?? candidates.find(id => {
+          const record = records.find(record => (record.identity?.objectId ?? record.id ?? record.objectId) === id);
+          return record && !record.originalSeal && !record.seal?.enabled && record.type !== "original-seal";
+        });
+        if (!objectId) throw new Error("NO_PUBLIC_CANONICAL_OBJECT_FOR_RECEIVER_ACCEPTANCE");
+        await window.__TUMBO_OBJECT_SPACE_PRESENTATION__.enterSelected(objectId);
+        return { objectId, host: window.__TUMBO_OBJECT_SPACE_PRESENTATION__.snapshot(),
+          publisher: window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__?.getSnapshot?.() };
+      });
+      await sender.waitForFunction(id => window.__TV_TEST_PUBLISHED__?.some(snapshot => !snapshot.clearInterior &&
+        snapshot.objectSpace?.objectId === id), source.objectId, { timeout: 15000 });
+      const snapshot = await sender.evaluate(id => window.__TV_TEST_PUBLISHED__.filter(snapshot =>
+        !snapshot.clearInterior && snapshot.objectSpace?.objectId === id).at(-1), source.objectId);
+      entry.source = { objectId: source.objectId, schema: snapshot.schema, revision: snapshot.viewRevision,
+        regionId: snapshot.interior.regionId, contentCount: snapshot.interior.content.length,
+        contentDigest: snapshot.contentDigest, worldId: snapshot.worldId, worldVersion: snapshot.worldVersion };
+      await save();
+      assert.equal(snapshot.receiverId, receiverId); assert.equal(snapshot.sessionId, sessionId);
+      assert.equal(snapshot.readOnly, true); assert.equal(snapshot.canonicalMutation, false);
+
+      await receiver.addInitScript(receiverPlatformFixture, { transport, receiverId, sessionId, objectId: source.objectId });
+      entry.stage = "receiver-parent-boot"; await save();
+      await receiver.goto(new URL(transport === "cast" ? "./cast-receiver.html" : "./presentation-receiver.html", base).href,
+        { waitUntil: "domcontentloaded", timeout: 60000 });
+      await receiver.waitForFunction(() => typeof window.__TV_TEST_RECEIVE__ === "function", null, { timeout: 15000 });
+      entry.beforeDelivery = await receiverDiagnostics(receiver); await save();
+      assert.equal(entry.beforeDelivery.fallbackVisible, true);
+      entry.stage = "production-child-apply"; await save();
+      const started = Date.now();
+      await receiver.evaluate(snapshot => window.__TV_TEST_RECEIVE__(snapshot), snapshot);
+      await receiver.waitForFunction(revision => {
+        const frame = document.querySelector("#full-world");
+        return frame?.contentWindow?.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__?.getSnapshot?.().appliedRevision === revision &&
+          document.querySelector("#fallback")?.hidden === true;
+      }, snapshot.viewRevision, { timeout: 90000 });
+      await receiver.waitForFunction(() => ["ready", "error"].includes(
+        document.querySelector("#full-world")?.contentWindow?.__MATUMBO_RUNTIME__?.getState?.()),
+        null, { timeout: 90000 });
+      entry.bootAndApplyMs = Date.now() - started;
+      entry.applied = await receiverDiagnostics(receiver); await save();
+      assert.equal(entry.applied.runtimeState, "ready", "production receiver runtime did not finish bootstrap");
+      const acknowledgement = entry.applied.messages.find(message => message.type === "matumbo:receiver-snapshot-applied" &&
+        message.revision === snapshot.viewRevision);
+      assert.ok(acknowledgement, "actual child acknowledgement was not observed");
+      assert.equal(acknowledgement.sessionId, sessionId); assert.equal(acknowledgement.receiverId, receiverId);
+      assert.equal(acknowledgement.contentDigest, snapshot.contentDigest);
+      assert.equal(acknowledgement.fallbackHiddenBeforeDelivery, false, "fallback cleared before its exact digest was acknowledged");
+      assert.equal(entry.applied.fallbackVisible, false); assert.equal(entry.applied.receiver.transformEnabled, false);
+      const child = receiver.frames().find(frame => frame.url().includes("object-space-receiver=1"));
+      assert.ok(child, "the full-world iframe did not load the production application");
+      entry.production = await child.evaluate(objectId => {
+        const renderer = window.__TUMBO_WORLD_RENDERER__, camera = window.__TUMBO_WORLD_CAMERA__;
+        const controls = window.__TUMBO_WORLD_CONTROLS__, runtime = window.__TUMBO_OBJECT_SPACE__;
+        const record = window.__TUMBO_CANONICAL_OBJECT_RECORDS__.find(record => (record.identity?.objectId ?? record.id ?? record.objectId) === objectId);
+        const gl = renderer.getContext();
+        return { webglRenderer: renderer.isWebGLRenderer, canvasConnected: renderer.domElement.isConnected,
+          sameRenderer: renderer === window.__TV_TEST_RENDERER_AT_BOOT__, sameCamera: camera === window.__TV_TEST_CAMERA_AT_BOOT__,
+          webglVersion: gl.getParameter(gl.VERSION), runtimeDepth: runtime.getInsideSnapshot().depth,
+          runtimeObjectId: runtime.getInsideSnapshot().objectPath.at(-1)?.objectId,
+          canonicalRecordUnchanged: JSON.stringify(record) === window.__TV_TEST_CANONICAL_AT_BOOT__,
+          reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+          camera: { position: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+            quaternion: { x: camera.quaternion.x, y: camera.quaternion.y, z: camera.quaternion.z, w: camera.quaternion.w },
+            target: { x: controls.target.x, y: controls.target.y, z: controls.target.z } },
+          renderCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+      }, source.objectId);
+      await receiver.screenshot({ path: resolve(evidenceDir, name + "-applied.png"), fullPage: true }); await save();
+      assert.equal(entry.production.webglRenderer, true); assert.equal(entry.production.canvasConnected, true);
+      assert.equal(entry.production.sameRenderer, true); assert.equal(entry.production.sameCamera, true);
+      assert.equal(entry.production.runtimeObjectId, source.objectId); assert.ok(entry.production.runtimeDepth >= 1);
+      assert.equal(entry.production.canonicalRecordUnchanged, true);
+      assert.equal(entry.production.reducedMotion, device.reducedMotion === "reduce");
+      for (const field of ["position", "target"]) for (const axis of ["x", "y", "z"]) {
+        assert.ok(Math.abs(entry.production.camera[field][axis] - snapshot.viewContext.camera[field][axis]) < 0.001,
+          "production camera did not retain the canonical presenter " + field + "." + axis);
+      }
+
+      entry.stage = "sender-exit-and-receiver-clear"; await save();
+      await sender.evaluate(() => window.__TUMBO_OBJECT_SPACE_PRESENTATION__.exit());
+      await sender.waitForFunction(revision => window.__TV_TEST_PUBLISHED__?.some(snapshot => snapshot.clearInterior &&
+        snapshot.viewRevision > revision), snapshot.viewRevision, { timeout: 15000 });
+      const clear = await sender.evaluate(() => window.__TV_TEST_PUBLISHED__.filter(snapshot => snapshot.clearInterior).at(-1));
+      await receiver.evaluate(snapshot => window.__TV_TEST_RECEIVE__(snapshot), clear);
+      await receiver.waitForFunction(revision => {
+        const child = document.querySelector("#full-world")?.contentWindow;
+        return child?.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__?.getSnapshot?.().appliedRevision === revision &&
+          child?.__TUMBO_OBJECT_SPACE__?.getInsideSnapshot?.().depth === 0 && document.querySelector("#fallback")?.hidden === true;
+      }, clear.viewRevision, { timeout: 20000 });
+      entry.clear = await receiverDiagnostics(receiver); await save();
+      const clearAck = entry.clear.messages.find(message => message.type === "matumbo:receiver-snapshot-applied" && message.revision === clear.viewRevision);
+      assert.equal(clearAck?.contentDigest, clear.contentDigest); assert.equal(clearAck?.fallbackHiddenBeforeDelivery, false);
+      assert.equal(entry.clear.receiver.selectedObjectId, null); assert.equal(entry.clear.receiver.transformEnabled, false);
+
+      entry.stage = "receiver-local-input"; await save();
+      await child.evaluate(() => {
+        window.__TV_TEST_POINTER__ = null;
+        document.addEventListener("pointerup", event => {
+          window.__TV_TEST_POINTER__ = { pointerType: event.pointerType, trusted: event.isTrusted };
+        }, { once: true, capture: true });
+      });
+      const canvasBounds = await child.locator("canvas").first().boundingBox();
+      assert.ok(canvasBounds, "the production canvas has no touchable viewport");
+      const focusPoint = { x: canvasBounds.x + canvasBounds.width / 2, y: canvasBounds.y + canvasBounds.height / 2 };
+      if (device.hasTouch) await receiver.touchscreen.tap(focusPoint.x, focusPoint.y);
+      else await receiver.mouse.click(focusPoint.x, focusPoint.y);
+      entry.pointer = await child.evaluate(() => window.__TV_TEST_POINTER__); await save();
+      assert.equal(entry.pointer?.trusted, true);
+      assert.equal(entry.pointer?.pointerType, device.hasTouch ? "touch" : "mouse");
+      // Select the known canonical ID through the public receiver API, then
+      // use real keyboard input. The tap above proves the viewport input path;
+      // it does not pretend that an arbitrary canvas pixel identifies an object.
+      assert.equal(await child.evaluate(id => window.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__.selectObject(id), source.objectId), true);
+      await receiver.keyboard.press("Enter");
+      await child.waitForFunction(id => window.__TUMBO_OBJECT_SPACE__?.getInsideSnapshot?.().objectPath?.at(-1)?.objectId === id,
+        source.objectId, { timeout: 15000 });
+      entry.keyboardEntered = await child.evaluate(() => window.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__.getSnapshot());
+      await receiver.keyboard.press("Escape");
+      await child.waitForFunction(() => window.__TUMBO_OBJECT_SPACE__?.getInsideSnapshot?.().depth === 0, null, { timeout: 15000 });
+      entry.keyboardExited = await child.evaluate(() => window.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__.getSnapshot());
+      await save();
+      assert.equal(entry.keyboardEntered.transformEnabled, false); assert.equal(entry.keyboardExited.runtimeDepth, 0);
+      assert.deepEqual(entry.pageErrors, [], "production app raised an uncaught browser error");
+      entry.stage = "complete"; entry.passed = true; await save();
+    } catch (error) {
+      entry.error = String(error.stack ?? error);
+      entry.failure = await receiverDiagnostics(receiver);
+      await sender.screenshot({ path: resolve(evidenceDir, name + "-sender-failure.png"), fullPage: true }).catch(() => {});
+      await receiver.screenshot({ path: resolve(evidenceDir, name + "-receiver-failure.png"), fullPage: true }).catch(() => {});
+      await save(); throw error;
+    } finally { await context.close(); }
+  }
+  result.passed = true; await save();
+} finally { await browser.close(); await save(); }
+process.stdout.write(JSON.stringify(result, null, 2) + "\n");

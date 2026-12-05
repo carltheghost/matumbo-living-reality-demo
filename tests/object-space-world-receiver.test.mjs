@@ -7,6 +7,7 @@ import {
 } from "../src/presentation/object-space-receiver-frame.js";
 import {
   applyObjectSpaceReceiverSnapshot,
+  installObjectSpaceWorldReceiver,
   resolveCanonicalObjectPath,
 } from "../src/presentation/object-space-world-receiver.js";
 import { projectObjectInformation } from "../src/render/object-space-information.js";
@@ -456,3 +457,224 @@ test("receiver rejects snapshots from a different world or a different receiver 
     records: fixture.records,
   }), /VIEW_BINDING_MISMATCH|SESSION_MISMATCH/);
 });
+
+// Join the real frame and installed receiver; browser/platform objects are doubles.
+function receiverBridgeEventTarget() {
+  const listeners = new Map();
+  return {
+    addEventListener(type, callback) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(callback);
+    },
+    removeEventListener(type, callback) { listeners.get(type)?.delete(callback); },
+    emit(type, event) { for (const callback of listeners.get(type) ?? []) callback(event); },
+  };
+}
+
+function joinedReceiverModules(t, fixture, session, { holdAppliedAcknowledgements = false } = {}) {
+  const origin = "https://matumbo.example";
+  const local = fakeRuntime(fixture.interior.content);
+  const parentToChild = [], childToParent = [], statuses = [], waiters = new Set();
+  function changed() {
+    for (const waiter of [...waiters]) {
+      if (waiter.predicate()) {
+        waiters.delete(waiter);
+        clearTimeout(waiter.timeout);
+        waiter.resolve();
+      }
+    }
+  }
+  function waitFor(predicate, label = "receiver message") {
+    if (predicate()) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const waiter = { predicate, resolve };
+      waiter.timeout = setTimeout(() => {
+        waiters.delete(waiter);
+        reject(new Error("Timed out waiting for " + label));
+      }, 2000);
+      waiters.add(waiter);
+    });
+  }
+  const parent = {
+    ...receiverBridgeEventTarget(),
+    location: { origin, href: origin + "/" + (session.transport === "cast" ? "cast-receiver.html" : "presentation-receiver.html") },
+  };
+  const child = {
+    ...receiverBridgeEventTarget(), location: { origin },
+    __MATUMBO_RECEIVER_SESSION__: session,
+    __TUMBO_OBJECT_SPACE__: local.runtime,
+    __TUMBO_WORLD_MOVEMENT__: fakeMovement(),
+    __TUMBO_WORLD_CAMERA__: fakeCamera(),
+    __TUMBO_WORLD_CONTROLS__: fakeControls(),
+    __TUMBO_WORLD_RENDERER__: { isWebGLRenderer: true, domElement: { ...receiverBridgeEventTarget(), tagName: "CANVAS" } },
+    __TUMBO_WORLD__: { add() {}, traverse() {} },
+    __TUMBO_CANONICAL_OBJECT_RECORDS__: fixture.records,
+    document: receiverBridgeEventTarget(),
+  };
+  const frame = {
+    hidden: false, style: {}, src: "",
+    contentWindow: {
+      postMessage(message, targetOrigin) {
+        assert.equal(targetOrigin, origin);
+        parentToChild.push(message);
+        queueMicrotask(() => {
+          child.emit("message", { source: child.parent, origin, data: message });
+          changed();
+        });
+        changed();
+      },
+    },
+  };
+  function deliverChild(message, overrides = {}) {
+    parent.emit("message", { source: frame.contentWindow, origin, data: message, ...overrides });
+    changed();
+  }
+  function deliverParent(message, overrides = {}) {
+    child.emit("message", { source: child.parent, origin, data: message, ...overrides });
+    changed();
+  }
+  child.parent = {
+    postMessage(message, targetOrigin) {
+      assert.equal(targetOrigin, origin);
+      childToParent.push(message);
+      if (!(holdAppliedAcknowledgements && message.type === "matumbo:receiver-snapshot-applied")) {
+        queueMicrotask(() => deliverChild(message));
+      }
+      changed();
+    },
+  };
+  class TestTransformControls {
+    getHelper() { return { visible: false }; }
+    addEventListener() {}
+    removeEventListener() {}
+    attach(object) { this.object = object; }
+    detach() { this.object = null; }
+    dispose() {}
+  }
+  const fallback = { hidden: false };
+  const bridge = createObjectSpaceReceiverFrame({
+    globalRoot: parent, frame, fallback, receiverId: session.receiverId,
+    onStatus: value => { statuses.push({ surface: "frame", ...value }); changed(); },
+  });
+  bridge.present(fixture.snapshot, session);
+  const receiver = installObjectSpaceWorldReceiver({
+    globalRoot: child,
+    THREE: { Raycaster: class {}, Vector2: class {} },
+    TransformControlsClass: TestTransformControls,
+    onStatus: value => { statuses.push({ surface: "receiver", ...value }); changed(); },
+  });
+  t.after(() => {
+    for (const waiter of waiters) clearTimeout(waiter.timeout);
+    waiters.clear();
+    receiver.destroy();
+    bridge.destroy();
+  });
+  return { bridge, receiver, child, local, frame, fallback, parentToChild, childToParent, statuses,
+    deliverParent, deliverChild, waitFor };
+}
+
+function receiverBridgeSession(transport) {
+  if (transport === "cast") return castSession();
+  return {
+    transport: "presentation", receiverId: "presentation-projector",
+    sessionId: "presentation-session-12", connectionId: "presentation-session-12",
+    presenterId: "phone-owner", authenticated: true, readOnly: true,
+  };
+}
+
+async function receiverBridgeRevision(fixture, revision, { clearInterior = false } = {}) {
+  return createObjectSpacePresentationSnapshot({
+    viewContext: { ...fixture.snapshot.viewContext, viewRevision: revision,
+      ...(clearInterior ? { selectedObjectId: null } : {}) },
+    objectSpace: clearInterior ? null : fixture.snapshot.objectSpace,
+    interior: clearInterior ? null : fixture.snapshot.interior,
+    ...(clearInterior ? { clearInterior: true } : {}),
+    objectIndex: { worldVersion, objectIds: fixture.records.map(record => record.identity.objectId) },
+  });
+}
+
+for (const transport of ["cast", "presentation"]) {
+  test(transport + " frame delivers its bound session to the installed receiver and waits for the exact digest acknowledgement", async t => {
+    const session = receiverBridgeSession(transport);
+    const fixture = await makeFixture({ sessionId: session.sessionId, receiverId: session.receiverId });
+    const joined = joinedReceiverModules(t, fixture, session, { holdAppliedAcknowledgements: true });
+    await joined.waitFor(() => joined.parentToChild.some(message => message.type === "matumbo:receiver-snapshot"));
+    const envelope = joined.parentToChild.find(message => message.type === "matumbo:receiver-snapshot");
+    assert.equal(envelope.sessionId, session.sessionId, "the installed receiver requires the transport session on the envelope");
+    await joined.waitFor(() => joined.receiver.getSnapshot().appliedRevision === fixture.snapshot.viewRevision, "canonical snapshot application");
+    const acknowledgement = joined.childToParent.find(message => message.type === "matumbo:receiver-snapshot-applied");
+    assert.equal(acknowledgement.contentDigest, fixture.snapshot.contentDigest);
+    assert.equal(joined.fallback.hidden, false, "application without an acknowledged digest must keep the fallback");
+    joined.deliverChild({ ...acknowledgement, contentDigest: "sha256:" + "0".repeat(64) });
+    assert.equal(joined.fallback.hidden, false);
+    joined.deliverChild(acknowledgement, { origin: "https://foreign.example" });
+    assert.equal(joined.fallback.hidden, false);
+    joined.deliverChild(acknowledgement, { source: {} });
+    assert.equal(joined.fallback.hidden, false);
+    joined.deliverChild({ ...acknowledgement, sessionId: "other-session" });
+    assert.equal(joined.fallback.hidden, false);
+    joined.deliverChild(acknowledgement);
+    assert.equal(joined.fallback.hidden, true);
+    assert.equal(joined.frame.style.visibility, "visible");
+    assert.equal(joined.bridge.getSnapshot().appliedRevision, fixture.snapshot.viewRevision);
+    assert.equal(joined.receiver.getSnapshot().runtimeDepth, 1);
+    assert.equal(joined.receiver.getSnapshot().transformEnabled, false);
+    let resolveGrant;
+    joined.child.__MATUMBO_AUTHORIZE_PRESENTATION_CONTROL__ = () => new Promise(resolve => { resolveGrant = resolve; });
+    joined.child.__TUMBO_COMMIT_CANONICAL_OBJECT_TRANSFORM__ = async () => ({ committed: true });
+    const pendingGrant = joined.receiver.refreshTransformAuthorization();
+    delete joined.child.__MATUMBO_AUTHORIZE_PRESENTATION_CONTROL__;
+    assert.equal(await joined.receiver.refreshTransformAuthorization(), false);
+    resolveGrant({ authenticated: true, sessionId: session.sessionId, objectId,
+      permissions: ["object:transform"] });
+    assert.equal(await pendingGrant, false, "an older grant cannot restore a removed authorization provider");
+    assert.equal(joined.receiver.getSnapshot().transformEnabled, false);
+  });
+
+  test(transport + " receiver rejects foreign, stale and tampered updates then applies a newer canonical clear", async t => {
+    const session = receiverBridgeSession(transport);
+    const fixture = await makeFixture({ sessionId: session.sessionId, receiverId: session.receiverId });
+    const joined = joinedReceiverModules(t, fixture, session);
+    await joined.waitFor(() => joined.parentToChild.some(message => message.type === "matumbo:receiver-snapshot"));
+    const initialEnvelope = joined.parentToChild.find(message => message.type === "matumbo:receiver-snapshot");
+    assert.equal(initialEnvelope.sessionId, session.sessionId);
+    await joined.waitFor(() => joined.bridge.getSnapshot().appliedRevision === 12, "first full-world acknowledgement");
+    const highRevision = await receiverBridgeRevision(fixture, 9999);
+    const highEnvelope = { ...initialEnvelope, snapshot: highRevision };
+    joined.deliverParent(highEnvelope, { origin: "https://foreign.example" });
+    joined.deliverParent(highEnvelope, { source: {} });
+    joined.deliverParent({ ...highEnvelope, sessionId: "other-session" });
+    joined.deliverParent({ ...highEnvelope, receiverId: "other-receiver" });
+    assert.equal(joined.receiver.getSnapshot().appliedRevision, 12);
+    assert.equal(joined.bridge.getSnapshot().fallbackVisible, false);
+
+    joined.deliverParent(initialEnvelope);
+    await joined.waitFor(() => joined.childToParent.some(message => message.reason === "OBJECT_SPACE_PRESENTATION_STALE_OR_INVALID_REVISION"));
+    assert.equal(joined.receiver.getSnapshot().appliedRevision, 12);
+    const validThirteen = await receiverBridgeRevision(fixture, 13);
+    joined.bridge.present({ ...validThirteen, contentDigest: "sha256:" + "0".repeat(64) }, session);
+    await joined.waitFor(() => joined.childToParent.some(message => message.type === "matumbo:receiver-snapshot-rejected" && message.revision === 13), "tampered digest rejection");
+    assert.equal(joined.receiver.getSnapshot().appliedRevision, 12);
+    assert.equal(joined.bridge.getSnapshot().fallbackVisible, true);
+    assert.equal(joined.local.path.length, 1, "rejected input must preserve the mounted canonical path");
+
+    const next = await receiverBridgeRevision(fixture, 14);
+    joined.bridge.present(next, session);
+    await joined.waitFor(() => joined.bridge.getSnapshot().appliedRevision === 14, "new canonical revision");
+    assert.equal(joined.bridge.getSnapshot().fallbackVisible, false);
+    joined.child.__MATUMBO_AUTHORIZE_PRESENTATION_CONTROL__ = async request => ({
+      authenticated: true, sessionId: session.sessionId, objectId: request.objectId,
+      permissions: ["object:transform"],
+    });
+    joined.child.__TUMBO_COMMIT_CANONICAL_OBJECT_TRANSFORM__ = async () => ({ committed: true });
+    assert.equal(await joined.receiver.refreshTransformAuthorization(), true);
+    assert.equal(joined.receiver.getSnapshot().transformEnabled, true);
+    const clear = await receiverBridgeRevision(fixture, 15, { clearInterior: true });
+    joined.bridge.present(clear, session);
+    await joined.waitFor(() => joined.bridge.getSnapshot().appliedRevision === 15, "canonical clear acknowledgement");
+    assert.deepEqual(joined.local.path, []);
+    assert.equal(joined.receiver.getSnapshot().selectedObjectId, null);
+    assert.equal(joined.receiver.getSnapshot().transformEnabled, false);
+    assert.equal(joined.bridge.getSnapshot().fallbackVisible, false);
+  });
+}

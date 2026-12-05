@@ -94,7 +94,7 @@ export function createObjectInteriorHierarchy({
  function getSnapshot(){
   const region=current();
   return freeze({schema:OBJECT_INTERIOR_SCHEMA,objectId,objectRevision,sourceRevision,worldId,worldVersion,sessionId,
-   currentRegionId,region,children:children.get(currentRegionId)??[],breadcrumbs:[...breadcrumbs],
+   currentRegionId,region,regionIds:nodes.map(node=>node.id),children:children.get(currentRegionId)??[],breadcrumbs:[...breadcrumbs],
    gates:getGates(),movementOwner:"world-movement"});
  }
  function destroy(){closed=true;breadcrumbs.length=0;}

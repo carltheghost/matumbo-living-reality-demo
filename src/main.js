@@ -9266,6 +9266,7 @@ const worldMovement = createWorldMovement({
     ...raycastTargets.filter(object => object?.userData?.movementSolid === true),
   ],
   getSelectedObjectId: () => window.__TUMBO_SELECTED_OBJECT_ID__ ?? null,
+  onSelectedObjectId: id => { window.__TUMBO_SELECTED_OBJECT_ID__ = id; },
   getObjectIndex: () => ({ worldVersion: objectSpaceWorldVersion,
     objectIds: new Set(canonicalObjectRecords.map(record => record.id)) }),
   resolveObjectPosition: resolveMovementObjectPosition,
@@ -9591,7 +9592,7 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
       sourceRevision:sourceRevision??manifest.sourceRevision??objectRevision??record.revision?.aggregate??record.revision??0,
       worldVersion: String(record.worldVersion ?? objectSpaceWorldVersion),
       sessionId:sessionId??worldMovement.getSessionContext()?.sessionId??null,
-      regions: manifest.nodes.filter(node => Array.isArray(node.content) && node.content.length &&
+      regions: manifest.nodes.filter(node => node.navigationOnly !== true && Array.isArray(node.content) && node.content.length &&
         !(node.id === "information" && manifest.nodes.some(child => child.parentId === "information"))).map(node => ({
         id: node.regionId ?? node.id,
         label: node.label ?? node.id,

@@ -73,6 +73,7 @@ export function createWorldMovement({
   documentRoot = globalThis.document,
   getColliders = () => [],
   getSelectedObjectId = () => null,
+  onSelectedObjectId = null,
   getObjectIndex = null,
   resolveObjectPosition = null,
   receiverId = null,
@@ -507,6 +508,7 @@ export function createWorldMovement({
 
   function setSelectedObjectId(id,{publishChange=true}={}) {
     selectedObjectId = id == null ? null : String(id);
+    onSelectedObjectId?.(selectedObjectId);
     publish("selection", true, !publishChange);
   }
 
