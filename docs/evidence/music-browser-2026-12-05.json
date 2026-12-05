@@ -1,0 +1,473 @@
+{
+  "schema": "matumbo.music-browser-checkpoint/1",
+  "checkpointDate": "2026-12-05",
+  "source": {
+    "repository": "carltheghost/matumbo-living-reality-demo",
+    "pullRequest": 237,
+    "branch": "quantum/review-integration",
+    "commit": "aadbf2cf60191e2069404acccafde6d51192872b",
+    "tree": "37d9ca2293ef1745d34a5de7e02d85deed565119",
+    "localEquivalentCommit": "bd1de4388c3a04089ee51b48134e4e893a31b054",
+    "integrationSource": "d5ef502be397060e48c486ab30e61f633466d7c5",
+    "cryptoSource": "e45b93c01ae8396654b127f31694ecfd5f10f257",
+    "objectSpaceSource": "2679381586c7508a56ba023915b09730d7496445"
+  },
+  "browser": {
+    "runId": 47574587074,
+    "jobId": 145844888184,
+    "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574587074",
+    "report": {
+      "schema": "matumbo.music-owner-listener-browser/1",
+      "passed": true,
+      "physicalDevice": false,
+      "providerPlayback": false,
+      "results": [
+        {
+          "device": "desktop",
+          "ownerOpenedMs": 10325,
+          "studioSaveMs": 5176,
+          "listenerOpenedMs": 15079,
+          "revokedRefreshMs": 7372,
+          "backControl": {
+            "width": 65.6090087890625,
+            "height": 49.15899658203125,
+            "hit": true,
+            "inViewport": true
+          },
+          "listenerReferenceHit": true,
+          "continuity": {
+            "renderer": true,
+            "camera": true,
+            "controls": true,
+            "owner": true,
+            "panel": true,
+            "root": true,
+            "neighbors": true,
+            "neighborRoots": true
+          },
+          "privateStateExcluded": true,
+          "signedRelicVerified": true,
+          "listenerBinding": true,
+          "revokedReadDenied": true,
+          "reloadPreserved": true,
+          "restartPreserved": true,
+          "revokedInvitationReplayDenied": true,
+          "authorizedSearchReached": true,
+          "pageErrors": []
+        },
+        {
+          "device": "phone-touch-reduced-motion",
+          "ownerOpenedMs": 6510,
+          "studioSaveMs": 4461,
+          "listenerOpenedMs": 9040,
+          "revokedRefreshMs": 5929,
+          "backControl": {
+            "width": 64.69586181640625,
+            "height": 48.5791015625,
+            "hit": true,
+            "inViewport": true
+          },
+          "listenerReferenceHit": true,
+          "continuity": {
+            "renderer": true,
+            "camera": true,
+            "controls": true,
+            "owner": true,
+            "panel": true,
+            "root": true,
+            "neighbors": true,
+            "neighborRoots": true
+          },
+          "privateStateExcluded": true,
+          "signedRelicVerified": true,
+          "listenerBinding": true,
+          "revokedReadDenied": true,
+          "reloadPreserved": true,
+          "restartPreserved": true,
+          "revokedInvitationReplayDenied": true,
+          "authorizedSearchReached": true,
+          "pageErrors": []
+        }
+      ]
+    },
+    "artifacts": [
+      {
+        "id": 15955289587,
+        "name": "music-owner-listener-browser",
+        "digest": "sha256:4ce355cb6d63ad981f7af462b0ba96f1ad79362cd5f4766dce63a80410302730",
+        "createdAt": "2026-12-05T22:11:42Z",
+        "expiresAt": "2026-12-12T22:11:41Z",
+        "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574587074/artifacts/15955289587"
+      }
+    ],
+    "preservedScreenshots": [
+      {
+        "path": "docs/evidence/music-browser-desktop-2026-12-05.png",
+        "sha256": "1a2f033fd55de037cbfb7d5d89f76845a6c29db32637cf9f724e3e119962a2b7",
+        "bytes": 346765,
+        "sourceRunId": 47574587074
+      },
+      {
+        "path": "docs/evidence/music-browser-phone-2026-12-05.png",
+        "sha256": "514fc62d6a0fc881b31b830ad950ca92c8a05ba7ab7dca878f58378c0b32a3d8",
+        "bytes": 196222,
+        "sourceRunId": 47574587074
+      }
+    ]
+  },
+  "nativeAndUnitChecks": {
+    "converged": {
+      "runId": 47574586893,
+      "conclusion": "success",
+      "node": {
+        "passed": 3524,
+        "failed": 0,
+        "skipped": 0
+      },
+      "anchorApi": 7,
+      "productionCryptoAndSerialization": 30,
+      "musicAuthority": 11,
+      "musicSearch": 7,
+      "cryptography": "50.0.0"
+    },
+    "portable": {
+      "runId": 47574587013,
+      "conclusion": "success",
+      "ubuntu": {
+        "nodePassed": 3524,
+        "nodeFailed": 0,
+        "nodeSkipped": 0,
+        "pythonPassed": 98
+      },
+      "windows": {
+        "nodePassed": 3525,
+        "nodeFailed": 0,
+        "nodeSkipped": 0,
+        "pythonPassed": 98
+      }
+    },
+    "focusedCrypto": {
+      "runId": 47574586950,
+      "conclusion": "success",
+      "testsRun": 38,
+      "tlsClassSkipped": true,
+      "reason": "Runner system OpenSSL does not provide X25519MLKEM768",
+      "cryptography": "51.0.1"
+    },
+    "local": {
+      "focusedMusicPassed": 46,
+      "coreCryptoPassed": 40,
+      "coreCryptoSkipped": 0,
+      "realLoopbackHybridTlsTests": 2,
+      "python": "3.12.16",
+      "cryptography": "50.0.0",
+      "systemOpenSsl": "3.5.9"
+    }
+  },
+  "firstAttemptWorkflows": [
+    {
+      "id": 47574586972,
+      "name": "Conversation owner proof",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586972"
+    },
+    {
+      "id": 47574586928,
+      "name": "Chess regression",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586928"
+    },
+    {
+      "id": 47574587062,
+      "name": "Native object tabs and YouTube search",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574587062"
+    },
+    {
+      "id": 47574586895,
+      "name": "Simulated economy token panel gate",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586895"
+    },
+    {
+      "id": 47574587110,
+      "name": "Original Seal World Viewer",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574587110"
+    },
+    {
+      "id": 47574586913,
+      "name": "XR production bootstrap",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586913"
+    },
+    {
+      "id": 47574586893,
+      "name": "Converged ObjectSpace",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586893"
+    },
+    {
+      "id": 47574586889,
+      "name": "ViewContext v1 contract",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586889"
+    },
+    {
+      "id": 47574587483,
+      "name": "ObjectSpace interior and endpoint integration",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574587483"
+    },
+    {
+      "id": 47574586947,
+      "name": "ObjectSpace browser smoke",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586947"
+    },
+    {
+      "id": 47574586950,
+      "name": "Quantum core crypto",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586950"
+    },
+    {
+      "id": 47574586940,
+      "name": "TUMBO Asset Token surface regressions",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586940"
+    },
+    {
+      "id": 47574586931,
+      "name": "Shared hand and eye source lifecycle",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586931"
+    },
+    {
+      "id": 47574586960,
+      "name": "Dimensional Chess CI",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586960"
+    },
+    {
+      "id": 47574587013,
+      "name": "Reality Lens portable package and owned Windows launch",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574587013"
+    },
+    {
+      "id": 47574586945,
+      "name": "Creator Economics Acceptance",
+      "status": "completed",
+      "conclusion": "failure",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586945"
+    },
+    {
+      "id": 47574587093,
+      "name": "Universal Reality browser proof",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574587093"
+    },
+    {
+      "id": 47574587017,
+      "name": "Jev receipt browser regression",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574587017"
+    },
+    {
+      "id": 47574587074,
+      "name": "Music owner and listener browser acceptance",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574587074"
+    }
+  ],
+  "retainedCounterexample": {
+    "commit": "2a2902b6f8869a70209e79f8061ecc4a34333dda",
+    "runId": 47573900590,
+    "jobId": 145842740179,
+    "desktopRestartPassed": true,
+    "phoneFailure": "Real Back touch intercepted by Three canvas where the wave contour clipped the control",
+    "repair": "Preserve canonical shape/profile padding and add Music-only safe vertical inset for the non-profiled wave"
+  },
+  "limitations": [
+    "Phone emulation is not physical-device GPU/performance acceptance.",
+    "Provider references were hit-tested; no external provider playback or provider credential was exercised.",
+    "Studio text is checked against object backups; Studio/relic bytes are checked against diagnostics and local storage.",
+    "Neighbor records and roots are preserved; the fixture does not create an explicitly pinned/open non-Music neighbor through the inspector.",
+    "Revocation is enforced on the next authority read/refresh and cannot erase already disclosed information.",
+    "The PC-local Music authority remains separate from canonical protected ObjectSpace production authorization/custody and legacy-format migration.",
+    "No main merge, hosted edit, deployment, or Lens link change was performed."
+  ],
+  "completedWorkflows": [
+    {
+      "id": 47574586972,
+      "name": "Conversation owner proof",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586972"
+    },
+    {
+      "id": 47574586928,
+      "name": "Chess regression",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586928"
+    },
+    {
+      "id": 47574587062,
+      "name": "Native object tabs and YouTube search",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574587062"
+    },
+    {
+      "id": 47574586895,
+      "name": "Simulated economy token panel gate",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586895"
+    },
+    {
+      "id": 47574587110,
+      "name": "Original Seal World Viewer",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574587110"
+    },
+    {
+      "id": 47574586913,
+      "name": "XR production bootstrap",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586913"
+    },
+    {
+      "id": 47574586893,
+      "name": "Converged ObjectSpace",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586893"
+    },
+    {
+      "id": 47574586889,
+      "name": "ViewContext v1 contract",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586889"
+    },
+    {
+      "id": 47574587483,
+      "name": "ObjectSpace interior and endpoint integration",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574587483"
+    },
+    {
+      "id": 47574586947,
+      "name": "ObjectSpace browser smoke",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586947"
+    },
+    {
+      "id": 47574586950,
+      "name": "Quantum core crypto",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586950"
+    },
+    {
+      "id": 47574586940,
+      "name": "TUMBO Asset Token surface regressions",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586940"
+    },
+    {
+      "id": 47574586931,
+      "name": "Shared hand and eye source lifecycle",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586931"
+    },
+    {
+      "id": 47574586960,
+      "name": "Dimensional Chess CI",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586960"
+    },
+    {
+      "id": 47574587013,
+      "name": "Reality Lens portable package and owned Windows launch",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574587013"
+    },
+    {
+      "id": 47574587093,
+      "name": "Universal Reality browser proof",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574587093"
+    },
+    {
+      "id": 47574587074,
+      "name": "Music owner and listener browser acceptance",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574587074"
+    },
+    {
+      "id": 47574587017,
+      "name": "Jev receipt browser regression",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574587017"
+    },
+    {
+      "id": 47574586945,
+      "name": "Creator Economics Acceptance",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47574586945"
+    }
+  ],
+  "ciSummary": {
+    "total": 19,
+    "successful": 19,
+    "failedJobRetries": 1,
+    "executableCommitUnchangedDuringRetry": true
+  },
+  "ciFailureFollowUp": {
+    "runId": 47574586945,
+    "firstJobId": 145844888271,
+    "firstConclusion": "failure",
+    "firstArtifactId": 15955897092,
+    "failure": "Desktop PAYCORE shared Creator navigation timed out waiting for selectedId=nft-atelier; runtime ready, document focus BODY, no page errors",
+    "retryJobId": 145848472267,
+    "retryConclusion": "success",
+    "retryArtifactId": 15955269527,
+    "sourceChangesBetweenAttempts": false,
+    "diagnosis": "Observed intermittent keyboard/focus or CSS3D attachment timing on the existing economic navigation path; exact cause remains an inference, not a confirmed root cause",
+    "followUp": "Retain the failure evidence. If repeated, instrument the existing keyboard handoff and live-skin attachment without forcing clicks or weakening navigation assertions."
+  }
+}
