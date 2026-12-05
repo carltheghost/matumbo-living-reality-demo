@@ -82,7 +82,7 @@ jobs:
           fixture_dir="$(mktemp -d)"
           # Deliberately nonsecret, ephemeral fixture material. It is never
           # persisted, uploaded, or used outside this runner-local container.
-          owner_token='ci-fixture-owner-0123456789abcdef0123456789'
+          owner_token="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
           result=0
           cleanup() {
             result=$?
