@@ -1,4 +1,4 @@
-import {FEATURE_DEFINITIONS} from './feature-navigator.js?v=20261204-reviewed-backlog1';
+import {resolveFeatureId} from './feature-navigator.js?v=20261204-reviewed-backlog1';
 export const CITY_DISTRICTS=Object.freeze([
   ['finance','Finance','paycore'],['academy','Academy','academy'],['t402','T402','t402'],
   ['contracts','Contracts','contracts'],['arena','Arena','arena'],['rooms','Rooms','rooms'],['receipt','Receipt evidence','ledger'],
@@ -43,7 +43,7 @@ export function mountCityJourney({navigate,documentRoot=document,windowRoot=wind
         // Specialized handoffs retain their existing handlers; restore only plain feature URLs.
         if(!['panel','live','draft','contract','record','journey','person','space'].some(key=>params.has(key))){
           const id=params.getAll('feature').length===1?params.get('feature'):null;
-          navigate(FEATURE_DEFINITIONS.some(feature=>feature.id===id)?id:'reality-lens');details.open=false;
+          navigate(resolveFeatureId(id)??'reality-lens');details.open=false;
         }
       }
     }

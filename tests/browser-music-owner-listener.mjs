@@ -44,10 +44,12 @@ try {
     ...(process.env.MATUMBO_CHROMIUM_EXECUTABLE ? {executablePath: process.env.MATUMBO_CHROMIUM_EXECUTABLE} : {}),
     args: ['--no-sandbox', '--enable-unsafe-swiftshader'],
   });
-  for (const device of [
+  const devices = [
     {name: 'desktop', viewport: {width: 1365, height: 900}, isMobile: false, reducedMotion: 'no-preference'},
     {name: 'phone-touch-reduced-motion', viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true, reducedMotion: 'reduce'},
-  ]) {
+  ].filter(device => !process.env.MATUMBO_MUSIC_BROWSER_DEVICE || device.name === process.env.MATUMBO_MUSIC_BROWSER_DEVICE);
+  assert.ok(devices.length, 'Unknown browser device selection');
+  for (const device of devices) {
     const context = await browser.newContext(device);
     context.setDefaultTimeout(15000);
     const page = await context.newPage();
@@ -191,6 +193,12 @@ try {
     assert.equal(new URL(listener.url()).hash, '');
     await expect(listenerPanel.getByLabel('Private Studio note', {exact: true})).toHaveCount(0);
     await expect(listenerPanel.getByRole('button', {name: 'Share this playlist', exact: true})).toHaveCount(0);
+    await expect(listenerPanel.locator('[data-yt-form]')).toBeHidden();
+    await expect(listenerPanel.locator('[data-audio-import]')).toBeHidden();
+    await expect(listenerPanel.locator('[data-music-export]')).toBeHidden();
+    for (const view of ['queue', 'favorites', 'playlists', 'contents', 'relic']) {
+      await expect(listenerPanel.locator('[data-music-view="' + view + '"]')).toBeHidden();
+    }
     const listenerRead = await listenerContext.request.get(base + '/api/music/spaces/' + identity.objectId);
     assert.equal(listenerRead.status(), 200);
     assert.equal(listenerRead.headers()['cache-control'], 'no-store');

@@ -54,7 +54,7 @@ const STYLE=`
 body.assembly-mode #reality-assembly #youtube-player-console[data-lens-surface-attached=true]{display:block!important;padding:16px var(--surface-inset,16px)!important}
 body.assembly-mode #reality-assembly #youtube-player-console>header{display:flex!important;flex-wrap:nowrap!important;gap:8px!important;margin:0 0 6px!important}
 body.assembly-mode #reality-assembly #youtube-player-console>header>[data-music-back]{flex:0 0 auto!important;width:auto!important;min-width:64px!important}
-body.assembly-mode #reality-assembly #youtube-player-console [data-yt-form]{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;gap:7px!important}
+body.assembly-mode #reality-assembly #youtube-player-console:not([data-music-listener=true]) [data-yt-form]{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;gap:7px!important}
 body.assembly-mode #reality-assembly #youtube-player-console [data-yt-form]>button{flex:none!important;font-size:14px!important;padding:8px!important}
 body.assembly-mode #reality-assembly #youtube-player-console .music-tabs{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:5px!important}
 body.assembly-mode #reality-assembly #youtube-player-console .music-tabs button{font-size:14px!important;padding:8px 4px!important;min-width:0!important}
@@ -273,7 +273,7 @@ export function createMusicObjectSurface({documentRoot=globalThis.document,windo
   windowRoot.addEventListener('pagehide',captureBookmark);
   render();updateSearchLink();
   const api=Object.freeze({
-    open(){panel.hidden=false;render();if(!connectedOnce){connectedOnce=true;if(windowRoot.location?.hash?.startsWith('#music-ticket=')){view='interior';interiorPath=['interior'];renderBody();}safe(()=>spaceClient.connect())();}else safe(()=>spaceClient.refresh())();},close,
+    open(){const hasTicket=windowRoot.location?.hash?.startsWith('#music-ticket=');panel.hidden=false;render();if(!connectedOnce||hasTicket){connectedOnce=true;if(hasTicket){view='interior';interiorPath=['interior'];renderBody();}safe(()=>spaceClient.connect())();}else safe(()=>spaceClient.refresh())();},close,
     search(query){input.value=String(query??'');updateSearchLink();return safe(doSearch)();},
     getSnapshot(){return Object.freeze({open:!panel.hidden,objectNative:true,attached,featureId:'youtube',identity:music.getSnapshot().identity,music:music.getSnapshot(),interiorPath:[...interiorPath],interior:spaceClient.getDiagnostics?.()??musicSpaceDiagnostics(spaceClient.getSnapshot()),playback:playback.getSnapshot(),query:lastQuery,searchProvider:lastProvider,resultCount,searchInObject:Boolean(searchAdapter||searchProviders.length),autoplayOnlyAfterUserAction:true,apiKeyRequired:false,externalProvider:current()?.provider??null});},
     store:music,

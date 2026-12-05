@@ -9,6 +9,7 @@ on:
       - 'src/domains/youtube-source.js'
       - 'src/render/music-*.js'
       - 'src/render/feature-navigator.js'
+      - 'src/render/city-journey.js'
       - 'src/render/reality-assembly*'
       - 'scripts/serve_music.py'
       - 'scripts/music_space_authority.py'
