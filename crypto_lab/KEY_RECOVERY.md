@@ -64,10 +64,13 @@ production cryptographic suite.
 
 Each share is wrapped to its custodian's ML-KEM-768 public key by Eli's
 production_crypto.wrap_share and stored through that custodian's own
-store_share_packet method. Recovery asks any two custodians to independently
-authorize and release their packets. The recipient private key is loaded from
-that same custodian's private-key custody adapter and opened with Eli's
-production_crypto.unwrap_share.
+store_share_packet method. If any write fails or its acknowledgement is lost,
+the implementation attempts idempotent deletion of every attempted packet;
+if any deletion cannot be confirmed, it raises an explicit manual-quarantine
+error and does not return an envelope reference. Recovery asks any two
+custodians to independently authorize and release their packets. The recipient
+private key is loaded from that same custodian's private-key custody adapter
+and opened with Eli's production_crypto.unwrap_share.
 
 The production wrapper uses Eli's production suite-bound share AAD domain:
 maTumbo/ProductionCrypto/ML-KEM-768/share-wrap/v1.
