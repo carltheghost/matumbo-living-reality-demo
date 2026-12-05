@@ -290,9 +290,11 @@ class SigningKeyCustody(PrivateKeyCustody, Protocol):
 class ShareCustodian(PrivateKeyCustody, Protocol):
     """One independently administered ML-KEM key and encrypted-share service.
 
-    Production release_share_packet implementations must authenticate and
-    authorize each request using that custodian's own service credentials and
-    current policy. A caller-supplied boolean is not an authorization service.
+    Production store/release/delete implementations receive only the grant
+    scoped to their own custodian ID. They must verify its issuer/signature,
+    object and compartment, recipient, action, audience, current policy epoch
+    and validity window using that service's own credentials and policy.
+    A shared caller-supplied boolean is not an authorization service.
     """
 
     custodian_id: str
