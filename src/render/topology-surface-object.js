@@ -27,14 +27,24 @@ export class TopologySurfaceObject extends SurfaceObject {
     const uvs=geometry.getAttribute('uv')?.array??null;
     this.topology=topology??analyzeTopology({positions,index,uvs,...topologyOptions});
     this.topologySummary=topologySummary(this.topology);
-    this.regions=[...semanticPatchesFromTopology({topology:this.topology,content})];
+    this.setContent(content);
+    this.mesh.userData.ssfTopology=this.topology;
+  }
+
+  setContent(content=[]){
+    this.regions=[...semanticPatchesFromTopology({
+      topology:this.topology,content,
+      materialGroups:this.mesh.geometry.groups??[],surfaceSlots:this.surfaceSlots,
+    })];
+    if(!this.regions.some(region=>region.id===this.focusedRegionId))this.focusedRegionId=null;
     this.skin=Object.freeze({
       ...this.skin,
       regions:Object.freeze([...this.regions]),
       topology:Object.freeze({schema:this.topology.schema,version:this.topology.version}),
     });
-    this.mesh.userData.ssfTopology=this.topology;
+    this._syncSkin();
     this.renderSkin(true);
+    this._notifyRegionsChanged();
   }
 
   getTopologyPatch(regionId){

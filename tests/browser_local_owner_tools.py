@@ -4,6 +4,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json, os, threading
 from playwright.sync_api import expect, sync_playwright
+from browser_proof_diagnostics import browser_failure_evidence
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = Path(os.environ.get('VIVO_BROWSER_EVIDENCE', ROOT / 'artifacts' / 'local-owner-tools'))
@@ -17,6 +18,8 @@ server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=str(RO
 threading.Thread(target=server.serve_forever, daemon=True).start()
 base = f'http://127.0.0.1:{server.server_port}/'
 report = {'checks': []}
+page = None
+errors = []
 
 def ready(page, feature):
     page.goto(base + '?feature=' + feature, wait_until='domcontentloaded', timeout=60000)
@@ -52,8 +55,23 @@ def open_token_tools(page):
     root.locator('[data-token-owner-section="Local transfers"] > summary').click()
     return root
 
+def open_manual_rehearsals(page, mobile):
+    """The manual form and its backup live in the existing saved local desk."""
+    panel = page.locator('#contract-atelier-console')
+    panel.wait_for(state='visible')
+    summary = panel.get_by_text('Pooled markets & live review queue · saved local desk', exact=True)
+    desk = summary.locator('..')
+    assert desk.evaluate('element=>element.tagName') == 'DETAILS'
+    if desk.get_attribute('open') is None:
+        activate(summary, mobile)
+    expect(desk).to_have_attribute('open', '')
+    return panel
+
 try:
-    with sync_playwright() as p:
+    with sync_playwright() as p, browser_failure_evidence(report, OUT, lambda: page,
+            selectors=['#reality-assembly', '#asset-launch', '#contract-atelier-console',
+                       '#contract-atelier-console details', '#contract-atelier-create', '#contract-atelier-status'],
+            errors=lambda: errors):
         browser = p.chromium.launch(headless=True, args=['--no-sandbox', '--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
         for mobile in (False, True):
             context = browser.new_context(viewport={'width': 390 if mobile else 1440, 'height': 844 if mobile else 1000}, has_touch=mobile, is_mobile=mobile, reduced_motion='reduce')
@@ -152,8 +170,8 @@ try:
 
             report['active']['stage'] = 'manual-create'
             ready(page, 'contract-atelier')
-            manual = page.locator('#contract-atelier-console')
-            manual.get_by_text('Optional house accounting', exact=True).click()
+            manual = open_manual_rehearsals(page, mobile)
+            activate(manual.get_by_text('Optional house accounting', exact=True), mobile)
             manual.get_by_label('Manual contract house mode', exact=True).select_option('pool')
             manual.get_by_label('House capacity in rehearsal credits', exact=True).fill('100')
             page.locator('#contract-atelier-type').select_option('pool')
@@ -182,8 +200,8 @@ try:
             ready(page, 'contract-atelier')
             assert page.evaluate('__TUMBO_CONTRACT_ATELIER__.exportState()') == backup
             assert page.evaluate('(id)=>__TUMBO_CONTRACT_ATELIER__.getHousePool(id)', contract_id) == pool
-            manual = page.locator('#contract-atelier-console')
-            manual.get_by_text('Save or restore manual contract rehearsals', exact=True).click()
+            manual = open_manual_rehearsals(page, mobile)
+            activate(manual.get_by_text('Save or restore manual contract rehearsals', exact=True), mobile)
             manual.get_by_label('Manual contract backup JSON', exact=True).fill('{invalid')
             manual.get_by_role('button', name='Replace manual contracts from backup', exact=True).click()
             assert page.evaluate('__TUMBO_CONTRACT_ATELIER__.exportState()') == backup
@@ -200,12 +218,8 @@ try:
         browser.close()
 except Exception as error:
     report['failure'] = str(error)
-    try:
-        report['diagnostics'] = page.evaluate('''({url:location.href,tokenStatus:document.querySelector('[data-token-owner-tools] [role=status]')?.textContent,manualStatus:document.getElementById('contract-atelier-status')?.textContent,viewport:{width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth}})''')
-        page.screenshot(path=str(OUT / 'failure.png'))
-    except Exception:
-        pass
     raise
 finally:
     (OUT / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf8')
     server.shutdown()
+    server.server_close()

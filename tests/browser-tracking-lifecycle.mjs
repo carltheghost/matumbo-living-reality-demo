@@ -10,7 +10,8 @@ const mode=process.env.MATUMBO_BROWSER_DEVICE??'desktop';
 assert.ok(['desktop','phone'].includes(mode));
 const output=resolve('browser-evidence/tracking',mode);
 await mkdir(output,{recursive:true});
-const browser=await chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-webgl','--ignore-gpu-blocklist']});
+const browser=await chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-webgl','--ignore-gpu-blocklist',
+  '--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
 const context=await browser.newContext({viewport:mode==='phone'?{width:390,height:844}:{width:1440,height:900},
   isMobile:mode==='phone',hasTouch:mode==='phone',deviceScaleFactor:1,reducedMotion:'reduce'});
 const page=await context.newPage();
@@ -25,24 +26,34 @@ page.on('worker',worker=>{if(/(?:hand|eye)-detector-worker/.test(worker.url())){
   const row={url:worker.url(),closed:false};workers.push(row);worker.on('close',()=>{row.closed=true;});
 }});
 
-// This test substitutes only the capture device, with explicitly synthetic
-// changing pixels. The application controls, video element, local model bytes,
+// Chromium supplies an explicitly synthetic camera. Its native capture device
+// is independent of the world renderer: a detached canvas captureStream would
+// compete with SwiftShader and repeatedly mute while models initialize.
+// Record the real getUserMedia call and stream without replacing either.
+// The application controls, video element, local model bytes,
 // real production workers, frame pump and resource cleanup remain unchanged.
 // It does not claim a physical camera, hand or calibrated gaze accuracy pass.
 await page.addInitScript(()=>{
-  const requests=[],streams=[];
-  let canvas,paintTimer=null,frame=0;
-  function syntheticCapture(constraints){
+  const requests=[],streams=[],events=[];
+  const nativeCapture=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  const record=event=>{events.push({at:performance.now(),...event});if(events.length>256)events.shift();};
+  async function observedCapture(constraints){
     requests.push(structuredClone(constraints));
-    canvas??=Object.assign(document.createElement('canvas'),{width:640,height:480});
-    const paint=()=>{const ctx=canvas.getContext('2d');ctx.fillStyle='#202a30';ctx.fillRect(0,0,640,480);
-      ctx.fillStyle='#647078';ctx.fillRect((frame++%16)*40,200,24,24);};
-    paint();paintTimer??=setInterval(paint,50);
-    const stream=canvas.captureStream(20);streams.push(stream);return Promise.resolve(stream);
+    record({type:'request'});
+    let stream;
+    try{stream=await nativeCapture(constraints);}
+    catch(error){record({type:'rejected',name:error.name});throw error;}
+    const source=streams.length;streams.push(stream);
+    for(const track of stream.getTracks()){
+      const state=()=>({source,kind:track.kind,state:track.readyState,muted:track.muted});
+      record({type:'acquired',...state()});
+      for(const type of ['mute','unmute','ended'])track.addEventListener(type,()=>record({type,...state()}));
+    }
+    return stream;
   }
-  Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:syntheticCapture});
-  window.__SYNTHETIC_TRACKING_PROOF__={requests,streams,
-    stop(){clearInterval(paintTimer);paintTimer=null;for(const stream of streams)for(const track of stream.getTracks())track.stop();}};
+  Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:observedCapture});
+  window.__SYNTHETIC_TRACKING_PROOF__={requests,streams,events,
+    stop(){for(const stream of streams)for(const track of stream.getTracks())track.stop();}};
 });
 
 const snapshot=()=>page.evaluate(()=>({
@@ -50,7 +61,13 @@ const snapshot=()=>page.evaluate(()=>({
   assemblyActive:window.__TUMBO_REALITY_ASSEMBLY__?.active===true,
   runtime:window.__MATUMBO_RUNTIME__?.getState?.(),
   requests:window.__SYNTHETIC_TRACKING_PROOF__.requests,
-  tracks:window.__SYNTHETIC_TRACKING_PROOF__.streams.flatMap(stream=>stream.getTracks().map(track=>({kind:track.kind,state:track.readyState}))),
+  tracks:window.__SYNTHETIC_TRACKING_PROOF__.streams.flatMap(stream=>stream.getTracks().map(track=>({
+    kind:track.kind,state:track.readyState,muted:track.muted,enabled:track.enabled}))),
+  captureEvents:window.__SYNTHETIC_TRACKING_PROOF__.events,
+  visibility:document.visibilityState,
+  videos:[...document.querySelectorAll('#hand-lens-panel video')].map(video=>({
+    paused:video.paused,readyState:video.readyState,currentTime:video.currentTime,width:video.videoWidth,height:video.videoHeight,
+    decodedFrames:video.getVideoPlaybackQuality?.().totalVideoFrames??null})),
   previewCount:document.querySelectorAll('#hand-lens-panel video').length,
   sourcePanelCount:document.querySelectorAll('#hand-lens-panel').length,
   sourceParent:document.getElementById('hand-lens-panel')?.parentElement?.hasAttribute('data-he-camera')??false,
@@ -90,14 +107,19 @@ try{
 
   await activate(page.locator('#hand-lens-enable'));
   const hands=await waitFor('explicit source and real local hand worker',value=>value.state?.camera?.state==='running'
-    &&value.state.camera.handModel.state==='ready'&&value.state.camera.frames>=3);
+    &&value.state.camera.handModel.state==='ready'&&value.state.camera.frames>=3
+    &&value.state.camera.source.playing&&value.state.camera.source.available);
   assert.equal(hands.requests.length,1);assert.equal(hands.requests[0].audio,false);assert.ok(hands.requests[0].video);
   assert.equal(hands.previewCount,1);assert.equal(hands.tracks.length,1);assert.equal(hands.tracks[0].kind,'video');assert.equal(hands.tracks[0].state,'live');
+  assert.equal(hands.tracks[0].muted,false);assert.equal(hands.tracks[0].enabled,true);
+  assert.equal(hands.videos[0].paused,false);assert.ok(hands.videos[0].currentTime>0);
   assert.match(hands.state.camera.handModel.delegate,/^(?:GPU|CPU)-worker$/);
   assert.equal(hands.state.camera.localOnly,true);assert.equal(hands.state.camera.uploading,false);assert.equal(hands.state.camera.recording,false);
 
   await activate(page.locator('[data-he-eyes]'));
-  const both=await waitFor('eye worker shares the original running source',value=>value.state?.eyes?.detectorReady&&value.state.eyes.workerExecution);
+  const both=await waitFor('eye worker shares the original running source',value=>value.state?.eyes?.detectorReady&&value.state.eyes.workerExecution
+    &&value.state.eyes.sourceRunning&&value.state.camera.frames>hands.state.camera.frames
+    &&value.state.camera.source.playing&&value.state.camera.source.available);
   assert.equal(both.requests.length,1);assert.equal(both.previewCount,1);assert.equal(both.state.eyes.measuredAccuracy,false);
   assert.equal(both.state.eyes.framesUploaded,false);assert.equal(both.state.eyes.persistence,false);assert.equal(both.state.eyes.recording,false);
   assert.equal(both.state.interaction.held,null,'synthetic pixels cannot fabricate a confirmed object gesture');
@@ -159,7 +181,7 @@ try{
 }catch(error){failure={message:error.message,stack:error.stack};throw error;}
 finally{
   const final=await snapshot().catch(error=>({snapshotError:error.message}));
-  const proof={passed,mode,base,source:'synthetic canvas video; no physical camera or hand/gaze accuracy claim',
+  const proof={passed,mode,base,source:'Chromium synthetic capture device; no physical camera or hand/gaze accuracy claim',
     createdAt:new Date().toISOString(),observations,final,workers,visionRequests,visionFailures,telemetryRequests,pageErrors,failure};
   await writeFile(resolve(output,'proof.json'),JSON.stringify(proof,null,2));
   console.log(JSON.stringify(proof,null,2));

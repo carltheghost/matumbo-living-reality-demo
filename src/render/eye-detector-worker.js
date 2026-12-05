@@ -10,8 +10,8 @@ globalThis.onmessage = async ({ data }) => {
   try {
     if (type === 'init') {
       const { createVisionWorkerContext } = await import('./vision-worker-device.js');
-      const device = createVisionWorkerContext();
-      const delegate = data.delegate === 'CPU' ? 'CPU' : device.delegate;
+      const device = createVisionWorkerContext({ delegate: data.delegate === 'CPU' ? 'CPU' : data.deviceDelegate });
+      const delegate = device.delegate;
       const { FaceLandmarker, FilesetResolver } = await import(data.assets.moduleUrl);
       const vision = await FilesetResolver.forVisionTasks(data.assets.wasmUrl.replace(/\/+$/, ''));
       // Detect up to two so a second visible face can invalidate one-person

@@ -9,7 +9,7 @@ async function handle({ id, type, ...payload }) {
   try {
     if (type === "init") {
       const { createVisionWorkerContext } = await import('./vision-worker-device.js');
-      const device = createVisionWorkerContext();
+      const device = createVisionWorkerContext({ delegate: payload.deviceDelegate });
       const { FilesetResolver, HandLandmarker } = await import(payload.runtimeUrl);
       const vision = await FilesetResolver.forVisionTasks(payload.wasmPath.replace(/\/+$/, ""));
       const common = { runningMode: "VIDEO", numHands: payload.numHands };

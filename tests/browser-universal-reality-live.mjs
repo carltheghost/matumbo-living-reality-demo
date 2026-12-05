@@ -15,6 +15,72 @@ const expectedFeatureCount=expectedFeatureIds.length;
 const output=resolve('artifacts/universal-browser');
 await mkdir(output,{recursive:true});
 
+async function verifyNativeReality25(page, mode) {
+  const proof = { passed: false };
+  const statePath = resolve(output, `${mode}-reality25-state.json`);
+  const observe = () => page.evaluate(() => ({
+    bridge: window.__TUMBO_REALITY25__?.getSnapshot?.() ?? null,
+    objects: window.__TUMBO_REALITY_ASSEMBLY__?.getSnapshot?.().objects ?? null,
+    canvasCount: document.querySelectorAll('canvas').length,
+    fieldCanvasCount: document.querySelectorAll('#matumbo-reality25 canvas').length,
+    attached: document.getElementById('matumbo-reality25')?.getAttribute('data-lens-surface-attached') === 'true',
+    visible: Boolean(document.getElementById('matumbo-reality25')?.getClientRects().length),
+  }));
+  async function openFromDirectory() {
+    const toggle = page.locator('#reality-assembly [data-directory-toggle]');
+    if (await toggle.isVisible()) await toggle.click();
+    else await page.locator('#reality-assembly [data-quick-search]').click();
+    await page.locator('#matumbo-reality25-launcher').click();
+    await page.waitForFunction(() => window.__TUMBO_REALITY25__?.getSnapshot?.().opened === true);
+    await page.locator('#matumbo-reality25 [data-fold]').waitFor({ state: 'visible' });
+  }
+  try {
+    await page.waitForFunction(() => window.__TUMBO_REALITY25__ && document.getElementById('matumbo-reality25-launcher'));
+    proof.before = await observe();
+    assert.equal(proof.before.bridge.state, 'idle');
+    assert.equal(proof.before.bridge.loaded, false, 'ordinary startup must not initialize the optional field');
+    assert.equal(proof.before.fieldCanvasCount, 0);
+    await openFromDirectory();
+    proof.opened = await observe();
+    assert.equal(proof.opened.attached, true);
+    assert.equal(proof.opened.visible, true);
+    assert.equal(proof.opened.bridge.owner, 'reality-lens');
+    assert.equal(proof.opened.bridge.projection, 'existing-reality-lens-surface');
+    assert.equal(proof.opened.bridge.simulation, true);
+    assert.equal(proof.opened.bridge.field.realities.length, 18);
+    assert.equal(proof.opened.canvasCount, proof.before.canvasCount, 'native field must not allocate another canvas');
+    assert.equal(proof.opened.fieldCanvasCount, 0);
+    assert.deepEqual(proof.opened.objects, proof.before.objects, 'opening the field must retain every existing owner and pinned/open state');
+    await page.locator('#matumbo-reality25 [data-fold]').click();
+    proof.fold = JSON.parse(await page.locator('#matumbo-reality25 [data-output]').textContent());
+    assert.equal(proof.fold.type, 'fold'); assert.equal(proof.fold.from, 'R07'); assert.equal(proof.fold.to, 'R18');
+    await page.locator('#matumbo-reality25 [data-pulse]').click();
+    proof.pulse = JSON.parse(await page.locator('#matumbo-reality25 [data-output]').textContent());
+    assert.equal(proof.pulse.type, 'pulse'); assert.match(proof.pulse.id, /^evt_R07_/);
+    proof.changed = await observe();
+    assert.equal(proof.changed.bridge.field.folds.length, proof.opened.bridge.field.folds.length + 1);
+    assert.equal(proof.changed.bridge.field.realities.find(row => row.id === 'R07').events.length, 1);
+    assert.equal(proof.changed.bridge.field.realities.find(row => row.id === 'R08').events.length, 0);
+    assert.deepEqual(proof.changed.objects, proof.before.objects);
+    proof.screenshot = resolve(output, `${mode}-reality25-native.png`);
+    await page.screenshot({ path: proof.screenshot, fullPage: false, timeout: 60000 });
+    await page.locator('#matumbo-reality25 [data-close]').click();
+    proof.closed = await observe(); assert.equal(proof.closed.bridge.opened, false); assert.equal(proof.closed.visible, false);
+    await openFromDirectory();
+    proof.reopened = await observe();
+    assert.deepEqual(proof.reopened.bridge.field, proof.changed.bridge.field, 'reopening must retain the same field, fold and pulse');
+    assert.equal(proof.reopened.canvasCount, proof.before.canvasCount);
+    await page.locator('#matumbo-reality25 [data-close]').focus();
+    await page.keyboard.press('Escape');
+    proof.final = await observe(); assert.equal(proof.final.bridge.opened, false); assert.deepEqual(proof.final.objects, proof.before.objects);
+    proof.passed = true;
+    return proof;
+  } finally {
+    proof.lastObserved = await observe().catch(error => ({ observationError: error.message }));
+    await writeFile(statePath, JSON.stringify(proof, null, 2));
+  }
+}
+
 async function waitForExactBuild(){
   if(!expectedBuild)return;
   const buildUrl=new URL('build.txt',base).href;
@@ -152,7 +218,10 @@ try{
     // slow to copy its framebuffer. Capturing the PNG remains a required gate.
     await writeFile(resolve(output,`${mode}-state.json`),JSON.stringify({mode,proof,pageErrors,consoleErrors,consoleReview:consoleReview(),failedRequests,providerFailures,expectedBuild,screenshotPending:true},null,2));
     await page.screenshot({path:screenshot,fullPage:false,timeout:60000});
+    proof.reality25 = await verifyNativeReality25(page, mode);
     await writeFile(resolve(output,`${mode}-state.json`),JSON.stringify({mode,proof,pageErrors,consoleErrors,consoleReview:consoleReview(),failedRequests,providerFailures,expectedBuild,screenshotPending:false,screenshot},null,2));
+    assert.deepEqual(pageErrors,[]);
+    assert.deepEqual(failedRequests,[]);
     assert.deepEqual(consoleReview().unexpectedErrors,[],'all application/rendering console errors must fail; only attributed optional public-data network failures are excluded');
     results.push({mode,proof,pageErrors,consoleErrors,consoleReview:consoleReview(),failedRequests,providerFailures,screenshot});
     await context.close();

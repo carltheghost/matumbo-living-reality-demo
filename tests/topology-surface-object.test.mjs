@@ -26,7 +26,7 @@ test('TopologySurfaceObject derives semantic patches from mesh cells',()=>{
   object.dispose();
 });
 
-test('topology hit resolution prefers the owning face cell',()=>{
+test('topology hit resolution follows the actual face and triangle UV',()=>{
   const mesh=new THREE.Mesh(new THREE.SphereGeometry(1,12,8),new THREE.MeshBasicMaterial());
   const object=new TopologySurfaceObject({
     id:'topo-sphere',
@@ -36,12 +36,13 @@ test('topology hit resolution prefers the owning face cell',()=>{
     content:[{id:'status',label:'STATUS',value:'ready',priority:1}],
   });
   const patch=object.regions[0];
-  const faceIndex=patch.faceIndices[0];
+  const faceIndex=patch.triangleFaceIndices[0];
+  const triangle=patch.trianglesUv[0];
   const hit=object.hitTest({
     object:mesh,
     faceIndex,
     face:{materialIndex:0},
-    uv:new THREE.Vector2(.001,.001),
+    uv:new THREE.Vector2(...[0,1].map(axis=>triangle.reduce((sum,p)=>sum+p[axis],0)/3)),
   });
   assert.equal(hit?.region.id,'status');
   assert.equal(hit?.faceIndex,faceIndex);

@@ -253,7 +253,7 @@ body.assembly-mode #reality-assembly #web-ai-console[data-lens-surface-attached=
    Generic action wrapping must not create extra toolbar rows. */
 body.assembly-mode #reality-assembly #web-ai-console[data-lens-surface-attached=true] .web-ai-tabs{
   display:grid!important;grid-template-columns:none!important;
-  grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);
+  grid-auto-flow:column!important;grid-auto-columns:minmax(0,1fr);
   gap:6px!important;padding:0 0 6px
 }
 body.assembly-mode #reality-assembly #web-ai-console[data-lens-surface-attached=true] .web-ai-tabs>button{

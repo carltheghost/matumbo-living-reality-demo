@@ -4,6 +4,7 @@
  * https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker/web_js
  */
 import { createEyeGazeEstimator, EYE_GAZE_LIMITS } from '../domains/eye-gaze.js';
+import { getVisionRendererDelegate } from './vision-worker-device.js';
 
 export const EYE_TRACKER_ASSETS = Object.freeze({
   moduleUrl: new URL('../../vendor/mediapipe-tasks-vision-1.0.1/vision_bundle.mjs', import.meta.url).href,
@@ -43,7 +44,8 @@ function workerDetector({ delegate, assets, options }) {
     if (event.data.error) task.reject(new Error(event.data.error)); else task.resolve(event.data.result);
   };
   worker.onerror = () => { for (const task of pending.values()) task.reject(new Error('local-detector-worker-failed')); pending.clear(); stop(); };
-  const initialized = request('init', { delegate, assets, options }).then(result => ({ worker: true, delegate: result.delegate,
+  const initialized = request('init', { delegate, assets, options,
+    deviceDelegate: delegate === 'CPU' ? 'CPU' : getVisionRendererDelegate() }).then(result => ({ worker: true, delegate: result.delegate,
     async detectForVideo(video, timestamp) {
       const bitmap = await createImageBitmap(video);
       if (closed) { bitmap.close(); throw new Error('detector-closed'); }

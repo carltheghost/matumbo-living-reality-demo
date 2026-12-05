@@ -6,7 +6,8 @@ from pathlib import Path
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json, os, threading
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
+from browser_proof_diagnostics import browser_failure_evidence
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = Path(os.environ.get('VIVO_NATIVE_FORM_EVIDENCE', ROOT / 'artifacts' / 'native-forms'))
@@ -21,9 +22,14 @@ server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=str(RO
 threading.Thread(target=server.serve_forever, daemon=True).start()
 url = f'http://127.0.0.1:{server.server_port}/?feature=web-ai'
 report = {'url': url, 'providerActions': False, 'checks': []}
+page = None
+errors = []
 
 try:
-    with sync_playwright() as p:
+    with sync_playwright() as p, browser_failure_evidence(report, OUT, lambda: page,
+            selectors=['#reality-assembly', '#reality-assembly [data-clean]', '#reality-assembly .assembly-inspector',
+                       '#reality-assembly .assembly-inspector-body', '#reality-assembly [data-tab-shape]', '#web-ai-console'],
+            errors=lambda: errors):
         browser = p.chromium.launch(headless=True, args=['--no-sandbox', '--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
         for mobile in (False, True):
             mode = 'phone' if mobile else 'desktop'
@@ -55,9 +61,25 @@ try:
                     locator.focus()
                     locator.press('Enter')
 
+            def show_inspector(visible):
+                toggle = page.locator('#reality-assembly [data-clean]')
+                expected = 'true' if visible else 'false'
+                before = toggle.get_attribute('aria-pressed')
+                if before != expected:
+                    activate(toggle)
+                report.setdefault('inspectorActions', []).append({'mode': mode, 'shape': shape,
+                    'requestedVisible': visible, 'before': before, 'after': toggle.get_attribute('aria-pressed')})
+                expect(toggle).to_have_attribute('aria-pressed', expected)
+                if visible:
+                    # A minimized inspector has its own visible disclosure.
+                    fold = page.locator('#reality-assembly [data-fold-inspector]')
+                    if fold.get_attribute('aria-expanded') == 'false':
+                        activate(fold)
+                    expect(fold).to_have_attribute('aria-expanded', 'true')
+
             for shape in SHAPES:
                 report['active'] = {'mode': mode, 'shape': shape, 'stage': 'choose-shape'}
-                activate(page.locator('#reality-assembly [data-clean]'))
+                show_inspector(True)
                 chooser = page.locator('#reality-assembly [data-tab-shape]')
                 chooser.wait_for(state='visible')
                 chooser.select_option(shape)
@@ -66,7 +88,7 @@ try:
                     return assembly.getSnapshot().objects.find(row=>row.id==='web-ai')?.shape===shape
                       && panel.dataset.objectShape===shape && panel.dataset.nativeReadingFacet==='true';
                 }''', arg=shape, timeout=30000)
-                activate(page.locator('#reality-assembly [data-clean]'))
+                show_inspector(False)
                 panel = page.locator('#web-ai-console[data-lens-surface-attached=true]')
                 report['active']['stage'] = 'live-control'
                 # Native keyboard activation on desktop and a physical touch
@@ -119,15 +141,6 @@ try:
         browser.close()
 except Exception as error:
     report['failure'] = str(error)
-    try:
-        report['diagnostics'] = page.evaluate('''()=>({runtime:window.__MATUMBO_RUNTIME__?.getState?.(),
-          shape:window.__TUMBO_REALITY_ASSEMBLY__?.getFeatureObject('web-ai')?.shape,
-          status:document.querySelector('#reality-assembly [data-status]')?.textContent,
-          panel:document.getElementById('web-ai-console')?.getBoundingClientRect().toJSON()})''')
-        report['pageErrors'] = errors
-        page.screenshot(path=str(OUT / 'failure.png'), timeout=5000)
-    except Exception:
-        pass
     raise
 finally:
     (OUT / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf8')

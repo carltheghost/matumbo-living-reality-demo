@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { createVisionWorkerContext } from '../src/render/vision-worker-device.js';
+import * as deviceSelection from '../src/render/vision-worker-device.js';
+import { createWorkerHandDetector } from '../src/render/hand-detector.js';
+import { createEyeTracker } from '../src/render/eye-tracker.js';
+const { createVisionWorkerContext } = deviceSelection;
 
 function canvasClass(renderer, { unavailable = false, masked = false } = {}) {
   return class Canvas {
@@ -19,10 +22,18 @@ function canvasClass(renderer, { unavailable = false, masked = false } = {}) {
 }
 
 async function productionWorker(kind, { renderer = 'ANGLE (Intel, hardware renderer)', gpuStalls = false,
-  gpuRejects = false, cpuRejects = false, requestedDelegate = 'GPU' } = {}) {
+  gpuRejects = false, cpuRejects = false, requestedDelegate = 'GPU', deviceDelegate, forbidProbe = false } = {}) {
   const source = await readFile(new URL(`../src/render/${kind}-detector-worker.js`, import.meta.url), 'utf8');
   const calls = [], messages = [], listeners = new Map();
-  const Canvas = canvasClass(renderer);
+  let probes = 0;
+  const OriginalCanvas = canvasClass(renderer);
+  class Canvas extends OriginalCanvas {
+    getContext(type) {
+      probes++;
+      if (forbidProbe) throw new Error('a known renderer must not create another probing context');
+      return super.getContext(type);
+    }
+  }
   const runtime = {
     FilesetResolver: { forVisionTasks: async path => ({ path }) },
     [kind === 'hand' ? 'HandLandmarker' : 'FaceLandmarker']: {
@@ -42,7 +53,7 @@ async function productionWorker(kind, { renderer = 'ANGLE (Intel, hardware rende
     postMessage: message => messages.push(message),
     async __import(specifier) {
       if (specifier === './vision-worker-device.js') return {
-        createVisionWorkerContext: () => createVisionWorkerContext({ Canvas }),
+        createVisionWorkerContext: options => createVisionWorkerContext({ ...options, Canvas }),
       };
       assert.equal(specifier, 'fixture:local-runtime');
       return runtime;
@@ -54,14 +65,84 @@ async function productionWorker(kind, { renderer = 'ANGLE (Intel, hardware rende
   // construction are fixtures; its messages, delegate and options are real.
   runInNewContext(source.replace(/\bimport\s*\(/g, '__import('), context);
   const data = kind === 'hand'
-    ? { id: 1, type: 'init', runtimeUrl: 'fixture:local-runtime', wasmPath: '/local/wasm/', modelPath: '/local/hand.task', numHands: 2 }
-    : { id: 1, type: 'init', delegate: requestedDelegate,
+    ? { id: 1, type: 'init', deviceDelegate, runtimeUrl: 'fixture:local-runtime', wasmPath: '/local/wasm/', modelPath: '/local/hand.task', numHands: 2 }
+    : { id: 1, type: 'init', delegate: requestedDelegate, deviceDelegate,
       assets: { moduleUrl: 'fixture:local-runtime', wasmUrl: '/local/wasm/', modelUrl: '/local/face.task' },
       options: { runningMode: 'VIDEO', numFaces: 2, minFaceDetectionConfidence: .7 } };
   (listeners.get('message') ?? context.onmessage)({ data });
   await new Promise(resolve => setImmediate(resolve));
-  return { calls, messages };
+  return { calls, messages, probes };
 }
+
+for (const kind of ['hand', 'eye']) for (const deviceDelegate of ['CPU', 'GPU']) {
+  test(`${kind} reuses the existing renderer's ${deviceDelegate} decision without probing another WebGL context`, async () => {
+    const { calls, messages, probes } = await productionWorker(kind, { deviceDelegate, forbidProbe: true });
+    assert.equal(probes, 0, 'a warm host renderer already provides the local device decision');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].options.baseOptions.delegate, deviceDelegate);
+    assert.equal(messages[0]?.result.delegate, kind === 'hand' ? `${deviceDelegate}-worker` : deviceDelegate);
+  });
+}
+
+test('an explicit eye CPU fallback never probes WebGL even if the host selected hardware GPU', async () => {
+  const { calls, messages, probes } = await productionWorker('eye', { requestedDelegate: 'CPU', deviceDelegate: 'GPU', forbidProbe: true });
+  assert.equal(probes, 0);
+  assert.equal(calls[0].options.baseOptions.delegate, 'CPU');
+  assert.equal(messages[0]?.result.delegate, 'CPU');
+});
+
+test('existing renderer classification returns only a delegate and does not construct a renderer', () => {
+  assert.equal(typeof deviceSelection.getVisionRendererDelegate, 'function');
+  for (const [identity, expected] of [['ANGLE (Google, SwiftShader Device)', 'CPU'], ['llvmpipe (LLVM)', 'CPU'],
+    ['ANGLE (Intel, hardware renderer)', 'GPU'], ['WebKit WebGL', 'GPU']]) {
+    let reads = 0;
+    const renderer = { getContext() { reads++; return new (canvasClass(identity))().getContext('webgl2'); } };
+    assert.equal(deviceSelection.getVisionRendererDelegate(renderer), expected);
+    assert.equal(reads, 1);
+  }
+  for (const renderer of [null, {}, { getContext: () => null }, { getContext() { throw Error('lost'); } }]) {
+    assert.equal(deviceSelection.getVisionRendererDelegate(renderer), null, 'unknown hosts retain the worker fallback');
+  }
+});
+
+for (const kind of ['hand', 'eye']) test(`${kind} controller samples the existing world renderer only on explicit startup and forwards no raw identity`, async () => {
+  const originals = new Map(['Worker', 'createImageBitmap', '__TUMBO_WORLD_RENDERER__'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  const messages = [];
+  let rendererReads = 0, terminations = 0, detector, tracker;
+  const identity = 'ANGLE (Google, SwiftShader Device)';
+  const gl = new (canvasClass(identity))().getContext('webgl2');
+  class WorkerFixture {
+    listeners = new Map();
+    addEventListener(type, callback) { this.listeners.set(type, callback); }
+    removeEventListener(type) { this.listeners.delete(type); }
+    postMessage(message) {
+      messages.push(message);
+      queueMicrotask(() => (this.listeners.get('message') ?? this.onmessage)?.({ data: { id: message.id, result: { delegate: 'CPU', ready: true } } }));
+    }
+    terminate() { terminations++; }
+  }
+  Object.defineProperties(globalThis, {
+    Worker: { configurable: true, writable: true, value: WorkerFixture },
+    createImageBitmap: { configurable: true, writable: true, value: async () => ({ close() {} }) },
+    __TUMBO_WORLD_RENDERER__: { configurable: true, value: { getContext() { rendererReads++; return gl; } } },
+  });
+  try {
+    if (kind === 'eye') tracker = createEyeTracker();
+    assert.equal(rendererReads, 0); assert.equal(messages.length, 0);
+    if (tracker) assert.equal(await tracker.enable(), true);
+    else detector = await createWorkerHandDetector();
+    assert.equal(rendererReads, 1);
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].deviceDelegate, 'CPU');
+    assert.equal(JSON.stringify(messages).includes(identity), false);
+  } finally {
+    detector?.close(); tracker?.destroy();
+    for (const [key, descriptor] of originals) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key];
+    }
+  }
+  assert.equal(terminations, 1);
+});
 
 for (const renderer of ['ANGLE (Google, Vulkan (SwiftShader Device))', 'llvmpipe (LLVM)', 'softpipe', 'Software Rasterizer']) {
   for (const kind of ['hand', 'eye']) test(`${kind} worker starts the real CPU path when ${renderer} cannot complete a GPU graph`, async () => {

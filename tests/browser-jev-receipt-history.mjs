@@ -312,6 +312,7 @@ async function runDevice(browser, device) {
   }
   async function fund() {
     stage = "seed nonzero local demo balances";
+    const before = await read(page);
     await panel().getByLabel("Demo compute credits to add",{exact:true}).fill("25");
     await activate(panel().getByRole("button",{name:"ADD DEMO CREDITS",exact:true}));
     await panel().getByLabel("Input tokens",{exact:true}).fill("7");
@@ -320,22 +321,26 @@ async function runDevice(browser, device) {
     await panel().getByRole("checkbox",{name:/Simulate a provider-verified receipt/}).check();
     await activate(panel().getByRole("button",{name:"RECORD LOCAL USAGE →",exact:true}));
     const state = await checkpoint("funded local demo");
-    assert.deepEqual(state.metrics,["$23.00","$2.00","10","0.2"]);
-    assert.equal(state.economy.account.spentUsd,2);
-    assert.equal(state.economy.exchange.totals.reportedSpendUsd,2);
-    assert.equal(state.economy.exchange.totals.tumboSimReward,0.2);
+    assert.equal(state.economy.account.balanceUsd,before.economy.account.balanceUsd+23);
+    assert.equal(state.economy.account.spentUsd,before.economy.account.spentUsd+2);
+    assert.equal(state.economy.exchange.totals.reportedSpendUsd,before.economy.exchange.totals.reportedSpendUsd+2);
+    assert.equal(state.economy.exchange.totals.totalTokens,before.economy.exchange.totals.totalTokens+10);
+    assert.ok(Math.abs(state.economy.exchange.totals.tumboSimReward-before.economy.exchange.totals.tumboSimReward-.2)<1e-9);
+    assert.deepEqual(state.metrics,[`$${state.economy.account.balanceUsd.toFixed(2)}`,`$${state.economy.exchange.totals.reportedSpendUsd.toFixed(2)}`,
+      String(state.economy.exchange.totals.totalTokens),String(Number(state.economy.exchange.totals.tumboSimReward.toFixed(6)))]);
     return state;
   }
-  async function reload(expected,journal,fresh) {
+  async function reload(expected,journal) {
     stage = "actual same-tab reload";
+    const before = await read(page);
     const old = await page.evaluate(() => performance.timeOrigin);
     await page.reload({waitUntil:"domcontentloaded"}); await compute();
     assert.notEqual(await page.evaluate(() => performance.timeOrigin),old);
     const state = await read(page);
     history(state,expected); assert.equal(state.journal,journal);
-    assert.deepEqual(state.economy.timeline,fresh.economy.timeline,"restoration replayed timeline");
-    assert.deepEqual(state.timelineRows,[]);
-    balances(state,fresh);
+    assert.deepEqual(state.economy.timeline,before.economy.timeline,"restoration must preserve the exact timeline without replaying imports");
+    assert.deepEqual(state.timelineRows,before.timelineRows);
+    balances(state,before);
     return state;
   }
   async function rejections(expected,includeUnknown=false) {
@@ -392,7 +397,7 @@ async function runDevice(browser, device) {
     await recordCheckpoint({label:"changed bytes and rehashed invalid plan rejected"});
     await navigate(before);
     assert.deepEqual(await readCouncil(),saved);
-    const restored=await reload([metered],jev.journal,fresh);
+    const restored=await reload([metered],jev.journal);
     stage="restore saved council report";
     await page.waitForFunction(()=>document.querySelector('[aria-label="Provider Council evidence — not billing"] [role="status"]')?.textContent==="Restored latest report for this tab.");
     assert.deepEqual(await readCouncil(),saved);
@@ -473,8 +478,8 @@ async function runDevice(browser, device) {
     }
     await inspectMemory();
     await select("web-ai");await compute();assert.deepEqual(await read(page),before);
-    const restored=await reload([],fresh.journal,fresh);
-    assert.deepEqual(await readMemory(),both);balances(restored,fresh);
+    const restored=await reload([],fresh.journal);
+    assert.deepEqual(await readMemory(),both);balances(restored,before);
     await inspectMemory();
     await page.screenshot({path:resolve(out,device.name+"-neural-memory.png")});
     stage="download full Neural Memory capsule";
@@ -521,7 +526,7 @@ async function runDevice(browser, device) {
     await waitCapsule("Restored 0 new reports · 2 duplicates skipped · 2 remembered.");
     assert.deepEqual(JSON.parse((await readMemory()).journal),[mission,arithmetic]);
     await select("web-ai");await compute();
-    const afterCapsule=await read(page);balances(afterCapsule,fresh);
+    const afterCapsule=await read(page);balances(afterCapsule,before);
     assert.equal(afterCapsule.journal,fresh.journal);
     await recordCheckpoint({label:"tampered capsule rejected, reviewed capsule restored once without changing accounting",digest:capsule.journalSha256});
   }
@@ -598,7 +603,7 @@ async function runDevice(browser, device) {
     await checkpoint("metered receipt observed without balance change");
     await rejections(first); await checkpoint("metered duplicate/conflict/tamper/JSON rejection");
     await navigate(first); await checkpoint("metered receipt and rejection/navigation invariants");
-    const restored = await reload([metered],first.journal,fresh);
+    const restored = await reload([metered],first.journal);
     await rejections(restored); await checkpoint("metered reload without replay");
     const fundedAgain = await fund(); history(fundedAgain,[metered]);
     const both = await upload(unknown.envelope,"Saved the receipt. Token counts were unavailable.");
@@ -606,9 +611,9 @@ async function runDevice(browser, device) {
     await checkpoint("unmetered receipt observed without balance change");
     await rejections(both,true); await checkpoint("both receipts reject duplicate/conflict/tamper/JSON");
     await navigate(both); await checkpoint("unmetered receipt preserves nonzero balances");
-    const restoredBoth = await reload([metered,unknown],both.journal,fresh);
+    const restoredBoth = await reload([metered,unknown],both.journal);
     await rejections(restoredBoth,true); await checkpoint("both receipts survive reload without replay");
-    twice = await reload([metered,unknown],both.journal,fresh);
+    twice = await reload([metered,unknown],both.journal);
     assert.deepEqual(twice,restoredBoth); await checkpoint("repeated reload idempotence");
     await hist().locator(":scope > p").scrollIntoViewIfNeeded();
     await page.screenshot({path:resolve(out,device.name+"-restored-history.png")});
@@ -621,7 +626,7 @@ async function runDevice(browser, device) {
       history(first,[metered]); observed(funded,first,metered);
       const both=await upload(unknown.envelope,"Saved the receipt. Token counts were unavailable.");
       history(both,[metered,unknown]); observed(first,both,unknown);
-      twice=await reload([metered,unknown],both.journal,fresh);
+      twice=await reload([metered,unknown],both.journal);
       await checkpoint("isolated scenario prepared original two-receipt journal");
     }
     if(scenario!=="core"){
@@ -636,12 +641,14 @@ async function runDevice(browser, device) {
     assert.equal(await page.evaluate(()=>window.opener===null),true);
     const siblingFresh = await checkpoint("same-context no-opener tab starts empty");
     history(siblingFresh,[]); assert.equal(siblingFresh.journal,null);
-    balances(siblingFresh,fresh); assert.deepEqual(siblingFresh.economy.timeline,fresh.economy.timeline);
+    // Imported evidence is tab-scoped; the canonical local economic owner is
+    // intentionally shared and must restore its existing funded checkpoint.
+    balances(siblingFresh,twice); assert.deepEqual(siblingFresh.economy.timeline,twice.economy.timeline);
     const siblingImported = await upload(unknown.envelope,"Saved the receipt. Token counts were unavailable.");
     history(siblingImported,[unknown]); observed(siblingFresh,siblingImported,unknown);
     await checkpoint("sibling tab records only its own receipt");
     assert.deepEqual(await read(original),twice,"same-context sibling modified the original tab");
-    const siblingRestored = await reload([unknown],siblingImported.journal,siblingFresh);
+    const siblingRestored = await reload([unknown],siblingImported.journal);
     await reject(unknown.envelope,duplicate,siblingRestored);
     assert.deepEqual(await read(original),twice,"sibling reload modified original tab");
     await checkpoint("sibling tab retains independent history after reload");
@@ -657,7 +664,7 @@ async function runDevice(browser, device) {
     const broken = await checkpoint("corrupt journal is visible and fails closed");
     assert.equal(broken.summary,invalidMessage); assert.equal(broken.journal,corrupt);
     assert.equal(broken.localJournal,null); assert.deepEqual(broken.rows,[]);
-    assert.deepEqual(broken.economy.timeline,siblingFresh.economy.timeline); balances(broken,siblingFresh);
+    assert.deepEqual(broken.economy.timeline,siblingRestored.economy.timeline); balances(broken,siblingRestored);
     const fundedBroken = await fund();
     assert.equal(fundedBroken.journal,corrupt);
     assert.equal(fundedBroken.summary,invalidMessage);

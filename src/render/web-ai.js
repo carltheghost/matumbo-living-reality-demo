@@ -628,9 +628,13 @@ export function createWebAiConsole({
       }
       const row = imported.row;
       try {
-        appendEconomicEvent("provider.usage-observed", "typesafe", {
+        const observation = appendEconomicEvent("provider.usage-observed", "typesafe", {
           model: row.model, usage: row.usage, receiptSha256: row.receiptSha256,
         });
+        if (!observation) {
+          receiptStatus.textContent = "Receipt saved; the page-session timeline could not be updated.";
+          return;
+        }
       } catch {
         receiptStatus.textContent = "Receipt saved; the page-session timeline could not be updated.";
         return;

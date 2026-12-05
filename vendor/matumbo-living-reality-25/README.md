@@ -16,9 +16,12 @@ The root project's static builders already copy `vendor/`, so these modules
 travel with the tested application build. Updating the pin requires refreshing
 all three source files and their manifest together.
 
-The bridge retains its existing Three.js imports and interaction code. The
-upstream scene, controller, server and unrelated experiments are not runtime
-dependencies of this model.
+The bridge mounts these controls on the existing Reality Lens object's reading
+surface after an explicit open. It allocates no canvas, renderer or animation
+loop. Fold, pulse, step, trace and direction selection use this model's actual
+receipts. State is retained for this page session across close and reopen.
+The upstream scene, controller, server and unrelated experiments are not
+runtime dependencies of this model.
 
 The pinned upstream repository has no license file or package license field.
 Its source comments and provenance are preserved without adding a license claim.

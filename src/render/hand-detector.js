@@ -3,6 +3,8 @@
  * copies, never retained or uploaded. A single in-flight sample prevents
  * backlogs; close() terminates the worker and settles every pending request.
  */
+import { getVisionRendererDelegate } from './vision-worker-device.js';
+
 export async function createWorkerHandDetector({
   runtimeUrl, wasmPath, modelPath, numHands = 2,
   initTimeoutMs = 90_000, frameTimeoutMs = 8_000,
@@ -90,7 +92,8 @@ export async function createWorkerHandDetector({
   if (signal?.aborted) close();
   let initialized;
   try {
-    initialized = await request("init", { runtimeUrl, wasmPath, modelPath, numHands }, [], initTimeoutMs);
+    initialized = await request("init", { runtimeUrl, wasmPath, modelPath, numHands,
+      deviceDelegate: getVisionRendererDelegate() }, [], initTimeoutMs);
   } catch (error) {
     close();
     throw error;

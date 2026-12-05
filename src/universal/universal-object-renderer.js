@@ -514,20 +514,7 @@ export class UniversalRenderedEntity {
     this.mesh.userData.universalEntityId = next.identity.objectId;
     this.mesh.userData.legacyEntityId = next.id;
     this.mesh.userData.universalKind = next.kind;
-    const blocks = entitySemanticContent(next);
-    const byId = new Map(blocks.map(block => [block.id, block]));
-    for (const region of this.surface.regions) {
-      const block = byId.get(region.id);
-      if (!block) continue;
-      this.surface.updateContent(region.id, {
-        label: block.label,
-        value: block.value,
-        action: block.action,
-        priority: block.priority,
-        state: block.state,
-        kind: block.kind,
-      });
-    }
+    this.surface.setContent(entitySemanticContent(next));
     return true;
   }
 

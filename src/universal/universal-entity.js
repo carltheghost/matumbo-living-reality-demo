@@ -128,8 +128,19 @@ const clamp = (value, min = 0, max = 1) => Math.max(min, Math.min(max, Number(va
 
 function freeze(value) {
   if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
+  Object.freeze(value);
   for (const item of Object.values(value)) freeze(item);
-  return Object.freeze(value);
+  return value;
+}
+
+// Domain records remain caller-owned and mutable. Freeze only detached copies.
+function copyData(value, seen = new Map()) {
+  if (!value || typeof value !== "object") return value;
+  if (seen.has(value)) return seen.get(value);
+  const copy = Array.isArray(value) ? [] : {};
+  seen.set(value, copy);
+  for (const [key, item] of Object.entries(value)) copy[key] = copyData(item, seen);
+  return copy;
 }
 
 function deterministic01(seed) {
@@ -475,9 +486,9 @@ export function normalizeUniversalEntity(input = {}) {
     relations: normalizeRelations(input.relations),
     actions: Array.isArray(input.actions) ? input.actions.map(String).slice(0, 8) : ["inspect"],
     provenance: Array.isArray(input.provenance) ? input.provenance.map(String).slice(0, 16) : [],
-    accent: input.accent ?? null,
-    source: input.source ?? null,
-    content: Array.isArray(input.content) ? input.content.map(block => ({ ...block })) : [],
+    accent: copyData(input.accent ?? null),
+    source: copyData(input.source ?? null),
+    content: Array.isArray(input.content) ? copyData(input.content) : [],
     semanticSurface: input.semanticSurface && typeof input.semanticSurface === "object"
       ? input.semanticSurface
       : null,

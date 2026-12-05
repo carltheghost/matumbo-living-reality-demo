@@ -4,6 +4,11 @@ import { mountMyGpt, GPT_REQUEST_TIMEOUT_MS } from '../src/render/my-gpt.js';
 import { createWebAiConsole } from '../src/render/web-ai.js';
 import { GPT_STORAGE_KEY } from '../src/domains/my-gpt.js';
 import { WEB_AI_STORAGE_KEYS } from '../src/domains/web-ai.js';
+import {createHash} from 'node:crypto';
+import {createTokenEngine} from '../src/domains/token.js';
+import {loadTokenEngine, serializeTokenEngine} from '../src/domains/token-store.js';
+import {createEconomicRuntime, ECONOMIC_STORAGE_KEY} from '../src/domains/economic-runtime.js';
+import {JEV_HISTORY_KEY} from '../src/domains/jev-advice-receipt.js';
 
 // A small DOM adapter exercises event behavior and real domain persistence.
 function element(tag = 'div') {
@@ -58,6 +63,43 @@ function setup({ fetcher, initialStatus = status(), href = 'http://127.0.0.1:808
   const api = mountMyGpt({ documentRoot: doc, windowRoot: win, host, storage });
   return { doc, host, win, api, storage, opened, requests, saved };
 }
+
+for (const held of [false, true]) test(`Jev import preserves evidence and reports ${held ? 'a held' : 'an appended'} economic observation honestly`, async t => {
+  const context = setup(); context.api.destroy();
+  const engine = createTokenEngine();
+  const runtime = createEconomicRuntime({engine, storage: context.storage});
+  t.after(() => runtime.dispose());
+  const owner = createWebAiConsole({economicRuntime: runtime, documentRoot: context.doc, windowRoot: context.win, storage: context.storage});
+  t.after(() => owner.destroy());
+  const before = owner.getComputeEconomySnapshot();
+  if (held) {
+    const other = createEconomicRuntime({engine: loadTokenEngine(serializeTokenEngine(engine)), storage: context.storage});
+    t.after(() => other.dispose());
+    other.timeline.append({type: 'other-tab.observation', source: 'local', payload: {}});
+    await flushRequests();
+  }
+  const heldBytes = context.storage.getItem(ECONOMIC_STORAGE_KEY);
+  const digest = 'a'.repeat(64);
+  const receiptJson = JSON.stringify({schema: 'tumbo.jev-advice-receipt/1', provider: 'typesafe',
+    sourceUrl: 'https://api.typesafe.ai/v1/systemone', requestId: 'fixture:ui-import', connectionId: 'fixture:offline',
+    requestedModel: 'jev-latest', resolvedModel: 'jev-fixture', receivedAt: '2026-11-24T00:00:00Z',
+    probability: .7, probabilitySource: 'answers.decision.noul', usage: null,
+    stateSha256: digest, questionSha256: digest, requestBodySha256: digest, responseBodySha256: digest, worldActionExecuted: false});
+  const bytes = JSON.stringify({schema: 'tumbo.jev-advice-export/1', receiptJson, receiptSha256: createHash('sha256').update(receiptJson).digest('hex')});
+  const input = walk(context.doc).find(n => n.tagName === 'INPUT' && n.type === 'file' && n.parentNode.textContent.startsWith('Import a Vivo Jev usage receipt'));
+  assert.ok(input);
+  input.files = [{size: Buffer.byteLength(bytes), text: async () => bytes}];
+  await input.fire('change');
+  const status = input.parentNode.parentNode.children.find(n => n.getAttribute('role') === 'status');
+  assert.equal(status.textContent, held ? 'Receipt saved; the page-session timeline could not be updated.' : 'Saved the receipt. Token counts were unavailable.');
+  assert.equal(JSON.parse(context.storage.getItem(JEV_HISTORY_KEY)).length, 1);
+  const after = owner.getComputeEconomySnapshot();
+  for (const name of ['account', 'exchange', 'vault']) assert.deepEqual(after[name], before[name]);
+  assert.equal(after.timeline.events.length, held ? 0 : 1);
+  if (held) assert.equal(context.storage.getItem(ECONOMIC_STORAGE_KEY), heldBytes);
+  else assert.equal(after.timeline.events[0].type, 'provider.usage-observed');
+  assert.equal(input.disabled, false); assert.equal(input.value, '');
+});
 
 // Browser speech doubles never access a microphone or online speech service.
 function speechBrowser() {
