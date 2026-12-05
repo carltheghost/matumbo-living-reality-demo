@@ -80,9 +80,13 @@ export function installObjectSpacePresentationBootstrap({
       };
       const endpoints=[...(detail.endpointAdapters??globalRoot.__MATUMBO_PRESENTATION_ENDPOINTS__??[])];
       const castAppId=detail.castApplicationId??globalRoot.__MATUMBO_CAST_APPLICATION_ID__;
-      const presentationUrl=detail.presentationReceiverUrl??globalRoot.__MATUMBO_PRESENTATION_RECEIVER_URL__
-        ??(typeof globalRoot.PresentationRequest==="function"&&globalRoot.location?.href
-          ?new URL("./presentation-receiver.html",globalRoot.location.href).href:null);
+      let presentationUrl=detail.presentationReceiverUrl??globalRoot.__MATUMBO_PRESENTATION_RECEIVER_URL__??null;
+      if(presentationUrl==null&&typeof globalRoot.PresentationRequest==="function"&&globalRoot.location?.href) {
+        const automaticReceiverUrl=new URL("./presentation-receiver.html",globalRoot.location.href);
+        // HTTP preview can expose PresentationRequest without a usable HTTPS
+        // receiver. Optional discovery must not disable the canonical host.
+        if(automaticReceiverUrl.protocol==="https:")presentationUrl=automaticReceiverUrl.href;
+      }
       const qrClient=detail.qrRelayClient??globalRoot.__MATUMBO_QR_RELAY_CLIENT__;
       if(castAppId&&!endpoints.some(x=>x.id==="cast-receiver"))endpoints.push(createGoogleCastSenderAdapter({applicationId:castAppId,castRoot:globalRoot.cast}));
       if(presentationUrl&&typeof globalRoot.PresentationRequest==="function"&&!endpoints.some(x=>x.id==="presentation-projector"))endpoints.push(createPresentationApiSenderAdapter({url:presentationUrl,PresentationRequestRoot:globalRoot.PresentationRequest}));

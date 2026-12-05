@@ -158,16 +158,24 @@ export function createMultiEndpointObjectSpacePublisher({
     publicationQueue=pending.catch(()=>{});
     return pending;
   }
-  async function publishCurrent(interior,objectSpace,clearInterior=false) {
-    const snapshot=await createObjectSpacePresentationSnapshot({viewContext:await getViewContext(),objectSpace,interior,
+  async function publishCurrent(interior,objectSpace,clearInterior=false,viewContext) {
+    const snapshot=await createObjectSpacePresentationSnapshot({viewContext:await viewContext,objectSpace,interior,
       objectIndex:await getObjectIndex(),clearInterior,validateViewContext});
     if(snapshot.viewRevision<=lastRevision)throw new Error("OBJECT_SPACE_PRESENTATION_STALE_REVISION");
     lastRevision=snapshot.viewRevision;lastSnapshot=snapshot;
     const deliveries=await deliver(snapshot,{update:clearInterior});
     return Object.freeze({snapshot,deliveries,endpoints:deliveries});
   }
-  function publish(interior,objectSpace){return serial(()=>publishCurrent(interior,objectSpace));}
-  function clear(){return serial(()=>lastSnapshot?publishCurrent(null,null,true):null);}
+  // Pin the caller's view when the publication is requested. Reading it only
+  // when the queue drains can bind older content to a later object/region.
+  function publish(interior,objectSpace){
+    let viewContext;try{viewContext=getViewContext();viewContext?.catch?.(()=>{});}catch(error){return Promise.reject(error);}
+    return serial(()=>publishCurrent(interior,objectSpace,false,viewContext));
+  }
+  function clear(){
+    let viewContext;try{viewContext=getViewContext();viewContext?.catch?.(()=>{});}catch(error){return Promise.reject(error);}
+    return serial(()=>lastSnapshot?publishCurrent(null,null,true,viewContext):null);
+  }
   function publishUpdate(update) {
     return serial(async()=>{
       if(!lastSnapshot)throw new Error("PRESENTATION_SNAPSHOT_REQUIRED_BEFORE_UPDATE");

@@ -5,7 +5,7 @@
  * It validates canonical content, prepares artifacts before entry, delegates
  * entry/nested/exit to #219, and publishes the runtime's actual current path.
  */
-import {projectObjectInformation,projectOriginalSealRegions} from "../render/object-space-information.js";
+import {projectObjectInformation,projectOriginalSealRegions,projectObjectInformationRegion,normalizeObjectSpacePresentationContent,objectSpacePresentationKind as typedVisualKind} from "../render/object-space-information.js";
 import {createInformationArtifacts} from "../render/object-space-artifacts.js";
 
 function waitForMovement(movement, eventType, timeoutMs=3000) {
@@ -18,6 +18,18 @@ function waitForMovement(movement, eventType, timeoutMs=3000) {
   });
 }
 function objectIdOf(record){return record?.identity?.objectId??record?.id??record?.objectId??null;}
+function runtimeRegionIdFor(record,regionId) {
+  if(regionId==null)return null;
+  const objectOne=record?.schema==="matumbo.living-object"&&record?.version==="3.1";
+  if(regionId==="object:information")return objectOne?"object:identity":"information";
+  return ({information:"object:identity",identity:"object:identity",evidence:"object:evidence",history:"object:history",
+    nested:objectOne?"object:contents":"object:nested-objects",
+    "nested-objects":objectOne?"object:contents":"object:nested-objects",
+    provenance:objectOne?"object:integrity":"object:provenance",operations:objectOne?"object:contents":"object:operations"})[regionId]??regionId;
+}
+function runtimeRegionOf(snapshot) {
+  return snapshot?.current?.region?.id??snapshot?.current?.currentRegionId??snapshot?.current?.navigation?.currentNodeId??null;
+}
 
 export function createObjectSpacePresentationHost({
   runtime,movement,THREE,resolveRecord,resolveChildren=()=>[],resolveSealSnapshot=null,
@@ -31,7 +43,7 @@ export function createObjectSpacePresentationHost({
   if(typeof resolveRecord!=="function"||typeof sceneAdapter?.mount!=="function"||typeof sceneAdapter?.unmount!=="function") {
     throw new TypeError("Canonical record resolver and reversible scene mount adapter required");
   }
-  let artifactMount=null,activeProjection=null,disposed=false;
+  let artifactMount=null,activeProjection=null,disposed=false,transactionDepth=0;
   const publisherRef=publisher;
   const endpoints=[...endpointAdapters];
   async function project(record,{seal=false}={}) {
@@ -55,24 +67,9 @@ export function createObjectSpacePresentationHost({
         label:item.label,value:item.value,metadata:{canonicalKind:item.kind,ownerObjectId:item.ownerObjectId},
       }))};
     }
-    const p=projection.projection;
-    const resources=p.resources.map(item=>({...item,id:item.resourceId,sourceId:item.sourceId,kind:typedVisualKind(item.kind)}));
-    const evidence=p.evidenceStates.map(item=>({...item,id:item.id,kind:"evidence"}));
-    const history=p.history.map(item=>({...item,id:item.id,kind:"history"}));
-    const children=p.nestedObjects.map(item=>({...item,id:item.id,kind:"object"}));
-    const groups={
-      information:resources.filter(item=>item.kind==="record"),
-      evidence,
-      history,
-      nested:children,
-      provenance:resources.filter(item=>item.kind==="provenance"),
-      operations:resources.filter(item=>["deed","integrity-commitment","document","media","link","record"].includes(item.kind)&&item.kind!=="record"),
-    };
-    const groupKey=({identity:"information","nested-objects":"nested"})[regionId]??regionId;
-    const all=regionId&&groups[groupKey]?groups[groupKey]:[...evidence,...history,...children,...resources];
-    const region={regionId:regionId??"object:information",label:regionId??"Object information",depth:1,content:all};
-    return {region,items:all};
+    return projectObjectInformationRegion(projection.projection,regionId);
   }
+
   function regionRadius(regionId) {
     return ({
       "seal:ring:outer":1.65,
@@ -80,22 +77,6 @@ export function createObjectSpacePresentationHost({
       "seal:chamber":0.78,
       "seal:core":0.38,
     })[regionId]??1.4;
-  }
-  function typedVisualKind(kind) {
-    if(["evidence","history","object"].includes(kind))return kind;
-    if(kind==="nested-object-reference")return "object";
-    if(kind==="integrity"||kind==="settlement"||kind==="integrity-commitment"||kind==="settlement-commitment"
-      ||kind==="deed-commitments")return "integrity-commitment";
-    if(kind==="collectible-title"||kind==="canonical-identity"||kind==="immutable-genesis"
-      ||kind==="lifecycle"||kind==="nested-object-index"||kind==="interior-index")return "record";
-    if(kind==="ownership-history")return "history";
-    if(kind==="deed-index"||kind==="transformation-deeds"||kind==="provenance-deeds"||kind==="deed")return "deed";
-    if(kind==="provenance"||kind==="provenance-deed")return "provenance";
-    if(kind==="document")return "document";
-    if(["media","audio","video","image"].includes(kind))return "media";
-    if(kind==="link"||kind==="record")return kind;
-    if(kind==="embedded-content")return "document";
-    throw new Error("UNSUPPORTED_CANONICAL_RESOURCE_KIND:"+kind);
   }
   function registerArtifactTargets(artifacts) {
     if(typeof sceneAdapter.registerTarget!=="function")return [];
@@ -170,13 +151,8 @@ export function createObjectSpacePresentationHost({
       }),
     };
     if(!objectSpace.items.length)throw new Error("OBJECT_SPACE_CANONICAL_DIRECTORY_EMPTY");
-    const content=regionData.items.map(item=>({
-      contentId:item.id,kind:item.metadata?.canonicalKind??item.kind,label:item.label??item.id,
-      value:item.present===false?null:item.value??item.summary??null,
-      sourcePath:item.sourcePath??item.metadata?.sourcePath??("ObjectSpace.items."+item.id),
-      sourceRevision:item.sourceRevision??projection.projection?.sourceRevision??null,
-      ownerObjectId:objectId,present:item.present??true,
-    }));
+    const content=normalizeObjectSpacePresentationContent(regionData.items,{objectId,
+      sourceRevision:projection.projection?.sourceRevision??null});
     return publisherRef.publish({
       objectId,regionId:currentRegionId,parentRegionId:navigation?.parentNodeId??null,
       depth:navigation?.navigationDepth??snapshot.depth,navigationTarget:navigation?.currentNode?.navigationTarget??null,content,
@@ -216,12 +192,13 @@ export function createObjectSpacePresentationHost({
       radius:regionRadius(initialRegion.region.regionId),onInspect});
     let mountAttempted=false,mounted=false,entered=false;
     const depthBefore=runtime.getInsideSnapshot()?.depth??0;
+    transactionDepth++;
     try {
       const group=artifacts.group;
       mountAttempted=true;sceneAdapter.mount(group);mounted=true;
       artifactMount={group,artifacts,objectId,regionId:initialRegion.region.regionId,projection,seal};
       // #219 performs canonical object geometry mount and owns camera transitions.
-      const result=await runtime.enterInside(objectId);
+      const result=await runtime.enterInside(objectId,runtimeRegionIdFor(record,regionId));
       if(result===false)throw new Error("CANONICAL_RUNTIME_ENTRY_REJECTED");
       entered=true;
       // Attach source-backed artifacts to the exact #219 interior content root,
@@ -241,7 +218,7 @@ export function createObjectSpacePresentationHost({
       else {if(mountAttempted)try{sceneAdapter.unmount(artifacts.group)}catch{} artifacts.dispose();}
       activeProjection=null;
       throw error;
-    }
+    } finally {transactionDepth--;}
   }
   async function enterNested(objectId,{seal=false,authorizedGate=false,...options}={}) {
     if(!runtime.getInsideSnapshot()?.inside)throw new Error("OBJECT_SPACE_NOT_INSIDE");
@@ -265,33 +242,39 @@ export function createObjectSpacePresentationHost({
     const projection=await project(record,{seal});
     seal=projection.kind==="seal";
     const region=itemsForRegion(projection,options.regionId??null);
-    const nextArtifacts=createInformationArtifacts({THREE,contentItems:region.items.map(item=>({...item,id:item.id,kind:typedVisualKind(item.kind)})),objectId,regionId:region.regionId,onInspect});
+    if(!region.items.length)throw new Error("EMPTY_OBJECT_INTERIOR_REGION");
+    const nextArtifacts=createInformationArtifacts({THREE,contentItems:region.items.map(item=>({...item,id:item.id,kind:typedVisualKind(item.kind)})),objectId,regionId:region.region.regionId,radius:regionRadius(region.region.regionId),onInspect});
     // Keep the parent artifacts mounted until child movement completes.
     const childGroup=nextArtifacts.group;
-    const parentMount=artifactMount;
+    const parentMount=artifactMount,priorActiveProjection=activeProjection;
     const depthBefore=runtime.getInsideSnapshot()?.depth??0;
-    let childMountAttempted=false;
+    const childMount={group:childGroup,artifacts:nextArtifacts,objectId,regionId:region.region.regionId,
+      parentMount,projection,seal,targetDisposers:[]};
+    transactionDepth++;
     try {
-      childMountAttempted=true;
       sceneAdapter.mount(childGroup);
       // Call #219's public enterInside facade directly. It invokes the same
       // nested camera stack without pre-pushing a second hierarchy breadcrumb.
-      const result=await runtime.enterInside(objectId);
+      const result=await runtime.enterInside(objectId,runtimeRegionIdFor(record,options.regionId??null));
       if(result===false)throw new Error("CANONICAL_NESTED_ENTRY_REJECTED");
       if(typeof sceneAdapter.reparent==="function")sceneAdapter.reparent(childGroup,objectId);
-      const targetDisposers=registerArtifactTargets(nextArtifacts);
-      artifactMount={group:childGroup,artifacts:nextArtifacts,objectId,regionId:region.regionId,parentMount,projection,seal,targetDisposers};
+      childMount.targetDisposers=registerArtifactTargets(nextArtifacts);
+      artifactMount=childMount;
       activeProjection={objectId,projection,seal};
       movement.setSelectedObjectId?.(objectId);
       await publishCurrent();
       onState?.({state:"nested-entered",objectId,snapshot:runtime.getInsideSnapshot()});
       return runtime.getInsideSnapshot();
     } catch(error) {
-      await rollbackFailedEntry(depthBefore,true,objectId);
-      if(childMountAttempted)try{sceneAdapter.unmount(childGroup)}finally{nextArtifacts.dispose();}
-      else nextArtifacts.dispose();
+      try {await rollbackFailedEntry(depthBefore,true,objectId);}
+      catch(rollbackError){error.rollbackError=String(rollbackError?.message??rollbackError);}
+      finally {
+        artifactMount=parentMount;activeProjection=priorActiveProjection;
+        disposeMount(childMount);
+        movement.setSelectedObjectId?.(parentId,{publishChange:false});
+      }
       throw error;
-    }
+    } finally {transactionDepth--;}
   }
   function openContent(contentId) {
     if(!artifactMount||!activeProjection)throw new Error("OBJECT_SPACE_NOT_INSIDE");
@@ -317,39 +300,49 @@ export function createObjectSpacePresentationHost({
   }
   async function selectRegion(regionId) {
     if(!artifactMount||!activeProjection)throw new Error("OBJECT_SPACE_NOT_INSIDE");
-    const record=resolveRecord(artifactMount.objectId);
-    const region=itemsForRegion(activeProjection.projection,regionId);
+    const previous=artifactMount,previousProjection=activeProjection;
+    const previousRuntimeRegion=runtimeRegionOf(runtime.getInsideSnapshot());
+    const record=resolveRecord(previous.objectId);
+    const region=itemsForRegion(previousProjection.projection,regionId);
     if(!region.items.length)throw new Error("EMPTY_OBJECT_INTERIOR_REGION");
-    if(!activeProjection.seal&&typeof runtime.selectRegion==="function") {
-      const runtimeRegionId=({information:"identity",nested:"nested-objects"})[regionId]??regionId;
-      if(["identity","evidence","history","nested-objects","provenance"].includes(runtimeRegionId)) {
-        const selected=await runtime.selectRegion(runtimeRegionId);
-        if(selected===false)throw new Error("CANONICAL_RUNTIME_REGION_SELECTION_REJECTED");
-      }
-    }
     const nextArtifacts=createInformationArtifacts({
       THREE,contentItems:region.items.map(item=>({...item,id:item.id,kind:typedVisualKind(item.kind)})),
-      objectId:artifactMount.objectId,regionId:region.region.regionId,
+      objectId:previous.objectId,regionId:region.region.regionId,
       radius:regionRadius(region.region.regionId),onInspect,
     });
-    let attempted=false;
+    const nextMount={group:nextArtifacts.group,artifacts:nextArtifacts,objectId:previous.objectId,
+      regionId:region.region.regionId,parentMount:previous.parentMount,projection:previous.projection,
+      seal:previous.seal,targetDisposers:[]};
+    let runtimeChanged=false;
+    transactionDepth++;
     try {
-      attempted=true;sceneAdapter.mount(nextArtifacts.group);
-      if(typeof sceneAdapter.reparent==="function")sceneAdapter.reparent(nextArtifacts.group,artifactMount.objectId);
-      const targetDisposers=registerArtifactTargets(nextArtifacts);
-      const previous=artifactMount;
-      artifactMount={group:nextArtifacts.group,artifacts:nextArtifacts,objectId:previous.objectId,
-        regionId:region.region.regionId,parentMount:previous.parentMount,projection:previous.projection,
-        seal:previous.seal,targetDisposers};
-      disposeMount(previous);
-      movement.setSelectedObjectId?.(artifactMount.objectId);
+      const runtimeRegionId=runtimeRegionIdFor(record,regionId);
+      if(runtimeRegionId!==null) {
+        if(typeof runtime.selectRegion!=="function")throw new Error("CANONICAL_RUNTIME_REGION_SELECTION_REQUIRED");
+        const selected=await runtime.selectRegion(runtimeRegionId);
+        if(selected===false)throw new Error("CANONICAL_RUNTIME_REGION_SELECTION_REJECTED");
+        runtimeChanged=true;
+      }
+      sceneAdapter.mount(nextArtifacts.group);
+      if(typeof sceneAdapter.reparent==="function")sceneAdapter.reparent(nextArtifacts.group,previous.objectId);
+      nextMount.targetDisposers=registerArtifactTargets(nextArtifacts);
+      artifactMount=nextMount;
+      movement.setSelectedObjectId?.(previous.objectId);
       await publishCurrent();
+      disposeMount(previous);
       onState?.({state:"region-selected",objectId:record?.id,regionId});
       return snapshot();
     } catch(error) {
-      if(attempted)try{sceneAdapter.unmount(nextArtifacts.group)}catch{}
-      nextArtifacts.dispose();throw error;
-    }
+      artifactMount=previous;activeProjection=previousProjection;
+      try {
+        if(runtimeChanged&&previousRuntimeRegion!==null)await runtime.selectRegion(previousRuntimeRegion);
+      } catch(rollbackError){error.rollbackError=String(rollbackError?.message??rollbackError);}
+      finally {
+        disposeMount(nextMount);
+        movement.setSelectedObjectId?.(previous.objectId,{publishChange:false});
+      }
+      throw error;
+    } finally {transactionDepth--;}
   }
   async function enterGate(gateId) {
     if(typeof runtime.enterGate!=="function")throw new Error("AUTHENTICATED_INTERIOR_GATE_HANDLER_REQUIRED");
@@ -391,6 +384,8 @@ export function createObjectSpacePresentationHost({
   }
   async function exit() {
     if(!artifactMount)return false;
+    transactionDepth++;
+    try {
     const before=runtime.getInsideSnapshot();
     const event=before.depth>1?"nested-interior-exited":"interior-exited";
     const completed=waitForMovement(movement,event);
@@ -400,11 +395,12 @@ export function createObjectSpacePresentationHost({
     const child=artifactMount;
     artifactMount=child.parentMount??null;
     disposeMount(child);
-    movement.setSelectedObjectId?.(artifactMount?.objectId??null);
+    // The runtime restores its parent/exterior selection with its camera pose.
     activeProjection=artifactMount?{objectId:artifactMount.objectId,projection:artifactMount.projection,seal:artifactMount.seal}:null;
     await publishCurrent().catch(()=>null);
     onState?.({state:"exited",snapshot:runtime.getInsideSnapshot()});
     return true;
+    } finally {transactionDepth--;}
   }
   function snapshot(){return Object.freeze({runtime:runtime.getInsideSnapshot(),mountedObjectId:artifactMount?.objectId??null,regionId:artifactMount?.regionId??null,endpointIds:Object.freeze(endpoints.map(x=>x.id))});}
   const unsubscribeMovement=movement.subscribe("view",()=> {
@@ -412,7 +408,7 @@ export function createObjectSpacePresentationHost({
     // This prevents a start-event snapshot from publishing the parent while a
     // nested entry is still synchronously constructing the child frame.
     queueMicrotask(()=>{
-      if(artifactMount&&publisherRef)publishCurrent().catch(error=>onState?.({state:"endpoint-update-failed",error:String(error?.message??error)}));
+      if(transactionDepth===0&&artifactMount&&publisherRef)publishCurrent().catch(error=>onState?.({state:"endpoint-update-failed",error:String(error?.message??error)}));
     });
   });
   async function destroy({exitRuntime=true}={}){

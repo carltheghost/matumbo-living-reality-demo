@@ -4,6 +4,7 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {FEATURE_DEFINITIONS} from '../src/render/feature-navigator.js';
 import {isOptionalProviderRequest,reviewBrowserConsoleErrors} from './browser-console-policy.mjs';
+import {observeUniversalStartup} from './browser-universal-startup.mjs';
 
 const require=createRequire(process.env.MATUMBO_NODE_DEPENDENCIES??new URL('../package.json',import.meta.url).pathname);
 const {chromium}=require('playwright');
@@ -64,22 +65,19 @@ try{
     let ready=false;
     let diagnostics=null;
     while(Date.now()<deadline){
-      diagnostics=await page.evaluate(()=>({
-        runtime:window.__MATUMBO_RUNTIME__?.getState?.()??null,
-        hasAssembly:Boolean(window.__TUMBO_REALITY_ASSEMBLY__),
-        assemblyActive:Boolean(window.__TUMBO_REALITY_ASSEMBLY__?.active),
-        hasUniversal:Boolean(window.__TUMBO_UNIVERSAL_OBJECTS__),
-        universal:window.__TUMBO_UNIVERSAL_OBJECTS__?.getSnapshot?.()??null,
-        runtimeBanner:document.getElementById('runtime-status-message')?.textContent??null,
-      }));
+      diagnostics=await page.evaluate(observeUniversalStartup,{timeoutMs:deadline-Date.now()});
       if(
-        diagnostics.hasAssembly
+        diagnostics.sync.status==='completed'
+        && diagnostics.sync.value===true
+        && diagnostics.sameBridge
+        && diagnostics.hasAssembly
         && diagnostics.assemblyActive
         && diagnostics.universal
         && diagnostics.universal.syncing===false
         && diagnostics.universal.featureCount>=expectedFeatureCount
       ){ready=true;break;}
-      await page.waitForTimeout(500);
+      const remaining=deadline-Date.now();
+      if(remaining>0)await page.waitForTimeout(Math.min(500,remaining));
     }
     if(!ready){
       await page.screenshot({path:resolve(output,`${mode}-startup-failure.png`),fullPage:false,timeout:5000}).catch(()=>{});
@@ -130,7 +128,7 @@ try{
     // Preserve the observed state before an assertion can fail. A broken
     // deployment must leave the runtime error and failed module request in
     // its artifact, even when it never reaches screenshot verification.
-    await writeFile(resolve(output,`${mode}-state.json`),JSON.stringify({mode,proof,pageErrors,consoleErrors,consoleReview:consoleReview(),failedRequests,providerFailures,expectedBuild,screenshotPending:true},null,2));
+    await writeFile(resolve(output,`${mode}-state.json`),JSON.stringify({mode,proof,diagnostics,pageErrors,consoleErrors,consoleReview:consoleReview(),failedRequests,providerFailures,expectedBuild,screenshotPending:true},null,2));
     assert.equal(proof.route,'reality-lens');
     assert.equal(proof.runtime,'ready');
     assert.equal(proof.active,true);

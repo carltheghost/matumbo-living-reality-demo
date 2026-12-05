@@ -39,13 +39,10 @@ jobs:
         run: python3 scripts/vivo/stage_economy_dependencies.py --check
       - name: Verify staged economy assets are covered by shell, hash, and phone CI checks
         run: python3 scripts/vivo/verify_economy_asset_coverage.py
-      - name: Build static site without replacing the canonical root
-        shell: bash
+      - name: Build and verify the exact public bundle
         run: |
-          set -euo pipefail
-          rm -rf dist
-          mkdir -p dist
-          python3 scripts/build_pages.py dist
+          python3 scripts/test_static_bundle.py
+          python3 scripts/build_static_site.py --output dist
       - name: Verify security scanner and private network boundaries
         run: |
           python3 scripts/security/test_public_bundle_scan.py
@@ -85,12 +82,20 @@ jobs:
         run: |
           python3 -m http.server 4184 --bind 127.0.0.1 --directory dist >/tmp/universal-bundle-http.log 2>&1 &
           node tests/browser-universal-reality-live.mjs
+      - name: Prove full-world receivers against the exact public bundle
+        env:
+          MATUMBO_NODE_DEPENDENCIES: /tmp/field-worker-test/package.json
+          MATUMBO_PREVIEW_URL: http://127.0.0.1:4184/
+          MATUMBO_EXPECTED_BUILD: ${{ github.sha }}
+        run: node tests/browser-objectspace-receiver.mjs
       - name: Preserve tested public-bundle browser evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: universal-reality-public-bundle-${{ github.sha }}
-          path: artifacts/universal-browser/
+          path: |
+            artifacts/universal-browser/
+            artifacts/receiver-world/
           if-no-files-found: warn
           retention-days: 14
       - uses: actions/upload-pages-artifact@v3
@@ -122,13 +127,17 @@ jobs:
         env:
           MATUMBO_PREVIEW_URL: https://carltheghost.github.io/matumbo-living-reality-demo/
           MATUMBO_EXPECTED_BUILD: ${{ github.sha }}
-        run: node tests/browser-universal-reality-live.mjs
+        run: |
+          node tests/browser-universal-reality-live.mjs
+          node tests/browser-objectspace-receiver.mjs
       - name: Preserve exact-build desktop and phone evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: universal-reality-live-${{ github.sha }}
-          path: artifacts/universal-browser/
+          path: |
+            artifacts/universal-browser/
+            artifacts/receiver-world/
           if-no-files-found: warn
           retention-days: 14
       - name: Verify the new HTTPS launcher and repair source

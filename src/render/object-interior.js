@@ -4,7 +4,7 @@ import { createObjectInteriorDescriptor, createInteriorContentIndex, SEAL_INTERI
  * Builds disposable interior presentation geometry around an existing
  * canonical object. Geometry is never written back to the world record.
  */
-export function createObjectInteriorScene({ THREE, scene, record, position, accent = 0xd7b46a, onContentTarget = null, contentIndex:contentIndexOverride = null, autoMount = true } = {}) {
+export function createObjectInteriorScene({ THREE, scene, record, position, accent = 0xd7b46a, onContentTarget = null, contentIndex:contentIndexOverride = null, focusContentId = null, autoMount = true } = {}) {
   if (!THREE?.Group || !THREE?.Mesh || !scene?.add) throw new TypeError("Three.js scene and geometry constructors are required");
   const descriptor = createObjectInteriorDescriptor(record);
   const contentIndex = contentIndexOverride ?? createInteriorContentIndex(record);
@@ -39,7 +39,18 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
     return mesh;
   };
   const g = descriptor.geometry;
-  if (descriptor.archetype === "seal" || descriptor.archetype === "seal-coin") {
+  const seal = descriptor.archetype === "seal" || descriptor.archetype === "seal-coin";
+  // Stay in the lower open corridor used by the existing entry/return sweep;
+  // moving the observer to the wall-collider midline would block its return.
+  const contentHeight = (g.height ?? 2.5) * 0.2;
+  // This is a local rendering pose, consumed by the existing movement owner.
+  // Generic rooms surround the observer horizontally; the Seal retains its
+  // vertical aperture and its existing navigation pose.
+  const initialView = seal ? null : Object.freeze({
+    position: Object.freeze({ x: 0, y: contentHeight, z: Math.min(0.4, (g.radius ?? 2.5) * 0.16) }),
+    target: Object.freeze({ x: 0, y: contentHeight, z: 0 }),
+  });
+  if (seal) {
     const outer = addMesh(
       new THREE.TorusGeometry(g.outerRadius, g.outerTubeRadius, 16, 96),
       makeMaterial(accent),
@@ -114,7 +125,7 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
       colliders.push(Object.freeze({ x: Math.cos(a) * radius, y: height / 2, z: Math.sin(a) * radius, radius: 0.16 }));
     }
   }
-  // Information is spatialized into four inspectable regions. Each marker
+  // Information is spatialized into inspectable regions. Each marker
   // carries the original read-only canonical entry in userData; no placeholder
   // content is invented when the record has no data.
   const contentRoot = new THREE.Group();
@@ -125,15 +136,24 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
   const contentTargetDisposers = [];
   const pendingContentTargets = [];
   let activeRegion = contentIndex.regions[0]?.id ?? "information";
-  const regionRadius = descriptor.archetype === "seal" || descriptor.archetype === "seal-coin"
+  const regionRadius = seal
     ? Math.max(0.55, g.chamberRadius * 0.72)
     : Math.max(0.8, (g.radius ?? 2.5) * 0.62);
+  const candidates = contentIndex.regions.flatMap((region, regionIndex) => region.entries.slice(0, 32).map((entry, entryIndex) => ({
+    entry, regionIndex, entryIndex, id: String(entry?.id ?? entry?.contentId ?? `${region.id}:${entryIndex}`),
+  })));
+  const focused = candidates.find(item => item.id === focusContentId)
+    ?? candidates.find(item => item.entry?.present !== false && item.entry?.sourcePath !== "identity" && item.id !== "canonical-identity")
+    ?? candidates.find(item => item.entry?.present !== false)
+    ?? candidates[0];
+  const focusedRegionIndex = focused?.regionIndex ?? 0;
   const regionColors = { information: 0x9d8cf0, evidence: 0xe4c27b, history: 0x70c9d4, nested: 0x8dc58e, provenance: 0xc28cda, operations: 0xe39a6e };
   contentIndex.regions.forEach((region, regionIndex) => {
-    const angle = (Math.PI * 2 * regionIndex) / Math.max(1, contentIndex.regions.length) - Math.PI / 2;
+    const angle = (Math.PI * 2 * (regionIndex - (seal ? 0 : focusedRegionIndex))) / Math.max(1, contentIndex.regions.length) - Math.PI / 2;
     const anchor = new THREE.Group();
     anchor.name = `interior-region:${region.id}`;
-    anchor.position.set(Math.cos(angle) * regionRadius, Math.sin(angle) * regionRadius, 0.22);
+    if (seal) anchor.position.set(Math.cos(angle) * regionRadius, Math.sin(angle) * regionRadius, 0.22);
+    else anchor.position.set(Math.cos(angle) * regionRadius, contentHeight, Math.sin(angle) * regionRadius);
     anchor.userData = {
       interiorRegion: region.id, label: region.label, kind: region.kind, count: region.count,
       canonicalObjectId: record.id, entries: region.entries, readOnly: true,
@@ -161,12 +181,21 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
       const artifact = new THREE.Mesh(artifactGeometry, artifactMaterial);
       artifact.name = `interior-artifact:${region.id}:${contentId}`;
       const orbit = 0.19 + (entryIndex % 4) * 0.075;
-      const phase = angle + (Math.PI * 2 * entryIndex) / Math.max(1, Math.min(region.entries.length, 32));
-      artifact.position.set(
-        anchor.position.x + Math.cos(phase) * orbit,
-        anchor.position.y + Math.sin(phase) * orbit,
-        anchor.position.z + 0.10 + Math.floor(entryIndex / 4) * 0.065,
-      );
+      const focusedEntryIndex = !seal && regionIndex === focusedRegionIndex ? focused?.entryIndex ?? 0 : 0;
+      const phase = angle + (Math.PI * 2 * (entryIndex - focusedEntryIndex)) / Math.max(1, Math.min(region.entries.length, 32));
+      if (seal) {
+        artifact.position.set(
+          anchor.position.x + Math.cos(phase) * orbit,
+          anchor.position.y + Math.sin(phase) * orbit,
+          anchor.position.z + 0.10 + Math.floor(entryIndex / 4) * 0.065,
+        );
+      } else {
+        artifact.position.set(
+          anchor.position.x + Math.cos(phase) * orbit,
+          anchor.position.y + 0.24 + Math.floor(entryIndex / 4) * 0.065,
+          anchor.position.z + Math.sin(phase) * orbit,
+        );
+      }
       artifact.userData = {
         interiorContentItem: true, canonicalObjectId: record.id, regionId: region.id,
         contentId, kind: String(item.kind ?? region.kind), label: String(item.label ?? item.title ?? contentId), present:item.present !== false,
@@ -195,7 +224,7 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
           const labelMaterial = new THREE.SpriteMaterial({ map:texture, transparent:true, depthTest:false });
           const labelSprite = new THREE.Sprite(labelMaterial);
           labelSprite.name = `interior-artifact-label:${contentId}`;
-          labelSprite.position.set(artifact.position.x,artifact.position.y,artifact.position.z+0.15);
+          labelSprite.position.set(artifact.position.x,artifact.position.y+(seal?0:0.18),artifact.position.z+(seal?0.15:0));
           labelSprite.scale.set(0.72,0.18,1);
           labelSprite.userData = { canonicalObjectId:record.id, contentId, readOnly:true };
           contentRoot.add(labelSprite);
@@ -234,6 +263,7 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
   if (autoMount) commit();
   return Object.freeze({
     descriptor,
+    initialView,
     contentIndex,
     commit,
     get mounted() { return mounted; },

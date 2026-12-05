@@ -15,7 +15,8 @@ Semantic validator:
 - Migration aliases are namespaced lookup keys only; they are never hashed or encoded into the new ID.
 - The first migration claim generates a random UUIDv7-form ID. An in-process alias map preserves that assignment for repeated reads in the current session.
 - The durable migration owner must persist the alias-to-objectId mapping alongside the normalized snapshot. Cross-restart migration stability is not claimed until that durable mapping exists.
-- Default Block World fixture IDs use immutable fixture-slot aliases to memoize random UUIDv7-form IDs, not coordinates.
+- The exact published public 9×9 Block World loads the authored `public-block-world-fixture.js` receipt. Its opaque object and lineage IDs were randomly minted once, then stored with immutable fixture slots and their original layout/type. Fresh pages and independent receivers load those same records; loading is not a mint operation. Generator/layout drift fails until the authored receipt and public dataset revision are deliberately updated.
+- Other worlds, custom dimensions, new blocks, and unknown migration aliases retain random UUIDv7-form minting. No public fixture ID is assigned through the generic migration alias registry.
 - Legacy coordinate IDs receive random UUIDv7-form IDs; the old coordinate string remains only as a `legacyId` alias.
 - Every renderer registry rejects a canonical-ID collision or conflicting legacy alias.
 - Existing canonical `obj_<32 hex>` IDs are preserved.
@@ -32,6 +33,10 @@ Every normalized Block World block carries:
 Movement preserves object ID, lineage ID, nested content IDs and ownerBlockId. It advances transform revision. Open/close and content edits do not replace identity.
 
 Block snapshots now serialize canonical IDs, legacy aliases, nested content IDs and transform revision. Older snapshots without canonical IDs receive random UUIDv7-form IDs once during normalization; the normalized snapshot carries those IDs on subsequent exports/imports. No coordinate or coordinate-sorted index is used as the ID input.
+
+Normalization and local interactions preserve a supplied canonical lineage. The public receipt also restores the known public lineage when older snapshots omit it, and rejects a conflicting lineage for a published public ID. General custom snapshot lineage is not yet serialized; its durable owner must persist that lineage before claiming cross-restart custom-world parity.
+
+The composed public demo now supplies `world.worldVersion` as `living-reality-public/1/block-world/1`, identifying the authored dataset and block identity receipt separately from the structural schema. Sender and receiver still enforce the same world version, exact canonical records, and presentation digest. This does not publish private worlds or turn the renderer into an identity authority.
 
 ## Renderer identity
 

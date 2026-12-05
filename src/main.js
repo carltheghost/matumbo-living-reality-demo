@@ -23,6 +23,7 @@ import { createObjectSpaceGateHandler } from './render/object-space-gate-handler
 import { createMultiEndpointObjectSpacePublisher, createXrObserverAdapter } from './presentation/object-space-presentation.js?v=20261204-gate-xr-transaction1';
 import { createViewContextSnapshot } from './domains/view-context.js?v=20261204-view-context';
 import { installObjectSpacePresentationBootstrap } from './presentation/object-space-presentation-bootstrap.js';
+import { validateObjectSpaceReceiverSession } from './presentation/object-space-receiver-frame.js';
 import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
 import { mountTokenOwnerTools } from './render/token-owner-tools.js';
 import { mountTokenActivityTools } from './render/token-activity-tools.js';
@@ -561,6 +562,7 @@ blockWorld = createBlockWorldLayer({
   onDiveRequest: (request) => startCubeDive(request),
   onContentDoubleTap: (tap) => diveDeeperIntoContent(tap),
   onSelect: (block, method) => {
+    syncNativeCanonicalSelection(block.id);
     const target = blockWorld.getFocusTarget(block);
     if (target) {
       desiredTarget.copy(target);
@@ -8453,6 +8455,9 @@ function applyContractsRoute(method = 'url') {
 applyContractsRoute('url');
 
 globalThis.addEventListener?.('popstate', () => {
+  // The authenticated transport owns the receiver's world and selection.
+  // An ordinary page-history route must not reopen the Assembly above it.
+  if (authenticatedReceiverWorld) return;
   if (realityLensNavigation?.restoreSpace()) return;
   const query = new URLSearchParams(globalThis.location?.search ?? '');
   if (query.get('feature') === 'block-world') {
@@ -8990,6 +8995,17 @@ window.__TUMBO_GAZE_HAND_COUPLING__ = Object.freeze({
 let directPointerActive = false;
 let directPointerId = null;
 
+function syncNativeCanonicalSelection(objectId) {
+  const movement = window.__TUMBO_WORLD_MOVEMENT__;
+  const records = window.__TUMBO_CANONICAL_OBJECT_RECORDS__;
+  if (typeof movement?.setSelectedObjectId !== 'function' || !Array.isArray(records)
+    || !records.some(record => (record.identity?.objectId ?? record.objectId ?? record.id) === objectId)) return false;
+  // Native cube input owns the gesture; movement publishes its canonical
+  // selection for presentation observers, including the receiver.
+  movement.setSelectedObjectId(objectId);
+  return true;
+}
+
 function directPointerMatches(event) {
   if (!directPointerActive) return false;
   if (directPointerId === null || !Number.isInteger(event?.pointerId)) return true;
@@ -9134,6 +9150,7 @@ renderer.domElement.addEventListener('pointerdown',event=>{
     clientY: event.clientY,
   });
   if (!started) return;
+  syncNativeCanonicalSelection(block.id);
   directPointerKind = 'block';
   directPointerActive = true;
   directPointerId = Number.isInteger(event.pointerId) ? event.pointerId : null;
@@ -9336,6 +9353,7 @@ const worldMovement = createWorldMovement({
     ...raycastTargets.filter(object => object?.userData?.movementSolid === true),
   ],
   getSelectedObjectId: () => window.__TUMBO_SELECTED_OBJECT_ID__ ?? null,
+  onSelectedObjectId: id => { window.__TUMBO_SELECTED_OBJECT_ID__ = id; },
   getObjectIndex: () => ({ worldVersion: objectSpaceWorldVersion,
     objectIds: new Set(canonicalObjectRecords.map(record => record.id)) }),
   resolveObjectPosition: resolveMovementObjectPosition,
@@ -9661,7 +9679,7 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
       sourceRevision:sourceRevision??manifest.sourceRevision??objectRevision??record.revision?.aggregate??record.revision??0,
       worldVersion: String(record.worldVersion ?? objectSpaceWorldVersion),
       sessionId:sessionId??worldMovement.getSessionContext()?.sessionId??null,
-      regions: manifest.nodes.filter(node => Array.isArray(node.content) && node.content.length &&
+      regions: manifest.nodes.filter(node => node.navigationOnly !== true && Array.isArray(node.content) && node.content.length &&
         !(node.id === "information" && manifest.nodes.some(child => child.parentId === "information"))).map(node => ({
         id: node.regionId ?? node.id,
         label: node.label ?? node.id,
@@ -9675,10 +9693,14 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
         count: node.content.length,
       })),
     };
+    const requestedContent = manifest.nodes.find(node => (node.regionId ?? node.id) === regionId)?.content ?? [];
+    const focusedContent = requestedContent.find(item => item.present !== false && item.sourcePath !== "identity" && (item.contentId ?? item.id) !== "canonical-identity")
+      ?? requestedContent.find(item => item.present !== false) ?? requestedContent[0];
     const interior = createObjectInteriorScene({
       THREE, scene, record:interiorRecord, position:worldPosition,
       accent: record.interior?.accent ?? 0xd7b46a,
       contentIndex,
+      focusContentId: focusedContent?.contentId ?? focusedContent?.id ?? null,
       autoMount: false,
       onContentTarget(target) {
         raycastTargets.push(target);
@@ -9698,7 +9720,10 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
     interior.group.updateMatrixWorld(true);
     const offset = descriptor.navigation.entryOffset ?? {x:0,y:0,z:geometry.entryRadius ?? 0.5};
     const entryWorld = interior.group.localToWorld(new THREE.Vector3(offset.x,offset.y,offset.z));
-    const insideWorld = interior.group.localToWorld(new THREE.Vector3(0,0,geometry.chamberDepth ? geometry.chamberDepth*0.28 : 0.4));
+    const insideOffset = interior.initialView?.position ?? {x:0,y:0,z:geometry.chamberDepth ? geometry.chamberDepth*0.28 : 0.4};
+    const targetOffset = interior.initialView?.target ?? {x:0,y:0,z:0};
+    const insideWorld = interior.group.localToWorld(new THREE.Vector3(insideOffset.x,insideOffset.y,insideOffset.z));
+    const targetWorld = interior.group.localToWorld(new THREE.Vector3(targetOffset.x,targetOffset.y,targetOffset.z));
     const entry = {x:entryWorld.x,y:entryWorld.y,z:entryWorld.z};
     const inside = {x:insideWorld.x,y:insideWorld.y,z:insideWorld.z};
     const scaleMagnitude = Math.max(worldScale.x,worldScale.y,worldScale.z);
@@ -9726,7 +9751,7 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
       : requestedClearance;
     if(Number.isFinite(chamberRadius)&&chamberRadius<.12)throw new Error("INTERIOR_TOO_SMALL_FOR_SAFE_TRAVERSAL");
     return {
-      entry,inside,target:worldPosition,solids,occluders:object?[object]:[],clearanceRadius,
+      entry,inside,target:targetWorld,solids,occluders:object?[object]:[],clearanceRadius,
       durationMs:descriptor.navigation.transitionMs??900,scale:scaleMagnitude,artifactCount:interior.artifactCount,
       commit:interior.commit,dispose:interior.dispose,
     };
@@ -9928,7 +9953,7 @@ function animate(){
       magnitude:THREE.MathUtils.damp(cameraMotion.magnitude,0,5,dt),
     };
   }
-  if(!renderer.xr.isPresenting)controls.update();
+  if(!renderer.xr.isPresenting && !worldMovement.isInteriorTransitioning)controls.update();
   if(isMobile || renderer.xr.isPresenting || scene.userData?.__mf_postDisabled) renderer.render(scene,camera); else composer.render();
 }
 personStudio=createPersonStudio({THREE,renderer,scene,camera,controls,world,targets:raycastTargets,reducedMotion,
@@ -9986,7 +10011,23 @@ if(featureNavigator.getSnapshot().activeId==='person'&&!new URLSearchParams(loca
 // mounted before the assembly renderer and other feature callbacks can change
 // presentation state during bootstrap. On the plain root route, explicitly
 // open the connected glass-cube world after the renderer exists.
-const cleanRealityLanding = !new URLSearchParams(globalThis.location?.search ?? '').get('feature')
+// The authenticated receiver uses this same renderer and its canonical world.
+// Keep the Assembly owner mounted but inactive so its startup feature card and
+// Enter handler cannot cover or take input from the presented object.
+const authenticatedReceiverWorld = (() => {
+  if (document.documentElement.dataset.objectSpaceReceiver !== 'true'
+    || typeof window.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__?.getSnapshot !== 'function') return false;
+  const session = window.__MATUMBO_RECEIVER_SESSION__;
+  try { validateObjectSpaceReceiverSession(session, session?.receiverId); return true; }
+  catch { return false; }
+})();
+if (authenticatedReceiverWorld) {
+  featureNavigator.close();
+  cameraTween = 0;
+  cameraPositionTween = 0;
+}
+const cleanRealityLanding = !authenticatedReceiverWorld
+  && !new URLSearchParams(globalThis.location?.search ?? '').get('feature')
   && !new URLSearchParams(globalThis.location?.search ?? '').get('panel')
   && !String(globalThis.location?.hash ?? '');
 if (cleanRealityLanding) {
@@ -10006,17 +10047,17 @@ if (cleanRealityLanding) {
   cameraTween = 0;
   controls.update();
   realityAssembly.update(1, 0);
-} else if (new URLSearchParams(globalThis.location?.search ?? '').has('feature')) {
+} else if (!authenticatedReceiverWorld && new URLSearchParams(globalThis.location?.search ?? '').has('feature')) {
   const featureId = featureNavigator.getSnapshot().activeId;
   setBlockWorldPresentation(false);
   if (featureId !== 'person' || !personStudio.active) {
     realityAssembly.open({ lensMode: true, featureId: featureId === 'reality-lens' ? null : featureId });
     if (featureId && exposeRealityAssemblyFeaturePanel(featureId)) realityAssembly.setInspectorVisible(false);
   }
-} else if(featureNavigator.getSnapshot().activeId==='reality-lens') {
+} else if(!authenticatedReceiverWorld && featureNavigator.getSnapshot().activeId==='reality-lens') {
   realityAssembly.open({lensMode:true});
 }
-realityLensNavigation.restoreSpace();
+if (!authenticatedReceiverWorld) realityLensNavigation.restoreSpace();
 renderer.setAnimationLoop(animate);
 // URL-derived City navigation reuses the existing feature owner and avoids provider refresh.
 const mobilePanelManager = initMobilePanelManager({ documentRoot: document, windowRoot: window });

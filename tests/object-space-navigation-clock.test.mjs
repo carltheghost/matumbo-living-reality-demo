@@ -23,7 +23,7 @@ function fixture(t, { reducedMotion = false, transitionTimeoutMs = 5000 } = {}) 
     transitionTimeoutMs, resolveRecord: id => id === block.id ? block : null,
     getSessionContext: () => movement.getSessionContext(),
     mountInterior(record, manifest, context) {
-      const regions = manifest.nodes.filter(node => node.parentId === 'information').map(node => ({
+      const regions = manifest.nodes.filter(node => node.parentId === 'information' && node.navigationOnly !== true).map(node => ({
         id: node.id, label: node.label, kind: node.content[0].kind, entries: node.content, count: node.content.length,
       }));
       const interior = createObjectInteriorScene({ THREE, scene, record,

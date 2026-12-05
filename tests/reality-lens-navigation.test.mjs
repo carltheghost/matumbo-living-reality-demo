@@ -136,6 +136,7 @@ test('the production popstate handler restores sports evidence without a provide
   assert.ok(end > start);
   let handler; const calls = [];
   const context = { URLSearchParams, location: { search: '?panel=sports-events&record=existing' },
+    authenticatedReceiverWorld: false,
     addEventListener: (event, fn) => { handler = fn; }, realityLensNavigation: { restoreSpace: () => false },
     CONTRACTS_MARKETS_DRAFT_ROUTE_PARAM: 'draft', CONTRACTS_MARKETS_CONTRACT_ROUTE_PARAM: 'contract', CONTRACTS_MARKETS_GRAPH_ROUTE_PARAM: 'graph',
     parseSportsSourceReturnRoute: () => ({ strict: true, valid: true, requestedRecordId: 'existing', reason: null }),
@@ -202,7 +203,7 @@ test('Person handoff and cold Person URL leave the existing Person renderer as t
   const bootStart = main.indexOf('const cleanRealityLanding = '), bootEnd = main.indexOf('renderer.setAnimationLoop(animate);', bootStart);
   assert.ok(bootStart > 0 && bootEnd > bootStart);
   Object.assign(context, { setBlockWorldPresentation() {}, exposeRealityAssemblyFeaturePanel: () => false,
-    realityLensNavigation: { restoreSpace: () => false } });
+    authenticatedReceiverWorld: false, realityLensNavigation: { restoreSpace: () => false } });
   runInNewContext(main.slice(bootStart, bootEnd), context);
   assert.deepEqual(calls, ['assembly-close', 'person-open'], 'cold URL setup must not reactivate Assembly over Person');
   for (const id of ['rooms', 'gateway', 'asset-token', 'reality-lens']) {

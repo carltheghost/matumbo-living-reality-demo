@@ -9,6 +9,8 @@
  */
 
 import { createObjectId, createStableObjectId, createLineageId, isCoordinateDerivedLegacyId } from "./living-object-identity.js";
+import { PUBLIC_BLOCK_WORLD_FIXTURE } from "./public-block-world-fixture.js";
+const publishedLineageIds = new Map(PUBLIC_BLOCK_WORLD_FIXTURE.blocks.map(({ objectId, lineageId }) => [objectId, lineageId]));
 const coordinateLegacyObjectIds = new Map();
 function migratedCoordinateObjectId(namespace, legacyId) {
   const key = namespace + "|" + legacyId;
@@ -374,13 +376,21 @@ function normalizeContents(contents, { id, x, y, z, type, source, container }) {
   });
 }
 
-function blockRecord({ id: suppliedId = null, legacyId = null, transformRevision = 0, x, y, z, type, source = "fixture", container, open = false, contents }) {
+function blockRecord({ id: suppliedId = null, lineageId: suppliedLineageId = null, legacyId = null, transformRevision = 0, x, y, z, type, source = "fixture", container, open = false, contents }) {
   requireInteger(x, "x");
   requireInteger(y, "y");
   requireInteger(z, "z");
   const definition = BLOCK_TYPES[type];
   if (!definition) throw new TypeError(`Unknown block type: ${type}`);
   const objectId = suppliedId ?? createObjectId();
+  if (suppliedLineageId !== null && !/^lin_[0-9a-f]{32}$/.test(suppliedLineageId)) {
+    throw new TypeError("block lineageId must be a canonical lineage ID");
+  }
+  const publishedLineageId = publishedLineageIds.get(objectId);
+  if (publishedLineageId && suppliedLineageId !== null && suppliedLineageId !== publishedLineageId) {
+    throw new Error(`PUBLIC_FIXTURE_LINEAGE_CONFLICT: ${objectId}`);
+  }
+  const lineageId = suppliedLineageId ?? publishedLineageId ?? createLineageId("block-world", objectId);
   const inferredContainer = container === undefined
     ? (contents === undefined ? isDefaultContainer(x, y, z, type) : contents.length > 0)
     : Boolean(container);
@@ -398,7 +408,7 @@ function blockRecord({ id: suppliedId = null, legacyId = null, transformRevision
     legacyId: legacyId ?? null,
     identity: Object.freeze({
       objectId,
-      lineageId: createLineageId("block-world", objectId),
+      lineageId,
       kind: "semantic-block",
       parentObjectId: null,
       lineageRole: "root",
@@ -454,13 +464,31 @@ function typeAt(x, y, z) {
 
 function makeDefaultBlocks(width, depth, worldId = BLOCK_WORLD_ID) {
   const blocks = [];
+  const published = worldId === PUBLIC_BLOCK_WORLD_FIXTURE.worldId
+    && width === PUBLIC_BLOCK_WORLD_FIXTURE.dimensions.width
+    && depth === PUBLIC_BLOCK_WORLD_FIXTURE.dimensions.depth
+    ? PUBLIC_BLOCK_WORLD_FIXTURE : null;
   let slot = 0;
   for (let x = 0; x < width; x += 1) {
     for (let z = 0; z < depth; z += 1) {
       const height = heightAt(x, z);
-      for (let y = 0; y < height; y += 1) blocks.push(blockRecord({ id: createStableObjectId("block-world:" + worldId, "fixture-slot:" + slot++), legacyId: "block:" + blockKey(x, y, z), x, y, z, type: typeAt(x, y, z) }));
+      for (let y = 0; y < height; y += 1) {
+        const type = typeAt(x, y, z);
+        const identity = published?.blocks[slot];
+        if (published && (!identity || identity.slot !== `fixture-slot:${slot}`
+          || identity.x !== x || identity.y !== y || identity.z !== z || identity.type !== type)) {
+          throw new Error("PUBLIC_FIXTURE_LAYOUT_MISMATCH: update the authored receipt and revision deliberately");
+        }
+        blocks.push(blockRecord({
+          id: identity?.objectId ?? createStableObjectId("block-world:" + worldId, "fixture-slot:" + slot),
+          lineageId: identity?.lineageId ?? null,
+          legacyId: "block:" + blockKey(x, y, z), x, y, z, type,
+        }));
+        slot += 1;
+      }
     }
   }
+  if (published && slot !== published.blocks.length) throw new Error("PUBLIC_FIXTURE_LAYOUT_MISMATCH: authored block count changed");
   return blocks;
 }
 
@@ -489,6 +517,7 @@ function normalizeBlocks(blocks, width, depth, worldId = BLOCK_WORLD_ID) {
     seenIds.add(objectId);
     return blockRecord({
       id: objectId,
+      lineageId: block.identity?.lineageId ?? block.lineageId ?? null,
       legacyId,
       transformRevision: block.transform?.revision ?? block.transformRevision ?? 0,
       x,
@@ -593,7 +622,7 @@ export function createBlockWorldDraft(base, edit) {
   const blocks = base.blocks.filter((block) => blockKey(block.x, block.y, block.z) !== key);
   if (action !== "remove") {
     const prior = base.blocks.find((block) => block.x === x && block.y === y && block.z === z);
-    blocks.push(blockRecord({ id: prior?.id ?? null, legacyId: prior?.legacyId ?? null, transformRevision: prior?.transform?.revision ?? 0, x, y, z, type: edit.blockType ?? edit.type ?? "crystal", source: "local-draft" }));
+    blocks.push(blockRecord({ id: prior?.id ?? null, lineageId: prior?.identity?.lineageId ?? null, legacyId: prior?.legacyId ?? null, transformRevision: prior?.transform?.revision ?? 0, x, y, z, type: edit.blockType ?? edit.type ?? "crystal", source: "local-draft" }));
   }
   const next = baseProjection({
     updatedAt: base.updatedAt,
@@ -835,6 +864,7 @@ function heldBlockRecord(block, coordinate, originCoordinate = coordinate) {
   const [x, y, z] = coordinate;
   const normalized = blockRecord({
     id: block.id,
+    lineageId: block.identity?.lineageId ?? null,
     legacyId: block.legacyId ?? null,
     transformRevision: block.transform?.revision ?? 0,
     x,
@@ -1031,6 +1061,7 @@ export function createBlockWorldPlaceDraft(base, target = undefined, coordinate 
   if (occupied) throw new RangeError("place destination is occupied by another block");
   const placed = blockRecord({
     id: held.id,
+    lineageId: held.identity?.lineageId ?? null,
     legacyId: held.legacyId ?? null,
     transformRevision: held.transform?.revision ?? 0,
     x: destination[0],
@@ -1132,6 +1163,7 @@ export function createBlockWorldDirectManipulationDraft(base, target, delta) {
 
   const placed = blockRecord({
     id: block.id,
+    lineageId: block.identity?.lineageId ?? null,
     legacyId: block.legacyId ?? null,
     transformRevision: (block.transform?.revision ?? 0) + 1,
     x: destination[0],
@@ -1247,6 +1279,7 @@ export function createBlockWorldInteractionDraft(base, interaction = {}) {
     const blocks = base.blocks.map((candidate) => candidate.id === block.id
       ? blockRecord({
         id: candidate.id,
+        lineageId: candidate.identity?.lineageId ?? null,
         legacyId: candidate.legacyId ?? null,
         transformRevision: candidate.transform?.revision ?? 0,
         x: candidate.x,
@@ -1289,6 +1322,7 @@ export function createBlockWorldInteractionDraft(base, interaction = {}) {
   if (occupied) throw new RangeError("move destination is occupied by another block");
   const moved = blockRecord({
     id: block.id,
+    lineageId: block.identity?.lineageId ?? null,
     legacyId: block.legacyId ?? null,
     transformRevision: (block.transform?.revision ?? 0) + 1,
     x: nextCoordinate.x,

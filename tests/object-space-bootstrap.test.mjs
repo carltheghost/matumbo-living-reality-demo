@@ -110,3 +110,48 @@ test("implicit production bootstrap reuses the canonical publisher, XR observer 
   await host.enterSelected(objectId);
   assert.ok(publications.some(publication=>publication.interior.objectId===objectId));
 });
+
+
+async function optionalPresentationFixture(t,{href,endpointId="cast-receiver",explicitUrl=null}={}) {
+  const target=new EventTarget(),THREE=fakeThree(),{runtime,movement}=fakeRuntime(),statuses=[];
+  const document={createElement:()=>({setAttribute(){},addEventListener(){},remove(){}})};
+  const container={ownerDocument:document,append(){}};
+  document.body=container;document.querySelector=()=>container;
+  target.document=document;target.location={href};target.PresentationRequest=class {};
+  const suppliedEndpoint={id:endpointId,async connect(){return true;}};
+  target.__TUMBO_CANONICAL_OBJECT_RECORDS__=[record()];
+  target.__TUMBO_WORLD_MOVEMENT__=movement;
+  target.__MATUMBO_PRESENTATION_ENDPOINTS__=[suppliedEndpoint];
+  target.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__={async publish(){},async clear(){}};
+  if(explicitUrl!==null)target.__MATUMBO_PRESENTATION_RECEIVER_URL__=explicitUrl;
+  let readyDetail;
+  target.addEventListener("matumbo:object-space-runtime-ready",event=>{readyDetail=event.detail;});
+  const bootstrap=installObjectSpacePresentationBootstrap({globalRoot:target,THREE,scene:{traverse(){}},onStatus:status=>statuses.push(status)});
+  t.after(()=>bootstrap.destroy({exitRuntime:false}));
+  target.__TUMBO_OBJECT_SPACE__=runtime;
+  await new Promise(resolve=>setImmediate(resolve));
+  return {target,bootstrap,statuses,suppliedEndpoint,readyDetail};
+}
+
+test("HTTP loopback keeps the canonical host and configured endpoints when PresentationRequest is exposed",async t=>{
+  for(const endpointId of ["cast-receiver","presentation-projector"]) {
+    const f=await optionalPresentationFixture(t,{href:"http://127.0.0.1:8123/index.html",endpointId});
+    assert.ok(f.target.__TUMBO_OBJECT_SPACE_PRESENTATION__,JSON.stringify(f.statuses));
+    assert.deepEqual(f.bootstrap.host.snapshot().endpointIds,[endpointId]);
+    assert.equal(f.readyDetail.endpointAdapters[0],f.suppliedEndpoint);
+    assert.equal(f.statuses.at(-1).state,"ready");
+  }
+});
+
+test("HTTPS bootstrap still discovers a secure Presentation receiver alongside configured endpoints",async t=>{
+  const f=await optionalPresentationFixture(t,{href:"https://matumbo.example/world/index.html"});
+  assert.ok(f.target.__TUMBO_OBJECT_SPACE_PRESENTATION__,JSON.stringify(f.statuses));
+  assert.deepEqual(f.bootstrap.host.snapshot().endpointIds,["cast-receiver","presentation-projector"]);
+  assert.equal(f.readyDetail.endpointAdapters[0],f.suppliedEndpoint);
+});
+
+test("explicit insecure receiver configuration still fails the adapter HTTPS contract",async t=>{
+  const f=await optionalPresentationFixture(t,{href:"http://127.0.0.1:8123/index.html",explicitUrl:"http://127.0.0.1:8123/presentation-receiver.html"});
+  assert.equal(f.target.__TUMBO_OBJECT_SPACE_PRESENTATION__,null);
+  assert.equal(f.statuses.at(-1).reason,"PRESENTATION_API_OR_SECURE_RECEIVER_URL_UNAVAILABLE");
+});

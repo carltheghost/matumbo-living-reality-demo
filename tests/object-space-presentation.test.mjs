@@ -75,10 +75,11 @@ function fakeRuntime(){
     exitNestedInterior(){this.isInsideObject=true;this.interiorObjectId=stack.at(-1)?.objectId??null;viewRevision++;this.emit("nested-interior-exited");this.emit("view");return true;},
   };
   const runtime={
-    enterInside(id){const parent=stack.at(-1);if(parent)movement.enterNestedInterior({objectId:id});else movement.enterInterior({objectId:id});stack.push({objectId:id});return this.getInsideSnapshot();},
+    enterInside(id,regionId=null){const parent=stack.at(-1);if(parent)movement.enterNestedInterior({objectId:id});else movement.enterInterior({objectId:id});stack.push({objectId:id,regionId});return this.getInsideSnapshot();},
     enterNested(id){return this.enterInside(id);},
+    selectRegion(regionId){if(!stack.length)throw new Error("OBJECT_SPACE_NOT_INSIDE");stack.at(-1).regionId=regionId;return this.getInsideSnapshot();},
     exitInside(){if(!stack.length)return false;if(stack.length>1){stack.pop();movement.exitNestedInterior();}else{stack.pop();movement.exitInterior();}return true;},
-    getInsideSnapshot(){return Object.freeze({inside:stack.length>0,depth:stack.length,objectPath:stack.map(x=>({objectId:x.objectId})),breadcrumbs:stack.map(x=>({objectId:x.objectId})),current:stack.length?{navigation:{currentNodeId:"identity",currentNode:{label:"Identity"},navigationDepth:stack.length}}:null});},
+    getInsideSnapshot(){return Object.freeze({inside:stack.length>0,depth:stack.length,objectPath:stack.map(x=>({objectId:x.objectId})),breadcrumbs:stack.map(x=>({objectId:x.objectId})),current:stack.length?{navigation:{currentNodeId:stack.at(-1).regionId??"identity",currentNode:{label:"Identity"},navigationDepth:stack.length}}:null});},
   };
   return {runtime,movement};
 }

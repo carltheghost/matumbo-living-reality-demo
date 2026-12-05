@@ -110,6 +110,7 @@ export function createObjectSpaceReceiverFrame({
     frame.contentWindow.postMessage({
       type: "matumbo:receiver-snapshot",
       receiverId,
+      sessionId: session.sessionId,
       session,
       snapshot: latestSnapshot,
     }, origin);
