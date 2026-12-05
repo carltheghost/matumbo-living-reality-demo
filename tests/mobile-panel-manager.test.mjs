@@ -226,6 +226,27 @@ test('a world-attached reading surface is not evicted by mobile overlay policy',
   manager.destroy();
 });
 
+test('tracking controller keeps its camera controls when another mobile owner opens',()=>{
+  const h=makeHarness({narrow:true});h.room.setAttribute('data-controller-owned','tracking');h.room.hidden=false;
+  const manager=initMobilePanelManager({documentRoot:h.doc,windowRoot:h.win});
+  h.t402.hidden=false;h.fire(h.t402);
+  assert.equal(h.room.hidden,false);assert.equal(h.t402.hidden,false);manager.destroy();
+});
+
+test('voice controller and nested media remain open when a mobile feature opens',()=>{
+  const h=makeHarness({narrow:true});
+  h.room.setAttribute('data-controller-owned','voice');h.room.hidden=false;
+  h.camera.parentNode=h.room;h.camera.hidden=false;
+  h.media.parentNode=h.room;h.media.open=true;
+  const mgr=initMobilePanelManager({documentRoot:h.doc,windowRoot:h.win,MutationObserverImpl:h.win.MutationObserver});
+  h.t402.hidden=false;h.fire(h.t402);
+  assert.equal(h.t402.hidden,false);
+  assert.equal(h.room.hidden,false);
+  assert.equal(h.camera.hidden,false);
+  assert.equal(h.media.open,true);
+  mgr.destroy();
+});
+
 test('CSS-hidden Mission Control cannot evict the feature being mounted into the world',()=>{
   const h=makeHarness({narrow:true});
   h.shell.classList.add('open');h.room.hidden=false;

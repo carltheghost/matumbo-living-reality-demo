@@ -2,20 +2,20 @@ import {
   CREATOR_CATEGORIES,
   parseSharedCreatorDesign,
   exportSharedCreatorDerivative
-} from '../domains/creator-economy.js?v=20261003-skin360';
+} from '../domains/creator-economy.js';
 import {
   economicDigest
-} from '../domains/economic-kernel.js?v=20261003-skin360';
+} from '../domains/economic-kernel.js';
 import {
   runLocalComputeTool
-} from '../domains/compute-jobs.js?v=20261003-skin360';
+} from '../domains/compute-jobs.js';
 import {
   COMPUTE_PROVIDERS
-} from '../domains/compute-exchange.js?v=20261003-skin360';
+} from '../domains/compute-exchange.js';
 import {
   wireOurplaceFinance
-} from './ourplace-finance.js?v=20261003-skin360';
-import { createSpeechInput, watchVoiceOwnerVisibility } from './voice-session.js?v=20261005-voice';
+} from './ourplace-finance.js';
+import { createSpeechInput, watchVoiceOwnerVisibility } from './voice-session.js';
 
 /** Native content for the existing TUMBO body: one task and one tab at a time. */
 export function mountOurplaceEconomy({
@@ -336,7 +336,7 @@ export function mountOurplaceEconomy({
     const before = runtime.designSession.serialize(),
       next = runtime.designSession.reset();
     try {
-      if (!applyDesign(next.descriptor)?.applied) throw new Error('Fresh design could not be applied');
+      if (!applyDesign(null)?.applied) throw new Error('Fresh design could not be applied');
     } catch (error) {
       runtime.designSession.restore(before);
       throw error;

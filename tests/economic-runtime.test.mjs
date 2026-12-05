@@ -1,16 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTokenEngine, TumboUserLedger, seedDemoWallet } from '../src/domains/token.js?v=20261003-skin360';
-import { serializeTokenEngine, loadTokenEngine } from '../src/domains/token-store.js?v=20261003-skin360';
-import { createEconomicRuntime, ECONOMIC_STORAGE_KEY } from '../src/domains/economic-runtime.js?v=20261003-skin360';
-import { createEconomicKernel, economicDigest, ECONOMIC_POOLS } from '../src/domains/economic-kernel.js?v=20261003-skin360';
-import { createTokenTransferLedger } from '../src/domains/token-transfers.js?v=20261003-skin360';
-import { createTokenFacade } from '../src/domains/token-facade.js?v=20261003-skin360';
-import { createEconomicWorldContribution } from '../src/domains/economic-world-projection.js?v=20261003-skin360';
+import { createTokenEngine, TumboUserLedger, seedDemoWallet } from '../src/domains/token.js';
+import { serializeTokenEngine, loadTokenEngine } from '../src/domains/token-store.js';
+import { createEconomicRuntime, ECONOMIC_STORAGE_KEY } from '../src/domains/economic-runtime.js';
+import { createEconomicKernel, economicDigest, ECONOMIC_POOLS } from '../src/domains/economic-kernel.js';
+import { createTokenTransferLedger } from '../src/domains/token-transfers.js';
+import { createTokenFacade } from '../src/domains/token-facade.js';
+import { createEconomicWorldContribution } from '../src/domains/economic-world-projection.js';
 const at = Date.UTC(2026, 9, 3);
 const storage = () => { const rows = new Map(); return { getItem: key => rows.get(key) ?? null, setItem: (key, value) => rows.set(key, value) }; };
-function fixture(store = storage()) {
-  const engine = createTokenEngine(), runtime = createEconomicRuntime({ engine, storage: store, clock: () => at });
+function fixture(store = storage(), restoreCanonical = false) {
+  const engine = restoreCanonical ? loadTokenEngine(JSON.parse(store.getItem(ECONOMIC_STORAGE_KEY)).token) : createTokenEngine(), runtime = createEconomicRuntime({ engine, storage: store, clock: () => at });
   return { engine, runtime, store };
 }
 function publishAdopt(f) {
@@ -45,7 +45,7 @@ test('creator funding, actual adoption, guarded payment and paired reload preser
   assert.equal(result.settled, true); assert.equal(result.state, 'paid'); assert.equal(f.engine.balance('u:creator', 'TUMBO'), 10);
   assert.equal(f.runtime.settleCreatorPlan({ planId: plan.planId, idempotencyKey: 'settle' }), result);
   const before = f.runtime.snapshot(), proof = f.runtime.kernel.proof(); f.runtime.persist();
-  const restored = fixture(f.store);
+  const restored = fixture(f.store, true);
   assert.equal(restored.runtime.snapshot().restoreStatus, 'restored-validated-local-bundle');
   assert.equal(restored.runtime.kernel.engine, restored.engine);
   assert.equal(restored.runtime.snapshot().eventRoot, before.eventRoot); assert.equal(restored.runtime.kernel.proof().root, proof.root);
@@ -85,18 +85,18 @@ test('read-only economic world projection carries designs and journal commitment
   assert.equal(contribution.entities.filter(row => row.kind === 'purpose-specific-funded-pool').length, 4);
   assert.equal(JSON.stringify(contribution).includes('rawPrompt'), false); f.runtime.dispose();
 });
-test('native journals and cancelled quote receipts stop before paired export capacity, while exact replays still work', () => {
+test('economic export capacity cannot freeze unrelated canonical owners or exact replays', () => {
   const engine = createTokenEngine(), kernel = createEconomicKernel({ engine, maxJournals: 5, maxQuotes: 1 });
   const funded = engine.faucet('u:you', 'TUMBO', 100, { idempotencyKey: 'fund' });
   const quote = engine.quote({ action: 'buy', from: 'u:you', fromAsset: 'TUMBO', toAsset: 'sMIMAS', amountIn: 10 });
   engine.cancelQuote(quote.id);
-  assert.throws(() => engine.quote({ action: 'buy', from: 'u:you', fromAsset: 'TUMBO', toAsset: 'sMIMAS', amountIn: 10 }), /quote history is full/);
-  assert.throws(() => engine.faucet('u:you', 'TUMBO', 1, { idempotencyKey: 'overflow' }), /history is full/);
   assert.throws(() => kernel.pay({ from: 'u:you', to: 'u:visitor', amountFluff: 1, idempotencyKey: 'overflow' }), /history is full/);
+  engine.faucet('u:you', 'TUMBO', 1, { idempotencyKey: 'unrelated-owner' });
+  engine.quote({ action: 'buy', from: 'u:you', fromAsset: 'TUMBO', toAsset: 'sMIMAS', amountIn: 10 });
   assert.equal(engine.faucet('u:you', 'TUMBO', 100, { idempotencyKey: 'fund' }), funded);
-  assert.equal(engine.ledger.journalCount(), 5); assert.equal(engine.balance('u:you', 'TUMBO'), 100);
+  assert.equal(engine.ledger.journalCount(), 6); assert.equal(engine.balance('u:you', 'TUMBO'), 101);
   const restored = loadTokenEngine(serializeTokenEngine(engine));
-  assert.equal(restored.ledger.journalCount(), 5); assert.equal(restored._cancelledQuoteIds.has(quote.id), true);
+  assert.equal(restored.ledger.journalCount(), 6); assert.equal(restored._cancelledQuoteIds.has(quote.id), true);
   kernel.dispose();
 });
 test('a rejected adoption rolls back its observation and a full observation store still permits exact usage replay', () => {
@@ -128,7 +128,7 @@ test('command metadata includes all four bundle wrappers before settlement and r
   assert.equal(f.engine.ledger.journalCount(), count); assert.equal(f.engine.balance('u:creator', 'TUMBO'), 0);
   f.runtime.kernel.pay({ from: 'u:you', to: 'u:creator', amountFluff: 1, nested: nested(13), idempotencyKey: 'exact' });
   assert.equal(f.runtime.persist(), true);
-  const restored = fixture(f.store);
+  const restored = fixture(f.store, true);
   assert.equal(restored.runtime.snapshot().restoreStatus, 'restored-validated-local-bundle');
   assert.equal(restored.engine.balance('u:creator', 'TUMBO'), 1);
   f.runtime.dispose(); restored.runtime.dispose();

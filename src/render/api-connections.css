@@ -64,3 +64,12 @@
 .api-connections-footer{font-size:10px;line-height:1.5;color:#849eae;padding:12px 24px 15px;margin:0;border-top:1px solid #ffffff0c;background:#06111a}
 @media(max-width:700px){.api-connections-trigger{right:12px;bottom:18px;padding:9px 13px}.api-connections-panel{top:68px;left:9px;right:9px;bottom:72px;width:auto;border-radius:18px}.api-connections-head{padding:18px}.api-connections-body{padding:18px}.api-connections-head h2{font-size:22px}.api-connections-footer{padding:12px 18px}.api-connections-sendrow{align-items:flex-start}.api-connections-badge{white-space:normal;text-align:center;max-width:115px}.api-connections-prompt{font-size:16px}.api-connections-button,.api-connections-close{min-height:44px}.api-connections-close{min-width:44px}}
 @media(prefers-reduced-motion:reduce){.api-connections-panel,.api-connections-trigger{scroll-behavior:auto}}
+
+/* Connections live inside Web + AI's current object contents. */
+.api-connections-trigger[data-embedded=true]{position:static;right:auto;bottom:auto;z-index:auto;margin:12px 0;min-height:44px;box-shadow:none}
+.api-connections-panel[data-embedded=true]{position:static;inset:auto;z-index:auto;width:100%;max-width:100%;max-height:none;border-radius:12px;box-shadow:none;isolation:auto}
+.api-connections-panel[data-embedded=true] .api-connections-head{padding:14px;gap:8px}
+.api-connections-panel[data-embedded=true] .api-connections-head h2{font-size:20px}
+.api-connections-panel[data-embedded=true] .api-connections-body{padding:12px;overflow:visible}
+.api-connections-panel[data-embedded=true] button{min-height:44px}
+.api-connections-panel[data-embedded=true] .api-connections-close{min-width:44px}

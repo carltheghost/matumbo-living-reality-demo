@@ -16,8 +16,8 @@ test("runtime bootstrap exposes loading, ready, and failure states", async () =>
   assert.match(html, /unhandledrejection/);
   assert.match(html, /module still loading/);
   assert.match(html, /slow connection/);
-  assert.match(html, /type="module" src="\.\/src\/main\.js[^>]+onerror="globalThis\.__MATUMBO_RUNTIME__\?\.markFailed/);
-  assert.match(html, /Three\.js renderer module did not load/);
+  assert.match(html, /await import\("\.\/src\/main\.js\?v=[^"]+"\)/);
+  assert.match(html, /globalThis\.__MATUMBO_RUNTIME__\?\.markFailed\?\.\(error, "receiver world bootstrap"\)/);
   assert.match(main, /__MATUMBO_RUNTIME__/);
   assert.match(main, /markReady/);
   assert.match(main, /markFailed/);

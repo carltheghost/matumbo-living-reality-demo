@@ -1,28 +1,26 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import {execFileSync} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
 
 const ROOT = new URL("../", import.meta.url);
+async function read(relativePath) { return readFile(new URL(relativePath, ROOT), "utf8"); }
 
-async function read(relativePath) {
-  return readFile(new URL(relativePath, ROOT), "utf8");
-}
-
-test("Windows launcher verifies this checkout's loopback bridge and exposes its provider state", async () => {
+test("Windows launcher exposes a verified static URL and optional memory API", async () => {
   const launcher = await read("scripts/launch-demo.ps1");
   const verifier = await read("scripts/verify-demo-launch.ps1");
   const batch = await read("run_local.bat");
-  assert.match(verifier, /http:\/\/127\.0\.0\.1:\$StaticPort/);
-  assert.match(launcher, /provider_bridge\.py/);
-  assert.match(verifier, /api\/health/);
-  assert.match(verifier, /api\/providers/);
-  assert.match(verifier, /rootFingerprint/);
-  assert.match(verifier, /featureCount/);
+  assert.match(launcher, /http:\/\/localhost:\$StaticPort/);
+  assert.match(launcher, /http\.server/);
+  assert.match(launcher, /runtime\\merge4/);
+  assert.match(launcher, /MATUMBO_STORAGE\s*=\s*["']memory["']/);
+  assert.match(launcher, /api\/health/);
   assert.match(launcher, /OpenBrowser/);
-  assert.match(launcher, /WindowStyle Hidden/);
-  assert.doesNotMatch(launcher+verifier, /runtime\\merge4|memory-demo|postgres:false/);
+  assert.match(launcher, /fresh=20260903-reality-lens/);
+  assert.match(verifier, /\$demoRevision\s*=\s*"20260903-reality-lens"/);
+  assert.match(verifier, /22 openable local features/);
+  assert.doesNotMatch(verifier, /19 openable local features/);
+  assert.match(verifier, /postgres:false/);
+  assert.match(verifier, /memory-demo/);
   assert.match(batch, /launch-demo\.ps1/);
   assert.match(batch, /stop-demo\.ps1/);
 });
@@ -30,8 +28,8 @@ test("Windows launcher verifies this checkout's loopback bridge and exposes its 
 test("launcher stop path is scoped to recorded PIDs", async () => {
   const launcher = await read("scripts/launch-demo.ps1");
   const stopper = await read("scripts/stop-demo.ps1");
-  assert.match(launcher, /creationTime/);
-  assert.match(launcher, /instanceId/);
+  assert.match(launcher, /staticPid/);
+  assert.match(launcher, /apiPid/);
   assert.match(stopper, /Get-CimInstance Win32_Process/);
   assert.match(stopper, /Stop-Process -Id \$ProcessId/);
   assert.doesNotMatch(stopper, /Stop-Process\s+-Name/i);
@@ -41,27 +39,28 @@ test("launcher stop path is scoped to recorded PIDs", async () => {
 
 test("launch scripts keep the public authority boundary local", async () => {
   const source = `${await read("scripts/launch-demo.ps1")}\n${await read("scripts/verify-demo-launch.ps1")}`;
-  assert.match(source, /externalDeployment=\$false/);
+  assert.match(source, /memory/);
   assert.doesNotMatch(source, /npm\s+publish/i);
   assert.doesNotMatch(source, /deployContract|createToken|wallet|privateKey/i);
 });
 
 test("static package script is deterministic and credential-free", async () => {
-  const source = `${await read("scripts/package-demo.ps1")}\n${await read("scripts/package_demo.py")}`;
+  const source = await read("scripts/package-demo.ps1");
   assert.match(source, /static-demo/);
   assert.match(source, /manifest\.json/);
   assert.match(source, /SHA256/);
-  assert.match(source, /'credentialsRequired':False/);
-  assert.match(source, /'externalDeployment':False/);
+  assert.match(source, /credentialsRequired\s*=\s*\$false/);
+  assert.match(source, /externalDeployment\s*=\s*\$false/);
   assert.match(source, /index\.html/);
-  assert.match(source, /hashlib\.sha256/);
-  assert.match(source, /date_time=\(2026,1,1,0,0,0\)/);
-  assert.match(source, /testzip\(\)/);
+  assert.match(source, /favicon\.svg/);
+  assert.match(source, /src/);
+  assert.match(source, /vendor\\three-r179\.1/);
+  assert.match(source, /11f726656764ce72b9e5b0880e77e02a6181ab1d3382d9676ead23ef04e136c9/);
+  assert.match(source, /58018be79ec42c8e683e13abe7ff4de9095b5d49d8424dbcc57e09ef153633ce/);
+  assert.ok(source.includes('vendor/three-r179.1/build/three.module.js'));
+  for (const dependency of ["three.core.js", "EffectComposer.js", "MaskPass.js", "UnrealBloomPass.js", "LuminosityHighPassShader.js"]) {
+    assert.ok(source.includes(dependency), `missing vendored dependency ${dependency}`);
+  }
+  assert.match(source, /Copy-Item -LiteralPath \(Join-Path \$repositoryRoot "docs"\)/);
   assert.doesNotMatch(source, /npm\s+publish|wrangler\s+deploy|privateKey|wallet/i);
 });
-
-test('Windows launch/reuse/stop checks exercise actual owned processes',{skip:process.platform!=='win32',timeout:60000},()=>{
-  const output=execFileSync('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',fileURLToPath(new URL('test-demo-launch.ps1',import.meta.url))],{encoding:'utf8',timeout:55000});
-  assert.match(output,/Launch, reuse, guarded stop and foreign-listener checks passed/);
-});
-

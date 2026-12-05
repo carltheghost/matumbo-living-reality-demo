@@ -2,8 +2,8 @@ import {
   LUNA_BOUNDARY,
   LUNA_CONSOLE_SOURCE,
   createLunaCompanion,
-} from "../domains/luna-companion.js?v=20261003-skin360";
-import { createVoiceOutput, watchVoiceOwnerVisibility } from "./voice-session.js?v=20261005-voice";
+} from "../domains/luna-companion.js";
+import { createVoiceOutput, watchVoiceOwnerVisibility } from "./voice-session.js";
 
 export { LUNA_CONSOLE_SOURCE };
 export const LUNA_RENDER_SOURCE = LUNA_CONSOLE_SOURCE;

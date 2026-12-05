@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {REALITY_TAB_FORMS,realityTabRadius} from '../src/domains/reality-tab-layout.js';
+import {REALITY_TAB_FORMS,REALITY_NATIVE_READING_FACETS,realityTabRadius} from '../src/domains/reality-tab-layout.js';
 import {
   createLivingSurfaceMap,
   fitLivingSurface,
@@ -24,10 +24,10 @@ test('each Reality Lens form owns bounded outward-facing living surfaces',()=>{
   }
 });
 
-test('curved forms use their real machined front instead of an inset panel',()=>{
+test('curved forms keep a compact readable skin instead of filling their whole body',()=>{
   const cylinder=createLivingSurfaceMap('cylinder'),sphere=createLivingSurfaceMap('sphere');
   assert.ok(cylinder.primary.width<REALITY_TAB_FORMS.cylinder.width);
-  assert.equal(cylinder.primary.height,REALITY_TAB_FORMS.cylinder.height,'the cylinder front fills its physical cut from top to bottom');
+  assert.ok(cylinder.primary.height<REALITY_TAB_FORMS.cylinder.height);
   assert.equal(cylinder.primary.kind,'arc');
   assert.ok(cylinder.primary.position[2]<REALITY_TAB_FORMS.cylinder.radius,'cylinder skin lies on a cut body facet, not outside its tangent');
   assert.equal(sphere.primary.kind,'hemisphere');
@@ -67,19 +67,36 @@ test('phone orientation adapts the whole reading body without changing canonical
     const composition=composeLivingSurface({shape,worldScale:2.6*projection.stretch[0],verticalScale:2.6*projection.stretch[1],distance:frame.distance-face.position[2]*2.6,viewportWidth,viewportHeight});
     assert.equal(projection.shape,shape);assert.equal(projection.canonicalShapeUnchanged,true);
     assert.equal(projection.authority,'projection-only');
-    assert.ok(composition.actualHeight>=(viewportHeight>600?340:190),`${shape} has a usable ${projection.mode} reader`);
+    const nativeFacet=Boolean(REALITY_NATIVE_READING_FACETS[shape]);
+    assert.ok(composition.actualHeight>=(nativeFacet?44*2+12:viewportHeight>600?340:190),`${shape} has a usable ${projection.mode} reader`);
+    if(nativeFacet){assert.equal(frame.framing,'native-reading-facet');assert.deepEqual(projection.stretch,[1,1,1]);}
     assert.ok(composition.actualWidth<=frame.availableWidth+.5);
     assert.ok(composition.actualHeight<=frame.availableHeight+.5);
     assert.ok(Math.abs(composition.width-composition.actualWidth)<10);
     assert.ok(Math.abs(composition.height-composition.actualHeight)<10,'vertical glyph density compensates body stretch');
+    // Portrait adapts the actual front envelope, not its nominal body
+    // rectangle. Wave crests already supply extra height before stretching.
+    const nativeAspect=face.width/face.height;
+    const expectedAspect=nativeFacet?nativeAspect:viewportWidth<700?Math.min(nativeAspect,.78):Math.max(nativeAspect,1.7);
+    assert.ok(Math.abs(composition.actualWidth/composition.actualHeight-expectedAspect)<1e-9,`${shape} projects its full silhouette into the intended reading aspect`);
+    assert.ok(Math.abs(projection.targetAspect-expectedAspect)<1e-9);
     if(viewportWidth<700&&['wave','rectangle'].includes(shape)){
+      assert.equal(projection.stretch[0],1,'wide forms keep their projected width scale');
       assert.ok(projection.stretch[1]>1,'wide forms unfold vertically as bodies');
-      assert.ok(face.width*projection.stretch[0]/(face.height*projection.stretch[1])<=.78+.0001,'the real front, including wave crests, fits a portrait reader');
+      assert.ok(Math.abs(projection.stretch[1]-nativeAspect/.78)<1e-9);
     }
+    assert.equal(projection.stretch[2],1,'depth is not changed by orientation');
+    assert.deepEqual(createLivingSurfaceMap(shape).body,REALITY_TAB_FORMS[shape],'canonical form dimensions remain unchanged');
     if(viewportHeight<600&&shape==='phone')assert.ok(projection.stretch[0]>2,'landscape phone becomes a broad reading body');
     assert.ok(Object.isFrozen(projection.stretch));
   }
-  assert.deepEqual(livingReadingProjection({shape:'wave',viewportWidth:1440,viewportHeight:900}).stretch,[1,1,1]);
+  for(const shape of Object.keys(REALITY_TAB_FORMS)){
+    assert.deepEqual(livingReadingProjection({shape,viewportWidth:1440,viewportHeight:900}).stretch,[1,1,1]);
+  }
+  const wavePortrait=livingReadingProjection({shape:'wave',viewportWidth:390,viewportHeight:844});
+  const rectanglePortrait=livingReadingProjection({shape:'rectangle',viewportWidth:390,viewportHeight:844});
+  assert.ok(Math.abs(wavePortrait.stretch[1]-(1.92/(1.12*1.15))/.78)<1e-9,'wave already includes crest/trough height');
+  assert.ok(wavePortrait.stretch[1]<rectanglePortrait.stretch[1],'same reading aspect without over-stretching the wave');
 });
 
 test('content is clamped to a readable viewport surface instead of stretching the object body',()=>{

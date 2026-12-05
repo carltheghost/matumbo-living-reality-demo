@@ -11,7 +11,7 @@ import {
   toComputeUnits,
   fromComputeUnits,
   COMPUTE_UNITS_PER_USD
-} from "./compute-account.js?v=20261003-skin360";
+} from "./compute-account.js";
 
 function money(value, label) {
   const number = Number(value);

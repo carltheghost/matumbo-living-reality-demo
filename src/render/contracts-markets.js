@@ -1,4 +1,4 @@
-import { mountMarketBuilder } from './market-builder.js?v=20261003-skin360';
+import { mountMarketBuilder } from './market-builder.js?v=20260922-cache2';
 import {
   CONTRACTS_MARKETS_DRAFT_ROUTE_VERSION,
   CONTRACTS_MARKETS_DRAFT_ROUTE_MAX_LENGTH,
@@ -14,7 +14,7 @@ import {
   createContractPoolRehearsal,
   createContractsMarketsGraph,
   validateContractDraftRouteState,
-} from "../domains/contracts-markets.js?v=20261003-skin360";
+} from "../domains/contracts-markets.js?v=20260922-cache2";
 
 export const CONTRACTS_MARKETS_CONSOLE_SOURCE = "contracts-markets-console";
 export const CONTRACTS_MARKETS_RENDER_SOURCE = CONTRACTS_MARKETS_CONSOLE_SOURCE;
@@ -236,6 +236,8 @@ export function createContractsMarketsConsole({
   onDraftInspect = null,
   onDraftCopy = null,
   onOpenSportsEvidence = null,
+  getContracts = () => [],
+  onOpenContract = null,
 } = {}) {
   if (!documentRoot?.getElementById) throw new Error("Contracts + Pools console needs a document-like owner");
   const panel = documentRoot.getElementById("contracts-markets-console");
@@ -275,7 +277,13 @@ export function createContractsMarketsConsole({
   let draftRouteError = null;
   let draftCopyStatus = null;
   let localDraft = null;
-  mountMarketBuilder({documentRoot,panel,getSource:()=>draftSource});
+  const marketplace = mountMarketBuilder({
+    documentRoot,
+    panel,
+    getSource: () => draftSource,
+    getContracts,
+    onOpenContract,
+  });
   // The host markup predates linked-graph inspection, so mount one optional
   // native details rail at runtime. It is deliberately outside the rerendered
   // list/current nodes and remains usable in compact/static DOM test hosts.
@@ -1248,6 +1256,7 @@ export function createContractsMarketsConsole({
     hydrateGraphRouteState,
     syncProjection,
     setProjection: syncProjection,
+    refreshMarketplaceContracts: () => marketplace?.refreshContracts?.(),
     getSnapshot,
     destroy: () => {},
   });

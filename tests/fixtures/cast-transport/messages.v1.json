@@ -1,0 +1,139 @@
+{
+  "fixtureOnly": true,
+  "status": "provisional-until-M1-contract-freeze",
+  "protocol": "matumbo.cast.transport",
+  "protocolVersion": 1,
+  "securityBoundary": {
+    "pcListener": false,
+    "customPcDiscovery": false,
+    "exposedDocker": false,
+    "unauthenticatedTvPcWebSocket": false,
+    "persistentReceiverCredentials": false,
+    "castRoutedIntoTailscale": false,
+    "discovery": "platform-managed-phone-to-explicitly-selected-receiver-only"
+  },
+  "messages": [
+    {
+      "type": "receiver.challenge",
+      "receiverId": "receiver-fixture-tv-01",
+      "challengeId": "challenge-fixture-0001",
+      "nonce": "TEST_ONLY_NONCE_0001",
+      "issuedAt": "2026-12-04T00:00:00.000Z",
+      "expiresAt": "2026-12-04T00:01:00.000Z"
+    },
+    {
+      "type": "sender.handshake",
+      "sessionId": "session-fixture-0001",
+      "receiverId": "receiver-fixture-tv-01",
+      "challengeId": "challenge-fixture-0001",
+      "nonce": "TEST_ONLY_NONCE_0001",
+      "proof": {
+        "scheme": "one-time-challenge-proof",
+        "value": "TEST_ONLY_PROOF"
+      },
+      "world": {
+        "worldId": "matumbo-world-fixture-01",
+        "worldVersion": "world-version-fixture-01"
+      },
+      "presenterId": "presenter-phone-fixture-01",
+      "permissions": [
+        "world.read"
+      ],
+      "expiresAt": "2026-12-04T00:05:00.000Z"
+    },
+    {
+      "type": "world.snapshot",
+      "sessionId": "session-fixture-0001",
+      "receiverId": "receiver-fixture-tv-01",
+      "world": {
+        "worldId": "matumbo-world-fixture-01",
+        "worldVersion": "world-version-fixture-01"
+      },
+      "presenterId": "presenter-phone-fixture-01",
+      "cameraAuthority": "presenter",
+      "cameraMode": "follow-presenter",
+      "viewRevision": 1,
+      "selectedObjectId": "object-fixture-01",
+      "semantics": "read-only-snapshot"
+    },
+    {
+      "type": "world.update",
+      "sessionId": "session-fixture-0001",
+      "receiverId": "receiver-fixture-tv-01",
+      "world": {
+        "worldId": "matumbo-world-fixture-01",
+        "worldVersion": "world-version-fixture-01"
+      },
+      "presenterId": "presenter-phone-fixture-01",
+      "cameraAuthority": "presenter",
+      "cameraMode": "follow-presenter",
+      "viewRevision": 2,
+      "selectedObjectId": "object-fixture-02",
+      "semantics": "read-only-update"
+    },
+    {
+      "type": "session.disconnect",
+      "sessionId": "session-fixture-0001",
+      "receiverId": "receiver-fixture-tv-01",
+      "reason": "sender-disconnected",
+      "revokeCapability": true
+    },
+    {
+      "type": "sender.reconnect",
+      "previousSessionId": "session-fixture-0001",
+      "newSessionId": "session-fixture-0002",
+      "receiverId": "receiver-fixture-tv-01",
+      "challengeId": "challenge-fixture-0002",
+      "nonce": "TEST_ONLY_NONCE_0002",
+      "proof": {
+        "scheme": "one-time-challenge-proof",
+        "value": "TEST_ONLY_PROOF_2"
+      },
+      "world": {
+        "worldId": "matumbo-world-fixture-01",
+        "worldVersion": "world-version-fixture-01"
+      },
+      "presenterId": "presenter-phone-fixture-01",
+      "permissions": [
+        "world.read"
+      ],
+      "expiresAt": "2026-12-04T00:10:00.000Z",
+      "semantics": "fresh-handshake-no-session-resurrection"
+    }
+  ],
+  "negativeCases": [
+    {
+      "type": "replayed-handshake",
+      "challengeId": "challenge-fixture-0001",
+      "nonce": "TEST_ONLY_NONCE_0001",
+      "expected": "reject",
+      "reason": "challenge-already-consumed"
+    },
+    {
+      "type": "receiver-binding-mismatch",
+      "sessionId": "session-fixture-0001",
+      "receiverId": "receiver-fixture-other-tv",
+      "expected": "reject",
+      "reason": "receiver-binding-mismatch"
+    },
+    {
+      "type": "cross-session-update",
+      "sessionId": "session-fixture-other",
+      "receiverId": "receiver-fixture-tv-01",
+      "expected": "reject",
+      "reason": "session-isolation"
+    },
+    {
+      "type": "expired-session",
+      "sessionId": "session-fixture-0001",
+      "expected": "reject",
+      "reason": "session-expired"
+    },
+    {
+      "type": "revoked-session",
+      "sessionId": "session-fixture-0001",
+      "expected": "reject",
+      "reason": "capability-revoked"
+    }
+  ]
+}

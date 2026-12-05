@@ -8,9 +8,7 @@
     "test:release": "node --test tests/release-boundaries.test.mjs",
     "check": "node --check src/main.js",
     "test:token": "node --test tests/token-*.test.mjs",
-    "dev": "vite"
-  },
-  "devDependencies": {
-    "vite": "^7.1.7"
+    "test:browser:jev-receipts": "node tests/browser-jev-receipt-history.mjs",
+    "dev": "node scripts/public-preview.mjs"
   }
 }

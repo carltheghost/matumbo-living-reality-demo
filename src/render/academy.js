@@ -9,7 +9,7 @@ import {
   replayAcademy,
   resetAcademy,
   selectAcademyLesson,
-} from "../domains/academy.js?v=20261003-skin360";
+} from "../domains/academy.js";
 
 export { ACADEMY_CONSOLE_SOURCE };
 

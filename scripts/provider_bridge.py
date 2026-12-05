@@ -49,6 +49,8 @@ ROOT_FILES = frozenset({
     "index.html", "favicon.svg", "mobile-chrome.js", "mobile-layout.css",
     "mobile-polish.css", "token-mobile.css", "paper.html", "paper-live.html",
     "surface-field.html", "token-lifecycle.html",
+    "cast-receiver.html", "presentation-receiver.html",
+    "field-lab-grab.html", "field-lab-phone.html", "field-lab-studio.html",
 })
 STATIC_TYPES = {
     ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
@@ -99,6 +101,31 @@ def discard_rejected_body(stream, connection, headers):
     except OSError:
         # A rejected request is still rejected when its sender disconnects or stalls.
         pass
+    finally:
+        try:
+            connection.settimeout(previous_timeout)
+        except OSError:
+            pass
+
+
+def read_request_body(stream, connection, length):
+    """Bound the whole framed body, including senders that trickle valid bytes."""
+    previous_timeout = connection.gettimeout()
+    budget = min(BODY_TIMEOUT_SECONDS, previous_timeout) if previous_timeout is not None else BODY_TIMEOUT_SECONDS
+    deadline = time.monotonic() + budget
+    chunks, remaining = [], length
+    try:
+        while remaining:
+            seconds = deadline - time.monotonic()
+            if seconds <= 0:
+                raise TimeoutError("Request body deadline exceeded.")
+            connection.settimeout(seconds)
+            chunk = stream.read1(min(8192, remaining))
+            if not chunk:
+                raise BridgeError(400, "incomplete_body", "Request body is incomplete.")
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        return b"".join(chunks)
     finally:
         try:
             connection.settimeout(previous_timeout)
@@ -302,7 +329,7 @@ class ProviderState:
             with self.lock:
                 self.verified_at, self.last_error = verified, None
             return {"provider": "nvidia", "model": self.model,
-                "content": content[:16_000].replace(self.api_key, "[redacted]"),
+                "content": content.replace(self.api_key, "[redacted]")[:16_000],
                 "usage": safe_usage, "verifiedAt": verified, "advisory": True}
         except BridgeError as error:
             with self.lock:
@@ -516,9 +543,7 @@ def create_server(root, port=8082, state=None, gpt_state=None, market_state=None
                 if length <= 0 or length > (gpt_bridge.MAX_BODY_BYTES if is_gpt else MAX_BODY_BYTES) or self.headers.get("Transfer-Encoding"):
                     raise BridgeError(413, "invalid_body_length", "Request body is missing or too large.")
                 self._body_read_started = True
-                raw = self.rfile.read(length)
-                if len(raw) != length:
-                    raise BridgeError(400, "incomplete_body", "Request body is incomplete.")
+                raw = read_request_body(self.rfile, self.connection, length)
                 value = json.loads(raw.decode("utf-8"))
                 if self.path == "/api/gpt/sign-in":
                     result = gpt_state.sign_in(value, self.server.server_port)

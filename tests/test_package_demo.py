@@ -43,7 +43,9 @@ class StaticPackageTests(unittest.TestCase):
                                 "vendor/mediapipe-tasks-vision-1.0.1/vision_bundle.mjs",
                                 "vendor/mediapipe-tasks-vision-1.0.1/wasm/vision_wasm_internal.wasm",
                                 "assets/models/vision/hand_landmarker.task",
-                                "assets/models/vision/face_landmarker.task", "assets/models/vision/provenance.json"}
+                                "assets/models/vision/face_landmarker.task", "assets/models/vision/provenance.json",
+                                "services/vivo/web/phone/index.html", "services/vivo/web/phone/bootstrap.mjs",
+                                "vivo-phone-sw.js", "mobile-chrome.js", "build.txt"}
                     self.assertTrue(required.issubset(archive.namelist()))
                     for entry in manifest["files"]:
                         path = Path(entry["path"])

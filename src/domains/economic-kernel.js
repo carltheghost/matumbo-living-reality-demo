@@ -5,7 +5,8 @@
  */
 import {
   sha256Hex
-} from './token-sha256.js?v=20261003-skin360';
+} from './token-sha256.js';
+import { getTumboSupplyPolicy } from './token-supply-policy.js';
 
 export const ECONOMIC_KERNEL_SOURCE = 'matumbo-economic-kernel';
 export const ECONOMIC_KERNEL_FORMAT = 'matumbo-economic-kernel-v1';
@@ -26,7 +27,8 @@ export function economicActor(value) {
   return value;
 }
 /** Canonical bounded JSON rejects silent NaN/Infinity conversion and prototypes. */
-export function economicJson(value, depth = 0) {
+export function economicJson(value, depth = 0, context = { seen: new Set(), nodes: 0, chars: 0 }) {
+  if (++context.nodes > 250000) throw new RangeError('Economic metadata total size exceeds the limit');
   if (depth > 18) throw new RangeError('Economic metadata is too deeply nested');
   if (value === null || typeof value === 'boolean') return value;
   if (typeof value === 'number') {
@@ -35,11 +37,24 @@ export function economicJson(value, depth = 0) {
   }
   if (typeof value === 'string') {
     if (value.length > 131072) throw new RangeError('Economic metadata is too long');
+    context.chars += value.length;
+    if (context.chars > 16000000) throw new RangeError('Economic metadata total text exceeds the limit');
     return value;
+  }
+  if (value && typeof value === 'object') {
+    if (context.seen.has(value)) throw new TypeError('Economic metadata must be acyclic JSON');
+    context.seen.add(value);
   }
   if (Array.isArray(value)) {
     if (value.length > 4000) throw new RangeError('Economic metadata has too many rows');
-    return Object.freeze(value.map(item => economicJson(item, depth + 1)));
+    const rows = [];
+    for (let index = 0; index < value.length; index++) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, index);
+      if (!descriptor || !Object.hasOwn(descriptor, 'value')) throw new TypeError('Economic metadata arrays require plain data entries');
+      rows.push(economicJson(descriptor.value, depth + 1, context));
+    }
+    context.seen.delete(value);
+    return Object.freeze(rows);
   }
   if (value && Object.getPrototypeOf(value) === Object.prototype) {
     const keys = Object.keys(value).sort();
@@ -47,8 +62,11 @@ export function economicJson(value, depth = 0) {
     const output = {};
     for (const key of keys) {
       if (['__proto__', 'constructor', 'prototype'].includes(key)) throw new TypeError('Unsafe economic metadata key');
-      output[key] = economicJson(value[key], depth + 1);
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (!Object.hasOwn(descriptor, 'value')) throw new TypeError('Economic metadata requires plain data entries');
+      output[key] = economicJson(descriptor.value, depth + 1, context);
     }
+    context.seen.delete(value);
     return Object.freeze(output);
   }
   throw new TypeError('Economic metadata must be plain JSON');
@@ -154,17 +172,17 @@ export function createEconomicKernel({
   maxCommands = 2000,
   maxJournals = 3000,
   maxQuotes = 1000,
-  maxCommandChars = 2000000
+  maxCommandChars = 2000000,
+  beforeExecute = null
 } = {}) {
   if (!engine?.ledger?.post || typeof engine.balance !== 'function') throw new TypeError('Economic kernel requires the canonical QuoteEngine');
   economicInteger(maxCommands, 'command limit');
   economicInteger(maxCommandChars, 'command export budget');
   // Journals plus cancellation receipts stay within the bundle's 4000-row bound.
   if (maxJournals + maxQuotes > 4000 || engine._issuedQuotes.size > maxQuotes) throw new Error('Canonical history exceeds its local export capacity');
-  const economicCustody = engine.ledger.claimEconomicCustody({
-    maxJournals,
-    maxQuotes
-  });
+  economicInteger(maxJournals, 'journal export limit');
+  economicInteger(maxQuotes, 'quote export limit');
+  const economicCustody = engine.ledger.claimEconomicCustody();
   const commands = [],
     events = [],
     replay = new Map(),
@@ -201,6 +219,7 @@ export function createEconomicKernel({
       return prior.result;
     }
     if (active) throw new Error('Economic commands cannot re-enter a pending transition');
+    beforeExecute?.();
     if (commands.length >= maxCommands) throw new Error('Local economic history is full; export before starting a new rehearsal');
     const handler = handlers.get(type);
     if (!handler) throw new Error(`Unknown economic command ${type}`);
@@ -230,8 +249,13 @@ export function createEconomicKernel({
         const safe = economicJson(postings);
         for (const leg of safe)
           if (leg.account.startsWith('sys:') && !(leg.account === 'sys:void' && leg.amount > 0 && burn)) throw new Error('Economic domains cannot debit system balances or issue supply');
+        const receiptKey = `economic:${key}:${label}`;
+        // Restore is verification only: it can replay an existing receipt but
+        // can never create a journal on the already-running canonical owner.
+        if (replayTime !== null && !engine.ledger._receipts.has(receiptKey)) throw new Error('Economic replay is missing its canonical receipt');
+        if (replayTime === null && (engine.ledger.journalCount() >= maxJournals || engine._issuedQuotes.size > maxQuotes)) throw new Error('Local economic export history is full; other canonical owners remain available');
         const receipt = engine.ledger.post(safe, {
-          idempotencyKey: `economic:${key}:${label}`,
+          idempotencyKey: receiptKey,
           economicCustody,
           action: `economic:${type}`,
           memo: String(memo).slice(0, 160),
@@ -419,7 +443,8 @@ export function createEconomicKernel({
       simulation: true,
       authority: 'local-browser-rehearsal',
       externalSettlement: false,
-      publicSupplyDecision: 'undecided'
+      publicSupplyDecision: 'accepted-40-trillion-policy',
+      supplyPolicy: getTumboSupplyPolicy()
     });
   }
 

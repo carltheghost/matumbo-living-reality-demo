@@ -1,48 +1,62 @@
+import tokenApi from './domains/token-boot.js';
+import { createEconomicRuntime } from './domains/economic-runtime.js';
+import { createEconomicWorldContribution, ECONOMIC_WORLD_SOURCE } from './domains/economic-world-projection.js';
+import { mountCreatorEconomyTools } from './render/creator-economy-tools.js';
+import { mountEconomicOwnerLinks } from './render/economic-owner-links.js';
+import { LENS_BOT_FACTORIES } from './domains/lens-bot-plugins.js';
 import * as THREE from 'three';
-import {mountCityJourney,resolveCityRoute} from './render/city-journey.js?v=20261003-skin360';
-// Reject mixed/unknown City URLs before legacy route bootstrap can act on them.
-if(resolveCityRoute(location.search).status==='rejected'){
+import {mountCityJourney,resolveCityRoute} from './render/city-journey.js?v=20261204-reviewed-backlog1';
+import { createRealityLensNavigation, featureNavigationUrl, resolveRealityLensSpaceRoute } from './render/reality-lens-navigation.js';
+import { createAssemblyEnvironmentVisibility } from './render/assembly-environment-visibility.js';
+// Reject mixed or unknown local group routes before specialized bootstrap can act.
+if(resolveCityRoute(location.search).status==='rejected'||resolveRealityLensSpaceRoute(location.search).status==='rejected'){
   const safeUrl=new URL(location.href);safeUrl.search='?feature=reality-lens';history.replaceState(null,'',safeUrl);
 }
-import { mountCenteredSurfaces } from './render/centered-surfaces.js?v=20261005-voice';
-import { createImmersiveSession } from './render/immersive-session.js?v=20261003-skin360';
-import { createMediaPreview } from './render/media-preview.js?v=20261003-skin360';
-import { mountTokenTicker } from './render/token-ticker.js?v=20261003-skin360';
-// Balances, vault and transfers load only from their Asset Token controls.
-import { initMobilePanelManager } from './render/mobile-panel-manager.js?v=20261005-voice';
-import { installMobileFreezeGuard } from './render/mobile-freeze-guard.js?v=20261003-skin360';
-import { mountPhotoMascot } from './render/photo-mascot-mount.js?v=20261003-skin360';
-import { createPersonStudio } from './render/person-studio.js?v=20261003-skin360';
-import { createRealityAssembly, CLEAN_LANDING_CAMERA } from './render/reality-assembly.js?v=20261005-voice';
-import { mountApiConnections } from './render/api-connections.js?v=20261003-skin360';
-import { engine as canonicalEconomicEngine } from './domains/token.js?v=20261003-skin360';
-import { createEconomicRuntime } from './domains/economic-runtime.js?v=20261003-skin360';
-import { ECONOMIC_WORLD_SOURCE, createEconomicWorldContribution } from './domains/economic-world-projection.js?v=20261003-skin360';
-import { mountOurplaceEconomy } from './render/ourplace-economy.js?v=20261005-voice';
-import { featureSelectionMayRefreshProvider } from './domains/provider-navigation.js?v=20261003-skin360';
+import { mountCenteredSurfaces } from './render/centered-surfaces.js?v=20260923-reality-lens-controls4';
+import { createImmersiveSession } from './render/immersive-session.js?v=20261204-vr-first1';
+import { createWorldMovement } from './render/world-movement.js?v=20261204-navigation-clock';
+import { createObjectInteriorScene } from './render/object-interior.js?v=20261204-converged-interior';
+import { createHomeAnchorRegistry, createAuthenticatedHomeAnchorPersistence } from './domains/home-anchor.js?v=20261204-converged-anchor';
+import { createInteriorGateRegistry } from './domains/interior-gates.js?v=20261204-gate-xr-transaction1';
+import { createObjectSpaceRuntime } from './render/object-space-runtime.js?v=20261204-gate-xr-transaction1';
+import { createObjectSpaceGateHandler } from './render/object-space-gate-handler.js?v=20261204-gate-xr-transaction1';
+import { createMultiEndpointObjectSpacePublisher, createXrObserverAdapter } from './presentation/object-space-presentation.js?v=20261204-gate-xr-transaction1';
+import { createViewContextSnapshot } from './domains/view-context.js?v=20261204-view-context';
+import { installObjectSpacePresentationBootstrap } from './presentation/object-space-presentation-bootstrap.js';
+import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
+import { mountTokenOwnerTools } from './render/token-owner-tools.js';
+import { mountTokenActivityTools } from './render/token-activity-tools.js';
+import { createTumboCoinVisual, readTumboCoinState } from './render/tumbo-coin.js';
+// Token tools load within their existing Asset Token owner on explicit open.
+// The canonical startup engine is already owned by token-boot.
+import { initMobilePanelManager } from './render/mobile-panel-manager.js?v=20261204-reviewed-backlog1';
+import { installMobileFreezeGuard } from './render/mobile-freeze-guard.js?v=20260922-mfg1';
+import { mountPhotoMascot } from './render/photo-mascot-mount.js?v=20261204-reviewed-backlog1';
+import { createPersonStudio } from './render/person-studio.js?v=20261204-reviewed-backlog1';
+import { createRealityAssembly, CLEAN_LANDING_CAMERA } from './render/reality-assembly.js?v=20261204-reviewed-backlog1';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { MANIPULATE_MODES } from './render/manipulate-controls.js?v=20261003-skin360';
+import { MANIPULATE_MODES } from './render/manipulate-controls.js?v=20260922-cache2';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { createLivingRealityProjection } from './core/demo-projection.js?v=20261003-skin360';
-import { resolveDefaultFeature } from './core/default-landing.js?v=20261003-skin360';
-import { createDeviceProjection, readBrowserProjectionPreferences } from './projections/device-projection.js?v=20261003-skin360';
-import { createDistributionExplorer } from './render/distribution-explorer.js?v=20261003-skin360';
-import { createLaunchDistributionRehearsal } from './domains/distribution-registry.js?v=20261003-skin360';
-import { createPersonOrganisms } from './render/person-organisms.js?v=20261003-skin360';
-import { FEATURE_DEFINITIONS, FEATURE_HANDOFF_LINKS, createFeatureNavigator } from './render/feature-navigator.js?v=20261005-voice';
-import { createCubeDive } from './render/cube-dive.js?v=20261003-skin360';
-import { resolveHandoffHop, resolveHopVessel, resolveNestedDiveTargets } from './domains/cube-dive.js?v=20261003-skin360';
-import { createLaunchConsole, validateLaunchCohortRoute, validateLaunchCohortCompareRoute } from './render/launch-console.js?v=20261003-skin360';
-import { LAUNCH_RECEIPT_CONSOLE_SOURCE, createLaunchReceiptConsole } from './render/launch-receipt.js?v=20261003-skin360';
-import { createSocialExplorerConsole } from './render/social-explorer.js?v=20261003-skin360';
-import { SOCIAL_PULSE_SOURCE, createUnavailableSocialPulse, fetchSocialPulse } from './domains/social-pulse.js?v=20261003-skin360';
-import { LAUNCH_KIT_CONSOLE_SOURCE, createLaunchKitConsole } from './render/launch-kit.js?v=20261003-skin360';
-import { createRoomSpaces } from './render/room-spaces.js?v=20261007-voice-conversation-refresh';
-import { CAMERA_INPUT_SOURCE, createCameraInput } from './render/camera-input.js?v=20261003-skin360';
-import { GESTURE_INPUT_SOURCE, createGestureInput } from './render/gesture-input.js?v=20261003-skin360';
+import { createLivingRealityProjection } from './core/demo-projection.js?v=20260918-muse2';
+import { resolveDefaultFeature } from './core/default-landing.js?v=20260922-cache2';
+import { createDeviceProjection, readBrowserProjectionPreferences } from './projections/device-projection.js?v=20260922-cache2';
+import { createDistributionExplorer } from './render/distribution-explorer.js?v=20260922-cache2';
+import { createLaunchDistributionRehearsal } from './domains/distribution-registry.js?v=20260828-distribution163';
+import { createPersonOrganisms } from './render/person-organisms.js?v=20260922-cache2';
+import { FEATURE_DEFINITIONS, FEATURE_HANDOFF_LINKS, createFeatureNavigator } from './render/feature-navigator.js?v=20261204-reviewed-backlog1';
+import { createCubeDive } from './render/cube-dive.js?v=20260919-dive';
+import { resolveHandoffHop, resolveHopVessel, resolveNestedDiveTargets } from './domains/cube-dive.js?v=20260919-dive';
+import { createLaunchConsole, validateLaunchCohortRoute, validateLaunchCohortCompareRoute } from './render/launch-console.js?v=20260922-cache2';
+import { LAUNCH_RECEIPT_CONSOLE_SOURCE, createLaunchReceiptConsole } from './render/launch-receipt.js?v=20260827-receipt2';
+import { createSocialExplorerConsole } from './render/social-explorer.js?v=20260828-social-pulse1';
+import { SOCIAL_PULSE_SOURCE, createUnavailableSocialPulse, fetchSocialPulse } from './domains/social-pulse.js?v=20260828-social-pulse1';
+import { LAUNCH_KIT_CONSOLE_SOURCE, createLaunchKitConsole } from './render/launch-kit.js?v=20260827-kit2';
+import { createRoomSpaces } from './render/room-spaces.js?v=20261204-reviewed-backlog1';
+import { CAMERA_INPUT_SOURCE, createCameraInput } from './render/camera-input.js?v=20260922-cache2';
+import { GESTURE_INPUT_SOURCE, createGestureInput } from './render/gesture-input.js?v=20260922-cache2';
 import {
   GAZE_HAND_COUPLING_SOURCE,
   GAZE_HAND_COUPLING_BOUNDARY,
@@ -53,23 +67,23 @@ import {
   isFreshGazeHandLock,
   normalizeGazeHandPoint,
   resolveGazeHandAction,
-} from './render/gaze-hand-coupling.js?v=20261003-skin360';
-import { createProjectionBridge } from './render/projection-bridge.js?v=20261003-skin360';
-import { createIntentTimeline } from './render/intent-timeline.js?v=20261003-skin360';
-import { createBlockWorldLayer } from './render/block-world.js?v=20261003-skin360';
-import { createProjectionSession } from './render/projection-session.js?v=20261003-skin360';
-import { applyBlockWorldFocusMode } from './render/block-world-focus.js?v=20261003-skin360';
-import { createBlockWorldQuickActions } from './render/cube-quick-actions.js?v=20261003-skin360';
-import { PORTAL_RETURN_SOURCE, createPortalReturnHandoff } from './render/portal-return.js?v=20261003-skin360';
-import { BLOCK_MIGRATION_SOURCE, resolveBlockMigrationHandback } from './domains/block-migration.js?v=20261003-skin360';
-import { createBlockMigrationConsole } from './render/block-migration.js?v=20261003-skin360';
-import { MIGRATION_SNAPSHOT_CONSOLE_SOURCE, createMigrationSnapshotConsole } from './render/migration-snapshot.js?v=20261003-skin360';
-import { BLOCK_WORLD_SNAPSHOT_CONSOLE_SOURCE, createBlockWorldSnapshotConsole } from './render/block-world-snapshot.js?v=20261003-skin360';
-import { BLOCK_WORLD_RUNTIME_SYNC_SOURCE, createBlockWorldRuntimeSync } from './render/block-world-runtime-sync.js?v=20261003-skin360';
-import { ARENA_GAMES_SOURCE, ARENA_GAMES_CONSOLE_SOURCE } from './domains/arena-games.js?v=20261003-skin360';
-import { createArenaGamesConsole } from './render/arena-games.js?v=20261003-skin360';
-import { mountChessArena } from './render/chess-arena.js?v=20261003-skin360';
-import { ACADEMY_CONSOLE_SOURCE, createAcademyConsole } from './render/academy.js?v=20261003-skin360';
+} from './render/gaze-hand-coupling.js?v=20260829-gaze-hand185';
+import { createProjectionBridge } from './render/projection-bridge.js?v=20260922-cache2';
+import { createIntentTimeline } from './render/intent-timeline.js?v=20260922-cache2';
+import { createBlockWorldLayer } from './render/block-world.js?v=20261204-reviewed-backlog1';
+import { createProjectionSession } from './render/projection-session.js?v=20261204-domain-bindings1';
+import { applyBlockWorldFocusMode } from './render/block-world-focus.js?v=20260827-block-focus1';
+import { createBlockWorldQuickActions } from './render/cube-quick-actions.js?v=20260828-cube-actions155';
+import { PORTAL_RETURN_SOURCE, createPortalReturnHandoff } from './render/portal-return.js?v=20260827-portal-return1';
+import { BLOCK_MIGRATION_SOURCE, resolveBlockMigrationHandback } from './domains/block-migration.js?v=20260827-migration3';
+import { createBlockMigrationConsole } from './render/block-migration.js?v=20260826-migration2';
+import { MIGRATION_SNAPSHOT_CONSOLE_SOURCE, createMigrationSnapshotConsole } from './render/migration-snapshot.js?v=20260828-snapshot2';
+import { BLOCK_WORLD_SNAPSHOT_CONSOLE_SOURCE, createBlockWorldSnapshotConsole } from './render/block-world-snapshot.js?v=20260828-block-snapshot4';
+import { BLOCK_WORLD_RUNTIME_SYNC_SOURCE, createBlockWorldRuntimeSync } from './render/block-world-runtime-sync.js?v=20260828-runtime-sync171';
+import { ARENA_GAMES_SOURCE, ARENA_GAMES_CONSOLE_SOURCE } from './domains/arena-games.js?v=20260826-arena1';
+import { createArenaGamesConsole } from './render/arena-games.js?v=20260826-arena1';
+import { mountChessArena } from './render/chess-arena.js?v=20261204-reviewed-backlog1';
+import { ACADEMY_CONSOLE_SOURCE, createAcademyConsole } from './render/academy.js?v=20260904-academy1';
 import {
   CONTRACTS_MARKETS_SOURCE,
   CONTRACTS_MARKETS_CONTRACT_ROUTE_PARAM,
@@ -80,65 +94,65 @@ import {
   CONTRACTS_MARKETS_SOURCE_RETURN_JOURNEY,
   validateContractsMarketsGraphRoute,
   validateContractDraftRouteState,
-} from './domains/contracts-markets.js?v=20261003-skin360';
-import { CONTRACTS_MARKETS_CONSOLE_SOURCE, createContractsMarketsConsole } from './render/contracts-markets.js?v=20261003-skin360';
-import { createUnavailableProtocolEvidence, fetchProtocolEvidence } from './domains/protocol-evidence.js?v=20261003-skin360';
-import { PROTOCOL_EVIDENCE_CONSOLE_SOURCE, createProtocolEvidenceRail } from './render/protocol-evidence.js?v=20261003-skin360';
-import { PAYCORE_SOURCE } from './domains/paycore.js?v=20261003-skin360';
-import { PAYCORE_CONSOLE_SOURCE, createPaycoreConsole } from './render/paycore.js?v=20261003-skin360';
-import { T402_SOURCE } from './domains/t402.js?v=20261003-skin360';
-import { T402_CONSOLE_SOURCE, createT402Console } from './render/t402.js?v=20261003-skin360';
-import { NEURAL_MESH_SOURCE } from './domains/neural-mesh.js?v=20261003-skin360';
-import { NEURAL_MESH_CONSOLE_SOURCE, createNeuralMeshConsole } from './render/neural-mesh.js?v=20261003-skin360';
-import { MATTER_FORGE_SOURCE } from './domains/matter-forge.js?v=20261003-skin360';
-import { PICTURE_MATTER_METADATA_SOURCE, createUnavailablePictureMatterMetadata, fetchPictureMatterMetadata } from './domains/picture-matter-metadata.js?v=20261003-skin360';
-import { PICTURE_MATTER_CONSOLE_SOURCE, createPictureMatterConsole } from './render/picture-matter.js?v=20261003-skin360';
-import { NFT_ATELIER_CONSOLE_SOURCE, createNftAtelierConsole } from './render/nft-atelier.js?v=20261003-skin360';
-import { FROZEN_RELICS_CONSOLE_SOURCE, createFrozenRelicsConsole } from './render/frozen-relics.js?v=20261003-skin360';
-import { MUSE_AGENT_CONSOLE_SOURCE, createMuseAgentConsole } from './render/muse-agent.js?v=20261003-skin360';
-import { BOT_PLAZA_CONSOLE_SOURCE, createBotPlazaConsole } from './render/bot-plaza.js?v=20261003-skin360';
-import { createBotRegistry, createBotRuntime } from './domains/bot-plaza.js?v=20261003-skin360';
-import { LENS_BOT_FACTORIES } from './domains/lens-bot-plugins.js';
-import { createProposalQueue } from './domains/bot-plaza.js?v=20261003-skin360';
-import { createContractLedger } from './domains/contract-ledger.js?v=20261003-skin360';
-import { createBrowserContractAutomation, createBrowserContractWorkspace, createBrowserContractFlow, createUnavailableContractWorkspace } from './domains/contract-runtime.js?v=20261003-skin360';
-import { applyContractPublicEvidence } from './domains/contract-public-evidence.js?v=20261003-skin360';
-import { createContractWorldContribution } from './domains/contract-world-projection.js?v=20261003-skin360';
-import { COMPUTE_WORLD_SOURCE, createComputeWorldContribution } from './domains/compute-world-projection.js?v=20261003-skin360';
-import { createProjectionEnvelope } from './core/view-state.js?v=20261003-skin360';
-import { mountContractWorkbench } from './render/contract-workbench.js?v=20261003-skin360';
-import { createContractOrganism } from './render/contract-organism.js?v=20261003-skin360';
-import { mountBotPresence } from './render/bot-presence.js?v=20261003-skin360';
-import { CONTRACT_ATELIER_CONSOLE_SOURCE, createContractAtelierConsole } from './render/contract-atelier.js?v=20261003-skin360';
-import { LUNA_CONSOLE_SOURCE, createLunaCompanionConsole } from './render/luna-companion.js?v=20261005-voice';
-import { WARDROBE_ATELIER_CONSOLE_SOURCE, createWardrobeAtelierConsole } from './render/wardrobe-atelier.js?v=20261003-skin360';
-import { WHITE_PAPER_CONSOLE_SOURCE, createWhitePaperConsole } from './render/white-paper.js?v=20261003-skin360';
-import { GESTURE_LENS_CONSOLE_SOURCE, createGestureLensConsole } from './render/gesture-lens.js?v=20261003-skin360';
-import { createHandLensSession } from './render/hand-session.js?v=20261003-skin360';
-import { mountHandsEyesControls } from './render/hands-eyes-controls.js?v=20261005-hands-eyes';
-import { handoverVoiceDictation } from './render/voice-dictation.js?v=20261005-voice';
-import { mountLocalVoiceNotes } from './render/local-voice-notes.js?v=20261007-voice-message-routing-fix';
-import { captureVoiceTarget, insertVoiceTranscript } from './render/voice-text-target.js';
-import { createStoryModeConsole } from './render/story-mode.js?v=20261003-skin360';
-import { LEDGER_PROOF_SOURCE } from './domains/ledger-proof.js?v=20261003-skin360';
-import { LEDGER_PROOF_CONSOLE_SOURCE, createLedgerProofConsole } from './render/ledger-proof.js?v=20261003-skin360';
-import { LIVE_GATEWAY_SOURCE } from './domains/live-gateway.js?v=20261003-skin360';
-import { LIVE_GATEWAY_CONSOLE_SOURCE, createLiveGatewayConsole } from './render/live-gateway.js?v=20261003-skin360';
-import { WORLD_EVENTS_CONSOLE_SOURCE } from './render/world-events.js?v=20261003-skin360';
-import { createUnavailableWorldEvents, fetchWorldEvents } from './domains/world-events.js?v=20261003-skin360';
-import { createWorldEventsConsole } from './render/world-events.js?v=20261003-skin360';
-import { SPORTS_EVENTS_CONSOLE_SOURCE, createSportsEventsConsole } from './render/sports-events.js?v=20261003-skin360';
-import { createUnavailableSportsEvents, fetchSportsEventDetail, fetchSportsEvents } from './domains/sports-events.js?v=20261003-skin360';
-import { MULTI_SPORT_EVENTS_CONSOLE_SOURCE, createMultiSportEventsConsole } from './render/multi-sport-events.js?v=20261003-skin360';
-import { createUnavailableMultiSportEvents, fetchMultiSportEventDetail, fetchMultiSportEvents } from './domains/multi-sport-events.js?v=20261003-skin360';
-import { DEVICE_PROJECTION_CONSOLE_SOURCE, createDeviceProjectionConsole } from './render/device-projection.js?v=20261003-skin360';
-import { ASSET_MARKET_CONSOLE_SOURCE, createAssetMarketConsole } from './render/asset-market.js?v=20261003-skin360';
-import { createUnavailableAssetMarketEvidence, fetchAssetMarketEvidence } from './domains/asset-market.js?v=20261003-skin360';
-import { POPULATION_CONTEXT_SOURCE, createUnavailablePopulationContext, fetchPopulationContext } from './domains/population-context.js?v=20261003-skin360';
-import { WEB_AI_CONSOLE_SOURCE, createWebAiConsole } from './render/web-ai.js?v=20261007-gpt-dialogue-refresh';
-import { SOCIAL_MIRROR_CONSOLE_SOURCE } from './domains/social-mirror.js?v=20261003-skin360';
-import { createSocialMirrorConsole } from './render/social-mirror.js?v=20261003-skin360';
-import { createYoutubeSurface } from './render/youtube-surface.js?v=20261003-skin360';
+} from './domains/contracts-markets.js?v=20260829-contracts-graph185';
+import { CONTRACTS_MARKETS_CONSOLE_SOURCE, createContractsMarketsConsole } from './render/contracts-markets.js?v=20260829-contracts-graph185';
+import { createUnavailableProtocolEvidence, fetchProtocolEvidence } from './domains/protocol-evidence.js?v=20260828-protocol-evidence1';
+import { PROTOCOL_EVIDENCE_CONSOLE_SOURCE, createProtocolEvidenceRail } from './render/protocol-evidence.js?v=20260828-protocol-evidence1';
+import { PAYCORE_SOURCE } from './domains/paycore.js?v=20260826-paycore1';
+import { PAYCORE_CONSOLE_SOURCE, createPaycoreConsole } from './render/paycore.js?v=20260826-paycore1';
+import { T402_SOURCE } from './domains/t402.js?v=20260826-t4021';
+import { T402_CONSOLE_SOURCE, createT402Console } from './render/t402.js?v=20260826-t4021';
+import { NEURAL_MESH_SOURCE } from './domains/neural-mesh.js?v=20260827-neural1';
+import { NEURAL_MESH_CONSOLE_SOURCE, createNeuralMeshConsole } from './render/neural-mesh.js?v=20260827-neural1';
+import { MATTER_FORGE_SOURCE } from './domains/matter-forge.js?v=20260827-picture1';
+import { PICTURE_MATTER_METADATA_SOURCE, createUnavailablePictureMatterMetadata, fetchPictureMatterMetadata } from './domains/picture-matter-metadata.js?v=20260828-picture-metadata1';
+import { PICTURE_MATTER_CONSOLE_SOURCE, createPictureMatterConsole } from './render/picture-matter.js?v=20260828-picture-metadata1';
+import { NFT_ATELIER_CONSOLE_SOURCE, createNftAtelierConsole } from './render/nft-atelier.js?v=20260918-nft1';
+import { mountCreatorStudioTools } from './render/creator-studio-tools.js?v=20261204-reviewed-backlog1';
+import { mountRealityVoiceTools } from './render/reality-voice-tools.js';
+import { FROZEN_RELICS_CONSOLE_SOURCE, createFrozenRelicsConsole } from './render/frozen-relics.js?v=20260918-fr1';
+import { MUSE_AGENT_CONSOLE_SOURCE, createMuseAgentConsole } from './render/muse-agent.js?v=20260918-muse1';
+import { BOT_PLAZA_CONSOLE_SOURCE, createBotPlazaConsole } from './render/bot-plaza.js?v=20260918-botplaza1';
+import { createBotRegistry, createBotRuntime } from './domains/bot-plaza.js?v=20260918-botplaza1';
+import { createProposalQueue } from './domains/bot-plaza.js?v=20260918-ctr2';
+import { createContractLedger } from './domains/contract-ledger.js?v=20260920-cflow1';
+import { createBrowserContractAutomation, createBrowserContractWorkspace, createBrowserContractFlow, createUnavailableContractWorkspace } from './domains/contract-runtime.js';
+import { applyContractPublicEvidence } from './domains/contract-public-evidence.js';
+import { createContractWorldContribution } from './domains/contract-world-projection.js';
+import { COMPUTE_WORLD_SOURCE, createComputeWorldContribution } from './domains/compute-world-projection.js?v=20260925-compute1';
+import { createProjectionEnvelope } from './core/view-state.js';
+import { mountContractWorkbench } from './render/contract-workbench.js';
+import { createContractOrganism } from './render/contract-organism.js?v=20261204-reviewed-backlog1';
+import { mountBotPresence } from './render/bot-presence.js?v=20260923-lens-focus1';
+import { CONTRACT_ATELIER_CONSOLE_SOURCE, createContractAtelierConsole } from './render/contract-atelier.js?v=20260918-ctr1';
+import { LUNA_CONSOLE_SOURCE, createLunaCompanionConsole } from './render/luna-companion.js?v=20260918-luna1';
+import { WARDROBE_ATELIER_CONSOLE_SOURCE, createWardrobeAtelierConsole } from './render/wardrobe-atelier.js?v=20260918-wdr1';
+import { WHITE_PAPER_CONSOLE_SOURCE, createWhitePaperConsole } from './render/white-paper.js?v=20260918-wp1';
+import { GESTURE_LENS_CONSOLE_SOURCE, createGestureLensConsole } from './render/gesture-lens.js?v=20261204-domain-bindings1';
+import { createHandLensSession } from './render/hand-session.js?v=20261204-shared-tracking';
+import { mountHandsEyesControls } from './render/hands-eyes-controls.js';
+import { createStoryModeConsole } from './render/story-mode.js?v=20260920-story1';
+import { LEDGER_PROOF_SOURCE } from './domains/ledger-proof.js?v=20260827-ledger1';
+import { LEDGER_PROOF_CONSOLE_SOURCE, createLedgerProofConsole } from './render/ledger-proof.js?v=20260827-ledger1';
+import { LIVE_GATEWAY_SOURCE } from './domains/live-gateway.js?v=20260827-gateway1';
+import { LIVE_GATEWAY_CONSOLE_SOURCE, createLiveGatewayConsole } from './render/live-gateway.js?v=20260901-provider-docs';
+import { WORLD_EVENTS_CONSOLE_SOURCE } from './render/world-events.js?v=20260901-reality-lens';
+import { createUnavailableWorldEvents, fetchWorldEvents } from './domains/world-events.js?v=20260901-reality-lens';
+import { createWorldEventsConsole } from './render/world-events.js?v=20260901-reality-lens';
+import { SPORTS_EVENTS_CONSOLE_SOURCE, createSportsEventsConsole } from './render/sports-events.js?v=20260829-sports-return184';
+import { createUnavailableSportsEvents, fetchSportsEventDetail, fetchSportsEvents } from './domains/sports-events.js?v=20260829-sports-return184';
+import { MULTI_SPORT_EVENTS_CONSOLE_SOURCE, createMultiSportEventsConsole } from './render/multi-sport-events.js?v=20260828-multisport162';
+import { createUnavailableMultiSportEvents, fetchMultiSportEventDetail, fetchMultiSportEvents } from './domains/multi-sport-events.js?v=20260828-multisport162';
+import { DEVICE_PROJECTION_CONSOLE_SOURCE, createDeviceProjectionConsole } from './render/device-projection.js?v=20260827-device1';
+import { ASSET_MARKET_CONSOLE_SOURCE, createAssetMarketConsole } from './render/asset-market.js?v=20260828-asset-market1';
+import { createUnavailableAssetMarketEvidence, fetchAssetMarketEvidence } from './domains/asset-market.js?v=20260828-asset-market1';
+import { POPULATION_CONTEXT_SOURCE, createUnavailablePopulationContext, fetchPopulationContext } from './domains/population-context.js?v=20260828-population-context1';
+import { featureSelectionMayRefreshProvider } from './domains/provider-navigation.js';
+import { WEB_AI_CONSOLE_SOURCE, createWebAiConsole } from './render/web-ai.js?v=20261204-reviewed-backlog1';
+import { SOCIAL_MIRROR_CONSOLE_SOURCE } from './domains/social-mirror.js?v=20260922-cache2';
+import { createSocialMirrorConsole } from './render/social-mirror.js?v=20260923-reality-lens1';
+import { createYoutubeSurface } from './render/youtube-surface.js?v=20261204-reviewed-backlog1';
+import { openStaticFeatureRouteOnWebglFailure } from './render/static-feature-fallback.js';
 
 const runtimeStatus = globalThis.__MATUMBO_RUNTIME__;
 runtimeStatus?.setStage?.('projection', 'Preparing the canonical local world envelope…');
@@ -158,8 +172,62 @@ const projectionBridge = createProjectionBridge();
 let featureNavigator = null;
 let personStudio = null;
 let realityAssembly = null;
-let handsEyesControls = null;
-let handLensSession = null;
+let realityLensNavigation = null;
+let assemblyEnvironmentVisibility = null;
+let originalSealRuntime = null;
+let originalSealViewer = null;
+let originalSealViewerModule = null;
+let originalSealBootstrapError = null;
+let originalSealRendererReady = false;
+function attachOriginalSealViewer() {
+  if (!originalSealRendererReady || !realityAssembly || !originalSealRuntime || !originalSealViewerModule) return false;
+  if (!originalSealViewer) {
+    originalSealViewer = originalSealViewerModule.createOriginalSealViewer({
+      THREE,
+      runtime: originalSealRuntime,
+      targets: raycastTargets,
+      documentRoot: document,
+      onStateChange: (state) => {
+        window.__MATUMBO_ORIGINAL_SEAL_VIEWER_STATUS__ = state;
+      },
+    });
+    window.__MATUMBO_ORIGINAL_SEAL_VIEWER__ = originalSealViewer;
+  }
+  if (featureNavigator?.getSnapshot?.().activeId === "original-seal") {
+    originalSealViewer.mount(realityAssembly).catch((error) => {
+      console.warn("[original-seal] viewer mount degraded:", error?.message ?? error);
+    });
+  }
+  return true;
+}
+const originalSealBootstrap = Promise.all([
+  import("./domains/original-seal-world.js?v=20261204-seal-world1"),
+  import("./render/original-seal-viewer.js?v=20261204-seal-viewer1"),
+]).then(async ([worldModule, viewerModule]) => {
+  originalSealViewerModule = viewerModule;
+  originalSealRuntime = await worldModule.createOriginalSealWorld({ projectionSnapshot: livingRealityWorld });
+  const sealRecord=originalSealRuntime.objectRecord;
+  if(!canonicalObjectRecords.some(record=>canonicalObjectIdOf(record)===sealRecord.identity.objectId)) {
+    canonicalObjectRecords.push({...sealRecord,id:sealRecord.identity.objectId,originalSeal:true,
+      originalSealInstance:originalSealRuntime.seal});
+  }
+  window.__MATUMBO_ORIGINAL_SEAL__ = originalSealRuntime.getSnapshot();
+  window.__MATUMBO_ORIGINAL_SEAL_STATUS__ = {
+    status: "registered",
+    objectId: originalSealRuntime.getSnapshot().objectId,
+    sealId: originalSealRuntime.getSnapshot().sealId,
+    regionCount: originalSealRuntime.getSnapshot().regions.length,
+    worldSnapshotHash: originalSealRuntime.worldSnapshotHash,
+  };
+  attachOriginalSealViewer();
+}).catch((error) => {
+  originalSealBootstrapError = String(error?.message ?? error);
+  window.__MATUMBO_ORIGINAL_SEAL_STATUS__ = {
+    status: "blocked",
+    reason: originalSealBootstrapError,
+  };
+  console.error("[original-seal] world registration failed:", error);
+});
 let launchConsole = null;
 let launchReceipt = null;
 let launchKitConsole = null;
@@ -191,8 +259,6 @@ let academyConsole = null;
 let contractsMarkets = null;
 let protocolEvidence = null;
 let paycoreConsole = null;
-let economicRuntime = null;
-let ourplaceController = null;
 let t402Console = null;
 let neuralMeshConsole = null;
 let pictureMatterConsole = null;
@@ -215,6 +281,7 @@ let wardrobeAtelierConsole = null;
 let whitePaperConsole = null;
 let gestureLensConsole = null;
 let ledgerProofConsole = null;
+let economicOwnerLinks = null;
 let liveGatewayConsole = null;
 let worldEventsConsole = null;
 let sportsEventsConsole = null;
@@ -270,6 +337,11 @@ const PORTAL_CUBE_SUBSTRATE_FEATURES = new Set([
 ]);
 
 const scene = new THREE.Scene();
+// Stage 3/5 host attaches only after #219 publishes the canonical runtime.
+const objectSpacePresentationBootstrap = installObjectSpacePresentationBootstrap({
+  globalRoot: window, THREE, scene,
+  onStatus: status => { window.__TUMBO_OBJECT_SPACE_PRESENTATION_STATUS__ = status; },
+});
 scene.background = new THREE.Color(0x020407);
 scene.fog = new THREE.FogExp2(0x020407, 0.024);
 
@@ -287,6 +359,8 @@ try {
   // path; report the local failure and let the browser error boundary stop
   // this module cleanly.
   runtimeStatus?.markFailed?.(error, 'WebGL renderer');
+  try { openStaticFeatureRouteOnWebglFailure({documentRoot:document,windowRoot:window,createWebAi:createWebAiConsole,createYoutube:createYoutubeSurface}); }
+  catch (fallbackError) { console.warn('[static-feature-route] panel unavailable:', fallbackError); }
   throw error;
 }
 runtimeStatus?.setStage?.('renderer', 'WebGL renderer online; assembling local organs…');
@@ -376,6 +450,11 @@ function resolveOrganById(id) {
   return organs.find((candidate) => candidate.id === canonicalId) ?? null;
 }
 const raycastTargets = [];
+window.__TUMBO_REGISTER_INTERIOR_CONTENT_TARGET__ = target => {
+  if (!target || raycastTargets.includes(target)) return () => {};
+  raycastTargets.push(target);
+  return () => { const index = raycastTargets.indexOf(target); if (index >= 0) raycastTargets.splice(index, 1); };
+};
 const mouse = new THREE.Vector2(99,99);
 let hovered = null;
 let selectedPulse = null;
@@ -2591,6 +2670,12 @@ contractsMarkets = createContractsMarketsConsole({
   documentRoot: document,
   projection: livingRealityWorld,
   onOpenSportsEvidence: ({ method } = {}) => openSportsEvidenceFromContracts(method),
+  getContracts: () => globalThis.__TUMBO_CONTRACT_AUTOMATION__?.list?.() ?? [],
+  onOpenContract: ({ contractId } = {}) => {
+    if (!contractId) return;
+    featureNavigator?.select?.('contract-atelier', 'marketplace-governing-contract');
+    queueMicrotask(() => contractWorkbench?.select?.(contractId));
+  },
   onSelect: (snapshot) => {
     const organ = organs.find((candidate) => candidate.id === 'contract');
     if (organ) focusOrgan(organ, `contracts-select:${snapshot.recordId}`);
@@ -3121,6 +3206,30 @@ nftAtelierConsole = createNftAtelierConsole({
   })),
 });
 window.__TUMBO_NFT_ATELIER__ = nftAtelierConsole;
+queueMicrotask(() => publishAuthoringProjection(nftAtelierConsole.createContribution()));
+let economicRuntime = null, economicRuntimeError = null;
+try {
+  economicRuntime = createEconomicRuntime({ engine: tokenApi.engine, onChange: snapshot => {
+    publishEconomicRuntimeWorld(snapshot);
+    economicOwnerLinks?.refresh(snapshot);
+    creatorEconomyTools?.refresh();
+    webAiConsole?.refreshComputeEconomy?.();
+  } });
+} catch (error) { economicRuntimeError = error; }
+window.__TUMBO_ECONOMIC_RUNTIME__ = economicRuntime;
+queueMicrotask(() => economicRuntime && publishEconomicRuntimeWorld(economicRuntime.snapshot()));
+const creatorEconomyTools = mountCreatorEconomyTools({
+  host: document.getElementById('nft-atelier-console'),
+  runtime: economicRuntime, error: economicRuntimeError, documentRoot: document, windowRoot: window,
+  applyDesign: descriptor => realityAssembly?.applyCreatorDesign?.(descriptor) ?? { applied: false, reason: 'Creator scene adapter is not ready' },
+  onNavigate: id => { featureNavigator.select(id, 'creator-design-step'); featureNavigator.close(); },
+});
+const creatorStudioTools = mountCreatorStudioTools({
+  getDesign: () => economicRuntime?.designSession.snapshot() ?? null,
+  host: document.getElementById('nft-atelier-console'),
+  documentRoot: document,
+  windowRoot: window,
+});
 // Frozen Relics live as a section inside the NFT Atelier console: living
 // glass cubes with an immutable frozen core and an append-only life.
 // Selecting a relic focuses the proof organ — the world's relic aesthetic.
@@ -3501,6 +3610,7 @@ contractAtelierConsole = createContractAtelierConsole({
   })),
 });
 window.__TUMBO_CONTRACT_ATELIER__ = contractAtelierConsole;
+queueMicrotask(() => publishAuthoringProjection(contractAtelierConsole.createContribution()));
 
 // All new workflows share one persisted domain, not a parallel renderer store.
 // Local names are approval assertions only; no verified signing/payment exists.
@@ -3522,7 +3632,7 @@ for(const [label,status] of [['Market and relic storage',contractWorkspace.getPe
   }
 }
 const contractStyle = document.createElement('link');
-contractStyle.rel = 'stylesheet'; contractStyle.href = new URL('./render/contract-workbench.css?v=20261003-skin360', import.meta.url).href;
+contractStyle.rel = 'stylesheet'; contractStyle.href = new URL('./render/contract-workbench.css', import.meta.url).href;
 document.head.append(contractStyle);
 let contractAutomation = null;
 let contractWorkbench = null;
@@ -3564,7 +3674,14 @@ try {
     },
   });
   // Re-publish only when the domain changes; quiet ticks do not rebuild UI.
-  contractAutomation.subscribe(publishContractWorld);
+  // The Marketplace owns a separate render tree, so refresh its governing
+  // contract options from the same post-persistence snapshot that updates the
+  // shared world. This keeps a contract created after mount selectable without
+  // inventing a second contract list in the Marketplace surface.
+  contractAutomation.subscribe((snapshot) => {
+    publishContractWorld(snapshot);
+    contractsMarkets?.refreshMarketplaceContracts?.();
+  });
   contractWorkspace.subscribe(()=>{publishContractWorld();contractAtelierConsole?.refresh();});
   queueMicrotask(publishContractWorld);
 } catch (error) {
@@ -3575,6 +3692,7 @@ try {
 window.__TUMBO_CONTRACT_AUTOMATION__ = contractAutomation;
 window.__TUMBO_CONTRACT_WORKBENCH__ = contractWorkbench;
 window.__TUMBO_CONTRACT_ORGANISM__ = contractOrganism;
+contractsMarkets?.refreshMarketplaceContracts?.();
 const contractAutomationAlert = document.createElement('p');
 contractAutomationAlert.setAttribute('role','alert'); contractAutomationAlert.hidden=true;
 contractWorkbenchHost.before(contractAutomationAlert);
@@ -3591,9 +3709,9 @@ window.addEventListener('pageshow',()=>{if(contractAutomationTimer===null)contra
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')runContractAutomation();});
 window.addEventListener('pagehide',()=>{window.clearInterval(contractAutomationTimer);contractAutomationTimer=null;});
 
-// Public sports and market feeds are read only after a visible Scan or
-// Refresh evidence action. Opening the app, switching tabs, and reconnecting
-// never trigger provider traffic. Concurrent button presses share one read.
+// Public contract evidence is fetched only after the visible Scan or Refresh
+// evidence action. Local contract ticks, persisted queues, grading and settlement
+// retain their current owners; mounting or returning to the page sends no feed request.
 let requestedContractScanInFlight = null;
 let requestedContractScanLastResult = null;
 
@@ -3674,12 +3792,9 @@ wardrobeAtelierConsole = createWardrobeAtelierConsole({
     // Sync the 3D person appearance when the wardrobe outfit maps to a
     // person-studio outfit id; wardrobe-only looks stay in the atelier.
     const studioOutfitId = outfit?.studioOutfitId ?? event?.studioOutfitId ?? null;
-    let appliedToPerson = true;
-    if (studioOutfitId) {
-      appliedToPerson = false;
-      if (personStudio && !personStudio.getSnapshot().loading) {
-        try { personStudio.chooseOutfit(studioOutfitId); appliedToPerson = true; } catch {}
-      }
+    let appliedToPerson = !studioOutfitId;
+    if (studioOutfitId && personStudio && !personStudio.getSnapshot().loading) {
+      try { personStudio.chooseOutfit(studioOutfitId); appliedToPerson = true; } catch {}
     }
     projectionBridge.emitIntent('projection.wardrobe-equip', WARDROBE_ATELIER_CONSOLE_SOURCE, Object.freeze({
       action: 'equip',
@@ -3714,6 +3829,7 @@ wardrobeAtelierConsole = createWardrobeAtelierConsole({
   })),
 });
 window.__TUMBO_WARDROBE__ = wardrobeAtelierConsole;
+queueMicrotask(() => publishAuthoringProjection(wardrobeAtelierConsole.createContribution()));
 // White Paper is the living document console: it composes the vision,
 // live feature registry, neural mesh, contracts and ledger state from the
 // local projection at open time. Read-only, zero WebGL, zero network, zero
@@ -3721,7 +3837,7 @@ window.__TUMBO_WARDROBE__ = wardrobeAtelierConsole;
 // click; the paper changes no world state.
 whitePaperConsole = createWhitePaperConsole({
   documentRoot: document,
-  getEnvelope: () => livingRealityEnvelope,
+  getEnvelope: () => livingRealityWorld,
   getFeatures: () => FEATURE_DEFINITIONS,
   onSelect: (featureId, snapshot) => {
     featureNavigator?.select(featureId, 'white-paper');
@@ -3757,13 +3873,20 @@ whitePaperConsole = createWhitePaperConsole({
 });
 window.__TUMBO_WHITE_PAPER__ = whitePaperConsole;
 // Gesture Lens is the local hand-proxy rehearsal console: pointer/touch
-// gestures (and an optional camera preview that is never analyzed, recorded,
-// or uploaded) steer the 3D world through the block-world manipulation host.
+// gestures steer the 3D world through the block-world manipulation host.
+// Its camera button opens the same Hands & eyes controls as the header;
+// only that existing controller can explicitly start the shared camera.
 // Gestures change no projection state directly; they drive the same
 // manipulate controls as touch input.
 gestureLensConsole = createGestureLensConsole({
   documentRoot: document,
-  onOpenTracking: () => handsEyesControls?.open(),
+  onOpenTracking: () => {
+    const controls = window.__TUMBO_HANDS_EYES__;
+    if (!controls?.open) return false;
+    gestureLensConsole?.close('tracking-controls');
+    controls.open();
+    return true;
+  },
   onGesture: (event) => {
     blockWorld?.noteGestureIntent?.(event);
     projectionBridge.emitIntent('projection.gesture-lens-intent', GESTURE_LENS_CONSOLE_SOURCE, Object.freeze({
@@ -3795,7 +3918,7 @@ window.__TUMBO_GESTURE_LENS__ = gestureLensConsole;
 // only when the user presses Enable in the hand-lens panel. A session
 // failure must never break boot, so creation + mount are guarded.
 try {
-  handLensSession = createHandLensSession({
+  const handLensSession = createHandLensSession({
     blockWorld,
     scene,
     camera,
@@ -3864,6 +3987,13 @@ ledgerProofConsole = createLedgerProofConsole({
   })),
 });
 window.__TUMBO_LEDGER_PROOF__ = ledgerProofConsole;
+economicOwnerLinks=mountEconomicOwnerLinks({documentRoot:document,runtime:economicRuntime,error:economicRuntimeError,
+  onOpen:tab=>{
+    featureNavigator.select('nft-atelier',`shared-economic-${tab}`);featureNavigator.close();
+    return creatorEconomyTools.open(tab);
+  },
+});
+window.__TUMBO_ECONOMIC_OWNER_LINKS__=economicOwnerLinks;
 // Live Gateway owns the public-source status dashboard. The legacy mock
 // observation/interpretation fixture remains available to renderer tests, but
 // the canonical composition does not mount it. Public rows must come from the
@@ -4229,15 +4359,18 @@ function buildLogo(o){
 }
 
 function buildAssetTokenOrgan(o){
-  const g=o.inner;
-  const shell=taggedMesh(new THREE.CylinderGeometry(1.45,1.45,.42,96,1,false),mats.gold,o,'reserve shell');shell.rotation.x=Math.PI/2;g.add(shell);
-  const face=taggedMesh(new THREE.TorusGeometry(1.12,.12,12,96),mats.dark,o,'outer value ring');face.rotation.x=Math.PI/2;g.add(face);
-  const ledger=taggedMesh(new THREE.TorusGeometry(.78,.055,10,96),mats.cyan,o,'ledger ring');ledger.rotation.x=Math.PI/2;g.add(ledger);
-  const core=taggedMesh(new THREE.SphereGeometry(.37,48,32),mats.crystal,o,'value core');g.add(core);
-  const spokes=new THREE.Group();g.add(spokes);
-  for(let i=0;i<12;i++){const a=i/12*Math.PI*2;const b=new THREE.Mesh(new THREE.BoxGeometry(.04,.035,.62),i%3?mats.metal:mats.cyan);b.position.set(Math.cos(a)*.58,Math.sin(a)*.58,0);b.rotation.z=a;b.rotation.x=Math.PI/2;spokes.add(b)}
-  const pulses=[];for(let i=0;i<7;i++)pulses.push(makePulseParticle(g,1.12,mats.cyan,.55+i*.035));
-  o.update=(dt,t)=>{shell.rotation.z+=dt*.08;face.rotation.z+=dt*.26;ledger.rotation.z-=dt*.43;core.rotation.y+=dt*.32;core.scale.setScalar(1+Math.sin(t*2.6)*.06);spokes.rotation.z-=dt*.16;pulses.forEach((p,i)=>{const q=p.userData.pulse;q.phase+=dt*q.speed;const r=q.radius; p.position.set(Math.cos(q.phase)*r,Math.sin(q.phase)*r,Math.sin(q.phase*3)*.08)}); face.position.z=.22+o.awake*.18;ledger.position.z=.28+o.awake*.28;core.position.z=o.awake*.18;};
+  const coin=createTumboCoinVisual(THREE,{radius:1.45,thickness:.42,frontZ:.23});
+  o.inner.add(coin.root);
+  coin.body.userData.organ=o;
+  coin.body.userData.partName='TUMBO-SIM coin body';
+  let coinState=readTumboCoinState(),coinStateAt=-Infinity;
+  o.update=(dt,t)=>{
+    if(t-coinStateAt>.5){coinState=readTumboCoinState();coinStateAt=t;}
+    coin.update(coinState,{selected:o===selectedPulse,hovered:o===hovered});
+    coin.animate({time:t,reducedMotion});
+    coin.root.rotation.y=reducedMotion?0:Math.sin(t*.09)*.018;
+    coin.root.position.z=o.awake*.12;
+  };
 }
 
 function buildExchange(o){
@@ -4478,6 +4611,7 @@ const grid = new THREE.GridHelper(38, 38, 0x14303a, 0x081319); grid.position.y=-
 grid.material.transparent=true;grid.material.opacity=.33;
 const blockWorldHorizonRings=[];
 for(let r=5;r<=18;r+=3.2){const h=ring(r,.01,new THREE.MeshBasicMaterial({color:0x204a58,transparent:true,opacity:.12}));h.rotation.x=Math.PI/2;h.position.y=-1.15;scene.add(h);blockWorldHorizonRings.push(h)}
+assemblyEnvironmentVisibility=createAssemblyEnvironmentVisibility([grid,...blockWorldHorizonRings]);
 
 // Star/data dust
 const starsGeo=new THREE.BufferGeometry();const arr=[];for(let i=0;i<(isMobile?320:1000);i++){const r=30*Math.cbrt(Math.random());const th=Math.random()*Math.PI*2;const ph=Math.acos(2*Math.random()-1);arr.push(r*Math.sin(ph)*Math.cos(th),r*Math.cos(ph)*.7,r*Math.sin(ph)*Math.sin(th));}starsGeo.setAttribute('position',new THREE.Float32BufferAttribute(arr,3));
@@ -4493,143 +4627,37 @@ function showSemanticReadout(node){eyebrowEl.textContent='SEMANTIC OBJECT';title
 function hideReadout(){readout.classList.remove('visible')}
 
 // TUMBO launch surface ------------------------------------------------------
-// Allocation classes stay a deterministic local projection. The optional
-// tools below expose simulated balances, transfers and vault positions on this
-// same object front, using the existing canonical engine.
+// This panel is a local, deterministic explorer for aggregate allocation
+// classes.  It deliberately never renders an address, wallet, price, claim,
+// or transfer control.
 const assetLaunchPanel=document.getElementById('asset-launch');
 const assetLaunchButton=document.getElementById('asset-launch-button');
 const assetLaunchStatus=document.getElementById('asset-launch-status');
-let tokenGamificationController=null;
-let tokenGamificationLoad=null;
-let tokenToolsLoad=null;
-let tokenTickerTeardown=null;
-let tokenTransferUIController=null;
-const tokenToolsButton=document.createElement('button');
-tokenToolsButton.type='button';tokenToolsButton.id='asset-token-tools';
-tokenToolsButton.textContent='Open balances, transfers & vault';
-tokenToolsButton.setAttribute('aria-expanded','false');
-const tokenTools=document.createElement('section');tokenTools.id='asset-token-tools-content';tokenTools.hidden=true;
-assetLaunchPanel?.append(tokenToolsButton,tokenTools);
-const ourplaceButton=document.createElement('button');ourplaceButton.type='button';ourplaceButton.id='asset-token-ourplace';ourplaceButton.className='asset-token-tools-button';
-ourplaceButton.textContent='Open Ourplace · create, share & earn';ourplaceButton.setAttribute('aria-expanded','false');
-const ourplaceHost=document.createElement('section');ourplaceHost.id='asset-token-ourplace-content';ourplaceHost.hidden=true;
-assetLaunchPanel?.insertBefore(ourplaceButton,tokenToolsButton);assetLaunchPanel?.append(ourplaceHost);
-ourplaceButton.addEventListener('click',()=>{
-  try{
-    if(!economicRuntime)throw new Error('The shared economic runtime is still initializing');
-    if(!ourplaceController)ourplaceController=mountOurplaceEconomy({host:ourplaceHost,runtime:economicRuntime,
-      applyDesign:descriptor=>realityAssembly?.applyCreatorDesign?.(descriptor),onNavigate:id=>featureNavigator?.select(id,'creator-step')});
-    ourplaceHost.hidden=!ourplaceHost.hidden;ourplaceButton.setAttribute('aria-expanded',String(!ourplaceHost.hidden));
-    ourplaceController?.setActive?.(!ourplaceHost.hidden);
-    ourplaceButton.textContent=ourplaceHost.hidden?'Open Ourplace · create, share & earn':'Close Ourplace';ourplaceController.refresh();
-    if(!ourplaceHost.hidden){
-      const heading=ourplaceController.root.querySelector('h2');
-      heading?.setAttribute('tabindex','-1');heading?.focus({preventScroll:true});
-      heading?.scrollIntoView({block:'start',behavior:'instant'});
-    }
-  }catch(error){assetLaunchStatus.textContent=`Ourplace could not open: ${error.message}`;}
-});
-function openOurplaceFlow(tab){
-  featureNavigator?.select('asset-token','shared-economy');featureNavigator?.close();
-  if(ourplaceHost.hidden)ourplaceButton.click();
-  ourplaceController?.selectTab(tab);
-}
-const tokenToolsStyle=document.createElement('style');
-tokenToolsStyle.textContent='body:not(.asset-token-mode) .tv-3d{display:none!important} #asset-token-tools-content>details>summary{cursor:pointer;min-height:44px;padding:12px 0;color:#c8f7ff} #asset-token-tools-content [data-compact]{max-width:none!important;max-height:none!important;width:100%!important;height:auto!important} #asset-token-tools-content #token-ticker .token-ticker-body{display:block!important} #asset-token-tools-content #token-ticker .token-ticker-strip{cursor:default}';
-document.head.append(tokenToolsStyle);
-tokenToolsButton.addEventListener('click',async()=>{
-  tokenToolsButton.disabled=true;
-  try{
-    if(!tokenToolsLoad)tokenToolsLoad=(async()=>{
-      // Establish the single default owner before either self-mounting adapter
-      // runs. Import completion order must never choose a second balance owner.
-      const { ensureTumboTokenFacade }=await import('./domains/token.js?v=20261003-skin360');
-      ensureTumboTokenFacade();
-      const imports=await Promise.allSettled([import('./domains/token-vault-ui.js?v=20261003-skin360'),
-        import('./domains/token-transfers-ui.js?v=20261003-skin360')]);
-      for(const chip of document.querySelectorAll('.tv-chip,.tv-peek,#token-transfer-chip,.tt-chip-peek'))chip.style.display='none';
-      const failed=imports.find(result=>result.status==='rejected');
-      if(failed){for(const panel of document.querySelectorAll('.tv-panel,#token-transfer-console'))panel.hidden=true;throw failed.reason;}
-      tokenTransferUIController=imports[1].value.mountTokenTransferConsole({embedded:true});
-      tokenTickerTeardown=mountTokenTicker();
-      const panels=[['#token-ticker','Balances & receipts'],['#token-transfer-console','Local transfers'],['.tv-panel','Vault & savings']]
-        .map(([selector,title])=>({selector,title,panel:document.querySelector(selector)}));
-      const missing=panels.find(item=>!item.panel);
-      if(missing){for(const {panel} of panels)if(panel)panel.hidden=true;throw new Error(`${missing.title} did not load`);}
-      for(const {selector,title,panel} of panels){
-        if(panel.id)document.dispatchEvent(new CustomEvent('matumbo:reality-lens-surface-attachment',{detail:{panelId:panel.id,attached:true}}));
-        panel.removeAttribute('data-compact');panel.removeAttribute('data-panel-space');
-        panel.dataset.tokenEmbedded='true';
-        for(const control of panel.querySelectorAll('.surface-grip,.surface-resize'))control.hidden=true;
-        Object.assign(panel.style,{position:'relative',left:'auto',right:'auto',top:'auto',bottom:'auto',
-          transform:'none',width:'100%',height:'auto',maxHeight:'none',maxWidth:'none',margin:'0',
-          padding:'0',border:'0',borderRadius:'0',background:'transparent',boxShadow:'none',backdropFilter:'none',overflow:'visible',zIndex:'auto'});
-        panel.hidden=false;
-        const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent=title;
-        details.addEventListener('toggle',()=>{
-          if(details.open){panel.hidden=false;if(selector==='#token-transfer-console')tokenTransferUIController?.open?.();}
-        });
-        details.append(summary,panel);tokenTools.append(details);
-        for(const minimize of panel.querySelectorAll('#tt-close,.tv-head [data-act="min"]'))minimize.hidden=true;
-      }
-    })().catch(error=>{tokenToolsLoad=null;throw error;});
-    await tokenToolsLoad;
-    if(featureNavigator?.getSnapshot?.().activeId!=='asset-token')return;
-    tokenTools.hidden=!tokenTools.hidden;
-    tokenToolsButton.textContent=tokenTools.hidden?'Open balances, transfers & vault':'Close balances, transfers & vault';
-    tokenToolsButton.setAttribute('aria-expanded',String(!tokenTools.hidden));
-  }catch(error){if(assetLaunchStatus)assetLaunchStatus.textContent=`Token tools are unavailable: ${error?.message??'load failed'}`;}
-  finally{tokenToolsButton.disabled=false;}
-});
-const tokenActivityButton=document.createElement('button');
-tokenActivityButton.type='button';
-tokenActivityButton.id='asset-token-activity';
-tokenActivityButton.textContent='Open token activity';
-tokenActivityButton.setAttribute('aria-expanded','false');
-tokenActivityButton.className='asset-token-tools-button';tokenToolsButton.className='asset-token-tools-button';
-tokenToolsStyle.textContent+=' #asset-launch .asset-token-tools-button{min-height:44px;width:100%;margin:6px 0;padding:10px 12px;border:1px solid #477487;border-radius:10px;background:#0a2432;color:#d6eff7;font:inherit;cursor:pointer} #asset-launch .asset-token-tools-button:focus-visible{outline:2px solid #8fd8f2;outline-offset:2px}';
-assetLaunchPanel?.append(tokenActivityButton);
-
-// The optional activity tools share this feature's existing object front.
-// Their standalone cube and chip stay hidden in the calmer Lens layout.
-async function ensureTokenActivity() {
-  if(!tokenGamificationLoad)tokenGamificationLoad=import('./render/token-gamification.js?v=20261003-skin360')
-    .then(({mountTokenGamification})=>{
-      tokenGamificationController=mountTokenGamification({three:THREE,scene,world,camera,renderer,controls,documentRoot:document});
-      tokenGamificationController.setVisible(false);
-      window.__TUMBO_TOKEN_GAMIFICATION__=tokenGamificationController;
-      const panel=document.getElementById('tg-console');
-      if(panel&&assetLaunchPanel){
-        Object.assign(panel.style,{position:'relative',right:'auto',top:'auto',width:'100%',maxHeight:'none',
-          padding:'8px 0',border:'0',borderRadius:'0',background:'transparent',boxShadow:'none',backdropFilter:'none',overflow:'visible'});
-        assetLaunchPanel.append(panel);
-        const close=document.getElementById('tg-close');
-        close?.setAttribute('aria-label','Close token activity');
-        close?.addEventListener('click',()=>{tokenActivityButton.textContent='Open token activity';tokenActivityButton.setAttribute('aria-expanded','false');});
-      }
-      return tokenGamificationController;
-    }).catch(error=>{tokenGamificationLoad=null;throw error;});
-  return tokenGamificationLoad;
-}
-tokenActivityButton.addEventListener('click',async()=>{
-  tokenActivityButton.disabled=true;
-  try{
-    const activity=await ensureTokenActivity();
-    if(featureNavigator?.getSnapshot?.().activeId!=='asset-token')return;
-    activity.setVisible(true,{objectVisible:false});
-    const opened=tokenActivityButton.getAttribute('aria-expanded')==='true';
-    if(opened)activity.close('asset-token');else activity.open('asset-token');
-    tokenActivityButton.textContent=opened?'Open token activity':'Close token activity';
-    tokenActivityButton.setAttribute('aria-expanded',String(!opened));
-  }catch(error){if(assetLaunchStatus)assetLaunchStatus.textContent=`Token activity is unavailable: ${error?.message??'load failed'}`;}
-  finally{tokenActivityButton.disabled=false;}
-});
 const assetSupplyEl=document.getElementById('asset-supply');
 const assetAllocationCountEl=document.getElementById('asset-allocation-count');
 const distributionList=document.getElementById('distribution-list');
 const integerFormatter=new Intl.NumberFormat('en-US');
+const assetPolicyMaxEl=document.getElementById('asset-policy-max');
+const assetSupplyNoteEl=document.getElementById('asset-supply-note');
+const assetTokenStateEl=document.getElementById('asset-token-state');
+const tokenOwnerTools=mountTokenOwnerTools({documentRoot:document,host:assetLaunchPanel});
+window.__TUMBO_TOKEN_OWNER_TOOLS__=tokenOwnerTools;
+const tokenActivityTools=mountTokenActivityTools({documentRoot:document,windowRoot:window,host:assetLaunchPanel,
+  getMountOptions:()=>({three:THREE,scene,world,camera,renderer,controls,engine:tokenApi.engine}),
+  isOwnerActive:()=>featureNavigator?.getSnapshot?.().activeId==='asset-token'&&!assetLaunchPanel.hidden,
+});
+window.__TUMBO_TOKEN_ACTIVITY_TOOLS__=tokenActivityTools;
 
 function formatAssetUnits(value){return Number.isSafeInteger(value)?integerFormatter.format(value):'—'}
+function formatExactPolicyUnits(value){return typeof value==='string'&&/^\d+$/.test(value)?value.replace(/\B(?=(\d{3})+(?!\d))/g,','):'—'}
+function readAssetRoutePolicy(){
+  const state=readTumboCoinState();
+  return Object.freeze({
+    ...state,
+    intendedMaximumPolicyLabel:`${formatExactPolicyUnits(state.intendedMaximum.wholeTumbo)} TUMBO`,
+    fluffPerTumboLabel:formatExactPolicyUnits(state.fluffPerTumbo),
+  });
+}
 
 function showDistributionReadout(target){
   if (portalCubeSubstrateActive || blockWorldPresentationActive) {
@@ -4638,10 +4666,12 @@ function showDistributionReadout(target){
   }
   const allocation=target?.allocation;
   if(!allocation)return;
+  const coinState=readAssetRoutePolicy();
   const percentage=allocation.percent??allocation.percentage??0;
+  const basisPoints=allocation.basisPoints??Math.round(Number(percentage)*100);
   eyebrowEl.textContent='TUMBO ASSET TOKEN · ALLOCATION PREVIEW';
   titleEl.textContent=allocation.label??allocation.recipientClass??'Aggregate cohort';
-  bodyEl.textContent=`${percentage}% of the fixed ${formatAssetUnits(distributionExplorer.getSnapshot().totalSupply)} ${distributionExplorer.getSnapshot().unit} supply · ${formatAssetUnits(allocation.tokenUnits)} units. ${allocation.purpose??'Fictional aggregate cohort in the local demo.'} No transfer occurs.`;
+  bodyEl.textContent=`${percentage}% allocation share · ${basisPoints} bp · current issued simulation supply ${coinState.currentIssuedLabel} · intended maximum ${coinState.intendedMaximumPolicyLabel} (policy metadata only). ${allocation.purpose??'Fictional aggregate cohort in the local demo.'} No mint or transfer occurs.`;
   metaEl.innerHTML='';
   ['simulation only','aggregate cohort','no transfer',`${percentage}%`].forEach((tag)=>{const s=document.createElement('span');s.className='pill';s.textContent=tag;metaEl.appendChild(s)});
   readout.classList.add('visible');
@@ -4709,11 +4739,15 @@ function showBlockReadout(block,action='select',contentFocus=null){
 
 function renderDistributionPanel(snapshot=distributionExplorer.getSnapshot()){
   if(!snapshot)return;
-  if(assetSupplyEl)assetSupplyEl.textContent=formatAssetUnits(snapshot.totalSupply);
+  const coinState=readAssetRoutePolicy();
+  if(assetSupplyEl)assetSupplyEl.textContent=coinState.currentIssuedLabel.replace(/\s+TUMBO-SIM$/,'');
+  if(assetPolicyMaxEl)assetPolicyMaxEl.textContent=formatExactPolicyUnits(coinState.intendedMaximum.wholeTumbo);
   if(assetAllocationCountEl)assetAllocationCountEl.textContent=String(snapshot.allocationCount??0);
+  if(assetTokenStateEl)assetTokenStateEl.textContent=`${coinState.currentIssuedLabel} issued · ${coinState.ledgerLabel}`;
+  if(assetSupplyNoteEl)assetSupplyNoteEl.textContent=`1 TUMBO-SIM = ${coinState.fluffPerTumboLabel} fluff · intended maximum ${coinState.intendedMaximumPolicyLabel} is policy metadata only; balances and ledger stay unchanged.`;
   if(assetLaunchStatus){
     const state=snapshot.launchState?.launched?'SIMULATED MAP ACTIVE':'SIMULATED MAP READY';
-    assetLaunchStatus.textContent=`${state} · NO WALLET · NO TRANSFER`;
+    assetLaunchStatus.textContent=`${state} · POLICY METADATA ONLY · NO WALLET · NO TRANSFER`;
   }
   if(assetLaunchButton)assetLaunchButton.textContent=snapshot.launchState?.launched?'Replay launch preview':'Preview launch map';
   if(!distributionList)return;
@@ -4726,7 +4760,7 @@ function renderDistributionPanel(snapshot=distributionExplorer.getSnapshot()){
     item.dataset.allocationId=allocation.id;
     item.innerHTML=`<span class="distribution-row-label"></span><span class="distribution-row-value"></span>`;
     item.querySelector('.distribution-row-label').textContent=allocation.label;
-    item.querySelector('.distribution-row-value').textContent=`${allocation.percent??allocation.percentage??0}% · ${formatAssetUnits(allocation.tokenUnits)}`;
+    item.querySelector('.distribution-row-value').textContent=`${allocation.percent??allocation.percentage??0}% · ${allocation.basisPoints??'—'} bp`;
     item.addEventListener('click',()=>{
       const next=distributionExplorer.selectAllocation(allocation.id);
       showDistributionReadout({id:allocation.id,allocation:next.selectedAllocation??allocation});
@@ -5151,6 +5185,8 @@ function alignFeatureSurface(featureId, method = 'surface') {
 
 function openWorldEvents(method = 'button', refresh = true, options = {}) {
   alignFeatureSurface('world-events', method);
+  worldEventsConsole?.open();
+  const refreshPromise = refresh ? worldEventsConsole?.refresh(method, { query: options.query }) : null;
   featureNavigator?.close();
   setBlockWorldFocusMode(true);
   setBlockWorldPresentation(true, { cubeFirstUi: true });
@@ -5187,14 +5223,12 @@ function openWorldEvents(method = 'button', refresh = true, options = {}) {
   assetMarketConsole?.close();
   sportsEvidenceLayer && (sportsEvidenceLayer.visible = false);
   deviceProjectionConsole?.close();
-  worldEventsConsole?.open();
   if (refresh) {
     // `projection=field` is a shareable presentation preference layered on
-    // the same explicit World Pulse read.  Wait for that one refresh before
+    // the same explicit World Pulse read. Wait for that one refresh before
     // entering the existing projection HUD; failed/empty responses remain in
     // the visible console's honest unavailable state and never fabricate
-    // projected cubes. No second provider request is introduced here.
-    const refreshPromise = worldEventsConsole?.refresh(method, { query: options.query });
+    // projected cubes.
     if (options.signalLens || options.projectField === true) {
       void refreshPromise?.then(() => {
         // A URL lens is still only a presentation filter over the single
@@ -5307,7 +5341,7 @@ function openGatewayTentacles3D() {
   if (gatewayTentacles3D) { try { gatewayTentacles3D.open(); } catch {} return; }
   if (gatewayTentacles3DLoading) return;
   gatewayTentacles3DLoading = true;
-  import('./render/gateway-tentacles.js?v=20261003-skin360').then((mod) => {
+  import('./render/gateway-tentacles.js?v=20260921-gtw1').then((mod) => {
     try {
       gatewayTentacles3D = mod.mountGatewayTentacles({
         three: THREE, parent: world, camera, documentRoot: document,
@@ -5326,7 +5360,7 @@ function openConstellationOverview3D() {
   if (constellationOverview3D) { try { constellationOverview3D.open(); } catch {} return; }
   if (constellationOverview3DLoading) return;
   constellationOverview3DLoading = true;
-  import('./render/constellation-overview.js?v=20261003-skin360').then((mod) => {
+  import('./render/constellation-overview.js?v=20260921-gtw1').then((mod) => {
     try {
       constellationOverview3D = mod.mountConstellationOverview({
         three: THREE, parent: world, camera, documentRoot: document,
@@ -6592,6 +6626,7 @@ function setBlockWorldPresentation(active, options = {}){
     blockWorldEnvironmentVisibility.forEach((visible,child)=>{child.visible=visible;});
     blockWorldEnvironmentVisibility=null;
   }
+  assemblyEnvironmentVisibility?.enforce();
   document.body?.classList.remove('cube-substrate-mode');
   assetLaunchPanel?.classList.remove('cube-first-hidden');
 }
@@ -6902,10 +6937,7 @@ const REALITY_ASSEMBLY_FEATURE_PANEL_IDS = Object.freeze({
 });
 
 function exposeRealityAssemblyFeaturePanel(featureId) {
-  // Home and space routes have no selected feature document to materialize.
-  // In particular, cold explicit Lens URLs must not build a fallback owner
-  // and immediately tear it down during space restoration.
-  if(featureId==='reality-lens')return false;
+  if (featureId === 'reality-lens') return false;
   const panel = document.getElementById(REALITY_ASSEMBLY_FEATURE_PANEL_IDS[featureId] ?? '');
   return realityAssembly?.mountFeatureSurface?.(featureId, panel && !panel.hidden ? panel : null) ?? false;
 }
@@ -6915,15 +6947,6 @@ featureNavigator = createFeatureNavigator({
   projection: livingRealityWorld,
   deviceProjection,
   onFocus: (feature, method) => {
-    document.body.classList.toggle('asset-token-mode',feature?.id==='asset-token');
-    tokenTools.hidden=true;
-    ourplaceHost.hidden=true;ourplaceButton.textContent='Open Ourplace · create, share & earn';ourplaceButton.setAttribute('aria-expanded','false');
-    ourplaceController?.setActive?.(false);
-    tokenToolsButton.textContent='Open balances, transfers & vault';tokenToolsButton.setAttribute('aria-expanded','false');
-    if(feature?.id!=='asset-token')document.querySelector('.tv-3d [data-close]')?.click();
-    tokenGamificationController?.setVisible(false);
-    tokenActivityButton.textContent='Open token activity';
-    tokenActivityButton.setAttribute('aria-expanded','false');
     personStudio?.close();
     realityAssembly?.clearFeatureSurface?.();
     document.querySelectorAll('.reality-lens-feature-panel').forEach((panel) => panel.classList.remove('reality-lens-feature-panel'));
@@ -6934,7 +6957,7 @@ featureNavigator = createFeatureNavigator({
     if (feature?.id && realityAssembly) {
       if (!realityAssembly.active) {
         setBlockWorldPresentation(false);
-        realityAssembly.open({ lensMode: true, featureId: feature.id });
+        realityAssembly.open({ lensMode: true, featureId: feature.id === 'reality-lens' ? null : feature.id });
       }
       else if (method !== 'reality-assembly') realityAssembly.focusFeature?.(feature.id);
     }
@@ -6945,18 +6968,25 @@ featureNavigator = createFeatureNavigator({
     if (!['bot-plaza', 'agent'].includes(feature?.id)) botPlazaConsole?.close();
     if (feature?.id !== 'social-mirror') socialMirrorConsole?.close();
     if (feature?.id !== 'web-ai') webAiConsole?.close();
+    if (feature?.id !== 'asset-token') tokenActivityTools.close();
     if (['asset-token', 'agent', 'social-mirror', 'web-ai'].includes(feature?.id)) {
       closeFeatureConsolesExcept(feature.id);
     }
-    const genericUserSelection = ['button','keyboard','feature-navigator','feature-block','reality-assembly','handoff','future-option','white-paper'].includes(String(method));
+    const genericUserSelection = method === 'button'
+      || method === 'keyboard'
+      || method === 'feature-navigator'
+      || method === 'feature-block'
+      || method === 'reality-assembly'
+      || method === 'handoff'
+      || method === 'future-option'
+      || method === 'white-paper'
+      || method === 'creator-design-step';
     // Selecting a feature is a local navigation action. Provider reads belong
     // to explicit panel/live routes or a visible refresh control, never to a
     // generic feature handoff (including URL/popstate restoration).
     const genericNoAutoRefresh = !featureSelectionMayRefreshProvider(method);
     if (genericUserSelection && globalThis.history?.pushState && globalThis.location) {
-      const route = new URL(globalThis.location.href);
-      ['panel','person','node','draft','localDraft','draftSource','contract','record','graph','journey','live','city','space'].forEach((key) => route.searchParams.delete(key));
-      route.searchParams.set('feature', feature.id);
+      const route = featureNavigationUrl(globalThis.location.href, feature.id);
       globalThis.history.pushState({ feature: feature.id }, '', route.href);
       globalThis.dispatchEvent(new Event('city-journey:route-left'));
     }
@@ -7048,8 +7078,12 @@ featureNavigator = createFeatureNavigator({
       sportsEventsConsole?.close();
       setRealityLens('world', `feature:${method}`);
       realityAssembly?.open({lensMode:true});
+      realityAssembly?.overview();
       featureNavigator?.close();
-      if (preserveCubeSubstrate) restorePortalCubeReadout(method);
+      if (preserveCubeSubstrate) {
+        restorePortalCubeReadout(method);
+        return;
+      }
       return;
     }
     if (feature.id === 'person') {
@@ -7079,7 +7113,10 @@ featureNavigator = createFeatureNavigator({
         personStudio?.open();
         featureNavigator?.close();
       }
-      if (preserveCubeSubstrate) restorePortalCubeReadout(method);
+      if (preserveCubeSubstrate) {
+        restorePortalCubeReadout(method);
+        return;
+      }
       return;
     }
     if (feature.id === 'agent') {
@@ -7091,13 +7128,10 @@ featureNavigator = createFeatureNavigator({
     } else if (feature.id === 'youtube') {
       youtubeSurface?.open();
     } else if (feature.id === 'asset-token') {
-      // The Asset Token already has a bounded local allocation preview. Its
-      // route reveals that existing surface without adding a wallet, network
-      // read, transfer path, or separate synthetic token object.
-      // The phone panel keeper may have hidden this class-driven legacy aside
-      // while another route was open. Reopen the original owner before Lens
-      // attaches it, just as the other feature consoles do in their open().
-      if(assetLaunchPanel){assetLaunchPanel.hidden=false;assetLaunchPanel.removeAttribute('aria-hidden');}
+      assetLaunchPanel.hidden=false;
+      assetLaunchPanel.removeAttribute('aria-hidden');
+      // Reveal this same owner after a prior mobile route hid its panel.
+      // Balances, transfers, vault and activity stay explicit local controls.
     } else if (feature.id === 'launch-distribution') {
       // Keep the right-side consoles mutually exclusive so a feature click
       // never leaves two opaque panels stacked over the world.  The feature
@@ -7608,7 +7642,8 @@ featureNavigator = createFeatureNavigator({
     } else if (feature.id === 'gesture-lens') {
       // Gesture Lens is a local hand-proxy rehearsal surface: pointer/touch
       // gestures steer the 3D world through the manipulation host. Camera is
-      // off by default, local preview only, never analyzed or recorded.
+      // off by default; the separate shared tracking controls require an
+      // explicit camera start and retain ownership of their local pipeline.
       launchConsole?.close();
       socialExplorer?.close();
       roomSpaces?.close();
@@ -7651,6 +7686,7 @@ featureNavigator = createFeatureNavigator({
       ledgerProofConsole?.open();
       sportsEventsConsole?.close();
     } else if (feature.id === 'gateway') {
+      openLivePublicStatus(`feature-gateway:${method}`, !genericNoAutoRefresh && featureNavigator !== null);
       launchConsole?.close();
       socialExplorer?.close();
       roomSpaces?.close();
@@ -7673,11 +7709,8 @@ featureNavigator = createFeatureNavigator({
       sportsEventsConsole?.close();
       // World Gateway / Evidence is public-read-first. The old local gateway
       // fixture remains mounted only for compatibility tests and is hidden by
-      // the public-status-only presentation. During navigator bootstrap the
-      // feature callback runs before `featureNavigator` receives its object;
-      // defer the one URL refresh until after bootstrap so this path cannot
-      // issue duplicate provider requests.
-      openLivePublicStatus(`feature-gateway:${method}`, !genericNoAutoRefresh && featureNavigator !== null);
+      // the public-status-only presentation. The bootstrap guard above prevents
+      // duplicate provider requests during navigator construction.
     } else if (feature.id === 'world-events') {
       launchConsole?.close();
       socialExplorer?.close();
@@ -7859,6 +7892,39 @@ window.__TUMBO_FEATURE_NAVIGATOR__ = featureNavigator;
 featureNavigator.setProjection(livingRealityWorld);
 blockWorld?.setFeatureInventory?.(FEATURE_DEFINITIONS);
 featureNavigator.setDeviceProjection(deviceProjection);
+// The authoring domains retain their own saved history. This publishes only
+// their existing read-only contributions and preserves every other owner.
+function publishAuthoringProjection(contribution) {
+  if (!contribution || !['nft-atelier', 'contract-atelier', 'wardrobe-atelier'].includes(contribution.source)) return false;
+  queueMicrotask(() => {
+    livingRealityEnvelope = createProjectionEnvelope({
+      contributions: [...livingRealityWorld.contributions.filter(item => item.source !== contribution.source), contribution],
+      projectedAt: contribution.updatedAt,
+    });
+    livingRealityWorld = livingRealityEnvelope.world;
+    window.__SIMFABRIC_PROJECTION__ = livingRealityWorld;
+    window.__SIMFABRIC_ENVELOPE__ = livingRealityEnvelope;
+    window.__SIMFABRIC_DEVICE_PROJECTION__ = createDeviceProjection(livingRealityEnvelope, devicePreferences);
+    window.dispatchEvent(new CustomEvent('simfabric:projection', { detail: livingRealityWorld }));
+  });
+  return true;
+}
+
+function publishEconomicRuntimeWorld(snapshot) {
+  if (!snapshot) return false;
+  const contribution = createEconomicWorldContribution(snapshot);
+  livingRealityEnvelope = createProjectionEnvelope({
+    contributions: [...livingRealityWorld.contributions.filter(item => item.source !== ECONOMIC_WORLD_SOURCE), contribution],
+    projectedAt: contribution.updatedAt,
+  });
+  livingRealityWorld = livingRealityEnvelope.world;
+  window.__SIMFABRIC_PROJECTION__ = livingRealityWorld;
+  window.__SIMFABRIC_ENVELOPE__ = livingRealityEnvelope;
+  window.__SIMFABRIC_DEVICE_PROJECTION__ = createDeviceProjection(livingRealityEnvelope, devicePreferences);
+  window.dispatchEvent(new CustomEvent('simfabric:projection', { detail: livingRealityWorld }));
+  return true;
+}
+
 function publishComputeEconomyWorld(snapshot) {
   if (!snapshot) return false;
   const contribution = createComputeWorldContribution(snapshot);
@@ -7877,42 +7943,16 @@ function publishComputeEconomyWorld(snapshot) {
   return true;
 }
 
-// These engines own their authoring records. Replace only their renderer-safe
-// contribution; never copy private room/chat content or change economic state.
-function publishAuthoringProjection(contribution){
-  if(!contribution || !['nft-atelier','contract-atelier','wardrobe-atelier'].includes(contribution.source))return;
-  queueMicrotask(()=>{
-    livingRealityEnvelope=createProjectionEnvelope({contributions:[...livingRealityWorld.contributions.filter(item=>item.source!==contribution.source),contribution],projectedAt:contribution.updatedAt});
-    livingRealityWorld=livingRealityEnvelope.world;
-    window.__SIMFABRIC_PROJECTION__=livingRealityWorld;window.__SIMFABRIC_ENVELOPE__=livingRealityEnvelope;
-    window.__SIMFABRIC_DEVICE_PROJECTION__=createDeviceProjection(livingRealityEnvelope,devicePreferences);
-    window.dispatchEvent(new CustomEvent('simfabric:projection',{detail:livingRealityWorld}));
-  });
-}
-
-function publishEconomicWorld(snapshot){
-  if(!snapshot)return;
-  const contribution=createEconomicWorldContribution(snapshot);
-  livingRealityEnvelope=createProjectionEnvelope({contributions:[...livingRealityWorld.contributions.filter(item=>item.source!==ECONOMIC_WORLD_SOURCE),contribution],projectedAt:contribution.updatedAt});
-  livingRealityWorld=livingRealityEnvelope.world;window.__SIMFABRIC_PROJECTION__=livingRealityWorld;window.__SIMFABRIC_ENVELOPE__=livingRealityEnvelope;
-  window.__SIMFABRIC_DEVICE_PROJECTION__=createDeviceProjection(livingRealityEnvelope,devicePreferences);
-  window.dispatchEvent(new CustomEvent('simfabric:projection',{detail:livingRealityWorld}));
-  webAiConsole?.refreshEconomicMetrics?.();ourplaceController?.refresh();
-  for(const [id,label,tab] of [['paycore-console','PAYCORE','services'],['t402-console','T402','services'],['ledger-proof-console','Prime Ledger','proof']]){
-    const panel=document.getElementById(id);if(!panel)continue;let summary=panel.querySelector('[data-shared-economic-summary]');
-    if(!summary){summary=document.createElement('p');summary.dataset.sharedEconomicSummary='true';summary.setAttribute('role','status');summary.style.cssText='padding:12px;color:#c6e7ff;background:#07182a;border-left:3px solid #39b9ff;overflow-wrap:anywhere';panel.append(summary);}
-    summary.textContent=`${label} observes the shared Ourplace kernel: ${snapshot.canonicalReceiptCount} canonical journals; ${snapshot.commandCount} economic transitions; ${snapshot.pools.rewards.amountFluff/1000} TUMBO-SIM in the funded reward pool. Chain ${snapshot.canonicalChainValid?'valid':'invalid'}. Local simulation; external settlement unavailable.`;
-    if(!panel.querySelector('[data-open-shared-economy]')){const open=document.createElement('button');open.type='button';open.dataset.openSharedEconomy=tab;open.textContent=tab==='proof'?'Inspect shared Ourplace receipts':'Open shared Ourplace service payment';open.addEventListener('click',()=>openOurplaceFlow(tab));panel.append(open);}
-  }
-}
-economicRuntime=createEconomicRuntime({engine:canonicalEconomicEngine,onChange:publishEconomicWorld});
-window.__TUMBO_ECONOMY__=economicRuntime;
-window.addEventListener('pagehide',event=>{if(event.persisted){economicRuntime?.persist();return;}ourplaceController?.dispose();economicRuntime?.dispose();});
-queueMicrotask(()=>publishEconomicWorld(economicRuntime.snapshot()));
 webAiConsole = createWebAiConsole({
+  economicRuntime,
   documentRoot: document,
   windowRoot: window,
-  economicRuntime,
+  getLocalTools: () => botPlazaRegistry?.listBots?.() ?? [],
+  onOpenFeature: (id, options = {}) => {
+    featureNavigator.select(id, 'connections');
+    featureNavigator.close();
+    if (id === 'bot-plaza' && options.botId) botPlazaConsole?.openWithBot(options.botId);
+  },
   onEvent: (event) => {
     const action = String(event?.action ?? 'interaction');
     projectionBridge.emitIntent(
@@ -7938,11 +7978,8 @@ socialMirrorConsole = createSocialMirrorConsole({
 youtubeSurface = createYoutubeSurface({documentRoot:document});
 window.__TUMBO_YOUTUBE_SURFACE__ = youtubeSurface;
 window.__TUMBO_WEB_AI__ = webAiConsole;
+window.__TUMBO_API_CONNECTIONS__ = webAiConsole.connections;
 window.__TUMBO_SOCIAL_MIRROR__ = socialMirrorConsole;
-// Restored local collections must appear in the same envelope as new edits.
-for(const authoringConsole of [nftAtelierConsole,contractAtelierConsole,wardrobeAtelierConsole]){
-  publishAuthoringProjection(authoringConsole?.createContribution?.());
-}
 // The navigator reads `feature` during construction, before this assigned
 // reference exists. Replay a direct feature handoff now that route surfaces
 // can close Mission Control and expose their controls. `url` is explicitly
@@ -7955,6 +7992,39 @@ if (requestedFeatureAfterNavigatorMount) {
 // describe the same projection at the same moment. The renderer-specific
 // modules remain the owners of their local interaction state; this adapter
 // only reads their snapshots on demand and never writes back into them.
+function readPersonProjectionSnapshot() {
+  const studio = personStudio?.getSnapshot();
+  if (studio?.approved || studio?.opened) return {
+    source: 'person-studio', opened: studio.opened, selectedId: studio.avatar?.identity.personId ?? null,
+    avatarId: studio.avatar?.identity.avatarId ?? null, appearanceVersion: studio.avatar?.appearance.version ?? null,
+    companionId: studio.companionId, roomId: studio.roomId, lensMode: 'embodied', profileCount: studio.approved ? 1 : 0,
+    fictional: false, localOnly: true, simulation: false,
+  };
+  const selected = realityLensPersonId
+    ? personOrganisms?.getPerson?.(realityLensPersonId) ?? null
+    : null;
+  const activeId = featureNavigator?.getSnapshot?.()?.activeId;
+  return {
+    source: 'person-organisms', opened: activeId === 'person' || activeId === 'reality-lens',
+    selectedId: selected?.id ?? null, lensMode: realityLensMode,
+    profileCount: Number.isInteger(personOrganisms?.count) ? personOrganisms.count : 0,
+    fictional: true, localOnly: true, simulation: true, externalNetwork: false,
+    externalTransfer: false, persistence: false, executable: false,
+  };
+}
+
+function readWebAiProjectionSnapshot() {
+  const snapshot = webAiConsole?.getSnapshot?.();
+  if (!snapshot) return null;
+  const connected = snapshot.personalChat?.connected === true;
+  return {
+    source: snapshot.source, opened: snapshot.opened,
+    personalChat: snapshot.personalChat, persistence: snapshot.personalChat?.persistence ?? false,
+    providerAvailable: connected, providerUnavailable: !connected,
+    externalSource: true, localOnly: !connected, simulation: snapshot.simulation,
+  };
+}
+
 projectionSession = createProjectionSession({
   getProjection: () => projectionBridge.getSnapshot?.() ?? livingRealityWorld,
   getProjectionEnvelope: () => livingRealityEnvelope,
@@ -7966,37 +8036,10 @@ projectionSession = createProjectionSession({
   getBlockWorldSnapshot: () => blockWorld?.getSnapshot?.(),
   getSportsSnapshot: () => sportsEventsConsole?.getSnapshot?.(),
   getContractsSnapshot: () => contractsMarkets?.getSnapshot?.(),
-  getNeuralMeshSnapshot: () => neuralMeshConsole?.getSnapshot?.() ?? null,
   // Person Ω contributes only route/lens presentation metadata to the shared
   // session. Profile attributes and visual-genome details remain in their
   // owners and are never copied into this observability seam.
-  getPersonSnapshot: () => {
-    const studio=personStudio?.getSnapshot();
-    if(studio?.approved || studio?.opened) return {
-      source:'person-studio',opened:studio.opened,selectedId:studio.avatar?.identity.personId??null,
-      avatarId:studio.avatar?.identity.avatarId??null,appearanceVersion:studio.avatar?.appearance.version??null,
-      companionId:studio.companionId,roomId:studio.roomId,lensMode:'embodied',profileCount:studio.approved?1:0,
-      fictional:false,localOnly:true,simulation:false,
-    };
-    const selected = realityLensPersonId
-      ? personOrganisms?.getPerson?.(realityLensPersonId) ?? null
-      : null;
-    const activeId = featureNavigator?.getSnapshot?.()?.activeId;
-    return {
-      source: 'person-organisms',
-      opened: activeId === 'person' || activeId === 'reality-lens',
-      selectedId: selected?.id ?? null,
-      lensMode: realityLensMode,
-      profileCount: Number.isInteger(personOrganisms?.count) ? personOrganisms.count : 0,
-      fictional: true,
-      localOnly: true,
-      simulation: true,
-      externalNetwork: false,
-      externalTransfer: false,
-      persistence: false,
-      executable: false,
-    };
-  },
+  getPersonSnapshot: readPersonProjectionSnapshot,
   // World Pulse keeps public-read ownership in its console. This getter makes
   // its selected/projection/provenance state visible beside cube and feature
   // state without issuing a request or caching provider records here.
@@ -8050,7 +8093,8 @@ projectionSession = createProjectionSession({
   // cannot inspect amounts or initiate a transfer, signing, custody, or flow.
   getAssetTokenSnapshot: () => paycoreConsole?.getSnapshot?.(),
   getT402Snapshot: () => t402Console?.getSnapshot?.(),
-  getAgentBlockSnapshot: () => neuralMeshConsole?.getSnapshot?.(),
+  getNeuralMeshSnapshot: () => neuralMeshConsole?.getSnapshot?.(),
+  getAgentBlockSnapshot: () => botPlazaConsole?.getSnapshot?.(),
   // Picture Matter retains local fixture content and metadata source details.
   // The session reads aggregate metadata-only state and cannot request, render,
   // store, publish, or identify from an image.
@@ -8067,59 +8111,40 @@ projectionSession = createProjectionSession({
   // renderer keeps ownership of its own snapshot; this map is read on demand
   // and only exposes compact surface/readiness metadata to host tooling.
   getSurfaceSnapshots: () => ({
+    "block-world": blockWorld?.getSnapshot?.(),
+    contracts: contractsMarkets?.getSnapshot?.(),
+    "asset-token": assetLaunchPanel ? {
+      source: 'asset-token-launch-preview',
+      opened: !assetLaunchPanel.hidden && !assetLaunchPanel.classList.contains('asset-route-hidden')
+        && !assetLaunchPanel.classList.contains('cube-first-hidden'),
+      selectedId: distributionExplorer?.getSnapshot?.()?.selectedAllocationId ?? null,
+      localOnly: true, simulation: true,
+    } : null,
+    agent: botPlazaConsole?.getSnapshot?.(),
+    chess: chessConsole ? { source: 'chess-arena', opened: !chessConsole.hidden, localOnly: true, simulation: true } : null,
     rooms: roomSpaces?.getSnapshot?.(),
-    person: {
-      source: 'person-studio',
-      opened: personStudio?.active === true,
-      selectedId: personStudio?.getSnapshot?.().avatar?.identity.personId ?? null,
-      status: personStudio?.getSnapshot?.().approved ? 'approved-local-avatar' : 'review-avatar',
-      fictional: false,
-      localOnly: true,
-      simulation: false,
-      externalNetwork: false,
-      externalTransfer: false,
-      persistence: 'explicit-local-save',
-      executable: false,
-    },
-    "reality-lens": {
-      source: 'reality-assembly',
-      opened: globalThis.__TUMBO_REALITY_ASSEMBLY__?.active === true,
-      selectedId: globalThis.__TUMBO_REALITY_ASSEMBLY__?.getSnapshot?.().selectedId ?? null,
-      status: globalThis.__TUMBO_REALITY_ASSEMBLY__?.getSnapshot?.().spaceView ?? 'mounting',
-      fictional: true,
-      localOnly: true,
-      simulation: true,
-      externalNetwork: false,
-      externalTransfer: false,
-      persistence: false,
-      executable: false,
-    },
+    person: readPersonProjectionSnapshot(),
+    "reality-lens": realityAssembly ? {
+      source: 'reality-assembly', opened: realityAssembly.active === true,
+      selectedId: realityAssembly.getSnapshot?.()?.selectedId ?? null,
+      localOnly: true, simulation: true,
+    } : null,
     migration: blockMigration?.getSnapshot?.(),
     "migration-snapshot": migrationSnapshot?.getSnapshot?.(),
     "runtime-sync": blockWorldRuntimeSync?.getSnapshot?.(),
     "block-world-snapshot": blockWorldSnapshot?.getSnapshot?.(),
     arena: arenaGames?.getSnapshot?.(),
-    chess: { ...chessArena?.getSnapshot?.(), source: 'chess-arena', opened: chessConsole?.hidden === false, localOnly: true, simulation: false },
     academy: academyConsole?.getSnapshot?.(),
-    "block-world": blockWorld?.getSnapshot?.(),
-    "asset-token": { source: 'asset-token-console', opened: document.getElementById('asset-launch')?.hidden === false && !document.getElementById('asset-launch')?.closest('[hidden]'), localOnly: true, simulation: true },
-    contracts: contractsMarkets?.getSnapshot?.(),
-    agent: { ...botPlazaConsole?.getSnapshot?.(), localOnly: true, simulation: true, persistence: 'local-browser' },
     paycore: paycoreConsole?.getSnapshot?.(),
     t402: t402Console?.getSnapshot?.(),
     "neural-mesh": neuralMeshConsole?.getSnapshot?.(),
     "picture-matter": pictureMatterConsole?.getSnapshot?.(),
     "nft-atelier": nftAtelierConsole?.getSnapshot?.(),
     "muse-agent": museAgentConsole?.getSnapshot?.(),
-    "bot-plaza": { ...botPlazaConsole?.getSnapshot?.(), localOnly: true, simulation: true, persistence: 'local-browser' },
+    "bot-plaza": botPlazaConsole?.getSnapshot?.(),
     "contract-atelier": {...contractAtelierConsole?.getSnapshot?.(),automation:contractAutomation?.snapshot?.(),automationError:contractAutomationError},
     "luna-companion": lunaCompanionConsole?.getSnapshot?.(),
     "wardrobe-atelier": wardrobeAtelierConsole?.getSnapshot?.(),
-    "white-paper": whitePaperConsole?.getSnapshot?.(),
-    "gesture-lens": gestureLensConsole?.getSnapshot?.(),
-    youtube: { ...youtubeSurface?.getSnapshot?.(), source: 'youtube-surface', externalSource: true, localOnly: false, simulation: false },
-    "social-mirror": socialMirrorConsole?.getSnapshot?.(),
-    "web-ai": { ...webAiConsole?.getSnapshot?.(), status: webAiConsole?.getSnapshot?.().personalChat?.state ?? 'unavailable', externalSource: true, localOnly: !webAiConsole?.getSnapshot?.().personalChat?.connected, externalNetwork: webAiConsole?.getSnapshot?.().personalChat?.connected === true, persistence: 'local-browser' },
     ledger: ledgerProofConsole?.getSnapshot?.(),
     gateway: liveGatewayConsole?.getSnapshot?.(),
     "protocol-evidence": protocolEvidence?.getSnapshot?.(),
@@ -8128,6 +8153,11 @@ projectionSession = createProjectionSession({
     "multi-sport-events": multiSportEventsConsole?.getSnapshot?.(),
     "asset-market": assetMarketConsole?.getSnapshot?.(),
     "social-explorer": socialExplorer?.getSnapshot?.(),
+    "social-mirror": socialMirrorConsole?.getSnapshot?.(),
+    "web-ai": readWebAiProjectionSnapshot(),
+    youtube: youtubeSurface?.getSnapshot?.(),
+    "white-paper": whitePaperConsole?.getSnapshot?.(),
+    "gesture-lens": gestureLensConsole?.getSnapshot?.(),
     projections: deviceProjectionConsole?.getSnapshot?.(),
     // Camera and gesture controls are parallel local facets of the same
     // projection session. Their snapshots contain only bounded pose/motion
@@ -8159,7 +8189,7 @@ if (personRouteQuery.get('panel') === 'person') {
 // `createFeatureNavigator` invokes the requested feature callback during its
 // own construction, before the assigned navigator reference exists. Complete
 // the Gateway URL handoff now that Mission Control can be closed reliably,
-// issuing the single public World Pulse refresh from the final route state.
+// preserving the provider-free feature route; Refresh is an explicit action.
 if (new URLSearchParams(globalThis.location?.search ?? '').get('feature') === 'gateway') {
   openLivePublicStatus('url', false);
 }
@@ -8423,6 +8453,7 @@ function applyContractsRoute(method = 'url') {
 applyContractsRoute('url');
 
 globalThis.addEventListener?.('popstate', () => {
+  if (realityLensNavigation?.restoreSpace()) return;
   const query = new URLSearchParams(globalThis.location?.search ?? '');
   if (query.get('feature') === 'block-world') {
     featureNavigator?.select?.('block-world', 'popstate', { updateLocation: false });
@@ -8437,10 +8468,6 @@ globalThis.addEventListener?.('popstate', () => {
       sourceReturn: sourceReturn.strict,
       reason: sourceReturn.reason,
     });
-  } else if (FEATURE_DEFINITIONS.some(feature => feature.id === query.get('feature')) || (!query.get('feature') && !query.get('panel'))) {
-    featureNavigator?.select?.(query.get('feature') || 'reality-lens', 'popstate', { updateLocation: false });
-    featureNavigator?.close();
-    if((query.get('feature')||'reality-lens')==='reality-lens'&&query.get('space'))realityAssembly?.openSpace?.(query.get('space'),{updateLocation:false});
   }
 });
 if (new URLSearchParams(globalThis.location?.search ?? '').get('panel') === 'asset-market') {
@@ -9014,7 +9041,21 @@ function finishDirectPointer(event, cancelled = false) {
 // drag therefore owns the pointer only for the duration of the direct local
 // gesture; empty-canvas motion continues to orbit the camera normally.
 renderer.domElement.addEventListener('pointerdown',event=>{
-  if (personStudio?.active || realityAssembly?.active) return;
+  if (window.__TUMBO_WORLD_MOVEMENT__?.isInsideObject && (event.button == null || event.button === 0)) {
+    updateMouseFromPointer(event);
+    raycaster.setFromCamera(mouse,camera);
+    const informationTarget=raycastVisibleTargets()?.object;
+    if(informationTarget?.userData?.objectSpaceArtifact===true) {
+      try {
+        window.__TUMBO_LAST_INTERIOR_CONTENT__=window.__TUMBO_OBJECT_SPACE_PRESENTATION__?.openContent?.(informationTarget.userData.contentId);
+        window.dispatchEvent(new CustomEvent('matumbo:object-space-content-selected',{detail:window.__TUMBO_LAST_INTERIOR_CONTENT__}));
+      } catch(error) {
+        window.__TUMBO_OBJECT_SPACE_PRESENTATION_STATUS__={state:'content-open-failed',reason:String(error?.message??error)};
+      }
+      event.preventDefault?.();event.stopPropagation?.();return;
+    }
+  }
+  if (personStudio?.active || (realityAssembly?.active && !worldMovement.isInsideObject)) return;
   // Cube Dive Transport owns the pointer while a dive/exit flight runs.
   if (cubeDive?.isActive()) return;
   // While a manipulate mode is armed the gizmo owns pointer drags; the
@@ -9024,6 +9065,22 @@ renderer.domElement.addEventListener('pointerdown',event=>{
   updateMouseFromPointer(event);
   raycaster.setFromCamera(mouse,camera);
   const hitObject = raycastVisibleTargets()?.object;
+  if (worldMovement.isInsideObject && hitObject?.userData?.interiorRegion) {
+    window.__TUMBO_LAST_INTERIOR_REGION__ = objectSpaceRuntime.selectRegion(hitObject.userData.interiorRegion);
+    window.dispatchEvent(new CustomEvent("matumbo:object-space-region-selected", { detail:window.__TUMBO_LAST_INTERIOR_REGION__ }));
+    event.preventDefault?.(); event.stopPropagation?.(); return;
+  }
+  if (worldMovement.isInsideObject && hitObject?.userData?.interiorContentItem === true) {
+    const item = hitObject.userData;
+    const active = objectSpaceRuntime.getInsideSnapshot();
+    objectSpaceRuntime.selectRegion(item.regionId);
+    window.__TUMBO_LAST_INTERIOR_CONTENT__ = objectSpaceRuntime.openContent(item.contentId, {
+      regionId:item.regionId, objectRevision:item.objectRevision ?? active.objectPath.at(-1)?.objectRevision,
+      worldVersion:item.worldVersion ?? objectSpaceWorldVersion, sessionId:item.sessionId ?? active.current?.sessionId,
+    });
+    window.dispatchEvent(new CustomEvent("matumbo:object-space-content-selected", { detail:window.__TUMBO_LAST_INTERIOR_CONTENT__ }));
+    event.preventDefault?.(); event.stopPropagation?.(); return;
+  }
   const sportsEvidence = sportsEvidenceLayer?.visible ? resolveSportsEvidenceTarget(hitObject) : null;
   if (sportsEvidence) {
     sportsEventsConsole?.selectRecord?.(sportsEvidence.id, 'canvas');
@@ -9126,9 +9183,24 @@ addEventListener('pointerdown',event=>{
   // pointer/touch drags are intercepted in the capture-phase listener above;
   // orbit gestures remain owned by OrbitControls everywhere else.
   if(event.target!==renderer.domElement)return;
-  if(personStudio?.active || realityAssembly?.active)return;
+  if(personStudio?.active || (realityAssembly?.active && !worldMovement.isInsideObject))return;
+  updateMouseFromPointer(event);
   raycaster.setFromCamera(mouse,camera);
   const hitObject = raycastVisibleTargets()?.object;
+  if (worldMovement.isInsideObject && hitObject?.userData?.interiorRegion) {
+    window.__TUMBO_LAST_INTERIOR_REGION__ = objectSpaceRuntime.selectRegion(hitObject.userData.interiorRegion);
+    event.preventDefault?.(); event.stopPropagation?.(); return;
+  }
+  if (worldMovement.isInsideObject && hitObject?.userData?.interiorContentItem === true) {
+    const item = hitObject.userData;
+    const active = objectSpaceRuntime.getInsideSnapshot();
+    objectSpaceRuntime.selectRegion(item.regionId);
+    window.__TUMBO_LAST_INTERIOR_CONTENT__ = objectSpaceRuntime.openContent(item.contentId, {
+      regionId:item.regionId, objectRevision:item.objectRevision ?? active.objectPath.at(-1)?.objectRevision,
+      worldVersion:item.worldVersion ?? objectSpaceWorldVersion, sessionId:item.sessionId ?? active.current?.sessionId,
+    });
+    event.preventDefault?.(); event.stopPropagation?.(); return;
+  }
   const sportsEvidence = sportsEvidenceLayer?.visible ? resolveSportsEvidenceTarget(hitObject) : null;
   if (sportsEvidence) {
     sportsEventsConsole?.selectRecord?.(sportsEvidence.id, 'canvas');
@@ -9161,7 +9233,14 @@ addEventListener('pointerdown',event=>{
   // selection re-attaches (additive, 2026-09-18).
   if(blockWorld?.getManipulateMode?.())blockWorld?.detachManipulator?.('empty-space');
 });
-const immersiveSession = createImmersiveSession({THREE,renderer,scene,camera,controls,targets:raycastTargets,onSelect:(object)=>{
+let xrPresentationObserver=null;
+const immersiveSession = createImmersiveSession({THREE,allowedModes:['immersive-vr'],renderer,scene,camera,controls,targets:raycastTargets,
+ onPresentationSnapshot:(snapshot,detail)=>{window.__TUMBO_XR_PRESENTATION_SNAPSHOT__=snapshot??null;
+  window.__TUMBO_XR_PRESENTATION_STATUS__={state:snapshot?"applied":"cleared",viewRevision:snapshot?.viewRevision??null,localOnly:true};
+  window.dispatchEvent(new CustomEvent("matumbo:xr-presentation-snapshot",{detail:{snapshot:snapshot??null,context:detail}}));},
+ onSessionStarted:async()=>{await xrPresentationObserver?.connect?.();window.__TUMBO_XR_PRESENTATION_STATUS__=xrPresentationObserver?.getSnapshot?.()??{state:"unavailable"};},
+ onSessionEnded:async()=>{await xrPresentationObserver?.disconnect?.();window.__TUMBO_XR_PRESENTATION_STATUS__=xrPresentationObserver?.getSnapshot?.()??{state:"unavailable"};},
+ onSelect:(object)=>{
   if(realityAssembly?.active && realityAssembly.selectObject(object))return;
   if(personStudio?.active && personStudio.selectObject(object))return;
   const content=blockWorld?.resolveContentTarget?.(object);
@@ -9172,6 +9251,496 @@ const immersiveSession = createImmersiveSession({THREE,renderer,scene,camera,con
   if(sports){sportsEventsConsole?.selectRecord?.(sports.id,'xr');return;}
   const room=roomSpaces.resolveTarget(object);if(room)roomSpaces.selectRoom(room.id,'xr');
 }});
+window.__TUMBO_APPLY_XR_PRESENTATION_SNAPSHOT__=snapshot=>immersiveSession.applyPresentationSnapshot(snapshot);
+window.__TUMBO_CLEAR_XR_PRESENTATION_SNAPSHOT__=()=>immersiveSession.clearPresentationSnapshot();
+xrPresentationObserver=createXrObserverAdapter({immersiveSession,applySnapshot:snapshot=>snapshot
+ ?window.__TUMBO_APPLY_XR_PRESENTATION_SNAPSHOT__(snapshot):window.__TUMBO_CLEAR_XR_PRESENTATION_SNAPSHOT__()});
+window.__TUMBO_XR_PRESENTATION_OBSERVER__=xrPresentationObserver;
+const configuredPresentationEndpoints=Array.isArray(window.__MATUMBO_PRESENTATION_ENDPOINTS__)?[...window.__MATUMBO_PRESENTATION_ENDPOINTS__]:[];
+if(!configuredPresentationEndpoints.some(endpoint=>endpoint?.id===xrPresentationObserver.id))configuredPresentationEndpoints.push(xrPresentationObserver);
+window.__MATUMBO_PRESENTATION_ENDPOINTS__=configuredPresentationEndpoints;
+window.__TUMBO_XR_PRESENTATION_STATUS__=xrPresentationObserver.getSnapshot();
+window.__TUMBO_IMMERSIVE_SESSION__=immersiveSession;
+window.__TUMBO_START_XR_SESSION__=(mode="immersive-vr")=>immersiveSession.start(mode);
+
+/* Canonical ObjectSpace movement and placement integration.
+ * ObjectSpace is the public domain contract; #205 is the only camera owner.
+ */
+// A canonical world version must be identical on phone, TV and desktop.
+const objectSpaceWorldVersion = String(livingRealityWorld.worldVersion ??
+  livingRealityWorld.revision?.aggregate ?? `schema-${livingRealityWorld.schemaVersion}`);
+const anchorWorldVersion = objectSpaceWorldVersion;
+const canonicalObjectIdOf = record => record?.identity?.objectId ?? record?.objectId ?? record?.id;
+const canonicalObjectRecords = [
+  ...(livingRealityWorld.entities ?? []),
+  ...(livingRealityWorld.evidence ?? []),
+  ...(livingRealityWorld.capabilities ?? []),
+].filter(record => typeof canonicalObjectIdOf(record) === "string")
+ .map(record => { const objectId=canonicalObjectIdOf(record); return record.id===objectId?record:{...record,id:objectId,objectId}; });
+const resolveMovementObjectPosition = (id) => {
+  const blockContribution = (livingRealityWorld.contributions ?? []).find(contribution =>
+    Array.isArray(contribution?.blocks) && contribution.blocks.some(block => block?.id === id));
+  if (blockContribution) {
+    const blockTarget = blockWorld?.getFocusTarget?.(id);
+    if (blockTarget) return blockTarget;
+  }
+  const roomExists = roomSpaces?.getSnapshot?.()?.rooms?.some(room => room?.id === id) === true;
+  if (roomExists) {
+    const roomTarget = roomSpaces?.getFocusTarget?.(id);
+    if (roomTarget) return roomTarget;
+  }
+  const organ = resolveOrganById(id);
+  if (organ?.root) {
+    const position = new THREE.Vector3();
+    organ.root.getWorldPosition(position);
+    return position;
+  }
+  const object = raycastTargets.find(candidate => {
+    const data = candidate?.userData ?? {};
+    return data.blockWorldId === id || data.roomId === id || data.worldEvidenceRecordId === id ||
+      data.sportsEvidenceRecordId === id || data.canonicalObjectId === id || data.objectId === id || data.organ?.id === id || data.semantic?.id === id;
+  });
+  if (object?.getWorldPosition) {
+    const position = new THREE.Vector3();
+    object.getWorldPosition(position);
+    return position;
+  }
+  return null;
+};
+window.__TUMBO_WORLD_RENDERER__ = renderer;
+window.__TUMBO_WORLD_CAMERA__ = camera;
+window.__TUMBO_WORLD_CONTROLS__ = controls;
+window.__TUMBO_OBJECT_SPACE_SMOKE_CANDIDATES__ = canonicalObjectRecords
+  .filter(record => {
+    const isSeal = record.originalSeal === true || record.originalSeal?.enabled === true ||
+      record.seal?.enabled === true || record.type === "original-seal";
+    const sealAvailable = typeof window.__MATUMBO_ORIGINAL_SEAL_PROVIDER__ === "function" ||
+      (!!(record.originalSealInstance ?? record.originalSeal?.instance ?? record.seal?.instance) &&
+       typeof window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__ === "function");
+    const six = record.information?.evidence?.sixLenses;
+    const hasObjectOne = record.schema === "matumbo.living-object" && record.version === "3.1";
+    const hasGenericContent = (six && Object.keys(six).length > 0) ||
+      (record.kind === "semantic-block" && Array.isArray(record.contents) &&
+       record.contents.some(item => item?.kind === "semantic-block-content" && item.ownerBlockId === record.id)) ||
+      (Array.isArray(record.evidence) && record.evidence.length > 0) ||
+      (Array.isArray(record.history) && record.history.length > 0) ||
+      (Array.isArray(record.events) && record.events.length > 0) ||
+      canonicalObjectRecords.some(child => (child.parentObjectId ?? child.identity?.parentObjectId) === record.id);
+    return (isSeal ? sealAvailable : (hasObjectOne || hasGenericContent)) && resolveMovementObjectPosition(record.id);
+  }).map(record => record.id);
+const initialMovementSession = window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
+const worldMovement = createWorldMovement({
+  THREE, camera, controls, domElement: renderer.domElement, documentRoot: document,
+  getColliders: () => [
+    ...organs.map(organ => organ.root).filter(Boolean),
+    ...raycastTargets.filter(object => object?.userData?.movementSolid === true),
+  ],
+  getSelectedObjectId: () => window.__TUMBO_SELECTED_OBJECT_ID__ ?? null,
+  getObjectIndex: () => ({ worldVersion: objectSpaceWorldVersion,
+    objectIds: new Set(canonicalObjectRecords.map(record => record.id)) }),
+  resolveObjectPosition: resolveMovementObjectPosition,
+  onViewContext: context => { window.__TUMBO_MOVEMENT_CONTEXT__ = context; },
+  worldId: "matumbo:living-reality", worldVersion: objectSpaceWorldVersion,
+  sessionId: initialMovementSession.sessionId ?? window.__MATUMBO_SESSION_ID__ ?? null,
+  presenterId: initialMovementSession.presenterId ?? initialMovementSession.principalId ?? window.__MATUMBO_PRESENTER_ID__ ?? "local:presenter",
+});
+window.__TUMBO_WORLD_MOVEMENT__ = worldMovement;
+
+function resolveCanonicalSceneObject(id) {
+  const organ = resolveOrganById(id);
+  if (organ?.root) return organ.root;
+  return raycastTargets.find(candidate => {
+    let cursor = candidate;
+    while (cursor) {
+      const data = cursor.userData ?? {};
+      if ([data.canonicalObjectId,data.objectId,data.blockWorldId,data.roomId,data.worldEvidenceRecordId,data.sportsEvidenceRecordId,
+        data.organ?.id,data.semantic?.id].includes(id)) return cursor;
+      cursor = cursor.parent;
+    }
+    return false;
+  }) ?? null;
+}
+function observedLocalPlacement(object) {
+  if (!object) return null;
+  const parentData = object.parent?.userData ?? {};
+  return {
+    parentObjectId: parentData.canonicalObjectId ?? parentData.objectId ?? parentData.organ?.id ?? null,
+    localTransform: {
+      position: {x:object.position.x,y:object.position.y,z:object.position.z},
+      rotation: {x:object.rotation.x,y:object.rotation.y,z:object.rotation.z},
+      scale: {x:object.scale.x,y:object.scale.y,z:object.scale.z},
+    },
+  };
+}
+
+// An observed renderer pose is diagnostic only. It is never promoted to a home anchor.
+const canonicalPlacementRecords = canonicalObjectRecords;
+const accessTokenProvider = typeof window.__MATUMBO_GET_ACCESS_TOKEN__ === "function"
+  ? window.__MATUMBO_GET_ACCESS_TOKEN__.bind(window) : null;
+const homeAnchorPersistence = accessTokenProvider
+  ? createAuthenticatedHomeAnchorPersistence({
+      baseUrl: window.__MATUMBO_OBJECT_SPACE_API_BASE__ ?? "/api/v1/object-space",
+      getAccessToken: accessTokenProvider,
+    })
+  : null;
+const homeAnchorRegistry = createHomeAnchorRegistry({
+  worldId: "matumbo:living-reality", worldVersion: anchorWorldVersion,
+  tolerance: 0.05, ownerId: window.__MATUMBO_OWNER_ID__ ?? null,
+  persistence: homeAnchorPersistence,
+});
+homeAnchorRegistry.seed(canonicalPlacementRecords);
+window.__TUMBO_HOME_ANCHORS__ = homeAnchorRegistry;
+window.__TUMBO_REGISTER_HOME_ANCHOR__ = async (objectId, {recoveryPolicy="manual"}={}) => {
+  const record=canonicalObjectRecords.find(item=>item.id===objectId);
+  if(!record)throw new Error("CANONICAL_OBJECT_NOT_FOUND");
+  const session=await window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
+  const observed=observedLocalPlacement(resolveCanonicalSceneObject(objectId));
+  if(!observed)throw new Error("HOME_ANCHOR_RENDERER_OBJECT_MISSING");
+  const anchor=await homeAnchorRegistry.registerOwnerAnchor({...record,ownerId:record.ownerId??session.principalId},observed.localTransform,{principalId:session.principalId,recoveryPolicy});
+  updateHomeAnchorStatus();return anchor;
+};
+window.__TUMBO_RELOCATE_HOME_ANCHOR__ = async (objectId,localTransform,expectedRevision) => {
+  const session=await window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
+  const anchor=await homeAnchorRegistry.relocate(objectId,{localTransform},{expectedRevision,principalId:session.principalId});
+  updateHomeAnchorStatus();return anchor;
+};
+window.__TUMBO_PLACEMENT_REPORT__ = null;
+function updateHomeAnchorStatus(unavailable=[]) {
+  window.__TUMBO_HOME_ANCHOR_STATUS__ = {
+    persistent: homeAnchorRegistry.persistent,
+    unanchored: homeAnchorRegistry.unanchored,
+    unavailable,
+    crossDeviceReady: homeAnchorRegistry.persistent && canonicalObjectRecords.length>0 &&
+      unavailable.length===0 && homeAnchorRegistry.unanchored.length===0 &&
+      homeAnchorRegistry.getAnchors().length===canonicalObjectRecords.length,
+  };
+}
+updateHomeAnchorStatus();
+window.__TUMBO_REFRESH_HOME_ANCHORS__ = async () => {
+  if (!homeAnchorPersistence) throw new Error("HOME_ANCHOR_DURABLE_PERSISTENCE_UNAVAILABLE");
+  const result=await homeAnchorRegistry.refresh(canonicalObjectRecords.map(record=>record.id));
+  updateHomeAnchorStatus(result.unavailable);
+  return result;
+};
+if (homeAnchorPersistence) {
+  Promise.allSettled(canonicalObjectRecords.map(record => homeAnchorRegistry.load(record.id))).then(results => {
+    const unavailable=results.map((result,index)=>result.status==="rejected"?canonicalObjectRecords[index].id:null).filter(Boolean);
+    updateHomeAnchorStatus(unavailable);
+  });
+}
+
+function canonicalRegionIds(record) {
+  if (record.originalSeal === true || record.originalSeal?.enabled === true || record.seal?.enabled === true || record.type === "original-seal") {
+    return ["seal:ring:outer","seal:ring:inner","seal:chamber","seal:core"];
+  }
+  if (record.schema === "matumbo.living-object" && record.version === "3.1") {
+    return ["object:identity","object:evidence","object:history","object:contents","object:integrity"];
+  }
+  const lenses = record.information?.evidence?.sixLenses ?? {};
+  const lensIds = Object.keys(lenses).map(key => ({
+    writers:"lens:writers",h2h:"lens:h2h",form:"lens:form",transitive:"lens:transitive",
+    ownRead:"lens:own-read",possession:"lens:possession",
+  }[key] ?? null)).filter(Boolean);
+  return ["information",...lensIds,"history"];
+}
+function resolveGateObject(objectId) {
+  const record = canonicalObjectRecords.find(item => canonicalObjectIdOf(item) === objectId);
+  if (!record) return null;
+  const regions = new Set(canonicalRegionIds(record));
+  return {
+    objectId:canonicalObjectIdOf(record),
+    worldId:record.worldId??"matumbo:living-reality",
+    worldVersion:String(record.worldVersion??objectSpaceWorldVersion),
+    deleted:record.deleted===true,
+    hasRegion:regionId=>regions.has(regionId),
+  };
+}
+const suppliedInteriorGateRegistry=window.__MATUMBO_INTERIOR_GATE_REGISTRY__;
+const interiorGateRepository=window.__MATUMBO_INTERIOR_GATE_REPOSITORY__;
+const interiorGateSessionHistory=window.__MATUMBO_INTERIOR_GATE_SESSION_HISTORY__;
+const resolveCanonicalRelationship=window.__MATUMBO_RESOLVE_CANONICAL_RELATIONSHIP__;
+const suppliedGateRegistryReady=suppliedInteriorGateRegistry&&
+  typeof suppliedInteriorGateRegistry.prepareEntry==="function"&&
+  typeof suppliedInteriorGateRegistry.commitEntry==="function"&&
+  typeof suppliedInteriorGateRegistry.abortEntry==="function";
+const interiorGateRegistry=suppliedGateRegistryReady?suppliedInteriorGateRegistry:
+  (interiorGateRepository&&interiorGateSessionHistory&&typeof resolveCanonicalRelationship==="function"&&
+   typeof window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__==="function"
+    ?createInteriorGateRegistry({
+      worldId:"matumbo:living-reality",worldVersion:objectSpaceWorldVersion,
+      repository:interiorGateRepository,resolveObject:resolveGateObject,
+      resolveRelationship:resolveCanonicalRelationship.bind(window),
+      authorizeDestination:request=>window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__(request),
+      sessionHistory:interiorGateSessionHistory,
+    })
+    :null);
+window.__MATUMBO_INTERIOR_GATE_REGISTRY__=interiorGateRegistry;
+window.__TUMBO_INTERIOR_GATES_STATUS__=interiorGateRegistry
+  ?{state:"ready",worldId:"matumbo:living-reality",worldVersion:objectSpaceWorldVersion}
+  :{state:"unavailable",reason:"A durable gate repository, authenticated session-history adapter, canonical relationship resolver and inspect authorizer are required"};
+const objectSpaceGateHandler=interiorGateRegistry?createObjectSpaceGateHandler({
+  gateRegistry:interiorGateRegistry,
+  getAuthenticatedSession:async()=>{
+    const session=await window.__MATUMBO_GET_SESSION_CONTEXT__?.();
+    if(!session?.sessionId||!session?.principalId||!Number.isFinite(session.expiresAt)||session.expiresAt<=Date.now())
+      throw new Error("INTERIOR_GATE_SESSION_INVALID");
+    return {...session,worldVersion:session.worldVersion??objectSpaceWorldVersion};
+  },
+  resolveDestinationGeometry:async({objectId,regionId,worldVersion})=>{
+     const record=canonicalObjectRecords.find(item=>canonicalObjectIdOf(item)===objectId),target=resolveMovementObjectPosition(objectId);
+     if(!record||record.deleted===true||canonicalObjectIdOf(record)!==objectId||String(record.worldVersion??objectSpaceWorldVersion)!==String(worldVersion)||
+        !canonicalRegionIds(record).includes(regionId)||!target||![target.x,target.y,target.z].every(Number.isFinite))
+       throw new Error("INTERIOR_GATE_DESTINATION_GEOMETRY_MISMATCH");
+     return {objectId,regionId,worldVersion:String(worldVersion),objectRevision:record.revision?.aggregate??record.revision??null,
+       target:{x:target.x,y:target.y,z:target.z}};
+   },
+}):null;
+
+let homeAnchorAuditElapsed = 0;
+let homeAnchorRefreshElapsed = 0;
+let homeAnchorRecoveryInFlight = false;
+let homeAnchorRefreshInFlight = false;
+function auditAndRestoreHomeAnchors(dt) {
+  homeAnchorAuditElapsed += Math.max(0, Math.min(0.1, dt || 0));
+  if (homeAnchorAuditElapsed < 1) return;
+  homeAnchorAuditElapsed = 0;
+  homeAnchorRefreshElapsed += 1;
+  if (homeAnchorRegistry.persistent && homeAnchorRefreshElapsed >= 5 && !homeAnchorRefreshInFlight) {
+    homeAnchorRefreshElapsed = 0;
+    homeAnchorRefreshInFlight = true;
+    homeAnchorRegistry.refresh(canonicalObjectRecords.map(record => record.id))
+      .then(result => { window.__TUMBO_HOME_ANCHOR_STATUS__ = {
+        persistent:true,unanchored:result.unanchored,
+        crossDeviceReady:result.refreshed>0 && result.unavailable.length===0 &&
+          result.unanchored.length===0 && result.anchors.length===canonicalObjectRecords.length,
+        lastRefreshAt:Date.now(),unavailable:result.unavailable,
+      }; })
+      .catch(error => { window.__TUMBO_HOME_ANCHOR_REFRESH_ERROR__ = String(error?.message ?? error); })
+      .finally(() => { homeAnchorRefreshInFlight = false; });
+  }
+  const report = homeAnchorRegistry.reconcile(canonicalPlacementRecords, id =>
+    observedLocalPlacement(resolveCanonicalSceneObject(id)));
+  window.__TUMBO_PLACEMENT_REPORT__ = report;
+  const recoveryProvider = window.__MATUMBO_GET_SYSTEM_RECOVERY_CONTEXT__;
+  if (!report.drifted.length || !homeAnchorRegistry.persistent || homeAnchorRecoveryInFlight ||
+      typeof recoveryProvider !== "function") return;
+  homeAnchorRecoveryInFlight = true;
+  Promise.resolve(recoveryProvider()).then(context => {
+    if (!context || context.policy !== "system-recovery" || !context.principalId) return null;
+    return homeAnchorRegistry.restore(report, async (id, anchor) => {
+      const object = resolveCanonicalSceneObject(id);
+      if (!object) throw new Error("HOME_ANCHOR_RENDERER_OBJECT_MISSING");
+      const parent = anchor.parentObjectId ? resolveCanonicalSceneObject(anchor.parentObjectId) : scene;
+      if (!parent) throw new Error("HOME_ANCHOR_PARENT_RENDERER_OBJECT_MISSING");
+      if (object.parent !== parent) {
+        object.parent?.remove?.(object);
+        parent.add(object);
+      }
+      const local = anchor.localTransform;
+      object.position.set(local.position.x,local.position.y,local.position.z);
+      object.rotation.set(local.rotation.x,local.rotation.y,local.rotation.z);
+      object.scale.set(local.scale.x,local.scale.y,local.scale.z);
+      object.updateMatrixWorld?.(true);
+    }, {recoveryPolicy:context.policy,principalId:context.principalId});
+  }).catch(error => {
+    window.__TUMBO_HOME_ANCHOR_RECOVERY_ERROR__ = String(error?.message ?? error);
+  }).finally(() => { homeAnchorRecoveryInFlight = false; });
+}
+
+window.__TUMBO_CREATE_OBJECT_SPACE_PUBLISHER__ = endpoints => {
+  const getViewContext = window.__MATUMBO_GET_VIEW_CONTEXT__;
+  if (typeof getViewContext !== "function") throw new Error("CANONICAL_VIEW_CONTEXT_PROVIDER_REQUIRED");
+  const registeredEndpoints=Array.isArray(endpoints)?[...endpoints]:[];
+  if(xrPresentationObserver&&!registeredEndpoints.some(endpoint=>endpoint?.id===xrPresentationObserver.id))registeredEndpoints.push(xrPresentationObserver);
+  return createMultiEndpointObjectSpacePublisher({
+    getViewContext: () => getViewContext(),
+    getObjectIndex: () => ({worldVersion:objectSpaceWorldVersion,objectIds:new Set(canonicalObjectRecords.map(record=>record.id))}),
+    endpoints:registeredEndpoints,
+  });
+};
+if (!window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__ &&
+    typeof window.__MATUMBO_GET_VIEW_CONTEXT__ === "function" &&
+    Array.isArray(window.__MATUMBO_PRESENTATION_ENDPOINTS__) &&
+    window.__MATUMBO_PRESENTATION_ENDPOINTS__.length) {
+  window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__ =
+    window.__TUMBO_CREATE_OBJECT_SPACE_PUBLISHER__(window.__MATUMBO_PRESENTATION_ENDPOINTS__);
+}
+const resolveOriginalSealSnapshot = async (record, context) => {
+  const session = await window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
+  const sessionId = context.sessionId ?? session.sessionId;
+  const principalId = session.principalId ?? null;
+  const objectId = canonicalObjectIdOf(record);
+  const authorize = window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__;
+  if (typeof authorize !== "function" || !sessionId || !principalId) throw new Error("ORIGINAL_SEAL_INSPECT_AUTHORIZER_REQUIRED");
+  for (const regionId of ["seal:ring:outer","seal:ring:inner","seal:chamber","seal:core"]) {
+    if (await authorize({sessionId,principalId,objectId,regionId,action:"view.inspect"}) !== true) throw new Error("ORIGINAL_SEAL_INSPECT_DENIED");
+  }
+  const provider = window.__MATUMBO_ORIGINAL_SEAL_PROVIDER__;
+  const snapshot = typeof provider === "function"
+    ? await provider({record,...context,sessionId,principalId})
+    : await (record.originalSealInstance ?? record.originalSeal?.instance ?? record.seal?.instance)?.getSnapshot?.();
+  if (!snapshot || snapshot.objectId !== objectId || !Array.isArray(snapshot.interiorRegions) || snapshot.interiorRegions.length !== 4)
+    throw new Error("ORIGINAL_SEAL_FOUR_REGION_SNAPSHOT_REQUIRED");
+  if (!Number.isSafeInteger(snapshot.revision) || snapshot.revision < 0) throw new Error("ORIGINAL_SEAL_REVISION_REQUIRED");
+  if (snapshot.objectRevision !== undefined && snapshot.objectRevision !== context.objectRevision)
+    throw new Error("ORIGINAL_SEAL_OBJECT_REVISION_MISMATCH");
+  return snapshot;
+};
+const objectSpaceRuntime = createObjectSpaceRuntime({
+  movement: worldMovement,
+  resolveRecord: id => canonicalObjectRecords.find(record => canonicalObjectIdOf(record) === id) ?? null,
+  resolveConnection: record => record.objectSpace?.connection ?? record.connection ?? null,
+  resolveChildren: parentId => canonicalObjectRecords.filter(record =>
+    (record.parentObjectId ?? record.identity?.parentObjectId) === parentId),
+  worldId: "matumbo:living-reality",
+  worldVersion: objectSpaceWorldVersion,
+  reducedMotion,
+  gateRegistry: interiorGateRegistry,
+  onEnterGate: objectSpaceGateHandler,
+  getSessionContext: async () => await window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {
+    sessionId: worldMovement.getSessionContext()?.sessionId ?? worldMovement.getSnapshot()?.sessionId ?? null,
+    principalId: null,
+  },
+  getDeviceCapabilities: () => {
+    const mobile = window.matchMedia?.("(max-width: 700px)")?.matches === true;
+    const memory = Number(navigator.deviceMemory ?? 4);
+    return {
+      maxObjectSpaceDepth: mobile || memory <= 4 ? 4 : 8,
+      maxMountedArtifacts: mobile || memory <= 4 ? 96 : 256,
+    };
+  },
+  resolveSealSnapshot: resolveOriginalSealSnapshot,
+  resolveContentItem: window.__MATUMBO_RESOLVE_OBJECT_SPACE_CONTENT__ ?? null,
+  getPresentationPublisher: () => {
+    if (window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__) {
+      window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__.addEndpoint?.(xrPresentationObserver);
+      return window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__;
+    }
+    const endpoints=window.__MATUMBO_PRESENTATION_ENDPOINTS__;
+    if (!Array.isArray(endpoints) || endpoints.length===0) return null;
+    const getViewContext=async()=>{
+      const supplied=await window.__MATUMBO_GET_VIEW_CONTEXT__?.();
+      if(supplied)return supplied;
+      const session=await window.__MATUMBO_GET_SESSION_CONTEXT__?.();
+      if(!session?.sessionId||!session?.principalId)throw new Error("AUTHENTICATED_PRESENTATION_SESSION_REQUIRED");
+      const movement=worldMovement.getSnapshot();
+      const view=movement.view??movement;
+      const presenterId=session.presenterId??session.principalId;
+      return createViewContextSnapshot({
+        worldId:"matumbo:living-reality",worldVersion:objectSpaceWorldVersion,
+        sessionId:session.sessionId,presenterId,receiverId:null,cameraAuthority:presenterId,
+        cameraMode:"presenter",viewRevision:movement.viewRevision??0,camera:view.camera,
+        selectedObjectId:view.selectedObjectId??window.__TUMBO_SELECTED_OBJECT_ID__??null,
+      },{worldVersion:objectSpaceWorldVersion,objectIds:new Set(canonicalObjectRecords.map(record=>record.id))});
+    };
+    window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__=createMultiEndpointObjectSpacePublisher({
+      getViewContext,getObjectIndex:()=>({worldVersion:objectSpaceWorldVersion,
+        objectIds:new Set(canonicalObjectRecords.map(record=>record.id))}),endpoints,
+    });
+    return window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__;
+  },
+  mountInterior(record, manifest, {regionId,staged = true,onContentTarget,sessionId,objectRevision,sourceRevision} = {}) {
+    const objectId=canonicalObjectIdOf(record);
+    const worldPosition = resolveMovementObjectPosition(objectId);
+    if (!worldPosition) throw new Error("CANONICAL_OBJECT_POSITION_UNAVAILABLE");
+    const interiorRecord = {
+      ...record,id:objectId,objectId,
+      type: record.originalSeal === true || record.originalSeal?.enabled === true || record.seal?.enabled === true || record.type === "original-seal" ? "seal" : record.type,
+      interior: {
+        ...(record.interior ?? {}),
+        archetype: record.originalSeal === true || record.originalSeal?.enabled === true || record.seal?.enabled === true || record.type === "original-seal"
+          ? "seal-coin" : record.interior?.archetype ?? record.type ?? "object",
+      },
+      children: canonicalObjectRecords.filter(item =>
+        (item.parentObjectId ?? item.identity?.parentObjectId) === objectId),
+    };
+    const contentIndex = {
+      schema: "matumbo.interior-content/v1",
+      objectId,
+      objectRevision:objectRevision??record.revision?.aggregate??record.revision??record.contentRevision??0,
+      sourceRevision:sourceRevision??manifest.sourceRevision??objectRevision??record.revision?.aggregate??record.revision??0,
+      worldVersion: String(record.worldVersion ?? objectSpaceWorldVersion),
+      sessionId:sessionId??worldMovement.getSessionContext()?.sessionId??null,
+      regions: manifest.nodes.filter(node => Array.isArray(node.content) && node.content.length &&
+        !(node.id === "information" && manifest.nodes.some(child => child.parentId === "information"))).map(node => ({
+        id: node.regionId ?? node.id,
+        label: node.label ?? node.id,
+        kind: node.content[0]?.kind ?? "information",
+        entries: node.content.map(item => ({
+          ...item,
+          id: item.contentId ?? item.id,
+          label: item.label ?? item.contentId ?? item.id,
+          sourcePath: item.sourcePath ?? item.sourceId ?? null,
+        })),
+        count: node.content.length,
+      })),
+    };
+    const interior = createObjectInteriorScene({
+      THREE, scene, record:interiorRecord, position:worldPosition,
+      accent: record.interior?.accent ?? 0xd7b46a,
+      contentIndex,
+      autoMount: false,
+      onContentTarget(target) {
+        raycastTargets.push(target);
+        return () => {
+          const index = raycastTargets.indexOf(target);
+          if (index >= 0) raycastTargets.splice(index, 1);
+        };
+      },
+    });
+    const descriptor = interior.descriptor;
+    const geometry = descriptor.geometry;
+    const object = resolveCanonicalSceneObject(objectId);
+    const worldScale = object?.getWorldScale ? object.getWorldScale(new THREE.Vector3()) : new THREE.Vector3(1,1,1);
+    const worldQuaternion = object?.getWorldQuaternion ? object.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+    interior.group.quaternion.copy(worldQuaternion);
+    interior.group.scale.copy(worldScale);
+    interior.group.updateMatrixWorld(true);
+    const offset = descriptor.navigation.entryOffset ?? {x:0,y:0,z:geometry.entryRadius ?? 0.5};
+    const entryWorld = interior.group.localToWorld(new THREE.Vector3(offset.x,offset.y,offset.z));
+    const insideWorld = interior.group.localToWorld(new THREE.Vector3(0,0,geometry.chamberDepth ? geometry.chamberDepth*0.28 : 0.4));
+    const entry = {x:entryWorld.x,y:entryWorld.y,z:entryWorld.z};
+    const inside = {x:insideWorld.x,y:insideWorld.y,z:insideWorld.z};
+    const scaleMagnitude = Math.max(worldScale.x,worldScale.y,worldScale.z);
+    let localColliders = Array.isArray(interior.colliders) ? interior.colliders : [];
+    if ((!Array.isArray(localColliders) || localColliders.length===0) &&
+        (descriptor.archetype==="seal-coin" || descriptor.archetype==="seal")) {
+      const outer=geometry.outerRadius??3,inner=geometry.innerRadius??2.1,chamber=geometry.chamberRadius??1.2;
+      const ringSeeds=[];
+      for(const [radius,width,z] of [[(outer+inner)/2,(outer-inner)/2,0],[(inner+chamber)/2,(inner-chamber)/2,geometry.chamberDepth?geometry.chamberDepth*.12:0]]) {
+        for(let index=0;index<24;index++){
+          const angle=index*Math.PI*2/24;
+          ringSeeds.push({x:Math.cos(angle)*radius,y:Math.sin(angle)*radius,z,radius:Math.max(.06,width*.55)});
+        }
+      }
+      localColliders=ringSeeds;
+    }
+    const solids = localColliders.map(solid => {
+      const center = interior.group.localToWorld(new THREE.Vector3(solid.x,solid.y,solid.z));
+      return {x:center.x,y:center.y,z:center.z,radius:solid.radius*scaleMagnitude};
+    });
+    const requestedClearance=descriptor.navigation.clearanceRadius??0.18;
+    const chamberRadius=geometry.chamberRadius;
+    const clearanceRadius=Number.isFinite(chamberRadius)
+      ? Math.max(.035,Math.min(requestedClearance,chamberRadius*.22))
+      : requestedClearance;
+    if(Number.isFinite(chamberRadius)&&chamberRadius<.12)throw new Error("INTERIOR_TOO_SMALL_FOR_SAFE_TRAVERSAL");
+    return {
+      entry,inside,target:worldPosition,solids,occluders:object?[object]:[],clearanceRadius,
+      durationMs:descriptor.navigation.transitionMs??900,scale:scaleMagnitude,artifactCount:interior.artifactCount,
+      commit:interior.commit,dispose:interior.dispose,
+    };
+  },
+  onSnapshot: ({reason,snapshot}) => { window.__TUMBO_OBJECT_SPACE_SNAPSHOT__ = {reason,...snapshot}; },
+});
+window.__TUMBO_CANONICAL_OBJECT_RECORDS__ = canonicalObjectRecords;
+window.__TUMBO_WORLD_MOVEMENT__ = worldMovement;
+window.__TUMBO_ORIGINAL_SEAL_SNAPSHOT__ = resolveOriginalSealSnapshot;
+window.__TUMBO_OBJECT_SPACE__ = objectSpaceRuntime;
+window.__TUMBO_ENTER_OBJECT_INTERIOR__ = (recordOrId, regionId = null) =>
+  objectSpaceRuntime.enterInside(typeof recordOrId === "string" ? recordOrId : canonicalObjectIdOf(recordOrId), regionId);
+window.__TUMBO_EXIT_OBJECT_INTERIOR__ = () => objectSpaceRuntime.exitInside();
+
 const mediaPreview = createMediaPreview();
 // Narrow viewports: one floating panel at a time; collapses the camera/audio
 // preview and city dropdown when a console opens, and hides the bottom hint
@@ -9208,17 +9777,15 @@ try{
     try{console.warn('[photo-mascot] mount degraded:', mountError?.message || mountError);}catch{/* non-fatal */}
   });
 }catch{/* the mount degrades internally; this is belt-and-braces */}
-if(typeof window!=='undefined'){
-  window.addEventListener('beforeunload',()=>{try{mascotHandle?.unmount();}catch{/* non-fatal */}});
-}
 function animate(){
   const rawDt=Math.min(clock.getDelta(),.035),dt=rawDt*(reducedMotion?.22:1),t=clock.elapsedTime;
   if(window.__TUMBO_FREEZE_GUARD__?.getPaused())return;
   window.__TUMBO_FREEZE_GUARD__?.notifyFrame(rawDt*1000);
-  if(realityAssembly?.active){
-    // Feature handoffs can restore the legacy floor while the Lens stays
-    // active. Keep this presentation boundary after every such restoration.
-    grid.visible=false;blockWorldHorizonRings.forEach(object=>{object.visible=false;});
+  assemblyEnvironmentVisibility?.enforce();
+  const movementOwnsCamera = worldMovement.isInsideObject || worldMovement.mode !== "orbit";
+  if (movementOwnsCamera) worldMovement.update(dt);
+  auditAndRestoreHomeAnchors(dt);
+  if(realityAssembly?.active && !movementOwnsCamera){
     realityAssembly.update(dt,t);
     if(!renderer.xr.isPresenting)controls.update();
     if(isMobile || renderer.xr.isPresenting || scene.userData?.__mf_postDisabled)renderer.render(scene,camera);else composer.render();
@@ -9345,10 +9912,10 @@ function animate(){
   // Cube Dive Transport drives the camera itself while a flight is active.
   // The generic tweens below are zeroed when a dive starts, so they never
   // fight the flight.
-  cubeDive?.update(dt);
-  if(!renderer.xr.isPresenting && cameraTween>0){cameraTween=Math.max(0,cameraTween-dt*1.5);controls.target.lerp(desiredTarget,1-Math.pow(.001,dt));}
-  if(!renderer.xr.isPresenting && cameraPositionTween>0){cameraPositionTween=Math.max(0,cameraPositionTween-dt*1.5);camera.position.lerp(desiredCameraPosition,1-Math.pow(.001,dt));}
-  if(!renderer.xr.isPresenting && (cameraInput?.getSnapshot().active || gestureInput?.getSnapshot?.().active) && cameraMotion.magnitude>0.001){
+  if (!movementOwnsCamera) cubeDive?.update(dt);
+  if(!movementOwnsCamera && !renderer.xr.isPresenting && cameraTween>0){cameraTween=Math.max(0,cameraTween-dt*1.5);controls.target.lerp(desiredTarget,1-Math.pow(.001,dt));}
+  if(!movementOwnsCamera && !renderer.xr.isPresenting && cameraPositionTween>0){cameraPositionTween=Math.max(0,cameraPositionTween-dt*1.5);camera.position.lerp(desiredCameraPosition,1-Math.pow(.001,dt));}
+  if(!movementOwnsCamera && !renderer.xr.isPresenting && (cameraInput?.getSnapshot().active || gestureInput?.getSnapshot?.().active) && cameraMotion.magnitude>0.001){
     cameraMotionOffset.copy(camera.position).sub(controls.target);
     cameraMotionSpherical.setFromVector3(cameraMotionOffset);
     cameraMotionSpherical.theta-=cameraMotion.dx*dt*1.8;
@@ -9370,76 +9937,48 @@ personStudio=createPersonStudio({THREE,renderer,scene,camera,controls,world,targ
   onIntent:(type,detail)=>projectionBridge.emitIntent(type,'person-studio',detail),
 });
 window.__TUMBO_PERSON_STUDIO__=personStudio;
-// Restore the Person owner before retrying an explicitly saved wardrobe look.
-personStudio.ready.then(()=>wardrobeAtelierConsole?.syncEquipped?.('person-ready'));
-let realityAssemblyFloorVisibility=null;
+personStudio.ready.then(() => wardrobeAtelierConsole?.syncEquipped?.('person-ready'));
+realityLensNavigation=createRealityLensNavigation({getAssembly:()=>realityAssembly,getNavigator:()=>featureNavigator,windowRoot:window});
 realityAssembly=createRealityAssembly({THREE,renderer,scene,camera,controls,world,targets:raycastTargets,features:FEATURE_DEFINITIONS,relationships:FEATURE_HANDOFF_LINKS,reducedMotion,environmentTexture:personStudio.getEnvironmentTexture(),
-  onNavigate:(id)=>{featureNavigator.select(id,'reality-assembly',{updateLocation:false});featureNavigator.close();},
-  onSpaceNavigate:(space)=>{
-    featureNavigator.setActive('reality-lens','space');
-    const route=new URL(location.href);route.search='';route.hash='';route.searchParams.set('feature','reality-lens');route.searchParams.set('space',space);
-    if(route.href!==location.href)history.pushState({feature:'reality-lens',space},'',route.href);
-  },
+  onNavigate:(id)=>{featureNavigator.select(id,'reality-assembly',{updateLocation:false});featureNavigator.close();if(id==='original-seal')attachOriginalSealViewer();},
+  onSpaceNavigate:space=>realityLensNavigation.navigateSpace(space),
   onFrame:()=>{cameraTween=0;cameraPositionTween=0;},
   // The Lens owns the visual field while a feature is being inspected. Bot
   // presences remain registered and return on exit; they do not float over a
   // selected object's own interactive surface.
-  onActiveChange:(active)=>{
-    botPresence?.setVisible?.(!active);
-    // The original world's floor must not cut across Lens object surfaces.
-    if(active){realityAssemblyFloorVisibility=[grid,...blockWorldHorizonRings].map(object=>({object,visible:object.visible}));realityAssemblyFloorVisibility.forEach(({object})=>{object.visible=false;});}
-    else if(realityAssemblyFloorVisibility){realityAssemblyFloorVisibility.forEach(({object,visible})=>{object.visible=visible;});realityAssemblyFloorVisibility=null;}
-  },
-  onPanelFrame:(id)=>{if(id&&id===featureNavigator?.getSnapshot?.().activeId)exposeRealityAssemblyFeaturePanel(id);},
+  onActiveChange:(active)=>{botPresence?.setVisible?.(!active);assemblyEnvironmentVisibility?.setActive(active);},
+  onPanelFrame:(id)=>{if(id==='original-seal'){attachOriginalSealViewer();return;}if(id&&id===featureNavigator?.getSnapshot?.().activeId)exposeRealityAssemblyFeaturePanel(id);},
   readFeature:(id)=>{
+    if(id==='original-seal'){const state=originalSealRuntime?.getSnapshot?.();return {summary:state?'One registered Original Seal · '+state.regions.length+' regions · '+state.geometry.generatorId+'@'+state.geometry.generatorVersion+' · local HMAC inspection only.':(originalSealBootstrapError?'Original Seal blocked: '+originalSealBootstrapError:'Original Seal is registering from the current SIMFABRIC projection snapshot.')};}
     if(id==='contract-atelier'){const contracts=contractWorldSnapshot?.contracts??[];return {summary:`${contracts.length} saved contracts · ${contracts.filter(item=>item.status==='active').length} armed · ${contracts.reduce((total,item)=>total+item.receipts.length,0)} local receipts. Conditions, approvals and history belong to the same world entity.`};}
     if(id==='person'){const state=personStudio.getSnapshot();return {summary:state.approved?'Approved local avatar and saved wardrobe are connected. No cloud account is implied.':'Reference-built local avatar is available for explicit approval.'};}
-    if(id==='bot-plaza'){const bots=botPlazaRegistry.listBots();return {summary:`${bots.filter(bot=>bot.enabled).length} of ${bots.length} local bots enabled. Lens Guide and Plan Helper are scripted helpers; manage them in Bot Plaza.`};}
-    if(id==='web-ai'){const state=webAiConsole.getSnapshot().personalChat;return {summary:`My GPT: ${state?.state??'unavailable'}. Connections shows ChatGPT, OpenAI API and NVIDIA readiness; account setup belongs to this object.`};}
-    if(id==='gateway'){return {summary:'Inspect existing public feeds, their observation dates and provider states. Connections offers individual public source retries and a local reference-rate calculator.'};}
     if(id==='multi-sport-events'){const state=multiSportEventsConsole?.getSnapshot();return {summary:state?.summary?.records?.length?`${state.summary.records.length} public records currently loaded. Open Sports for timestamps and source evidence.`:'No public sports records loaded in this session. Open Sports and explicitly refresh a provider.'};}
     if(id==='world-events'){const state=worldEventsConsole?.getSnapshot();return {summary:state?.summary?.records?.length?`${state.summary.records.length} provider observations loaded; inspect their provenance in World Pulse.`:'Open World Pulse to request current source observations. The designed city geometry is not a real-world measurement.'};}
-    return {summary:'This object opens the existing feature owner. Inspect that space for its local state, available controls and source evidence.'};
+    return {summary:'This cube points to the existing feature owner. Inspect that feature for its local state, capability gates and provider evidence.'};
   },
 });
 window.__TUMBO_REALITY_ASSEMBLY__=realityAssembly;
-const apiConnections=mountApiConnections({
-  autoCheck:true,
-  getLocalTools:()=>botPlazaRegistry.listBots(),
-  onOpen:()=>realityAssembly.closePanels(),
-  onOpenFeature:(id,options={})=>{
-    // Changing a provider/helper within the open object preserves its text
-    // view, geometry and camera. Only a different owner needs navigation.
-    const mounted=realityAssembly.getSnapshot().liveObject;
-    if(featureNavigator.getSnapshot().activeId!==id||mounted?.entityId!==id||mounted.panelId!==REALITY_ASSEMBLY_FEATURE_PANEL_IDS[id])featureNavigator.select(id,'button');
-    featureNavigator.close();
-    if(id==='web-ai'&&options.provider)webAiConsole.openGptProvider(options.provider);
-    if(id==='bot-plaza'&&options.botId)botPlazaConsole.openWithBot(options.botId);
-  },
-});
-window.__TUMBO_API_CONNECTIONS__=apiConnections;
-handsEyesControls=mountHandsEyesControls({session:handLensSession,getAssembly:()=>realityAssembly,
-  onOpen:()=>{apiConnections.close();realityAssembly.closePanels();},
-});
+creatorEconomyTools.applyRestoredDesign();
+const handsEyesControls=mountHandsEyesControls({session:window.__TUMBO_HAND_LENS__,getAssembly:()=>realityAssembly,
+  onOpen:()=>{featureNavigator?.close?.();realityAssembly?.setInspectorVisible?.(false);},documentRoot:document});
 window.__TUMBO_HANDS_EYES__=handsEyesControls;
-// A slow/failed boot can already have mounted the independent static fallback.
-const localVoiceNotes=mountLocalVoiceNotes({documentRoot:document,windowRoot:window,
-  getContext:()=>JSON.stringify([location.pathname,location.search,location.hash,featureNavigator.getSnapshot().activeId]),
+const trackingTrigger=document.getElementById('hands-eyes-trigger');
+if(trackingTrigger)document.querySelector('.assembly-header')?.append(trackingTrigger);
+originalSealRendererReady=true;
+attachOriginalSealViewer();
+const realityVoiceTools = mountRealityVoiceTools({
+  documentRoot: document,
+  windowRoot: window,
+  featureNavigator,
+  triggerHost: document.querySelector('.assembly-header'),
+  searchField: document.querySelector('[data-quick-search]'),
+  getOwnerContext: () => [
+    worldMovement.getSnapshot().selectedObjectId,
+    objectSpaceRuntime.getInsideSnapshot().objectPath,
+    webAiConsole?.getVoiceContext?.(),
+    roomSpaces?.getVoiceContext?.(),
+  ],
 });
-const voiceDictation=handoverVoiceDictation(window.__TUMBO_VOICE__,{
-  onSearch:words=>{const field=document.querySelector('.assembly-quick-find [data-quick-search]');const target=captureVoiceTarget(field);if(!target)throw Error('App search is unavailable. Your words are retained.');target.start=0;target.end=field.value.length;insertVoiceTranscript(target,words);field.closest('form')?.requestSubmit();},
-  getContext:()=>{const featureId=featureNavigator.getSnapshot().activeId;return JSON.stringify([featureId,realityAssembly.getSnapshot().liveObject?.entityId??'',featureId==='web-ai'?webAiConsole.getVoiceContext?.():null,featureId==='rooms'?roomSpaces.getVoiceContext?.():null]);},
-  onNavigate:id=>{
-    if(id==='rooms'||id==='voice-messages'){featureNavigator.close();localVoiceNotes.open();return;}
-    featureNavigator.select(id,'voice-panel');featureNavigator.close();if(id==='web-ai'){webAiConsole.setTab('gpt','voice-panel');webAiConsole.open('voice-panel');}
-  },
-});
-document.querySelector('#voice-dictation-panel [data-vd-rooms]').textContent='Voice messages';
-document.querySelector('#voice-dictation-panel [data-vd-rooms]').setAttribute('aria-label','Open voice messages');
-window.__TUMBO_VOICE__=voiceDictation;
-document.querySelector('#reality-assembly .assembly-header').append(document.getElementById('hands-eyes-trigger'));
-document.querySelector('#reality-assembly .assembly-header').append(document.getElementById('api-connections-trigger'));
-document.querySelector('#reality-assembly').addEventListener('click',event=>{if(!event.target.closest('#api-connections-trigger'))apiConnections.close();});
 document.addEventListener('person-studio:enter-vr',()=>immersiveSession.start('immersive-vr'));
 if(featureNavigator.getSnapshot().activeId==='person'&&!new URLSearchParams(location.search).has('person'))personStudio.open();
 // The clean landing is owned by Reality Assembly itself. Do not make its
@@ -9453,7 +9992,14 @@ const cleanRealityLanding = !new URLSearchParams(globalThis.location?.search ?? 
 if (cleanRealityLanding) {
   featureNavigator.close();
   realityAssembly.open();
-  // Reality Assembly frames its six calm spaces for the actual viewport.
+  // Approved start composition (Tumbo 2026-09-20): ONE single clean glass cube
+  // on load, nothing else in the 3D scene. Park the camera beyond the assembly
+  // merge threshold (LOD_FAR=160) and settle the merge before first paint, so
+  // the boot frame shows only the merged world-block. Zero the in-flight
+  // camera tweens from bootstrap so the first frames cannot drift back toward
+  // the constellation; the user springs the world open by moving/zooming in.
+  camera.position.set(CLEAN_LANDING_CAMERA.position[0], CLEAN_LANDING_CAMERA.position[1], CLEAN_LANDING_CAMERA.position[2]);
+  controls.target.set(CLEAN_LANDING_CAMERA.target[0], CLEAN_LANDING_CAMERA.target[1], CLEAN_LANDING_CAMERA.target[2]);
   desiredCameraPosition.copy(camera.position);
   desiredTarget.copy(controls.target);
   cameraPositionTween = 0;
@@ -9464,17 +10010,13 @@ if (cleanRealityLanding) {
   const featureId = featureNavigator.getSnapshot().activeId;
   setBlockWorldPresentation(false);
   if (featureId !== 'person' || !personStudio.active) {
-    realityAssembly.open({ lensMode: true, featureId });
+    realityAssembly.open({ lensMode: true, featureId: featureId === 'reality-lens' ? null : featureId });
     if (featureId && exposeRealityAssemblyFeaturePanel(featureId)) realityAssembly.setInspectorVisible(false);
   }
 } else if(featureNavigator.getSnapshot().activeId==='reality-lens') {
   realityAssembly.open({lensMode:true});
 }
-if(new URLSearchParams(location.search).get('feature')==='reality-lens'&&new URLSearchParams(location.search).get('space'))realityAssembly.openSpace(new URLSearchParams(location.search).get('space'),{updateLocation:false});
-if(economicRuntime?.designSession.snapshot().undoDepth){
-  try{realityAssembly.applyCreatorDesign(economicRuntime.designSession.snapshot().descriptor);}
-  catch(error){assetLaunchStatus.textContent=`Stored design needs review: ${error.message}`;}
-}
+realityLensNavigation.restoreSpace();
 renderer.setAnimationLoop(animate);
 // URL-derived City navigation reuses the existing feature owner and avoids provider refresh.
 const mobilePanelManager = initMobilePanelManager({ documentRoot: document, windowRoot: window });
@@ -9486,7 +10028,7 @@ window.__TUMBO_MOBILE_PANEL_MANAGER__ = mobilePanelManager;
 // phone/desktop/AR viewports. Panels are registered in place; the dock never
 // moves, renames, or restyles them. Guarded dynamic import: a tab-dock failure
 // degrades to "no dock" and can never break the world boot.
-import("./render/tab-registry.js?v=20261005-voice")
+import("./render/tab-registry.js?v=20261204-window53")
   .then(({ initTabDock }) => {
     try {
       window.__TUMBO_TAB_DOCK__ = initTabDock({ documentRoot: document, windowRoot: window });
@@ -9499,12 +10041,23 @@ import("./render/tab-registry.js?v=20261005-voice")
   });
 const cityJourney=mountCityJourney({navigate:(id,method)=>{featureNavigator.select(id,method||'popstate');featureNavigator.close();}});
 runtimeStatus?.markReady?.({ featureCount:featureNavigator?.getSnapshot?.().featureCount ?? 23 });
+
+/* The 4D variant opens in the existing Chess object's arena and renderer. */
+function openDimensionalChessRoom() {
+  featureNavigator?.select?.('chess','open');
+  chessConsole.open();
+  chessArena.setDimension('4d');
+  return chessArena;
+}
+window.addEventListener('world-chess:open',openDimensionalChessRoom);
+window.__TUMBO_DIMENSIONAL_CHESS__={open:openDimensionalChessRoom};
+
 mountCenteredSurfaces();
 
 // Persistent user-created app blocks live outside feature navigation.
 // Changing feature/scene never closes, recenters, or recreates these blocks.
 let persistentUserBlocks = null;
-import("./render/persistent-user-blocks.js?v=20261003-skin360")
+import("./render/persistent-user-blocks.js?v=20260922-cache2")
   .then(({ createPersistentUserBlocks }) => {
     try {
       persistentUserBlocks = createPersistentUserBlocks({
@@ -9517,26 +10070,69 @@ import("./render/persistent-user-blocks.js?v=20261003-skin360")
   })
   .catch(() => {});
 
+// Cached pages keep the mounted owners and their local state. Capture never
+// resumes automatically: each owner still requires its ordinary explicit Start.
 addEventListener('pagehide',event=>{
-  // A cached page keeps its existing owners. Voice sessions stop through their
-  // lifecycle hooks; the restored page must retain its controls and scene.
-  if(event.persisted){voiceDictation.close({restoreFocus:false});return;}
-  window.__TUMBO_FREEZE_GUARD__?.dispose?.();
-  cameraInput?.destroy();
-  gestureInput?.destroy();
-  mediaPreview.destroy();
-  immersiveSession.destroy();
-  personStudio.destroy();
-  apiConnections.destroy();
-  handsEyesControls?.destroy();
-  voiceDictation.destroy();
-  handLensSession?.destroy();
-  tokenGamificationController?.destroy();
-  tokenTickerTeardown?.();
-  tokenTransferUIController?.dispose?.();
-  realityAssembly.destroy();
-  cityJourney.destroy();
-  persistentUserBlocks?.destroy?.();
+  if(event.persisted){
+    const stops=[
+      ()=>handsEyesControls.stop(),
+      ()=>realityVoiceTools.dictation.close({restoreFocus:false}),
+      ()=>realityVoiceTools.localVoiceNotes.close(),
+      ()=>gestureLensConsole?.close('pagehide'),
+      ()=>youtubeSurface?.close(),
+      ()=>cameraInput?.disable('pagehide'),
+      ()=>gestureInput?.disable('pagehide'),
+      ()=>mediaPreview.stop(),
+      ()=>immersiveSession.suspend(),
+    ];
+    // A failed optional host cleanup must not prevent the other captures from
+    // stopping. Each call runs now, before the document can be frozen.
+    window.__TUMBO_PAGE_SUSPENSION__=Promise.allSettled(stops.map(stop=>{
+      try{return stop();}catch(error){return Promise.reject(error);}
+    }));
+    return;
+  }
+  if(window.__TUMBO_PAGE_TEARDOWN__)return;
+  window.__TUMBO_PAGE_TEARDOWN__ = (async()=>{
+    try{mascotHandle?.unmount();}catch{/* non-fatal */}
+    try{originalSealViewer?.destroy();}catch{/* non-fatal */}
+    try{originalSealRuntime?.destroy?.();}catch{/* non-fatal */}
+    handsEyesControls.destroy();
+    window.__TUMBO_HAND_LENS__?.destroy?.();
+    realityVoiceTools.destroy();
+    webAiConsole?.destroy?.();
+    roomSpaces?.destroy?.();
+    lunaCompanionConsole?.destroy();
+    creatorStudioTools.dispose();
+    creatorEconomyTools.dispose();
+    tokenOwnerTools.destroy();
+    tokenActivityTools.destroy();
+    economicOwnerLinks?.dispose();
+    economicRuntime?.dispose();
+    await objectSpacePresentationBootstrap.destroy({exitRuntime:false});
+    objectSpaceRuntime.destroy();
+    await immersiveSession.destroy();
+    worldMovement.destroy();
+    personStudio.destroy();
+    realityAssembly.destroy();
+    cityJourney.destroy();
+    persistentUserBlocks?.destroy?.();
+    blockWorld?.destroy?.();
+    window.__TUMBO_FREEZE_GUARD__?.dispose?.();
+    cameraInput?.destroy();
+    gestureInput?.destroy();
+    mediaPreview.destroy();
+    delete window.__TUMBO_OBJECT_SPACE__;
+    delete window.__TUMBO_WORLD_MOVEMENT__;
+    delete window.__TUMBO_WORLD_CAMERA__;
+    delete window.__TUMBO_BLOCK_WORLD__;
+    delete window.__TUMBO_IMMERSIVE_SESSION__;
+    delete window.__TUMBO_START_XR_SESSION__;
+    delete window.__TUMBO_HOME_ANCHORS__;
+    delete window.__TUMBO_HOME_ANCHOR_STATUS__;
+    delete window.__TUMBO_REFRESH_HOME_ANCHORS__;
+    delete window.__TUMBO_PLACEMENT_REPORT__;
+  })();
 });
 
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(isMobile?1:Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);if(!isMobile)composer.setSize(innerWidth,innerHeight);});

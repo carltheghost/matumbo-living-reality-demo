@@ -254,5 +254,7 @@ test('the shared stop control releases both models, clears held input and teardo
   assert.equal(f.stats.cameraDisabled,1);assert.ok(f.stats.eyeDisabled>0);assert.equal(f.controls.getSnapshot().interaction.held,null);
   assert.equal(f.camera.getState(),'idle');assert.equal(f.doc.getElementById('hands-eyes-live').hidden,true);
   f.controls.destroy();assert.deepEqual(f.subscriptions,{state:0,frames:0});assert.deepEqual(f.handlers,{interactionHandler:null,openHandler:null});
+  assert.equal(f.sourcePanel.parentElement,f.doc.body,'unmount restores the same source owner instead of deleting its controls');
+  assert.equal(f.sourcePanel.hidden,true);assert.equal(f.sourcePanel.querySelector('video'),f.video);
   assert.equal(f.stats.eyeDestroyed,1);assert.equal(f.doc.defaultView.intervals.size,0);assert.equal(f.doc.getElementById('hands-eyes-panel'),null);
 });

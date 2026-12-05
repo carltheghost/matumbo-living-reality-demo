@@ -1,4 +1,4 @@
-import { isExpired, isIssuedHandle, isHandleRevoked } from './opaque-handle.js?v=20261003-skin360';
+import { isExpired, isAuthenticHandle, isHandleRevoked } from './opaque-handle.js';
 
 const sessions = new WeakMap();
 const HANDLE_ID = /^h_[0-9a-f]{8}$/i;
@@ -7,7 +7,7 @@ function assertHandle(handle, now) {
   if (
     !handle ||
     typeof handle !== 'object' ||
-    !isIssuedHandle(handle) ||
+    !isAuthenticHandle(handle) ||
     isHandleRevoked(handle) ||
     !Object.isFrozen(handle) ||
     typeof handle.handleId !== 'string' ||

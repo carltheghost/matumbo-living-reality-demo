@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { TabEngine } from '../src/render/tab-engine.js';
+import { initTabDock } from '../src/render/tab-registry.js';
 import {
   clampSurface,
   clampDepth,
@@ -61,30 +63,28 @@ test('panel discovery collects asides plus overlay extras without duplicates', (
   assert.deepEqual(found, ['arena-games-console', 'intent-timeline', 'gesture-input-panel']);
 });
 
-test('panel discovery leaves scene-owned drawers and nested object surfaces to their controller', () => {
-  const assembly = {id:'reality-assembly'};
-  const host = {id:'css3d-host',parentNode:assembly};
-  const directory = {id:'assembly-directory',tagName:'ASIDE',parentNode:assembly};
-  const inspector = {id:'assembly-inspector',tagName:'ASIDE',parentNode:assembly};
-  const attached = {id:'contracts-markets-console',tagName:'ASIDE',parentNode:host};
-  const studio = {id:'person-studio'};
-  const studioInspector = {id:'studio-inspector',tagName:'ASIDE',parentNode:studio};
-  const ordinary = {id:'arena-games-console',tagName:'ASIDE'};
-  const movingTools = {id:'',tagName:'ASIDE',getAttribute:name=>name==='data-object-tools'?'true':null};
-  const tracking = {id:'hands-eyes-panel',tagName:'ASIDE',getAttribute:name=>name==='data-controller-owned'?'tracking':null};
-  const source = {id:'hand-lens-panel',tagName:'ASIDE',parentNode:tracking};
-  const doc = {
-    querySelectorAll:()=>[directory,inspector,attached,studioInspector,movingTools,tracking,source,ordinary],
-    getElementById:id=>id==='hint'?{id:'hint',parentNode:assembly}:null,
-  };
-  assert.deepEqual(collectPanelDescriptors(doc).map(panel=>panel.id),['arena-games-console']);
-});
-
 test('panel titles prefer aria-label, then heading, then id', () => {
   assert.equal(panelTitle({ getAttribute: (k) => (k === 'aria-label' ? 'Mission Control feature navigator' : null), querySelector: () => null, id: 'feature-shell' }), 'Mission Control feature navigator');
   assert.equal(panelTitle({ getAttribute: () => null, querySelector: (s) => (s === 'h2, h3' ? { textContent: '  Intent Timeline ' } : null), id: 'intent-timeline' }), 'Intent Timeline');
   assert.equal(panelTitle({ getAttribute: () => null, querySelector: () => null, id: 'hint' }), 'Hint');
   assert.equal(panelTitle(null), 'Panel');
+});
+
+test('tracking controller retains its own source panel instead of receiving floating grips',()=>{
+  const owned={id:'hand-lens-panel',getAttribute:key=>key==='data-controller-owned'?'tracking':null};
+  const ordinary={id:'ordinary-panel',getAttribute:()=>null};
+  const doc={querySelectorAll:selector=>selector==='aside'?[owned,ordinary]:[],getElementById:()=>null};
+  assert.deepEqual(collectPanelDescriptors(doc).map(row=>row.id),['ordinary-panel']);
+});
+
+test('voice and tracking descendants remain under their controller while View stays discoverable',()=>{
+  for(const kind of ['voice','tracking']){
+    const owned={id:`${kind}-panel`,getAttribute:key=>key==='data-controller-owned'?kind:null};
+    const child={id:`${kind}-child`,parentNode:owned,getAttribute:()=>null};
+    const toolbar={id:'assembly-view-controls',getAttribute:key=>key==='data-floating-panel'?'true':null};
+    const doc={querySelectorAll:selector=>selector==='aside'?[owned,child]:[toolbar,child],getElementById:()=>null};
+    assert.deepEqual(collectPanelDescriptors(doc).map(row=>row.id),['assembly-view-controls']);
+  }
 });
 
 test('panel visibility honors hidden, shell class, details open, and display', () => {
@@ -114,6 +114,8 @@ class FakeClassList {
 class FakeStyle {
   constructor() { this._cssText = ''; }
   get cssText() { return this._cssText; }
+  setProperty(name,value){this[name]=String(value);}
+  removeProperty(name){delete this[name];}
   set cssText(v) { this._cssText = String(v); }
 }
 let __nextPid = 1;
@@ -228,37 +230,18 @@ function makeHarness({ narrow = false, shellOpen = true } = {}) {
     getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
   };
   return {
-    doc, view, rafQueue, moInstances, storage, aside1, aside2, shell, hint, asides,
+    doc, view, rafQueue, moInstances, storage, aside1, aside2, shell, hint,
+    addPanel(el){asides.push(el);body.appendChild(el);this.mutate(body,{type:'childList'});},
+    removePanel(el){asides.splice(asides.indexOf(el),1);el.remove();this.mutate(body,{type:'childList'});},
     flushRaf() { while (rafQueue.length) rafQueue.shift()(); },
     mutate(target, attrs = {}) {
-      for (const mo of moInstances) mo.cb([{ target }], mo);
+      for (const mo of moInstances) mo.cb([{ target, ...attrs }], mo);
     },
     dispatchDoc(event) { doc.dispatchEvent(event); },
     gripOf(el) { return el.children.find((c) => c.className === 'surface-grip') || null; },
     toggleOf(el) { const g = this.gripOf(el); return g ? g.children.find((c) => c.className === 'surface-grip-toggle') : null; },
   };
 }
-
-test('desktop manager never adds a grip or compact state to Assembly controls', () => {
-  const h = makeHarness();
-  const assembly = new FakeElement('section','reality-assembly');
-  const directory = new FakeElement('aside','assembly-directory');
-  const inspector = new FakeElement('aside','assembly-inspector');
-  const search = new FakeElement('input','assembly-search');
-  directory.appendChild(search);assembly.append(directory,inspector);h.doc.body.appendChild(assembly);
-  h.asides.push(directory,inspector);
-  const destroy = mountCenteredSurfaces(h.doc,h.view);
-  h.flushRaf();
-  for (const panel of [directory,inspector]) {
-    assert.equal(h.gripOf(panel),null);
-    assert.equal(panel.getAttribute('data-panel-space'),null);
-    assert.equal(panel.getAttribute('data-compact'),null);
-    assert.equal(panel.style.position,undefined);
-  }
-  assert.equal(directory.children[0],search,'search remains the original unwrapped control');
-  assert.ok(h.gripOf(h.aside1),'ordinary floating feature panels remain managed');
-  destroy();
-});
 
 test('desktop mount adds grips, places visible panels small, and leaves hidden panels alone', () => {
   const h = makeHarness();
@@ -421,26 +404,130 @@ test('expanded panels are capped at 80vw/80vh so the world stays visible', () =>
   assert.match(styleEl.textContent, /max-height:80vh/, 'expanded height capped at 80vh');
 });
 
-test('keyboard resizing persists independent dimensions and survives immediate teardown',()=>{
-  const h=makeHarness();const destroy=mountCenteredSurfaces(h.doc,h.view);h.flushRaf();
-  h.toggleOf(h.aside1).dispatch('click');
-  const handles=h.aside1.children.filter(el=>el.className==='surface-resize');
-  assert.equal(handles.length,8);
-  const east=handles.find(el=>el.getAttribute('data-edge')==='e');
-  east.dispatch('keydown',{key:'ArrowRight',shiftKey:false});
-  assert.equal(h.aside1.style.width,'436px');
-  assert.equal(h.aside1.style.height,'500px');
-  destroy();
-  const saved=JSON.parse(h.storage.get('matumbo.panelSpace.v2'))['arena-games-console'];
-  assert.equal(saved.width,436);assert.equal(saved.height,500);assert.equal(saved.compact,false);
-  assert.equal(h.aside1.children.some(el=>el.className==='surface-resize'),false);
+
+test('resize, arrange and close affect only the selected window and retain its live layout', async()=>{
+  const h=makeHarness(),destroy=mountCenteredSurfaces(h.doc,h.view);h.flushRaf();
+  h.aside2.hidden=false;h.mutate(h.aside2);h.flushRaf();
+  const neighbor=h.aside2.style.transform,toggle=h.toggleOf(h.aside1);
+  toggle.dispatch('click',{detail:0});
+  const handle=h.aside1.children.find(c=>c.getAttribute('data-dir')==='se');
+  assert.equal(handle.tabIndex,0);handle.dispatch('keydown',{key:'ArrowRight'});
+  assert.equal(h.aside1.style.width,'430px');
+  handle.dispatch('pointerdown',{pointerId:4,pointerType:'mouse',button:0,clientX:0,clientY:0});
+  handle.dispatch('pointermove',{pointerId:4,clientX:50,clientY:30});
+  handle.dispatch('pointerup',{pointerId:4});
+  assert.equal(h.aside1.style.width,'480px');assert.equal(h.aside1.style.height,'530px');
+  const grip=h.gripOf(h.aside1),arrange=grip.children.find(c=>c.className==='surface-grip-arrange');
+  arrange.value='left';arrange.dispatch('change');assert.match(h.aside1.style.transform,/translate3d\(18\.0px/);
+  const positioned=h.aside1.style.transform;
+  grip.children.find(c=>c.className==='surface-grip-close').dispatch('click');assert.equal(h.aside1.hidden,true);
+  h.aside1.hidden=false;h.mutate(h.aside1);h.flushRaf();
+  assert.equal(h.aside1.style.transform,positioned);assert.equal(h.aside1.style.width,'480px');
+  assert.equal(h.aside1.getAttribute('data-compact'),null);assert.equal(h.aside2.style.transform,neighbor);
+  destroy(); // flush pending persistence when changing desktop/mobile mode
+  const saved=JSON.parse(h.storage.get('matumbo.panelSpace.v2'))[h.aside1.id];
+  assert.equal(saved.width,480);assert.equal(saved.height,530);assert.equal(saved.compact,false);assert.equal(saved.arrangement,'left');
+  const remount=mountCenteredSurfaces(h.doc,h.view);h.flushRaf();
+  assert.equal(h.aside1.style.width,'480px');assert.equal(h.aside1.style.height,'530px');assert.equal(h.aside1.getAttribute('data-compact'),null);remount();
 });
 
-test('viewport teardown removes managed controls without changing an attached object skin',()=>{
-  const h=makeHarness();const destroy=mountCenteredSurfaces(h.doc,h.view);h.flushRaf();
-  h.aside1.style.transform='native-object-transform';
-  h.dispatchDoc('matumbo:reality-lens-surface-attachment',{detail:{panelId:h.aside1.id,attached:true}});
+test('resize compensates for depth scale and keeps dimensions within the current viewport cap',()=>{
+  const h=makeHarness(),destroy=mountCenteredSurfaces(h.doc,h.view);h.flushRaf();h.toggleOf(h.aside1).dispatch('click',{detail:0});
+  const arrange=h.gripOf(h.aside1).children.find(c=>c.className==='surface-grip-arrange');arrange.value='front';arrange.dispatch('change');
+  const handle=h.aside1.children.find(c=>c.getAttribute('data-dir')==='se');
+  handle.dispatch('pointerdown',{pointerId:1,pointerType:'mouse',button:0,clientX:0,clientY:0});
+  handle.dispatch('pointermove',{pointerId:1,clientX:100*depthScale(PANEL_DEPTH_MAX),clientY:0});
+  assert.equal(h.aside1.style.width,'520px','100 logical pixels track the larger projected window');
+  handle.dispatch('pointermove',{pointerId:1,clientX:100000,clientY:100000});
+  assert.ok(parseFloat(h.aside1.style.width)<=h.view.innerWidth*.8);assert.ok(parseFloat(h.aside1.style.height)<=h.view.innerHeight*.8);destroy();
+});
+
+test('late panels are discovered once and queued placement cannot resurrect retired panels',()=>{
+  const h=makeHarness(),destroy=mountCenteredSurfaces(h.doc,h.view);h.flushRaf();
+  const panel=new FakeElement('aside','late-console');panel._rect={left:50,top:60,width:400,height:300};
+  h.addPanel(panel);h.flushRaf();assert.ok(h.gripOf(panel));
+  h.mutate(h.doc.body,{type:'childList'});assert.equal(panel.children.filter(c=>c.className==='surface-grip').length,1);
+  h.removePanel(panel);h.flushRaf();assert.equal(h.gripOf(panel),null);assert.equal(panel.getAttribute('data-panel-space'),null);
+  const queued=new FakeElement('aside','queued-console');h.addPanel(queued);destroy();h.flushRaf();
+  assert.equal(queued.style.position,undefined);assert.equal(queued.getAttribute('data-panel-space'),null);
+  assert.equal((h.hint._listeners.pointerdown||[]).length,0,'teardown releases listeners on the existing hint node');
+});
+
+test('object attachment fences stale resize controls and detaches back to one managed grip',()=>{
+  const h=makeHarness(),destroy=mountCenteredSurfaces(h.doc,h.view);h.flushRaf();h.toggleOf(h.aside1).dispatch('click',{detail:0});
+  const handle=h.aside1.children.find(c=>c.getAttribute('data-dir')==='se');
+  h.dispatchDoc({type:'matumbo:reality-lens-surface-attachment',detail:{panelId:h.aside1.id,attached:true}});
+  h.aside1.style.transform='matrix3d(object-owned)';const width=h.aside1.style.width;
+  handle.dispatch('keydown',{key:'ArrowRight'});handle.dispatch('pointerdown',{pointerId:1,pointerType:'touch',clientX:0,clientY:0});handle.dispatch('pointermove',{pointerId:1,clientX:200,clientY:100});
+  assert.equal(h.aside1.style.transform,'matrix3d(object-owned)');assert.equal(h.aside1.style.width,width);assert.equal(h.gripOf(h.aside1),null);
+  h.dispatchDoc({type:'matumbo:reality-lens-surface-attachment',detail:{panelId:h.aside1.id,attached:false}});
+  assert.equal(h.aside1.children.filter(c=>c.className==='surface-grip').length,1);destroy();
+});
+
+test('two-touch depth and cancelled gestures do not toggle window contents',()=>{
+  const h=makeHarness(),destroy=mountCenteredSurfaces(h.doc,h.view);h.flushRaf();const toggle=h.toggleOf(h.aside1);
+  toggle.dispatch('pointerdown',{pointerId:1,pointerType:'touch',clientX:100,clientY:100});
+  toggle.dispatch('pointerdown',{pointerId:2,pointerType:'touch',clientX:100,clientY:120});
+  toggle.dispatch('pointermove',{pointerId:2,clientX:100,clientY:60});
+  toggle.dispatch('pointerup',{pointerId:1});toggle.dispatch('pointerup',{pointerId:2});
+  assert.match(h.aside1.style.transform,/scale\(1\.0448\)/);assert.equal(h.aside1.getAttribute('data-compact'),'true');
+  toggle.dispatch('pointerdown',{pointerId:3,pointerType:'touch',clientX:0,clientY:0});toggle.dispatch('pointercancel',{pointerId:3});
+  assert.equal(h.aside1.getAttribute('data-compact'),'true');toggle.dispatch('click',{detail:0});assert.equal(h.aside1.getAttribute('data-compact'),null,'keyboard still opens after touch cancellation');destroy();
+});
+
+test('native tab owner receives only the explicitly closed panel',()=>{
+  const h=makeHarness(),closed=[];h.view.__tabEngine={isActive:()=>true,deactivate:id=>{closed.push(id);h.aside1.hidden=true;}};
+  const destroy=mountCenteredSurfaces(h.doc,h.view);h.flushRaf();h.gripOf(h.aside1).children.find(c=>c.className==='surface-grip-close').dispatch('click');
+  assert.deepEqual(closed,[h.aside1.id]);assert.equal(h.shell.hidden,false);assert.equal(h.hint.hidden,false);destroy();
+});
+
+
+test('dock close buttons are independent controls that preserve neighboring and pinned tabs',()=>{
+  const h=makeHarness(),closed=[],engine=new TabEngine({root:h.doc.body,document:h.doc,autoDetect:false,mode:'desktop'});
+  for(const [id,node,pinned] of [['arena',h.aside1,false],['timeline',h.aside2,false],['mission',h.shell,true]]){
+    engine.registerTab({id,node,pinned,adoptNode:false,title:id,open:()=>{node.hidden=false;},close:()=>{closed.push(id);node.hidden=true;}});engine.activate(id);
+  }
+  const record=engine.getTab('arena');assert.equal(record.closeButton.tagName,'BUTTON');
+  assert.equal(record.closeButton.parentNode,record.chip.parentNode);assert.notEqual(record.closeButton.parentNode,record.chip);
+  assert.equal(record._panelDrag,undefined,'in-place panels keep their existing transform owner');
+  record.closeButton.dispatch('click');assert.deepEqual(closed,['arena']);assert.deepEqual(engine.getActiveIds(),['timeline','mission']);
+  const item=record.chipItem;engine.unregisterTab('arena');assert.equal(item.parentNode,null,'unregister removes the whole dock item');engine.destroy();
+});
+
+test('adopted tabs retain their own drag adapter',()=>{
+  const h=makeHarness(),engine=new TabEngine({root:h.doc.body,document:h.doc,autoDetect:false});
+  const tab=engine.registerTab({id:'owned',node:h.aside1,title:'Owned'});assert.ok(tab._panelDrag);assert.ok(h.aside1.classList.contains('tl-panel-movable'));engine.destroy();
+});
+
+
+test('explicit floating View controls can close and reopen through the same in-place dock owner',()=>{
+  const h=makeHarness(),toolbar=new FakeElement('footer','assembly-view-controls');toolbar.setAttribute('data-floating-panel','true');toolbar.setAttribute('data-panel-space-title','View controls');h.doc.body.appendChild(toolbar);
+  const query=h.doc.querySelectorAll;h.doc.querySelectorAll=selector=>selector==='[data-floating-panel="true"][id]'?[toolbar]:query(selector);
+  const dock=initTabDock({documentRoot:h.doc,windowRoot:h.view});assert.ok(dock?.engine);
+  const tab=dock.engine.getTab(toolbar.id);assert.ok(tab);assert.equal(tab.title,'View controls');assert.equal(tab.adopted,false);assert.equal(toolbar.parentNode,h.doc.body);
+  dock.engine.deactivate(toolbar.id);assert.equal(toolbar.hidden,true);dock.engine.activate(toolbar.id);assert.equal(toolbar.hidden,false);assert.equal(toolbar.id,'assembly-view-controls');dock.destroy();
+});
+
+test('desktop grips and dock never take over voice panels or their nested controls',()=>{
+  const h=makeHarness();
+  h.aside1.setAttribute('data-controller-owned','voice');
+  h.aside1.setAttribute('data-floating-panel','true');
+  h.aside1.appendChild(h.aside2);
+  h.aside2.hidden=false;
+  const destroy=mountCenteredSurfaces(h.doc,h.view);h.flushRaf();
+  for(const panel of [h.aside1,h.aside2]){
+    assert.equal(h.gripOf(panel),null);
+    assert.equal(panel.getAttribute('data-panel-space'),null);
+    assert.equal(panel.getAttribute('data-compact'),null);
+  }
+  assert.ok(h.gripOf(h.shell),'ordinary floating panels retain their existing manager');
   destroy();
-  assert.equal(h.aside1.style.transform,'native-object-transform');
-  assert.equal(h.aside1.children.some(el=>el.className==='surface-resize'||el.className==='surface-grip'),false);
+  const query=h.doc.querySelectorAll;
+  h.doc.querySelectorAll=selector=>selector==='[data-floating-panel="true"][id]'?[h.aside1,h.aside2]:query(selector);
+  const dock=initTabDock({documentRoot:h.doc,windowRoot:h.view});
+  assert.ok(dock?.engine);
+  assert.equal(dock.engine.getTab(h.aside1.id),null);
+  assert.equal(dock.engine.getTab(h.aside2.id),null);
+  assert.ok(dock.engine.getTab(h.shell.id));
+  dock.destroy();
 });

@@ -45,6 +45,13 @@ test('failed transfer changes no balances, journals or event count', () => {
   assert.throws(() => facade.execute('send', { ...send, from: 'u:bob', to: 'u:alice' }), /insufficient/);
   assert.equal(engine.ledger.journalCount(), before); assert.equal(facade.balance('u:alice'), 10_000_000); assert.equal(count, 0);
 });
+test('facade actions cannot debit or credit system accounts', () => {
+  const engine = funded(), facade = createTokenFacade(engine);
+  const before = engine.ledger.journalCount();
+  assert.throws(() => facade.execute('send', { from: 'sys:treasury', to: 'u:alice', amountFluff: 1, idempotencyKey: 'sys-debit' }), /user|account/i);
+  assert.throws(() => facade.execute('tip', { from: 'u:alice', to: 'sys:vault', amountFluff: 1, idempotencyKey: 'sys-credit' }), /user|account/i);
+  assert.equal(engine.ledger.journalCount(), before);
+});
 test('unsubscribe and disposal remove facade observers', () => {
   const engine = funded(), facade = createTokenFacade(engine); let count = 0;
   const off = facade.on('receipt', () => count++); off(); facade.execute('send', send); assert.equal(count, 0);

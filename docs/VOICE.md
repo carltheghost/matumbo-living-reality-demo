@@ -1,80 +1,65 @@
-# Voice in maTumbo spaces
+# Reviewed voice input and local audio notes
 
-Voice extends the existing text fields, My GPT conversation, and local Rooms workspace. Capture starts only from an explicit control. Opening a space, refreshing status, importing history, or receiving a reply does not start a microphone.
+Voice extends the current Reality Assembly and its ordinary editable controls. Opening Voice or the audio notebook does not request microphone access. Capture starts only from **Start dictation** or **Record voice**.
 
-## Use it
+## Use Voice
 
-**Search on any screen.** After reviewing your words, **Search app** explicitly uses the app's existing Locate control. This also works when a phone hides the header search box. Recognition never starts a search automatically.
+The **Voice** button lives in the existing Assembly header. You can also press **Alt + Shift + V**. Focus a text field, open Voice, confirm the destination and language, then start dictation. Stop, review or edit the transcript, and choose **Insert into field**. Search and Send stay separate actions. Passwords and fields marked `data-voice-exclude` are excluded. When the selected object or destination changes, choose the destination again; reviewed words remain available.
 
-**Numbers and dates.** Number fields replace their whole value and retain the original minimum, maximum, step and validation rules. Use digits such as `12.5`; ambiguous number words are retained for review. Date and time fields accept the exact format shown by Voice, such as `2026-10-05` or `2026-10-05T09:30`. Invalid dates and values are rejected before the original field changes. Native pickers and file uploads keep their original controls.
+**Search app** explicitly fills and submits the existing visible object search form. When that search is hidden by the mobile layout or another view, Voice retains the words and explains that the object search must be opened first. No recognition callback searches automatically. **AI tools** opens the existing Web + AI feature. Its **MY GPT** tab supports reviewed dictation and an optional separately consented voice dialogue; [My GPT](MY_GPT.md) explains provider setup and its destination/lifecycle controls.
 
-**Write into a field.** Focus an editable field, open **Voice** or press **Alt + Shift + V**, confirm the destination and language, then choose **Start dictation**. Stop, review or edit the transcript, and choose **Insert into field**. The original Search or Send action remains separate. If the destination changed while speaking, select it again; existing writing is preserved. Passwords and identified secret fields are excluded. For a website embedded from another origin, use **Copy words** and paste the reviewed words into that site's own field; if automatic copy is unavailable, select and copy the transcript with the device's controls.
+Number fields replace the whole value and retain minimum, maximum, step and validation constraints. Use digits such as `12.5`; ambiguous number words stay available for review. Date and time fields accept the exact ISO-shaped format shown in Voice. Invalid dates or values leave the destination unchanged. File inputs retain their native controls.
 
-**Talk with My GPT.** Open **Voice conversation**, or My GPT in Web + AI. Select the existing provider and complete its normal setup. Choose a voice language, press **Listen**, then **Stop listening**. Edit the original message and press **Send message**. Enable **Read voice replies aloud** to hear replies to voice turns. Press **Listen** for another reviewed turn, or **Interrupt voice** to stop speech or stop waiting for the current request. For a spoken back-and-forth, check **Hands-free turns** and press **Start voice dialogue**. Each pause sends one recognized turn to the selected assistant, reads the reply, and listens again after playback. Press **Stop voice dialogue** at any time; editing the message or changing the assistant space also stops it. Browser speech recognition may process audio online. Typed messages and imported history do not automatically speak. Provider access, plan consent, model selection, and the local GPT bridge remain necessary; voice supplies none of those credentials or permissions.
+For a website embedded from another origin, choose **Copy words** and paste into that website's own field. If automatic copying is unavailable, select the transcript and use the device's copy controls.
 
-**Save a voice message.** Create and enter your own local room. **Encrypt audio with an unlock code** is selected by default; choose **Readable audio** only when you want a playable, unencrypted clip. Press **Record voice**, stop, and preview the clip. For readable audio, choose **Save local voice**. For encrypted audio, choose **Encrypt voice & show unlock code**, retain that code separately, acknowledge that it is saved, then save the voice message. Any typed caption remains readable. From a saved encrypted message, choose **Share / download encrypted envelope** to hand the file to your device's share menu when available, or download it for another app. Send the unlock code separately. Saved clips require an explicit playback action. Encrypted clips require their separate code before playback; **Lock voice** releases the unlocked playback copy.
+## Save a local voice message
 
-## What stays local
+Choose **Voice messages** in the Voice panel. The notebook is separate from the existing canonical Rooms membership projection. It stores up to eight recordings in this browser, with a per-clip limit of 60 seconds and 384,000 bytes.
 
-Rooms save messages in this browser and can export/import files; there is no in-app inbox or server delivery. The explicit share action hands one encrypted audio envelope to the device's share menu, or downloads it. The app cannot confirm the recipient received it. Existing membership and cipher indicators remain projections; saving or sharing a local voice message does not establish remote membership, identity, or end-to-end messaging.
+1. Choose **Record voice**, then **Stop recording** and **Preview take**.
+2. Encrypted audio is the default. Choose **Encrypt & show unlock code**, keep the code separately, confirm that you saved it, then choose **Save voice message**. Readable audio is an explicit alternative.
+3. Open **Saved messages** to play, unlock, export or delete a saved clip, or import an encrypted envelope. Playback starts only from its own control.
+4. If another tab changes the archive, choose **Reload messages** before retrying. The reviewed recording and its unsaved code are retained through that conflict.
 
-Readable voice stores playable audio. Encrypted voice stores an AES-GCM envelope with a random 256-bit key and a fresh 96-bit nonce. The 43-character unlock code encodes the key and is excluded from room history, backups, and encrypted envelopes. The original recording and any explicitly unlocked audio exist in memory during use. Audio encryption does not hide captions, room names, authors, dates, MIME type, duration, or byte length. The audio metadata is authenticated with the ciphertext, but remains readable. Losing the code means this app cannot recover the audio. These details describe this implementation; Web Crypto supplies the encryption primitive. See [MDN: SubtleCrypto.encrypt](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/encrypt) and [MDN: AES-GCM parameters](https://developer.mozilla.org/en-US/docs/Web/API/AesGcmParams).
+The notebook uses the separate `matumbo.voice-notes.v1` storage key. It supplies no recipient delivery or inbox. An explicit device share action shares only an encrypted audio envelope, or downloads it when device sharing is unavailable. The user chooses any recipient in their own application and shares the unlock code separately.
 
-Dictation uses the browser's recognition service, which may send microphone audio to its provider. Browser recognition is not universally supported and may require an internet connection. This app does not promise offline recognition. See [MDN: SpeechRecognition](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition).
+Audio encryption uses Web Crypto AES-GCM with a random 256-bit key and fresh 96-bit nonce. Its 43-character unlock code is never persisted with the audio envelope. The recording and explicitly unlocked playback are plaintext in memory while in use. Dates, MIME type, duration and byte length remain readable and are authenticated with the ciphertext. Losing the code makes that recording unrecoverable through this app. Closing the notebook, changing owner, hiding the page or disposing the controller releases active capture/playback and clears unlock codes.
 
-Spoken GPT replies prefer an available local voice matching the selected language. The status identifies local playback only when the browser reports `localService: true`; other playback may use an online voice. See [MDN: SpeechSynthesisVoice.localService](https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesisVoice/localService).
+## Browser behavior
 
-## Device and browser limits
+- Browser speech recognition may send microphone audio to an online browser service. The UI states this before capture. Recognition is not promised to work offline or in every browser.
+- Recording needs a microphone, browser permission and a secure context such as HTTPS or localhost. Permission denial, missing devices and ignored prompts produce visible status messages. Recognition and recording support are checked separately.
+- Each recognition take is bounded to 90 seconds and 8,000 characters. Local recordings negotiate supported WebM/Opus, Ogg/Opus or MP4 formats; the code does not relabel unsupported bytes.
+- If the 3D bootstrap fails, the independent Voice fallback still supports reviewed dictation and copying. App navigation and the audio notebook require their current feature owners to load. A successful later boot retains reviewed fallback words and language while requiring a fresh destination.
+- One active capture/playback claim is shared across same-origin owners. New activity stops the previous owner. Third-party frames retain the browser's origin boundary.
 
-- Recording needs a working microphone, browser permission, and a secure context such as HTTPS or localhost. A phone opening a PC's plain HTTP LAN address may lack microphone access. Permission denial, missing devices, and ignored prompts remain visible failures. See [MDN: getUserMedia](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia).
-- Recognition, recording, and playback are detected separately. A browser can support local recording while lacking dictation. Typed input remains available. Language availability and voice quality depend on the browser and operating system.
-- If the 3D app cannot load, the static fallback still offers reviewed dictation and copying. Rooms and My GPT continue to require their app owners to load; the fallback reports that limitation.
-- A local clip is limited to **60 seconds and 384,000 bytes**, whichever constraint is reached first. Oversized recordings are discarded with an error. WebM/Opus, Ogg/Opus, or MP4 support depends on the device; the recorder negotiates an allowed format rather than relabeling bytes. See [MDN: MediaRecorder.isTypeSupported](https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder/isTypeSupported_static).
-- One recognition take is bounded to 90 seconds and 8,000 characters. Spoken replies are bounded to 8,000 characters and a playback deadline; the full reply remains in the conversation, with a visible notice when only its beginning is read.
-- Closing or changing the owner, hiding the page, navigating, cancellation, or disposal releases active capture/playback. A newly claimed voice activity stops the previous one, preventing a spoken reply from being recorded by another voice tool.
+## Module contracts
 
-## Adopt it in another space
-
-Reuse the existing owner and its real editable controls. Do not add another chat backend or interpret recognized text as commands.
-
-| Module | Contract |
+| Module | Purpose |
 | --- | --- |
-| `src/render/voice-session.js` | `createSpeechInput`, `createVoiceRecorder`, `createVoiceOutput`, the shared `claimVoiceActivity` coordinator, and `watchVoiceOwnerVisibility`. Factories are inert until explicitly started. |
-| `src/render/voice-text-target.js` | `captureVoiceTarget` remembers the original field/selection; `insertVoiceTranscript` checks the unchanged value and dispatches ordinary editing events. |
-| `src/render/voice-dictation.js` | One app-wide `mountVoiceDictation` panel with an owner-supplied `getContext()` key. |
-| `src/render/my-gpt.js` | Existing chat submission plus explicit voice turns. `voiceContext()` returns owner identity without copying messages or notes. |
-| `src/domains/voice-dialogue.js` | Half-duplex, explicit-consent voice turns. It submits only finalized pauses, reads one returned reply, waits for playback, and then reopens capture. |
-| `src/render/web-ai.js` | `getVoiceContext()` adds the selected tab and open/minimized state. Use `setTab('gpt'); open()` to preserve the selected provider. |
-| `src/domains/voice-message.js` | Validates audio envelopes; creates readable attachments; encrypts/decrypts audio; serializes portable envelopes without unlock codes. |
-| `src/render/room-conversations.js` | Local recording, preview, explicit save, import/export, unlock/lock, and playback cleanup in the existing Rooms UI. |
+| `src/render/reality-voice-tools.js` | Composes reviewed dictation and the audio notebook with the existing navigator and search form. |
+| `src/render/voice-session.js` | Explicit-start recognition, recording and speech output; shared activity claims; lifecycle and visibility cleanup. |
+| `src/render/voice-text-target.js` | Captures the field and selection, checks for newer edits, validates input and dispatches ordinary editing events. |
+| `src/render/voice-dictation.js` | Transcript review, explicit insertion/search/copy, language and destination selection. |
+| `src/render/local-voice-notes.js` | Local recording, encryption, preview, persistence, import/export and unlock/lock. |
+| `src/domains/voice-message.js` | Bounded audio-envelope validation and Web Crypto operations. |
+| `src/domains/voice-dialogue.js` | Tested explicit-consent half-duplex controller for future authorized host integrations. No current chat owner invokes it. |
+| `src/domains/room-workspace.js` | Tested browser-local archive API retained from the historical PR. The current Rooms renderer is unchanged; this API does not grant canonical membership. |
 
-1. Give fields accessible labels. Mark private controls or whole private regions with `data-voice-exclude`. Keep existing form validation and submission behavior.
-2. Supply a stable, content-free destination key that changes when the space, object, room/channel, conversation, assistant, provider, account, model, or owner visibility changes. Include `webAiConsole.getVoiceContext()` for GPT destinations. Do not include transcript text or a counter that changes during ordinary speech.
-3. Import the shared session module with the same app version URL (`voice-session.js?v=20261005-voice`). Recognition updates contain cumulative finalized `transcript` and separate `interim`; replace the current take's text rather than appending every callback. `stop()` finishes a take; `abort()` rejects delayed results. Keep transcript review and Send separate.
-4. General dictation dispatches `matumbo:voice-input` with `{ final: true, source: 'dictation' }` after actual insertion. My GPT uses this to identify a voice-origin draft; it is not a submission event.
-5. Keep capture, preview, and playback mutually exclusive through `claimVoiceActivity(owner, onRevoke, windowRoot)`. The session factories supply their window automatically. Same-origin embedded games share the nearest accessible ancestor window's activity slot; third-party frames retain their own origin boundary. Pause audio, release tracks and object URLs, invalidate pending asynchronous work on owner changes, and call `destroy()` at final teardown. Use `watchVoiceOwnerVisibility({ element, windowRoot, onHidden })` when docks or mobile surfaces can hide ancestors directly; retain and call its cleanup function at final teardown. It observes real concealment/removal without treating a Lens transform or brief DOM reparenting as a new conversation.
-6. Validate envelopes before storing or importing them. In encrypted mode, persist only the encrypted attachment, never its key or decrypted copy. Readable mode deliberately stores playable audio. Preserve the existing workspace's quota, conflict, and export behavior.
-7. If a slow app replaces a boot fallback, use `handoverVoiceDictation(previous, options)` to retain reviewed words and language in memory. It stops old recognition and requires a fresh destination; it does not carry capture or a stale field into the new owner.
+A new host should supply a stable, content-free context that changes with its owner, conversation, account, provider, selected object or visibility. Do not include transcript text or animation counters. Keep existing submission, validation, authorization and provider setup with that host. Call `destroy()` on final teardown and `watchVoiceOwnerVisibility` when a panel manager can hide an owner indirectly.
 
-## Portable package boundary
-
-This checkout integrates voice into Reality Lens. Other repositories and cloud projects require their own adoption and verification; their existence does not establish that voice is installed there.
-
-Build the reusable browser package from the repository root:
+## Portable browser package
 
 ```sh
 python scripts/build_voice_kit.py
 python -m unittest discover -s tests -p test_voice_kit.py
 ```
 
-The default destination is `work/voice-kit/`: `matumbo-browser-voice-0.1.0.zip`, a complete payload hash manifest, and `SHA256.txt`. An existing deliverable is never replaced; use `--output work/voice-kit-next` for a later snapshot. The manifest excludes its own hash, and the ZIP checksum covers the complete archive including that manifest. Its Git revision identifies the base; source-file hashes identify the exact working-copy content.
+The default output is `work/voice-kit/`. The builder refuses to replace an existing archive or manifest; use a new `--output` directory for another snapshot. It copies an explicit allowlist of browser modules, tests, documentation and an adoption example, preserving relative imports. It adds no credentials, provider bridge, server, delivery service or external dependency. Every payload file has a size and SHA-256 in the manifest; a separate checksum covers the complete ZIP. The source revision identifies the base while source hashes identify actual working-copy bytes.
 
-The ZIP contains `voice-session.js`, `voice-text-target.js`, `voice-dictation.js`, `voice-dictation.css`, and `voice-message.js`, preserving their relative paths, plus a package export map, README, MIT license, this guide, and `examples/index.html`. Session and text-target tests are copied with a standalone envelope test; app-specific Room workspace tests and provider bridge code stay outside the package. Extraction tests prove that the package imports and tests without repository dependencies. Browser/microphone behavior still needs device verification.
+After extracting, run `python -m http.server 8090 --bind 127.0.0.1` in that directory and visit `http://127.0.0.1:8090/examples/`. Run `npm test` in the extracted package to verify its independent imports and local encryption round trips. Its Node tests use browser doubles and do not establish physical microphone quality or device rendering. A separate application still needs its own integration and verification.
 
-After extracting into a new folder, run `python -m http.server 8090 --bind 127.0.0.1` there and open `http://127.0.0.1:8090/examples/` to use the adoption example. The example has editable fields, owner/context switching, excluded private fields, and host navigation callbacks. It keeps drafts in memory and supplies no provider or recipient delivery. Static apps can import its `index.js`; bundled apps can install the extracted directory with `npm install --save file:../matumbo-browser-voice`.
 
-These modules need browser APIs, not a separate inference service. A host supplies navigation, destination identity, storage, and its existing authorized chat submit/cancel callbacks. Keep My GPT credentials, Rooms membership projections, application routing, and provider bridge code with their existing owners.
+## Rooms
 
-Adopt the package first in one additional identified browser checkout with its own tests and review. Treat Python services and cloud conversation projects as separate integration targets; a browser ES module package alone does not add native dictation or modify cloud chat interfaces.
-
-Verification should cover denied permission, unsupported APIs, late permission/results/replies, manual edits, owner changes, interruption, storage failure, wrong unlock codes, modified ciphertext/metadata, and cleanup. Node tests use browser doubles and do not prove physical microphone quality or device codec/playback behavior; verify those separately on the target device.
+The existing Rooms object now also owns a bounded local conversation workspace. Create a local room or enter one where the canonical projection permits writing; an observer projection stays read-only. Text/captions remain readable browser data. Voice defaults to the same audio-only encryption with a separately retained code. Leaving keeps saved history. Closing the object, changing rooms, losing projected membership, or hiding the page stops recording/unlocked playback. No local room action delivers a message to another person or grants canonical membership.

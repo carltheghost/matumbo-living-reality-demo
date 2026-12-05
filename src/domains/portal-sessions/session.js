@@ -1,4 +1,4 @@
-import { isIssuedHandle, isHandleRevoked } from './opaque-handle.js?v=20261003-skin360';
+import { isAuthenticHandle, isHandleRevoked } from './opaque-handle.js';
 
 const STATES = Object.freeze(['created', 'active', 'idle', 'closing', 'closed']);
 const HEALTH_VIEW = Symbol('portal-session-health-view');
@@ -12,8 +12,7 @@ const ALLOWED = Object.freeze({
 });
 
 function assertHandle(handle) {
-  if (!handle || typeof handle !== 'object' ||
-      !isIssuedHandle(handle) ||
+  if (!isAuthenticHandle(handle) ||
       typeof handle.handleId !== 'string' ||
       typeof handle.serviceId !== 'string' ||
       typeof handle.status !== 'string') {

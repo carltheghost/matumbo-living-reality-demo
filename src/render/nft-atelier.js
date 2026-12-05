@@ -2,7 +2,7 @@ import {
   NFT_ATELIER_BOUNDARY,
   NFT_ATELIER_CONSOLE_SOURCE,
   createNftAtelier,
-} from "../domains/nft-atelier.js?v=20261003-skin360";
+} from "../domains/nft-atelier.js";
 
 export { NFT_ATELIER_CONSOLE_SOURCE };
 export const NFT_ATELIER_RENDER_SOURCE = NFT_ATELIER_CONSOLE_SOURCE;
@@ -29,7 +29,7 @@ function traitRow(documentRoot, trait, value) {
 
 export function createNftAtelierConsole({
   documentRoot = globalThis.document,
-  windowRoot = globalThis.window ?? globalThis,
+  windowRoot = documentRoot?.defaultView ?? globalThis,
   atelier = null,
   onSelect = null,
   onReplay = null,
@@ -58,7 +58,9 @@ export function createNftAtelierConsole({
   let selectedId = null;
   let feedback = "";
   const backupControls = element(documentRoot, "details", "nft-atelier-backup");
-  backupControls.append(element(documentRoot, "summary", "nft-atelier-section-label", "Save or restore your local collection"));
+  const backupSummary = element(documentRoot, "summary", "nft-atelier-section-label", "Save or restore your local collection");
+  backupSummary.style.minHeight = "44px";
+  backupControls.append(backupSummary);
   backupControls.append(element(documentRoot, "p", "nft-atelier-empty", "Export before replacing or resetting a collection. A backup includes your designs and locally burned records. Import replaces the local collection after validation; it does not create a chain asset."));
   const backupInput = element(documentRoot, "textarea", "nft-atelier-text-input");
   backupInput.setAttribute("aria-label", "Atelier backup JSON");
@@ -134,7 +136,7 @@ export function createNftAtelierConsole({
     burnButton.disabled = piece.burned;
     burnButton.addEventListener("click", () => {
       try { studio.burn(piece.id); feedback = `Burned locally: ${piece.name}. The voided design remains in your backup.`; }
-      catch (error) { feedback = `Burn blocked: ${error?.message ?? error}`; }
+      catch (error) { feedback = `Burn blocked: ${error?.message ?? error}`; render(); return; }
       render();
       publish("burn", "button");
     });
@@ -203,7 +205,7 @@ export function createNftAtelierConsole({
       descriptionInput.value = "";
       feedback = `Created ${piece.name}. Fictional collectible only.`;
     } catch (error) {
-      feedback = `Create blocked: ${error?.message ?? error}`;
+      feedback = `Create blocked: ${error?.message ?? error}`; render(); return;
     }
     render();
     publish("mint", "button");
@@ -212,7 +214,7 @@ export function createNftAtelierConsole({
   closeButton.addEventListener("click", () => setOpen(false, "button"));
   resetButton.addEventListener("click", () => {
     try { studio.reset(); selectedId = null; feedback = "Atelier reset. Starter designs restored."; }
-    catch (error) { feedback = `Reset blocked: ${error?.message ?? error}`; }
+    catch (error) { feedback = `Reset blocked: ${error?.message ?? error}`; render(); return; }
     render();
     publish("reset", "button");
   });

@@ -15,8 +15,10 @@
 // ============================================================================
 
 import * as THREE from 'three';
-import { makeGlassCube, makeConnectionLines, addGlassLighting, glassTintFor } from '../render/glass-style.js?v=20261003-skin360';
-import { attachTokenVault, fmtTokenFluff, parseTumboSim } from './token-vault.js?v=20261003-skin360';
+import { makeGlassCube, makeConnectionLines, addGlassLighting, glassTintFor } from '../render/glass-style.js';
+import { attachTokenVault, fmtTokenFluff, parseTumboSim } from './token-vault.js';
+
+import { ensureTumboTokenFacade } from './token.js';
 
 const VAULT_USER = 'u:you';
 const STORE_KEY = 'tumbo:vault:ui:v1';
@@ -30,17 +32,13 @@ const Z = 9000;
 
 let engine = null;
 function getEngine() {
-  if (engine) return engine;
   const w = typeof window !== 'undefined' ? window : {};
-  const existing = w.TumboToken;
-  const prior = existing && existing.tokenVault;
-  if (prior) { engine = prior; return engine; }
-  const facade = attachTokenVault(existing, {
-    initialGrants: [
-      { to: VAULT_USER, asset: 'TUMBO', amountFluff: 250000 },
-      { to: VAULT_USER, asset: 'sMIMAS', amountFluff: 100000 },
-    ],
-  });
+  const existing = w.TumboToken ?? ensureTumboTokenFacade();
+  if (engine?.engine === existing.engine) return engine;
+  if (existing.tokenVault?.engine === existing.engine) { engine = existing.tokenVault; return engine; }
+  // Opening a read/control surface never grants balances. Existing positions
+  // are reconstructed by the canonical vault adapter from the shared journal.
+  const facade = attachTokenVault(existing);
   if (typeof window !== 'undefined' && (!window.TumboToken || window.TumboToken === existing)) window.TumboToken = facade;
   engine = facade.tokenVault;
   return engine;
@@ -156,7 +154,9 @@ let ui = null;
 function scheduleRefresh() {
   if (refreshQueued || !ui) return;
   refreshQueued = true;
-  requestAnimationFrame(() => { refreshQueued = false; try { refreshUI(); } catch { /* never */ } });
+  const owner = ui;
+  const frame = requestAnimationFrame(() => { refreshQueued = false; if (ui !== owner || owner.disposed) return; try { refreshUI(); } catch { /* never */ } });
+  owner.refreshFrame = frame;
 }
 
 function showError(msg) {
@@ -221,26 +221,30 @@ function buildChip(eng) {
   makeDraggable(chip, null, 'chip');
 
   // mini glass cube
-  if(document.body.classList?.contains('assembly-mode'))chip.style.display='none';
+  if(ui.embedded){chip.hidden=true;chip.style.display='none';}
   else try {
     const renderer = new THREE.WebGLRenderer({ canvas: cv, alpha: true, antialias: true });
     renderer.setSize(52, 52, false);
     const scene = new THREE.Scene();
     const cam = new THREE.PerspectiveCamera(38, 1, 0.1, 20);
     cam.position.set(0, 0.4, 3.1); cam.lookAt(0, 0, 0);
-    addGlassLighting(THREE, scene);
+    const lights = addGlassLighting(THREE, scene);
     const cube = makeGlassCube(THREE, 0.95, TINT);
     scene.add(cube);
+    let frame = null, stopped = false;
     const spin = () => {
+      if (stopped) return;
       cube.rotation.y += 0.012; cube.rotation.x += 0.004;
       renderer.render(scene, cam);
-      requestAnimationFrame(spin);
+      frame = requestAnimationFrame(spin);
     };
+    ui.cleanup.push(() => { stopped = true; cancelAnimationFrame(frame); lights?.dispose?.(); cube.traverse(node => { node.geometry?.dispose?.(); for (const material of Array.isArray(node.material) ? node.material : [node.material]) material?.dispose?.(); }); renderer.dispose(); });
     spin();
   } catch { /* chip still works without the cube */ }
 
   // peek on hover
   let peek = null;
+  ui.cleanup.push(() => peek?.remove());
   chip.addEventListener('mouseenter', () => {
     peek = el('div', 'tv-peek', peekHtml(eng));
     const r = chip.getBoundingClientRect();
@@ -251,6 +255,7 @@ function buildChip(eng) {
   chip.addEventListener('mouseleave', () => { if (peek) { peek.remove(); peek = null; } });
 
   let clickTimer = null;
+  ui.cleanup.push(() => clearTimeout(clickTimer));
   chip.addEventListener('click', () => {
     clearTimeout(clickTimer);
     clickTimer = setTimeout(() => openPanel(), 280);
@@ -285,6 +290,8 @@ function assetOptions(sel) {
 
 function buildPanel(eng) {
   const panel = el('div', 'tv-panel');
+  panel.id = 'token-vault-console';
+  if (ui.embedded) panel.dataset.tokenEmbedded = 'true';
   panel.setAttribute('data-vault-panel', '');
   panel.hidden = true;
   panel.innerHTML = `
@@ -319,6 +326,7 @@ function buildPanel(eng) {
   panel.style.bottom = '18px';
   makeDraggable(panel, q('.tv-head'), 'panel');
 
+  if (ui.embedded) q('[data-act="3d"]').hidden = true;
   q('[data-act="min"]').addEventListener('click', () => { panel.hidden = true; });
   q('[data-act="3d"]').addEventListener('click', () => { if(panel.dataset?.tokenEmbedded!=='true')panel.hidden = true; open3D(); });
 
@@ -459,6 +467,7 @@ function refreshUI() {
 // ---------------------------------------------------------------------------
 
 function open3D() {
+  if (ui?.embedded) return openPanel();
   const eng = getEngine();
   if (document.querySelector('.tv-3d')) return;
   const overlay = el('div', 'tv-3d');
@@ -478,6 +487,7 @@ function open3D() {
     info.textContent = '3D unavailable in this browser (WebGL error). The vault panel still works.';
     const closeFallback=()=>{overlay.remove();document.removeEventListener('keydown',onFallbackKey,true);};
     const onFallbackKey=event=>{if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeFallback();}};
+    ui.closeOverlay = closeFallback;
     overlay.querySelector('[data-close]').addEventListener('click',closeFallback);
     document.addEventListener('keydown',onFallbackKey,true);
     return;
@@ -622,6 +632,7 @@ function open3D() {
   }
   const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
   document.addEventListener('keydown', onKey, true);
+  ui.closeOverlay = close;
   overlay.querySelector('[data-close]').addEventListener('click', close);
 }
 
@@ -629,27 +640,39 @@ function open3D() {
 // Mount
 // ---------------------------------------------------------------------------
 
-function mount() {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  if (window.__tokenVaultUIMounted) return;
+function mount(options = {}) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+  if (window.__tokenVaultUIMounted) return window.__TUMBO_TOKEN_VAULT_UI__ ?? null;
   try {
     const q = new URLSearchParams(window.location.search || '');
-    if (q.get('token-vault-ui') === 'off') return;
+    if (q.get('token-vault-ui') === 'off') return null;
   } catch { /* ignore */ }
   window.__tokenVaultUIMounted = true;
-  ui = {};
+  const owner = ui = { embedded: options.embedded === true || Boolean(document.getElementById('asset-launch')), cleanup: [], disposed: false };
   try {
     injectStyles();
     const eng = getEngine();
-    buildChip(eng);
-    buildPanel(eng);
-    eng.onEvent(() => scheduleRefresh());
-    scheduleRefresh();
+    buildChip(eng); buildPanel(eng);
+    owner.cleanup.push(eng.onEvent(() => scheduleRefresh()));
+    const controller = { engine: eng, panel: ui.panel, chip: ui.chip, open: openPanel, refresh: scheduleRefresh,
+      dispose() {
+        if (owner.disposed) return; owner.disposed = true;
+        owner.closeOverlay?.(); cancelAnimationFrame(owner.refreshFrame); clearTimeout(showError._t);
+        for (const cleanup of owner.cleanup.splice(0)) { try { cleanup?.(); } catch {} }
+        owner.panel?.remove(); owner.chip?.remove();
+        if (ui === owner) { ui = null; refreshQueued = false; window.__tokenVaultUIMounted = false; }
+        if (window.__TUMBO_TOKEN_VAULT_UI__ === controller) delete window.__TUMBO_TOKEN_VAULT_UI__;
+      },
+    };
+    window.__TUMBO_TOKEN_VAULT_UI__ = controller;
+    scheduleRefresh(); return controller;
   } catch (err) {
-    console.error('[token-vault-ui] mount failed:', err);
+    for (const cleanup of owner.cleanup) { try { cleanup?.(); } catch {} }
+    owner.panel?.remove(); owner.chip?.remove(); ui = null; window.__tokenVaultUIMounted = false;
+    console.error('[token-vault-ui] mount failed:', err); return null;
   }
 }
 
-mount();
+if (typeof document !== "undefined" && !document.getElementById("asset-launch")) mount();
 
 export { mount as mountTokenVaultUI, getEngine as getTokenVaultEngine };

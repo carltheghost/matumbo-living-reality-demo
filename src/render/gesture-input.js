@@ -188,6 +188,9 @@ export function createGestureInput({
 
   let opened = panel.hidden !== true;
   let active = false;
+  let enableGeneration = 0;
+  let enablePending = false;
+  const isCurrentAttempt = attempt => active && attempt === enableGeneration;
   let status = "off";
   let mode = "touch-pointer";
   let samples = 0;
@@ -450,7 +453,7 @@ export function createGestureInput({
     });
   }
 
-  async function requestOrientation() {
+  async function requestOrientation(attempt) {
     const ctor = globalThis.DeviceOrientationEvent;
     if (!ctor || typeof globalThis.addEventListener !== "function") return "unavailable";
     if (typeof ctor.requestPermission === "function") {
@@ -461,14 +464,16 @@ export function createGestureInput({
         return "denied";
       }
     }
+    if (!isCurrentAttempt(attempt)) return "cancelled";
     globalThis.addEventListener("deviceorientation", onOrientation, { passive: true });
     orientationListening = true;
     return "active";
   }
 
-  async function requestXRHandTracking() {
+  async function requestXRHandTracking(attempt) {
     if (requestImmersive) {
       const shared = await requestImmersive();
+      if (!isCurrentAttempt(attempt)) return "cancelled";
       capabilities = { ...capabilities, webxr: shared ? "available" : "unavailable", handTracking: shared ? "unrequested" : "unavailable" };
       // Shared scene owns XR input and lifecycle, never open a second session.
       return shared ? "active" : "unavailable";
@@ -483,13 +488,19 @@ export function createGestureInput({
         capabilities = { ...capabilities, webxr: "unavailable", handTracking: "unavailable" };
         return "unavailable";
       }
+      if (!isCurrentAttempt(attempt)) return "cancelled";
       const session = await xr.requestSession("immersive-ar", {
         requiredFeatures: [],
         optionalFeatures: ["hand-tracking"],
       });
+      if (!isCurrentAttempt(attempt)) {
+        try { await session.end?.(); } catch {}
+        return "cancelled";
+      }
       xrSession = session;
       session.addEventListener?.("select", onXRSelect);
       session.addEventListener?.("end", () => {
+        if (xrSession !== session) return;
         xrSession = null;
         capabilities = { ...capabilities, handTracking: "ended" };
         if (active && !gazeActive) publishStatus("partial");
@@ -505,6 +516,7 @@ export function createGestureInput({
       }
       return "active";
     } catch (error) {
+      if (!isCurrentAttempt(attempt)) return "cancelled";
       capabilities = {
         ...capabilities,
         webxr: "error",
@@ -514,7 +526,7 @@ export function createGestureInput({
     }
   }
 
-  async function requestGaze() {
+  async function requestGaze(attempt) {
     const tracker = gazeTracker();
     if (!tracker) {
       capabilities = { ...capabilities, gaze: "unavailable" };
@@ -522,16 +534,21 @@ export function createGestureInput({
     }
     try {
       await tracker.start({ onSample: onGazeSample });
+      if (!isCurrentAttempt(attempt)) {
+        try { await tracker.stop?.(); } catch {}
+        return "cancelled";
+      }
       gazeActive = true;
       capabilities = { ...capabilities, gaze: "active" };
       return "active";
     } catch (error) {
+      if (!isCurrentAttempt(attempt)) return "cancelled";
       capabilities = { ...capabilities, gaze: error?.name === "NotAllowedError" ? "denied" : "error" };
       return capabilities.gaze;
     }
   }
 
-  async function requestNativeHand() {
+  async function requestNativeHand(attempt) {
     const tracker = nativeHandTracker();
     if (!tracker) {
       capabilities = { ...capabilities, nativeHand: "unavailable" };
@@ -545,18 +562,25 @@ export function createGestureInput({
         onSample: onNativeHandSample,
       });
       if (handle === false) {
+        if (!isCurrentAttempt(attempt)) return "cancelled";
         capabilities = { ...capabilities, nativeHand: "unavailable" };
         return "unavailable";
       }
-      nativeHandStop = typeof handle === "function"
+      const stop = typeof handle === "function"
         ? handle
         : typeof handle?.stop === "function"
           ? () => handle.stop()
           : null;
+      if (!isCurrentAttempt(attempt)) {
+        try { if (stop) await stop(); else await tracker.stop?.(); } catch {}
+        return "cancelled";
+      }
+      nativeHandStop = stop;
       nativeHandActive = true;
       capabilities = { ...capabilities, nativeHand: "active" };
       return "active";
     } catch (error) {
+      if (!isCurrentAttempt(attempt)) return "cancelled";
       capabilities = {
         ...capabilities,
         nativeHand: error?.name === "NotAllowedError" ? "denied" : "error",
@@ -626,8 +650,9 @@ export function createGestureInput({
   }
 
   function disable(method = "button") {
-    releaseOptionalInputs();
+    enableGeneration += 1;
     active = false;
+    releaseOptionalInputs();
     mode = "touch-pointer";
     reset(method);
     publishStatus("off");
@@ -635,16 +660,20 @@ export function createGestureInput({
   }
 
   async function enable(method = "button") {
-    if (active) return snapshot();
+    if (active || enablePending) return snapshot();
+    const attempt = ++enableGeneration;
+    enablePending = true;
     active = true;
     mode = "touch-pointer";
     publishStatus("requesting");
-    const [orientationResult, handResult, gazeResult, nativeHandResult] = await Promise.all([
-      requestOrientation(),
-      requestXRHandTracking(),
-      requestGaze(),
-      requestNativeHand(),
-    ]);
+    const results = await Promise.all([
+      requestOrientation(attempt),
+      requestXRHandTracking(attempt),
+      requestGaze(attempt),
+      requestNativeHand(attempt),
+    ]).finally(() => { enablePending = false; });
+    if (!isCurrentAttempt(attempt)) return snapshot();
+    const [orientationResult, handResult, gazeResult, nativeHandResult] = results;
     if (gazeResult === "active") mode = "host-gaze";
     else if (nativeHandResult === "active") mode = "native-hand";
     else if (handResult === "active") mode = "xr-hand";

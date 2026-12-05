@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-test("every direct feature route uses the Reality Lens tab surface", async () => {
+test("direct feature routes use the native owner and preserve the active Person renderer", async () => {
   const source = await readFile(new URL("../src/main.js", import.meta.url), "utf8");
   assert.match(source, /if \(active && realityAssembly\?\.active\) return;/);
   assert.match(source, /if \(!enteredFromRealityAssembly\) \{\s*setBlockWorldPresentation\(true,/);
   assert.match(source, /if \(enteredFromRealityAssembly\) \{\s*if \(exposeRealityAssemblyFeaturePanel\(feature\.id\)\)/);
-  assert.match(source, /else if \(new URLSearchParams\(globalThis\.location\?\.search \?\? ''\)\.has\('feature'\)\) \{[\s\S]{0,220}realityAssembly\.open\(\{ lensMode: true, featureId \}\)/);
+  assert.match(source, /else if \(new URLSearchParams\(globalThis\.location\?\.search \?\? ''\)\.has\('feature'\)\) \{[\s\S]{0,240}if \(featureId !== 'person' \|\| !personStudio\.active\) \{/);
+  assert.match(source, /realityAssembly\.open\(\{ lensMode: true, featureId: featureId === 'reality-lens' \? null : featureId \}\)/);
   assert.match(source, /onPanelFrame:[\s\S]{0,180}exposeRealityAssemblyFeaturePanel\(id\)/);
 });
 

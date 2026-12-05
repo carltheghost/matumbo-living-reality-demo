@@ -7,6 +7,12 @@
  * can describe a future capability, but this surface never grants one.
  */
 
+import { formatExactInteger, getTumboSupplyPolicy } from "../domains/token-supply-policy.js";
+
+const TUMBO_POLICY = getTumboSupplyPolicy();
+const TUMBO_CURRENT_ISSUED_LABEL = `${formatExactInteger(BigInt(TUMBO_POLICY.currentIssued.wholeTumbo))} ${TUMBO_POLICY.asset}`;
+const TUMBO_INTENDED_MAXIMUM_LABEL = `${formatExactInteger(BigInt(TUMBO_POLICY.intendedMaximum.wholeTumbo))} TUMBO`;
+
 export const FEATURE_DEFINITIONS = Object.freeze([
   Object.freeze({
     id: "reality-lens",
@@ -14,7 +20,7 @@ export const FEATURE_DEFINITIONS = Object.freeze([
     kicker: "semantic zoom",
     focusOrganId: "logo",
     sources: [],
-    description: "Navigate architectural objects, open their connected features, arrange the local layout, rotate your viewpoint with the View dial, and inspect recorded view history or proposed branches.",
+    description: "Navigate reference-built architectural cubes, expose interiors, enter existing features, move their local layout and inspect observed view history or proposed branches.",
     boundary: "One feature identity across views. 4D is space plus recorded local layout history; proposed branches are not predictions, shared worlds or financial execution.",
   }),
   Object.freeze({
@@ -68,8 +74,17 @@ export const FEATURE_DEFINITIONS = Object.freeze([
     kicker: "fixed allocation",
     focusOrganId: "asset-token",
     sources: ["tumbo-asset-token"],
-    description: "Inspect the fixed TUMBO-SIM allocation and enter Ourplace to create, share, rehearse payments, inspect local balances and follow their receipts.",
-    boundary: "TUMBO-SIM movements belong to the shared local simulation engine. No external wallet, chain, issuance, custody, real settlement or real money is connected.",
+    description: `Inspect ${TUMBO_CURRENT_ISSUED_LABEL} currently issued in the simulation, the ${TUMBO_INTENDED_MAXIMUM_LABEL} intended maximum policy, and eight aggregate allocation cohorts.`,
+    boundary: "This is a fictional social-experiment projection. No wallet, issuance, custody, transfer, settlement, or money exists.",
+  }),
+  Object.freeze({
+    id: "original-seal",
+    label: "The Original Seal",
+    kicker: "one original · canonical record",
+    focusOrganId: "asset-token",
+    sources: [],
+    description: "Open the single registered Original Seal, inspect its canonical coin geometry, and enter its Outer Ring, Inner Ring, Seal Chamber, and Original Core.",
+    boundary: "Local simulated title record and paired HMAC-authenticated inspection only. The coin mesh is regenerated from the canonical Object-One geometry specification; no legal title, wallet, chain ownership, custody, sale, or real-world value is created.",
   }),
   Object.freeze({
     id: "asset-market",
@@ -314,8 +329,8 @@ export const FEATURE_DEFINITIONS = Object.freeze([
     kicker: "browse + ask",
     focusOrganId: "arena",
     sources: [],
-    description: "My GPT: chat inside your object using a connected ChatGPT plan or OpenAI API, keep custom assistant instructions and selected history locally, browse the web, or open other assistants.",
-    boundary: "My GPT needs the local server and explicit account connection. Credentials stay server-side; selected context is sent only on Send. Saved GPT links open ChatGPT; original GPT configuration and conversations are not automatically synced. Compute credits remain local simulation.",
+    description: "Browse the web, open other assistants, or use My GPT inside this object with local instructions and selected conversation history. The optional local provider bridge requires an explicit account or API connection.",
+    boundary: "Provider access requires explicit connection and Send. Credentials stay server-side; selected context is sent only on Send. Account sign-in alone does not grant plan usage. Saved GPT links open ChatGPT; original GPT configuration and conversations are not automatically synced. Compute credits remain local simulation.",
   }),
   Object.freeze({
     id: "academy",
@@ -392,7 +407,8 @@ export const FEATURE_HANDOFF_LINKS = Object.freeze({
   "block-world": Object.freeze(["reality-lens", "projections", "migration"]),
   "runtime-sync": Object.freeze(["block-world", "projections", "gateway"]),
   migration: Object.freeze(["block-world", "runtime-sync", "reality-lens"]),
-  "asset-token": Object.freeze(["asset-market", "launch-distribution", "ledger"]),
+  "asset-token": Object.freeze(["original-seal", "asset-market", "launch-distribution", "ledger"]),
+  "original-seal": Object.freeze(["asset-token", "ledger", "nft-atelier"]),
   "asset-market": Object.freeze(["asset-token", "contracts", "ledger"]),
   "launch-distribution": Object.freeze(["asset-token", "asset-market", "white-paper"]),
   "social-explorer": Object.freeze(["rooms", "agent", "social-mirror"]),
@@ -430,6 +446,7 @@ export const FEATURE_HANDOFF_LINKS = Object.freeze({
 // a live service.  This also gives the two organ-only entries (Reality Lens
 // and ARENA) useful records instead of an empty-state card.
 export const FEATURE_SURFACE_ROUTES = Object.freeze({
+  "original-seal": Object.freeze([["ORIGINAL SEAL", "Inspect the canonical Original Seal and its four information regions."]]),
   "reality-lens": Object.freeze([
     Object.freeze(["WORLD FIELD", "whole Living Reality projection"]),
     Object.freeze(["PEOPLE FIELD", "fictional population organisms"]),
@@ -461,9 +478,10 @@ export const FEATURE_SURFACE_ROUTES = Object.freeze({
     Object.freeze(["LOCAL DRAFT", "apply without files or execution"]),
   ]),
   "asset-token": Object.freeze([
-    Object.freeze(["FIXED SUPPLY", "1,000,000,000 TUMBO-SIM units"]),
+    Object.freeze(["ISSUED SIMULATION", `${TUMBO_CURRENT_ISSUED_LABEL} currently issued`]),
+    Object.freeze(["POLICY MAXIMUM", `${TUMBO_INTENDED_MAXIMUM_LABEL} · metadata only`]),
     Object.freeze(["ALLOCATION MAP", "eight aggregate cohorts"]),
-    Object.freeze(["LAUNCH BOUNDARY", "preview only · no transfer"]),
+    Object.freeze(["LAUNCH BOUNDARY", "preview only · no mint or transfer"]),
   ]),
   "asset-market": Object.freeze([
     Object.freeze(["PUBLIC SNAPSHOT", "bounded CoinGecko peer read"]),
@@ -581,7 +599,7 @@ export const FEATURE_SURFACE_ROUTES = Object.freeze({
     Object.freeze(["DATA GRADE", "field completeness only · research"]),
   ]),
   "web-ai": Object.freeze([
-    Object.freeze(["MY GPT", "ChatGPT plan or OpenAI API · local assistants and selected conversation history"]),
+    Object.freeze(["MY GPT", "Optional local provider bridge · explicit connection, instructions and selected conversation history"]),
     Object.freeze(["WEB TAB", "sandboxed frame for framing-friendly sites · new-tab handoff otherwise"]),
     Object.freeze(["AI TAB", "ChatGPT · Claude · Gemini · DeepSeek · Kimi + other handoffs"]),
     Object.freeze(["COMPUTE WALLET", "demo credits · monthly + per-task budget guardrails"]),
@@ -891,7 +909,7 @@ export function createFeatureNavigator({
         try {
           const result = await onIntent(feature, "replay");
           if (result === false) throw new Error("Replay unavailable");
-          action.textContent = feature.id === "asset-token"
+          action.textContent = result === undefined ? "REPLAY REQUESTED" : feature.id === "asset-token"
             ? "LAUNCH PREVIEW REPLAYED"
             : feature.id === "social-explorer"
               ? "SOCIAL REHEARSAL REPLAYED"

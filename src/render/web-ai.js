@@ -1,3 +1,9 @@
+import { mountApiConnections } from "./api-connections.js";
+import { mountMyGpt } from "./my-gpt.js";
+import { createCouncilMemory } from "../domains/council-memory.js";
+import { prepareCouncilDownload, requestCouncilDownload } from "./council-download.js";
+import { createJevUsageJournal } from "../domains/jev-advice-receipt.js";
+import { parseCouncilReport, summarizeCouncilMission, COUNCIL_MISSION_SCHEMA, COUNCIL_STORAGE_KEY } from "../domains/provider-council-evidence.js";
 /**
  * web-ai.js — Web + AI glass console renderer.
  *
@@ -10,7 +16,8 @@
  *  - standalone mode keeps a compact, scrollable glass console
  *  - Reality Lens reparents this same live DOM into the selected object's
  *    Three.js CSS3D face; no second Web + AI cube or floating panel is made
- *  - four tabs (MY GPT / WEB / AI HELP / COMPUTE); one shared object owner
+ *  - WEB / AI HELP / COMPUTE retain their owners; MY GPT adds local profiles
+ *    and an explicit loopback provider bridge inside this same console
  *  - minimize and drag apply only while the console is outside Reality Lens
  *  - mobile: full-width sheet at <=700px (390x844)
  *
@@ -32,7 +39,7 @@ import {
   buildAiPrompt,
   classifyWebTarget,
   getWebAiAssistant,
-} from "../domains/web-ai.js?v=20261003-skin360";
+} from "../domains/web-ai.js?v=20261204-domain-bindings1";
 import {
   COMPUTE_EXCHANGE_BOUNDARY,
   COMPUTE_PROVIDERS,
@@ -40,19 +47,18 @@ import {
   createComputeExchangeLedger,
   normalizeUsageReceipt,
   selectProviderRoute,
-} from "../domains/compute-exchange.js?v=20261003-skin360";
+} from "../domains/compute-exchange.js?v=20261204-reviewed-backlog1";
 import {
   COMPUTE_ACCOUNT_BOUNDARY,
   createComputeAccount,
-} from "../domains/compute-account.js?v=20261003-skin360";
+} from "../domains/compute-account.js?v=20261204-reviewed-backlog1";
 import {
   CONTRIBUTION_VAULT_BOUNDARY,
   CONTRIBUTION_SCOPES,
   createContributionVault,
-} from "../domains/contribution-vault.js?v=20261003-skin360";
-import { createEconomicTimeline } from "../domains/economic-timeline.js?v=20261003-skin360";
-import { evaluateComputeEconomics } from "../domains/compute-economics-policy.js?v=20261003-skin360";
-import { mountMyGpt } from "./my-gpt.js?v=20261007-gpt-dialogue-refresh";
+} from "../domains/contribution-vault.js?v=20261204-reviewed-backlog1";
+import { createEconomicTimeline } from "../domains/economic-timeline.js?v=20261204-reviewed-backlog1";
+import { evaluateComputeEconomics } from "../domains/compute-economics-policy.js?v=20261204-reviewed-backlog1";
 
 export { WEB_AI_CONSOLE_SOURCE };
 
@@ -72,18 +78,11 @@ const STYLE_TEXT = `
 .web-ai-iconbtn{appearance:none;border:1px solid rgba(157,219,240,.25);border-radius:8px;background:rgba(70,139,163,.12);color:#b9eaf5;padding:5px 9px;font-size:14px;line-height:1;cursor:pointer}
 .web-ai-iconbtn:hover,.web-ai-iconbtn:focus-visible{border-color:rgba(204,247,255,.72);color:#fff;outline:none}
 .web-ai-tabs{display:flex;gap:6px;padding:0 15px 10px}
-.web-ai-tab{appearance:none;flex:1;border:1px solid rgba(125,212,255,.22);border-radius:9px;padding:8px 10px;background:rgba(42,137,167,.1);color:#a9d6e4;font-size:9px;font-weight:750;letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
+.web-ai-tab{min-height:44px;appearance:none;flex:1;border:1px solid rgba(125,212,255,.22);border-radius:9px;padding:8px 10px;background:rgba(42,137,167,.1);color:#a9d6e4;font-size:9px;font-weight:750;letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
 .web-ai-tab[aria-selected="true"]{border-color:rgba(199,246,255,.75);background:rgba(52,153,182,.32);color:#f2fdff}
 .web-ai-tab:hover,.web-ai-tab:focus-visible{border-color:rgba(199,246,255,.6);outline:none}
 .web-ai-body{overflow-y:auto;overflow-x:hidden;padding:2px 15px 12px;display:flex;flex-direction:column;gap:10px;min-height:0;scrollbar-width:thin}
 .web-ai-body>section{display:flex;flex-direction:column;gap:10px;min-height:0}
-.web-ai-body>section[hidden]{display:none}
-.web-ai-head{order:0}.web-ai-tabs{order:1}.web-ai-body{order:2}.web-ai-boundary{order:3}
-#web-ai-console.reality-surface-semantic-owner>.assembly-object-tools{order:4}
-#web-ai-console.reality-surface-semantic-owner>.assembly-surface-provenance{order:5}
-#web-ai-console.reality-surface-semantic-owner>.web-ai-body{overflow:visible;flex:none}
-#web-ai-console.reality-surface-semantic-owner[data-web-ai-tab="gpt"]>.web-ai-head{display:none!important}
-#web-ai-console.reality-surface-semantic-owner .web-ai-tab{min-width:0;min-height:40px;padding:8px 4px!important;font-size:12px!important;letter-spacing:.02em!important;white-space:nowrap!important;word-break:normal!important}
 .web-ai-field{display:grid;gap:5px}
 .web-ai-field>span{color:#8fd8f0;font-size:8px;font-weight:750;letter-spacing:.14em;text-transform:uppercase}
 .web-ai-note,.web-ai-prompt{width:100%;box-sizing:border-box;resize:vertical;min-height:44px;padding:8px 9px;border:1px solid rgba(125,212,255,.22);border-radius:9px;background:rgba(3,12,20,.8);color:#dff9ff;font-size:10px;line-height:1.45;font-family:inherit}
@@ -228,11 +227,13 @@ function copyText(documentRoot, windowRoot, text) {
  * open/close/toggle/minimize, frozen snapshots, and an onEvent intent sink.
  */
 export function createWebAiConsole({
+  economicRuntime = null,
   documentRoot = globalThis.document,
   windowRoot = globalThis.window,
   storage = null,
   onEvent = null,
-  economicRuntime = null,
+  onOpenFeature = null,
+  getLocalTools = null,
 } = {}) {
   const doc = documentRoot;
   if (!doc || typeof doc.createElement !== "function") {
@@ -247,7 +248,8 @@ export function createWebAiConsole({
   styleEl.textContent = STYLE_TEXT;
   (doc.head || doc).appendChild(styleEl);
 
-  const state = { opened: false, minimized: false, tab: "gpt", url: "", note: "", pendingExternalReturn: null };
+  let destroyed = false;
+  const state = { opened: false, minimized: false, tab: "web", url: "", note: "", pendingExternalReturn: null };
   const computeLedger = economicRuntime?.exchange ?? createComputeExchangeLedger();
   const computeAccount = economicRuntime?.account ?? createComputeAccount({ monthlyBudgetUsd: 100, perTaskBudgetUsd: 25 });
   const contributionVault = economicRuntime?.vault ?? createContributionVault();
@@ -268,7 +270,7 @@ export function createWebAiConsole({
   const headCopy = el(doc, "div");
   headCopy.appendChild(el(doc, "div", "eyebrow", "WEB + AI · LOCAL PROJECTION"));
   headCopy.appendChild(el(doc, "h2", null, "Web + AI"));
-  headCopy.appendChild(el(doc, "p", null, "Your GPT, web tools and compute — in this same living object."));
+  headCopy.appendChild(el(doc, "p", null, "Surf the web from inside the world — or hand your task to an AI assistant."));
   const headActions = el(doc, "div", "web-ai-head-actions");
   const minimizeButton = el(doc, "button", "web-ai-iconbtn", "–");
   minimizeButton.type = "button";
@@ -287,10 +289,6 @@ export function createWebAiConsole({
   const tabs = el(doc, "div", "web-ai-tabs");
   tabs.setAttribute("role", "tablist");
   tabs.setAttribute("aria-label", "Web + AI sections");
-  const gptTab = el(doc, "button", "web-ai-tab", "MY GPT");
-  gptTab.type = "button";
-  gptTab.setAttribute("role", "tab");
-  gptTab.dataset.tab = "gpt";
   const webTab = el(doc, "button", "web-ai-tab", "WEB");
   webTab.type = "button";
   webTab.setAttribute("role", "tab");
@@ -303,18 +301,25 @@ export function createWebAiConsole({
   economyTab.type = "button";
   economyTab.setAttribute("role", "tab");
   economyTab.dataset.tab = "economy";
-  tabs.appendChild(gptTab);
   tabs.appendChild(webTab);
   tabs.appendChild(aiTab);
   tabs.appendChild(economyTab);
+  const gptTab = el(doc, "button", "web-ai-tab", "MY GPT");
+  gptTab.type = "button";
+  gptTab.setAttribute("role", "tab");
+  gptTab.dataset.tab = "gpt";
+  tabs.appendChild(gptTab);
   panel.appendChild(tabs);
 
   const body = el(doc, "div", "web-ai-body");
+
+  // The existing renderer reparents this same DOM owner into its object face.
+  // Mounting does not request an account, microphone, model or provider reply.
   const gptSection = el(doc, "section");
   gptSection.dataset.panel = "gpt";
   gptSection.setAttribute("role", "tabpanel");
-  gptSection.setAttribute("aria-label", "My GPT");
   const myGpt = mountMyGpt({ documentRoot: doc, windowRoot, storage: store, host: gptSection });
+  myGpt.setActive(false);
 
   // --- WEB tab ---
   const webSection = el(doc, "section");
@@ -412,6 +417,26 @@ export function createWebAiConsole({
 
   const assistants = el(doc, "div", "web-ai-assistants");
   aiSection.appendChild(assistants);
+  const connectionsHost = el(doc, 'div', 'web-ai-connections');
+  aiSection.appendChild(connectionsHost);
+  const connections = mountApiConnections({
+    documentRoot: doc, windowRoot, host: connectionsHost,
+    fetchImpl: windowRoot?.fetch?.bind(windowRoot),
+    discoverOnMount: false, autoCheck: false, getLocalTools,
+    onOpenFeature: (id, options = {}) => {
+      if (id === 'web-ai') {
+        if (options.provider) myGpt.selectProvider(options.provider);
+        setTab('gpt', 'connections');
+        setOpen(true, 'connections');
+      } else if (typeof onOpenFeature === 'function') {
+        onOpenFeature(id, options);
+      } else if (windowRoot?.location) {
+        const target = new URL(windowRoot.location.href);
+        target.searchParams.set('feature', id);
+        windowRoot.location.href = target.href;
+      }
+    },
+  });
 
   // --- COMPUTE tab ---
   const economySection = el(doc, "section");
@@ -436,7 +461,7 @@ export function createWebAiConsole({
   tokenMetric.append(tokenValue, el(doc, "span", null, "model tokens"));
   const rewardMetric = el(doc, "div", "web-ai-metric");
   const rewardValue = el(doc, "b", null, "0");
-  rewardMetric.append(rewardValue, el(doc, "span", null, "TUMBO-SIM eligible basis · awaiting funded claim"));
+  rewardMetric.append(rewardValue, el(doc, "span", null, "TUMBO-SIM total"));
   metrics.append(balanceMetric, spendMetric, tokenMetric, rewardMetric);
   economySection.appendChild(metrics);
 
@@ -546,6 +571,203 @@ export function createWebAiConsole({
   economyStatus.dataset.kind = "info";
   form.appendChild(economyStatus);
   economySection.appendChild(form);
+  // Imported observations belong to the Compute object, before the demo
+  // wallet/router/labs. Keep them visually and semantically separate from
+  // verified spend, rewards and the page-session accounting timeline.
+  const receiptSection = el(doc, "div", "web-ai-economy-section");
+  receiptSection.setAttribute("role", "region");
+  receiptSection.setAttribute("aria-label", "Imported Jev usage — not billing");
+  receiptSection.appendChild(el(doc, "strong", "web-ai-economy-title", "IMPORTED JEV USAGE · NOT BILLING"));
+  economySection.insertBefore(receiptSection, metrics);
+  const receiptLabel = el(doc, "label", "web-ai-economy-statusline", "Import a Vivo Jev usage receipt");
+  const receiptFile = el(doc, "input");
+  receiptFile.type = "file";
+  receiptFile.accept = ".json,application/json";
+  receiptFile.setAttribute("aria-describedby", "web-ai-jev-import-boundary");
+  receiptLabel.appendChild(receiptFile);
+  const receiptStatus = el(doc, "p", "web-ai-status");
+  receiptStatus.setAttribute("role", "status");
+  receiptSection.append(receiptLabel, receiptStatus);
+  const jevJournal = createJevUsageJournal({ storage: sessionStore });
+  const receiptHistory = el(doc, "div", "web-ai-economy-section");
+  receiptHistory.setAttribute("aria-label", "Saved Jev receipt history");
+  receiptSection.appendChild(receiptHistory);
+
+  function renderJevHistory() {
+    receiptHistory.replaceChildren();
+    receiptHistory.appendChild(el(doc, "strong", "web-ai-economy-title", "SAVED USAGE · THIS TAB"));
+    try {
+      const rows = jevJournal.snapshot();
+      const total = rows.reduce((sum, row) => sum + (row.usage
+        ? BigInt(row.usage.input_tokens) + BigInt(row.usage.output_tokens) : 0n), 0n);
+      const unknown = rows.filter(row => row.usage === null).length;
+      receiptHistory.appendChild(el(doc, "p", "web-ai-economy-statusline",
+        rows.length + " saved receipts · " + total.toLocaleString() + " reported tokens · " + unknown + " without counts"));
+      rows.slice(-5).reverse().forEach(row => {
+        receiptHistory.appendChild(el(doc, "div", "web-ai-economy-statusline",
+          row.model + " · " + (row.usage
+            ? row.usage.input_tokens.toLocaleString() + " in / " + row.usage.output_tokens.toLocaleString() + " out"
+            : "counts unavailable")));
+      });
+    } catch (error) {
+      receiptHistory.appendChild(el(doc, "p", "web-ai-status", error.message));
+    }
+  }
+
+  receiptFile.addEventListener("change", async () => {
+    const file = receiptFile.files?.[0];
+    if (!file) return;
+    receiptFile.disabled = true;
+    try {
+      if (file.size > 64 * 1024) throw new Error("Choose a receipt no larger than 64 KB.");
+      const imported = await jevJournal.importReceipt(JSON.parse(await file.text()));
+      renderJevHistory();
+      if (imported.status === "duplicate") {
+        receiptStatus.textContent = "This request is already in the saved usage history.";
+        return;
+      }
+      const row = imported.row;
+      try {
+        appendEconomicEvent("provider.usage-observed", "typesafe", {
+          model: row.model, usage: row.usage, receiptSha256: row.receiptSha256,
+        });
+      } catch {
+        receiptStatus.textContent = "Receipt saved; the page-session timeline could not be updated.";
+        return;
+      }
+      receiptStatus.textContent = row.usage
+        ? "Saved " + row.usage.input_tokens + " input and " + row.usage.output_tokens + " output tokens."
+        : "Saved the receipt. Token counts were unavailable.";
+    } catch (error) {
+      receiptStatus.textContent = error instanceof SyntaxError ? "The receipt is not valid JSON." : error.message;
+    } finally {
+      receiptFile.value = "";
+      receiptFile.disabled = false;
+    }
+  });
+  renderJevHistory();
+  const receiptBoundary = el(doc, "p", "web-ai-economy-statusline",
+    "Saved history survives reloads in this tab, not guaranteed after closing it. Imported receipts are not provider-authenticated and do not change demo credits, rewards or posted charges. Provider billing remains authoritative.");
+  receiptBoundary.id = "web-ai-jev-import-boundary";
+  receiptSection.appendChild(receiptBoundary);
+
+  // Owner-side multi-provider probe reports are read-only evidence, not
+  // live provider connections or financial receipts. Keep them on this object.
+  const councilSection = el(doc, "div", "web-ai-economy-section");
+  councilSection.setAttribute("role","region");
+  councilSection.setAttribute("aria-label","Provider Council evidence — not billing");
+  councilSection.appendChild(el(doc,"strong","web-ai-economy-title","PROVIDER COUNCIL · EVIDENCE ONLY"));
+  const councilLabel=el(doc,"label","web-ai-economy-statusline","Import a provider council report");
+  const councilFile=el(doc,"input");
+  councilFile.type="file";councilFile.accept=".json,application/json";
+  councilLabel.appendChild(councilFile);councilSection.appendChild(councilLabel);
+  const councilStatus=el(doc,"p","web-ai-status","No provider council report imported.");
+  councilStatus.setAttribute("role","status");councilSection.appendChild(councilStatus);
+  const councilRows=el(doc,"div","web-ai-economy-section");
+  councilRows.setAttribute("aria-label","Latest provider council report");councilSection.appendChild(councilRows);
+  const councilMemory=createCouncilMemory({storage:sessionStore});
+  let acceptedCouncilEnvelope=null;
+  const rememberCouncil=el(doc,"button","web-ai-btn","Remember in Neural Mesh");
+  rememberCouncil.type="button";rememberCouncil.disabled=true;councilSection.appendChild(rememberCouncil);
+  const downloadCouncil=el(doc,"button","web-ai-btn","Download Council report");
+  downloadCouncil.type="button";downloadCouncil.disabled=true;councilSection.appendChild(downloadCouncil);
+  const downloadNotice=el(doc,"p","web-ai-economy-statusline","Optional file transfer. A downloaded copy is outside server sharing controls; nothing is uploaded.");
+  downloadNotice.setAttribute("aria-live","polite");downloadNotice.setAttribute("aria-label","Council download status");
+  councilSection.appendChild(downloadNotice);
+  let downloadBusy=false;
+  function updateCouncilDownload(){downloadCouncil.disabled=downloadBusy||councilFile.disabled||!acceptedCouncilEnvelope;}
+  downloadCouncil.addEventListener("click",async()=>{
+    if(downloadCouncil.disabled||!acceptedCouncilEnvelope)return;
+    const envelope=acceptedCouncilEnvelope,epoch=councilEpoch;
+    downloadBusy=true;updateCouncilDownload();
+    try{
+      const prepared=await prepareCouncilDownload(envelope,{expectedDigest:envelope.reportSha256});
+      if(epoch!==councilEpoch||acceptedCouncilEnvelope!==envelope)return;
+      requestCouncilDownload(doc,prepared);
+      downloadNotice.textContent="Download requested. The original report digest is unchanged.";
+    }catch(error){if(epoch===councilEpoch)downloadNotice.textContent=error.message;}
+    finally{downloadBusy=false;updateCouncilDownload();}
+  });
+  const memoryNotice=el(doc,"p","web-ai-economy-statusline","Optional: archive this validated report for later recall on Neural Mesh in this tab.");
+  memoryNotice.setAttribute("aria-live","polite");memoryNotice.setAttribute("aria-label","Council memory status");
+  councilSection.appendChild(memoryNotice);
+  rememberCouncil.addEventListener("click",async()=>{
+    if(!acceptedCouncilEnvelope||rememberCouncil.disabled)return;
+    const envelope=acceptedCouncilEnvelope;
+    rememberCouncil.disabled=true;councilFile.disabled=true;updateCouncilDownload();
+    try{
+      const result=await councilMemory.archive(envelope);
+      memoryNotice.textContent=result.status==="duplicate"?"Already remembered in Neural Mesh.":"Evidence remembered in Neural Mesh.";
+    }catch(error){memoryNotice.textContent=error.message;}
+    finally{rememberCouncil.disabled=!acceptedCouncilEnvelope;councilFile.disabled=false;updateCouncilDownload();}
+  });
+  councilSection.appendChild(el(doc,"p","web-ai-economy-statusline",
+    "Report contents are not provider-authenticated. Fixture results never establish live availability. Imported observations cannot execute a model, change demo credits, rewards or posted charges. Latest report only, saved in this tab when storage is available."));
+  economySection.insertBefore(councilSection,metrics);
+  let councilEpoch=0;
+  function renderCouncil(report){
+    councilRows.replaceChildren();
+    const source=report.mode==="fixture"?"Fixture report · not live":"Host-reported live probe · not authenticated";
+    const attempted=report.rows.filter(row=>row.attempted).length,correct=report.rows.filter(row=>row.answerCorrect===true).length;
+    councilRows.appendChild(el(doc,"strong","web-ai-economy-title",source));
+    councilRows.appendChild(el(doc,"p","web-ai-economy-statusline",
+      attempted+" attempted · "+correct+" correct answers · actual charges unknown"));
+    const mission=report.schema===COUNCIL_MISSION_SCHEMA?summarizeCouncilMission(report):null;
+    if(mission){
+      councilRows.appendChild(el(doc,"strong","web-ai-economy-title","CONSTRAINED PLANNING MISSION"));
+      councilRows.appendChild(el(doc,"p","web-ai-economy-statusline",
+        "Local optimum: "+mission.optimum.candidate+" · cost "+mission.optimum.cost+" / 7 · value "+mission.optimum.value));
+      councilRows.appendChild(el(doc,"p","web-ai-economy-statusline",
+        mission.supporting.length+" optimal · "+mission.disagreements.length+" alternative · "+mission.invalid.length+" invalid · "+mission.unknown.length+" unknown"));
+      councilRows.appendChild(el(doc,"p","web-ai-economy-statusline",
+        mission.supporting.length?"Verified provider proposal observed; advisory only.":"No verified provider proposal observed; advisory only."));
+    }
+    for(const row of report.rows){
+      const label=row.provider+" · "+(row.resolvedModel??row.requestedModel??"no model")+" · "+row.status;
+      const evidence=row.usage?row.usage.inputTokens.toLocaleString()+" input / "+row.usage.outputTokens.toLocaleString()+" output tokens":"token counts unavailable";
+      const judgment=mission?.rows.find(item=>item.provider===row.provider);
+      const verdict=judgment?" · "+(judgment.plan?judgment.plan.candidate+" · ":"")+judgment.verdict:
+        (row.answerCorrect===null?"":row.answerCorrect?" · correct arithmetic task":" · incorrect arithmetic task");
+      councilRows.appendChild(el(doc,"p","web-ai-economy-statusline",label+" · "+evidence+verdict));
+    }
+  }
+  async function acceptCouncil(envelope,epoch,save){
+    const report=await parseCouncilReport(envelope);
+    if(epoch!==councilEpoch)return;
+    acceptedCouncilEnvelope=JSON.parse(JSON.stringify(envelope));
+    rememberCouncil.disabled=false;updateCouncilDownload();
+    downloadNotice.textContent="Optional file transfer. A downloaded copy is outside server sharing controls; nothing is uploaded.";
+    memoryNotice.textContent="Optional: archive this validated report for later recall on Neural Mesh in this tab.";
+    renderCouncil(report);
+    if(!save){councilStatus.textContent="Restored latest report for this tab.";return;}
+    const bytes=JSON.stringify(envelope);
+    try{
+      if(!sessionStore)throw new Error();
+      sessionStore.setItem(COUNCIL_STORAGE_KEY,bytes);
+      if(sessionStore.getItem(COUNCIL_STORAGE_KEY)!==bytes)throw new Error();
+      councilStatus.textContent="Latest report saved for this tab.";
+    }catch{councilStatus.textContent="Report displayed; tab storage unavailable.";}
+  }
+  try{
+    const saved=sessionStore?.getItem(COUNCIL_STORAGE_KEY);
+    if(saved){
+      if(saved.length>65536)throw new Error("Saved report too large.");
+      acceptCouncil(JSON.parse(saved),councilEpoch,false).catch(()=>{
+        if(councilEpoch===0)councilStatus.textContent="Saved provider report could not be validated.";
+      });
+    }
+  }catch{councilStatus.textContent="Saved provider report could not be read.";}
+  councilFile.addEventListener("change",async()=>{
+    const file=councilFile.files?.[0];if(!file)return;
+    const epoch=++councilEpoch;councilFile.disabled=true;rememberCouncil.disabled=true;updateCouncilDownload();
+    try{
+      if(file.size>65536)throw new Error("Report too large.");
+      await acceptCouncil(JSON.parse(await file.text()),epoch,true);
+    }catch{councilStatus.textContent="Report rejected. Existing evidence and balances were not changed.";}
+    finally{councilFile.value="";councilFile.disabled=false;rememberCouncil.disabled=!acceptedCouncilEnvelope;updateCouncilDownload();}
+  });
+
+
 
   const treasurySection = el(doc, "div", "web-ai-economy-section");
   const treasuryTitle = el(doc, "div", "web-ai-economy-title", "PLAN + TREASURY LAB");
@@ -623,11 +845,11 @@ export function createWebAiConsole({
   earningsTitle.appendChild(el(doc, "span", null, "active + planned"));
   earningsSection.appendChild(earningsTitle);
   [
-    "LOCAL REHEARSAL · settled simulated usage → eligible basis; claim from a funded Ourplace pool",
-    "LOCAL REHEARSAL · accepted consent metadata → capped entitlement; claim from a funded Ourplace pool",
+    "ACTIVE DEMO · verified compute usage → TUMBO-SIM accrual",
+    "ACTIVE DEMO · explicit accepted contribution metadata → capped TUMBO-SIM accrual",
     "PLANNED · provide self-hosted compute → metered provider reward",
-    "LOCAL REHEARSAL · Ourplace designs, tools, agents and workflows → adoption and remix attribution",
-    "LOCAL REHEARSAL · explicit purpose funding, service splits and reserve burn; external settlement unavailable",
+    "PLANNED · publish tools / agents → usage-linked creator reward",
+    "PLANNED · treasury / fee / burn rules → only after real settlement authority exists",
   ].forEach((line) => earningsSection.appendChild(el(doc, "div", "web-ai-economy-statusline", line)));
   economySection.appendChild(earningsSection);
 
@@ -636,9 +858,6 @@ export function createWebAiConsole({
   timelineTitle.appendChild(el(doc, "span", null, "local ancestry · not cryptographic proof"));
   timelineSection.appendChild(timelineTitle);
   const timelineList = el(doc, "div", "web-ai-economy-timeline");
-  const timelineNotice = el(doc, "div", "web-ai-economy-statusline", "");
-  timelineNotice.setAttribute('role', 'status'); timelineNotice.hidden = true;
-  timelineSection.appendChild(timelineNotice);
   timelineSection.appendChild(timelineList);
   economySection.appendChild(timelineSection);
 
@@ -658,10 +877,10 @@ export function createWebAiConsole({
   economyBoundary.dataset.kind = "warn";
   economySection.appendChild(economyBoundary);
 
-  body.appendChild(gptSection);
   body.appendChild(webSection);
   body.appendChild(aiSection);
   body.appendChild(economySection);
+  body.appendChild(gptSection);
   panel.appendChild(body);
 
   const boundary = el(doc, "div", "web-ai-boundary");
@@ -743,7 +962,7 @@ export function createWebAiConsole({
 
   function observeExternalReturn(){
     try{if(doc.visibilityState==="hidden")return;}catch{}
-    showLensReturn("external-return");
+    if (!destroyed) showLensReturn("external-return");
   }
 
   function updatePromptPreview() {
@@ -764,31 +983,32 @@ export function createWebAiConsole({
   }
 
   function setTab(next, method, silent) {
-    state.tab = ["gpt", "web", "ai", "economy"].includes(next) ? next : "gpt";
+    if (destroyed) return;
+    state.tab = ["web", "ai", "economy", "gpt"].includes(next) ? next : "web";
     panel.dataset.webAiTab = state.tab;
     const isGpt = state.tab === "gpt";
     const isWeb = state.tab === "web";
     const isAi = state.tab === "ai";
     const isEconomy = state.tab === "economy";
-    gptTab.setAttribute("aria-selected", String(isGpt));
     webTab.setAttribute("aria-selected", String(isWeb));
     aiTab.setAttribute("aria-selected", String(isAi));
     economyTab.setAttribute("aria-selected", String(isEconomy));
+    gptTab.setAttribute("aria-selected", String(isGpt));
+    for (const tab of [webTab, aiTab, economyTab, gptTab]) tab.tabIndex = tab.dataset.tab === state.tab ? 0 : -1;
     gptSection.hidden = !isGpt;
-    myGpt.setActive(isGpt);
+    myGpt.setActive(state.opened && isGpt);
+    if (!isAi) connections?.close();
+    if (state.opened && isGpt) myGpt.activate();
+    boundary.hidden = isGpt;
     webSection.hidden = !isWeb;
     aiSection.hidden = !isAi;
     economySection.hidden = !isEconomy;
-    boundary.hidden = isGpt;
-    // The object's semantic painter reads DOM order; Text view retains the
-    // familiar header/tabs layout through the flex order in STYLE_TEXT.
-    panel.insertBefore(body, isGpt ? head : boundary);
-    if (isGpt && state.opened) myGpt.activate();
     writeStorage(store, WEB_AI_STORAGE_KEYS.lastTab, state.tab);
     if (!silent) publish("tab", method || "api", { tab: state.tab });
   }
 
   function setOpen(next, method) {
+    if (destroyed) return;
     state.opened = Boolean(next);
     myGpt.setActive(state.opened && state.tab === "gpt");
     if (state.opened) {
@@ -799,6 +1019,7 @@ export function createWebAiConsole({
       writeStorage(store, WEB_AI_STORAGE_KEYS.minimized, "0");
       if (state.tab === "gpt") myGpt.activate();
     } else {
+      connections?.close();
       panel.hidden = true;
       chip.hidden = true;
     }
@@ -806,9 +1027,11 @@ export function createWebAiConsole({
   }
 
   function minimize(method) {
+    if (destroyed) return;
+    myGpt.setActive(false);
+    connections?.close();
     state.minimized = true;
     state.opened = false;
-    myGpt.setActive(false);
     panel.hidden = true;
     chip.hidden = false;
     writeStorage(store, WEB_AI_STORAGE_KEYS.minimized, "1");
@@ -943,6 +1166,25 @@ export function createWebAiConsole({
     writeStorage(store, WEB_AI_STORAGE_KEYS.taskNote, state.note);
     updatePromptPreview();
   });
+  const tabControls = [webTab, aiTab, economyTab, gptTab];
+  for (const tab of tabControls) {
+    const id = `web-ai-tab-${tab.dataset.tab}`;
+    tab.id = id;
+    tab.setAttribute('aria-controls', `web-ai-panel-${tab.dataset.tab}`);
+    const section = { web: webSection, ai: aiSection, economy: economySection, gpt: gptSection }[tab.dataset.tab];
+    section.id = `web-ai-panel-${tab.dataset.tab}`;
+    section.setAttribute('aria-labelledby', id);
+    tab.addEventListener('keydown', event => {
+      const index = tabControls.indexOf(tab);
+      const next = event.key === 'ArrowRight' ? (index + 1) % tabControls.length
+        : event.key === 'ArrowLeft' ? (index + tabControls.length - 1) % tabControls.length
+        : event.key === 'Home' ? 0 : event.key === 'End' ? tabControls.length - 1 : null;
+      if (next === null) return;
+      event.preventDefault();
+      setTab(tabControls[next].dataset.tab, 'keyboard');
+      tabControls[next].focus();
+    });
+  }
   gptTab.addEventListener("click", () => setTab("gpt", "button"));
   webTab.addEventListener("click", () => setTab("web", "button"));
   aiTab.addEventListener("click", () => setTab("ai", "button"));
@@ -953,20 +1195,27 @@ export function createWebAiConsole({
   windowRoot?.addEventListener?.("focus",observeExternalReturn);
   doc.addEventListener?.("visibilitychange",observeExternalReturn);
 
+  let economicTimelineIssue = null;
   function appendEconomicEvent(type, source, payload = {}) {
-    const finiteMetadata=value=>Array.isArray(value)?value.map(finiteMetadata):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).map(([key,item])=>[key,finiteMetadata(item)])):typeof value==='number'&&!Number.isFinite(value)?null:value;
-    // A bounded observation view cannot interrupt an already committed credit
-    // debit or prevent its paired usage receipt from being recorded.
     let event = null;
-    try { event = economicTimeline.append({ type, source, payload: finiteMetadata(payload) }); }
-    catch (error) { timelineNotice.hidden = false; timelineNotice.textContent = `Timeline projection unavailable: ${error.message}. Export its history; inspect accounting receipts in Ourplace.`; }
-    finally { economicRuntime?.changed?.(); renderEconomicTimeline(); }
+    try {
+      // Unknown quote bounds/latency are absence, never zero or a non-finite
+      // financial observation. The optional timeline is not the receipt owner.
+      const boundedPayload = JSON.parse(JSON.stringify(payload, (_key, value) =>
+        typeof value === 'number' && !Number.isFinite(value) ? null : value));
+      event = economicTimeline.append({ type, source, payload: boundedPayload });
+    } catch (error) {
+      economicTimelineIssue = `Timeline observation was not saved: ${error.message}. Inspect the account and receipt history for committed state.`;
+    }
+    renderEconomicTimeline();
+    economicRuntime?.changed();
     return event;
   }
 
   function renderEconomicTimeline() {
     if (!timelineList) return;
     timelineList.replaceChildren();
+    if (economicTimelineIssue) timelineList.appendChild(el(doc, "div", "web-ai-economy-statusline", economicTimelineIssue));
     const snapshot = economicTimeline.snapshot();
     if (!snapshot.events.length) {
       timelineList.appendChild(el(doc, "div", "web-ai-economy-statusline", "No economic events yet. The first demo credit, route decision, usage receipt or contribution will appear here."));
@@ -1108,8 +1357,8 @@ export function createWebAiConsole({
     let normalizedReceipt;
     try {
       normalizedReceipt = normalizeUsageReceipt(draftReceipt);
-      const ready = computeLedger.preflightReceipt(normalizedReceipt);
-      if (!ready.accepted) { economyStatus.textContent='Receipt already recorded; no new credit debit or reward.'; return; }
+      const preflight = computeLedger.preflightReceipt(normalizedReceipt);
+      if (!preflight.accepted) throw new Error(preflight.reason);
     } catch (error) {
       economyStatus.textContent = `Receipt rejected before debit: ${error?.message ?? "invalid input"}.`;
       economyStatus.dataset.kind = "error";
@@ -1169,8 +1418,8 @@ export function createWebAiConsole({
 
     const snapshot = refreshEconomyMetrics();
     economyStatus.textContent = result.reward.eligible
-      ? `Recorded ${result.receipt.totalTokens.toLocaleString()} tokens · $${result.receipt.reportedCostUsd.toFixed(4)} simulated cost · ${result.reward.tumboSim} TUMBO-SIM incentive basis. Claim from a funded pool in Ourplace; no token payout occurred here.`
-      : `Recorded ${result.receipt.totalTokens.toLocaleString()} tokens, but no reward accrued because the receipt is ${result.reward.reason}.`;
+      ? `Recorded ${result.receipt.totalTokens.toLocaleString()} tokens · $${result.receipt.reportedCostUsd.toFixed(4)} declared local spend · ${result.reward.tumboSim} TUMBO-SIM eligible entitlement; no payout yet.`
+      : `Recorded ${result.receipt.totalTokens.toLocaleString()} tokens, but no reward is eligible because the receipt is ${result.reward.reason}.`;
     economyStatus.dataset.kind = result.reward.eligible ? "info" : "warn";
     publish("compute-usage-recorded", "button", {
       receiptId: result.receipt.receiptId,
@@ -1241,7 +1490,6 @@ export function createWebAiConsole({
 
       contributionVault.authorize(contributionId, {
         scope: vaultScope.value,
-        ...(vaultScope.value === 'provider-specific' ? { providerId: providerSelect.value } : {}),
         allowTraining: trainingConsent.checked,
         allowResearch: true,
       });
@@ -1250,14 +1498,13 @@ export function createWebAiConsole({
         scope: vaultScope.value,
         allowTraining: trainingConsent.checked,
       });
-      const accepted = contributionVault.accept(contributionId, { evidenceId: `local-evidence-${contributionId}`,
-        ...(vaultScope.value === 'provider-specific' ? { providerId: providerSelect.value } : {}) });
+      const accepted = contributionVault.accept(contributionId, { evidenceId: `local-evidence-${contributionId}` });
       appendEconomicEvent("contribution.accepted", "contribution-vault", {
         contributionId,
         rewardTumboSim: accepted.record.rewardTumboSim,
         rawContentStored: false,
       });
-      vaultStatus.textContent = `Accepted metadata-only contribution · ${accepted.record.rewardTumboSim} TUMBO-SIM entitlement awaiting a funded claim · raw content stored: NO.`;
+      vaultStatus.textContent = `Accepted metadata-only contribution · ${accepted.record.rewardTumboSim} TUMBO-SIM eligible entitlement; no payout yet · raw content stored: NO.`;
       refreshEconomyMetrics();
       publish("contribution-accepted", "button", {
         contributionId,
@@ -1386,7 +1633,9 @@ export function createWebAiConsole({
     } catch {}
     if (completedSignIn || failedSignIn) myGpt.selectProvider('chatgpt');
     else if (requestedGptProvider) myGpt.selectProvider(requestedGptProvider);
-    setTab(completedSignIn || failedSignIn || requestedGptProvider ? "gpt" : ["gpt", "web", "ai", "economy"].includes(savedTab) ? savedTab : "gpt", "init", true);
+    setTab(completedSignIn || failedSignIn || requestedGptProvider ? "gpt" : ["gpt", "web", "ai", "economy"].includes(savedTab) ? savedTab : "web", "init", true);
+    // These are status/model reads after the user's explicit sign-in redirect.
+    // A callback URL cannot send a message or approve plan usage.
     if (completedSignIn) myGpt.completeSignIn();
     else if (failedSignIn) myGpt.refresh();
   }
@@ -1428,12 +1677,16 @@ export function createWebAiConsole({
     toggle: (method = "api") => setOpen(!state.opened, method),
     minimize: (method = "api") => minimize(method),
     setTab: (tab, method = "api") => setTab(tab, method, false),
+    refreshComputeEconomy: refreshEconomyMetrics,
+    connections,
     getGptSnapshot: () => myGpt.snapshot(),
     getVoiceContext: () => JSON.stringify([state.tab, state.opened, state.minimized, myGpt.voiceContext()]),
     openGptProvider: (provider, method = 'connections') => {
+      if (destroyed) return false;
       myGpt.selectProvider(provider);
       setTab('gpt', method, false);
       setOpen(true, method);
+      return true;
     },
     getComputeEconomySnapshot: () => Object.freeze({
       exchange: computeLedger.snapshot(),
@@ -1451,8 +1704,8 @@ export function createWebAiConsole({
     },
     recordComputeUsage: (receipt, method = "api") => {
       const normalized = normalizeUsageReceipt(receipt);
-      const ready = computeLedger.preflightReceipt(normalized);
-      if (!ready.accepted) return ready;
+      const preflight = computeLedger.preflightReceipt(normalized);
+      if (!preflight.accepted) return Object.freeze({ accepted: false, reason: preflight.reason, duplicate: preflight.duplicate });
       if (normalized.verified === true) {
         const debit = computeAccount.spendVerified({
           spendId: normalized.receiptId,
@@ -1498,8 +1751,22 @@ export function createWebAiConsole({
       return publish("set-note", method);
     },
     getSnapshot,
-    refreshEconomicMetrics: refreshEconomyMetrics,
     getState: () => ({ ...state }),
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      state.opened = false;
+      state.minimized = false;
+      if (embedTimer) clearTimeout(embedTimer);
+      embedTimer = null;
+      frame.onload = null;
+      frame.src = 'about:blank';
+      myGpt.destroy();
+      connections?.destroy();
+      windowRoot?.removeEventListener?.('focus', observeExternalReturn);
+      doc.removeEventListener?.('visibilitychange', observeExternalReturn);
+      panel.remove(); chip.remove(); styleEl.remove();
+    },
   });
 }
 

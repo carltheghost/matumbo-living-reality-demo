@@ -8,8 +8,7 @@
  * everyone else). Contracts resolve through a small logic constructor:
  * TRUE/FALSE on one condition, AND, OR, or IF/ELSE branches.
  *
- * Everything is a local rehearsal; the manual browser owner may persist a
- * replayable JSON journal. Stakes are fictional "rehearsal
+ * Everything is a local rehearsal; the browser owner can persist a replayable journal. Stakes are fictional "rehearsal
  * credits" with zero real value. There is no wallet, no chain, no custody,
  * no settlement, no wagering, no real money, and no external publication.
  * IDs are deterministic so the same seed always rebuilds the same atelier;
@@ -25,16 +24,27 @@ export const CONTRACT_ATELIER_MAX_PROPOSITION_LENGTH = 200;
 export const CONTRACT_ATELIER_MAX_OUTCOMES = 6;
 export const CONTRACT_ATELIER_MAX_STAKE = 10000;
 export const CONTRACT_ATELIER_STAKE_UNIT = "rehearsal credits";
+export const CONTRACT_ATELIER_MAX_HOUSE_ID_LENGTH = 64;
+export const CONTRACT_ATELIER_MAX_HOUSE_OPERATION_ID_LENGTH = 128;
+// House-pool accounting deliberately reuses the existing fictional stake
+// unit. One credit is represented as 100 integer subunits so ownership never
+// depends on floating-point capital or an invented price feed.
+export const CONTRACT_ATELIER_HOUSE_POOL_UNIT = "rehearsal-credit subunits";
+export const CONTRACT_ATELIER_HOUSE_POOL_UNIT_SCALE = 100;
+export const CONTRACT_ATELIER_HOUSE_POOL_MODES = Object.freeze(["single", "pool"]);
+export const CONTRACT_ATELIER_MAX_HOUSE_POOL_CAPACITY = CONTRACT_ATELIER_MAX_STAKE;
+export const CONTRACT_ATELIER_MAX_HOUSE_CONTRIBUTORS = 64;
+export const CONTRACT_ATELIER_HOUSE_POOL_INVESTOR_PAYOUT_UNAVAILABLE =
+  "Investor payouts are unavailable: this feature records local house-pool accounting only.";
 
-export const CONTRACT_ATELIER_MARKET_TYPES = Object.freeze(["binary", "pool", "multi", "yes_no"]);
-export const CONTRACT_ATELIER_HOUSE_MODES = Object.freeze(['single', 'pool']);
-export const CONTRACT_ATELIER_DEFAULT_FEE_BPS = 100;
+export const CONTRACT_ATELIER_MARKET_TYPES = Object.freeze(["home_away", "over_under", "yes_no"]);
+const CONTRACT_ATELIER_ACCEPTED_MARKET_TYPES = Object.freeze([...CONTRACT_ATELIER_MARKET_TYPES, "binary", "pool", "multi"]);
 export const CONTRACT_ATELIER_ROLES = Object.freeze(["house", "player"]);
 export const CONTRACT_ATELIER_TOPICS = Object.freeze(["sports", "politics", "weather", "transport", "custom"]);
 export const CONTRACT_ATELIER_LOGIC_KINDS = Object.freeze(["condition", "and", "or", "if_else"]);
 
 export const CONTRACT_ATELIER_BOUNDARY =
-  "Contract Atelier is a fictional local rehearsal. Manual contracts can be saved in this browser or a replayable JSON backup. Anyone may open a pool, binary, or multi-outcome contract as house or player and stake rehearsal credits, but every stake is simulated: no wallet, no chain, no custody, no external settlement, no wagering, and no real money exists here. Resolutions are rehearsal outcomes only; local records and stakes have no external value.";
+  "Contract Atelier is a fictional local rehearsal. Anyone may open a pool, binary, or multi-outcome contract as house or player and stake rehearsal credits, but every stake and house-pool contribution is simulated: no wallet, no chain, no custody, no settlement, no wagering, and no real money exists here. Declared house capital is unbacked local accounting and does not reserve an existing balance. Resolutions are rehearsal outcomes only; house-pool investor payouts are unavailable and nothing staked has external value. Manual records can be saved in this browser or a JSON backup.";
 
 /** Fictional unit label carried on every stake so no real-money reading is possible. */
 export const CONTRACT_ATELIER_NO_VALUE = "Stakes are rehearsal credits with zero real value.";
@@ -89,14 +99,237 @@ function boundedProposition(proposition) {
   return normalized;
 }
 
+function boundedHouseId(value, field = "house") {
+  if (typeof value !== "string" || !value) throw new TypeError(`${field} must be a non-empty string`);
+  if (value.length > CONTRACT_ATELIER_MAX_HOUSE_ID_LENGTH) {
+    throw new TypeError(`${field} must be at most ${CONTRACT_ATELIER_MAX_HOUSE_ID_LENGTH} characters`);
+  }
+  if (value.trim() !== value) throw new TypeError(`${field} must not have leading or trailing whitespace`);
+  return value;
+}
+
+function requiredOperationId(value) {
+  if (typeof value !== "string" || !value) throw new TypeError("operationId must be a non-empty string");
+  if (value.length > CONTRACT_ATELIER_MAX_HOUSE_OPERATION_ID_LENGTH) {
+    throw new TypeError(`operationId must be at most ${CONTRACT_ATELIER_MAX_HOUSE_OPERATION_ID_LENGTH} characters`);
+  }
+  if (value.trim() !== value) throw new TypeError("operationId must not have leading or trailing whitespace");
+  return value;
+}
+
+const CANONICAL_HOUSE_POOL_CREDITS = /^(?:0|[1-9]\d*)(?:\.(\d{1,2}))?$/;
+
+function exactHousePoolUnits(value, field, maxUnits) {
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new TypeError(`${field} must be a positive integer number of ${CONTRACT_ATELIER_HOUSE_POOL_UNIT}`);
+  }
+  if (value > maxUnits) {
+    throw new TypeError(`${field} may not exceed ${maxUnits} ${CONTRACT_ATELIER_HOUSE_POOL_UNIT}`);
+  }
+  return value;
+}
+
+// This parser is local rehearsal-credit accounting only. A future TUMBO-backed
+// integration must accept explicit integer amountFluff through SimulatedEconomy;
+// it must not convert these rehearsal units or call a token ledger here.
+function rehearsalCreditUnits(value, field, maxCredits = CONTRACT_ATELIER_MAX_STAKE) {
+  const maxUnits = maxCredits * CONTRACT_ATELIER_HOUSE_POOL_UNIT_SCALE;
+  let units;
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      throw new TypeError(`${field} must be an exact whole-credit number, a canonical decimal string, or explicit integer units`);
+    }
+    units = value * CONTRACT_ATELIER_HOUSE_POOL_UNIT_SCALE;
+  } else if (typeof value === "string") {
+    if (value.trim() !== value || !CANONICAL_HOUSE_POOL_CREDITS.test(value)) {
+      throw new TypeError(`${field} must be a canonical decimal string with at most two fractional digits`);
+    }
+    const [whole, fractional = ""] = value.split(".");
+    units = Number(whole) * CONTRACT_ATELIER_HOUSE_POOL_UNIT_SCALE + Number(`${fractional}00`.slice(0, 2));
+  } else {
+    throw new TypeError(`${field} must be an exact whole-credit number, a canonical decimal string, or explicit integer units`);
+  }
+  if (!Number.isSafeInteger(units) || units <= 0) {
+    throw new TypeError(`${field} must resolve to at least one ${CONTRACT_ATELIER_HOUSE_POOL_UNIT}`);
+  }
+  if (units > maxUnits) {
+    throw new TypeError(`${field} may not exceed ${maxCredits} ${CONTRACT_ATELIER_STAKE_UNIT}`);
+  }
+  return units;
+}
+
+function resolveHousePoolUnits({ value, units, field, maxCredits }) {
+  const hasValue = value !== null && value !== undefined;
+  const hasUnits = units !== null && units !== undefined;
+  if (hasValue === hasUnits) {
+    throw new TypeError(`${field} requires exactly one of a credit amount or integer units`);
+  }
+  return hasUnits
+    ? exactHousePoolUnits(units, `${field} units`, maxCredits * CONTRACT_ATELIER_HOUSE_POOL_UNIT_SCALE)
+    : rehearsalCreditUnits(value, field, maxCredits);
+}
+
+function creditsFromUnits(units) {
+  return units / CONTRACT_ATELIER_HOUSE_POOL_UNIT_SCALE;
+}
+
+function sameHouse(left, right) {
+  return left.toLowerCase() === right.toLowerCase();
+}
+
+function operationReplayKey(contractId, operationId) {
+  return JSON.stringify([contractId, operationId]);
+}
+
+function sumHousePoolUnits(rows, field = "units") {
+  return rows.reduce((total, row) => total + row[field], 0);
+}
+
+function housePoolSnapshot({ mode, capacityUnits, registrations = [], contributions = [] }) {
+  if (!CONTRACT_ATELIER_HOUSE_POOL_MODES.includes(mode)) {
+    throw new TypeError(`unknown house-pool mode: ${mode || "(missing)"}`);
+  }
+  if (!Number.isSafeInteger(capacityUnits) || capacityUnits <= 0) {
+    throw new TypeError("house-pool capacity must be a positive integer number of subunits");
+  }
+  const normalizedRegistrations = registrations.map((entry) => ({
+    house: boundedHouseId(entry.house),
+    capitalUnits: entry.capitalUnits,
+    operationId: entry.operationId === null || entry.operationId === undefined ? null : requiredOperationId(entry.operationId),
+  }));
+  if (mode === "single" && normalizedRegistrations.length > 1) {
+    throw new TypeError("single house pools accept one registered house");
+  }
+  if (normalizedRegistrations.length > CONTRACT_ATELIER_MAX_HOUSE_CONTRIBUTORS) {
+    throw new TypeError(`house pools accept at most ${CONTRACT_ATELIER_MAX_HOUSE_CONTRIBUTORS} registered houses`);
+  }
+  for (let index = 0; index < normalizedRegistrations.length; index += 1) {
+    const current = normalizedRegistrations[index];
+    if (!Number.isSafeInteger(current.capitalUnits) || current.capitalUnits <= 0) {
+      throw new TypeError("registered house capital must be a positive integer number of subunits");
+    }
+    if (normalizedRegistrations.slice(0, index).some((entry) => sameHouse(entry.house, current.house))) {
+      throw new TypeError(`house is already registered: ${current.house}`);
+    }
+  }
+  const declaredCapitalUnits = sumHousePoolUnits(normalizedRegistrations, "capitalUnits");
+  if (declaredCapitalUnits > capacityUnits) {
+    throw new TypeError("registered house capital exceeds the house-pool capacity");
+  }
+
+  const registrationByHouse = new Map(normalizedRegistrations.map((entry) => [entry.house.toLowerCase(), entry]));
+  const normalizedContributions = contributions.map((entry) => ({
+    id: safeText(entry.id),
+    house: boundedHouseId(entry.house),
+    units: entry.units,
+    at: safeText(entry.at),
+    operationId: entry.operationId === null || entry.operationId === undefined ? null : requiredOperationId(entry.operationId),
+  }));
+  const seenContributionIds = new Set();
+  for (const contribution of normalizedContributions) {
+    if (!contribution.id || seenContributionIds.has(contribution.id)) {
+      throw new TypeError("house-pool contribution IDs must be unique");
+    }
+    seenContributionIds.add(contribution.id);
+    if (!Number.isSafeInteger(contribution.units) || contribution.units <= 0) {
+      throw new TypeError("house-pool contribution units must be positive integers");
+    }
+    const registration = registrationByHouse.get(contribution.house.toLowerCase());
+    if (!registration) throw new TypeError(`house is not registered: ${contribution.house}`);
+  }
+  const committedByHouse = new Map();
+  for (const contribution of normalizedContributions) {
+    const key = contribution.house.toLowerCase();
+    committedByHouse.set(key, (committedByHouse.get(key) ?? 0) + contribution.units);
+  }
+  for (const registration of normalizedRegistrations) {
+    const committed = committedByHouse.get(registration.house.toLowerCase()) ?? 0;
+    if (committed > registration.capitalUnits) {
+      throw new TypeError(`house contributions exceed declared capital: ${registration.house}`);
+    }
+  }
+  const committedUnits = sumHousePoolUnits(normalizedContributions);
+  if (committedUnits > capacityUnits) throw new TypeError("house contributions exceed pool capacity");
+  const availableCapitalUnits = declaredCapitalUnits - committedUnits;
+  const totalUnits = committedUnits;
+  const contributors = normalizedRegistrations.map((registration) => {
+    const committed = committedByHouse.get(registration.house.toLowerCase()) ?? 0;
+    const ownership = totalUnits > 0 ? committed / totalUnits : 0;
+    return {
+      house: registration.house,
+      declaredCapital: creditsFromUnits(registration.capitalUnits),
+      declaredCapitalUnits: registration.capitalUnits,
+      committedCapital: creditsFromUnits(committed),
+      committedCapitalUnits: committed,
+      availableCapital: creditsFromUnits(registration.capitalUnits - committed),
+      availableCapitalUnits: registration.capitalUnits - committed,
+      units: committed,
+      ownership,
+      ownershipNumerator: committed,
+      ownershipDenominator: totalUnits,
+      registrationOperationId: registration.operationId,
+      simulation: true,
+    };
+  });
+
+  return freeze({
+    mode,
+    unit: CONTRACT_ATELIER_HOUSE_POOL_UNIT,
+    unitScale: CONTRACT_ATELIER_HOUSE_POOL_UNIT_SCALE,
+    capacity: creditsFromUnits(capacityUnits),
+    capacityUnits,
+    declaredCapital: creditsFromUnits(declaredCapitalUnits),
+    declaredCapitalUnits,
+    committedCapital: creditsFromUnits(committedUnits),
+    committedCapitalUnits: committedUnits,
+    availableCapital: creditsFromUnits(availableCapitalUnits),
+    availableCapitalUnits,
+    remainingCapacity: creditsFromUnits(capacityUnits - committedUnits),
+    remainingCapacityUnits: capacityUnits - committedUnits,
+    totalUnits,
+    contributors,
+    contributions: normalizedContributions.map((contribution) => ({
+      ...contribution,
+      amount: creditsFromUnits(contribution.units),
+      unit: CONTRACT_ATELIER_HOUSE_POOL_UNIT,
+      simulation: true,
+    })),
+    investorPayouts: {
+      available: false,
+      status: "unavailable",
+      reason: CONTRACT_ATELIER_HOUSE_POOL_INVESTOR_PAYOUT_UNAVAILABLE,
+    },
+    simulation: true,
+    localOnly: true,
+  });
+}
+
+function normalizeHousePoolConfig(config, role) {
+  if (config === null || config === undefined) return null;
+  if (role !== "house") throw new TypeError("house-pool accounting requires the house role");
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    throw new TypeError("housePool must be an object");
+  }
+  const mode = safeText(config.mode).trim();
+  if (!CONTRACT_ATELIER_HOUSE_POOL_MODES.includes(mode)) {
+    throw new TypeError(`unknown house-pool mode: ${mode || "(missing)"}`);
+  }
+  const capacityUnits = resolveHousePoolUnits({
+    value: config.capacity,
+    units: config.capacityUnits,
+    field: "house-pool capacity",
+    maxCredits: CONTRACT_ATELIER_MAX_HOUSE_POOL_CAPACITY,
+  });
+  return housePoolSnapshot({ mode, capacityUnits });
+}
+
 /**
  * Normalize a logic constructor into a frozen canonical node.
  * Accepts a shorthand string ("rain tomorrow") as {kind:"condition"}.
  * Nodes: {kind:"condition",proposition} | {kind:"and"|"or",conditions[]}
  *      | {kind:"if_else",if,then,else}
  */
-export function normalizeContractLogic(logic, depth = 0) {
-  if (depth > 32) throw new TypeError('contract logic exceeds the supported nesting depth');
+export function normalizeContractLogic(logic) {
   if (typeof logic === "string") {
     return freeze({ kind: "condition", proposition: boundedProposition(logic) });
   }
@@ -114,14 +347,14 @@ export function normalizeContractLogic(logic, depth = 0) {
     const conditions = Array.isArray(logic.conditions) ? logic.conditions : [];
     if (conditions.length < 2) throw new TypeError(`${kind} logic needs at least two conditions`);
     if (conditions.length > 8) throw new TypeError(`${kind} logic accepts at most eight conditions`);
-    return freeze({ kind, conditions: freeze(conditions.map((entry) => normalizeContractLogic(entry, depth + 1))) });
+    return freeze({ kind, conditions: freeze(conditions.map((entry) => normalizeContractLogic(entry))) });
   }
   // if_else
   return freeze({
     kind,
-    if: normalizeContractLogic(logic.if, depth + 1),
-    then: normalizeContractLogic(logic.then, depth + 1),
-    else: normalizeContractLogic(logic.else, depth + 1),
+    if: normalizeContractLogic(logic.if),
+    then: normalizeContractLogic(logic.then),
+    else: normalizeContractLogic(logic.else),
   });
 }
 
@@ -158,12 +391,8 @@ export function evaluateContractLogic(node, facts = {}) {
 }
 
 function normalizeOutcomes(type, outcomes) {
-  if (type === 'yes_no') {
-    if (outcomes && (!Array.isArray(outcomes) || outcomes.length !== 2 || outcomes[0] !== 'YES' || outcomes[1] !== 'NO')) throw new TypeError('algorithmic markets use YES/NO outcomes');
-    return freeze(['YES', 'NO']);
-  }
   if (outcomes === null || outcomes === undefined) {
-    if (type === "binary") return ["YES", "NO"];
+    if (type === "binary" || type === "yes_no" || type === "home_away") return ["YES", "NO"];
     throw new TypeError(`${type} contracts need an explicit outcomes list`);
   }
   if (!Array.isArray(outcomes)) throw new TypeError("outcomes must be an array of labels");
@@ -171,9 +400,9 @@ function normalizeOutcomes(type, outcomes) {
     .map((entry) => safeText(entry).trim().replace(/\s+/g, " ").slice(0, 32))
     .filter((label) => label.length > 0);
   const unique = [...new Set(labels)];
-  if (type === "binary" || type === "pool") {
+  if (type === "binary" || type === "pool" || type === "yes_no" || type === "home_away") {
     if (unique.length !== 2) throw new TypeError(`${type} contracts need exactly two distinct outcomes`);
-  } else if (type === "multi") {
+  } else if (type === "multi" || type === "over_under") {
     if (unique.length < 2 || unique.length > CONTRACT_ATELIER_MAX_OUTCOMES) {
       throw new TypeError(`multi contracts need 2–${CONTRACT_ATELIER_MAX_OUTCOMES} distinct outcomes`);
     }
@@ -211,38 +440,6 @@ export const CONTRACT_ATELIER_STARTER_CONTRACTS = freeze([
   },
 ]);
 
-const cents = value => Math.round((value + Number.EPSILON) * 100) / 100;
-const finite = (value, label, { min = 0, max = 1e6 } = {}) => {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n < min || n > max) throw new TypeError(`${label} must be within ${min}..${max}`);
-  return n;
-};
-const participantLabel = value => {
-  const participant = safeText(value).trim().slice(0, 64);
-  if (!participant) throw new TypeError('participant is required');
-  return participant;
-};
-const lmsrCost = (yes, no, b) => {
-  const high = Math.max(yes / b, no / b);
-  return b * (high + Math.log(Math.exp(yes / b - high) + Math.exp(no / b - high)));
-};
-const yesPrice = (yes, no, b) => 1 / (1 + Math.exp((no - yes) / b));
-/** Stable LMSR rehearsal quote; prices are model output, not external markets. */
-export function quoteBinaryTrade({ qYes = 0, qNo = 0, side = 'YES', shares, b = 100, feeBps = CONTRACT_ATELIER_DEFAULT_FEE_BPS, selling = false } = {}) {
-  const yes = finite(qYes, 'YES quantity'), no = finite(qNo, 'NO quantity'), liquidity = finite(b, 'liquidity', { min: 0.01 });
-  const amount = cents(finite(shares, 'shares', { min: 0.01, max: CONTRACT_ATELIER_MAX_STAKE }));
-  const feeRate = finite(feeBps, 'fee basis points', { max: 10000 });
-  if (!['YES', 'NO'].includes(side)) throw new TypeError('side must be YES or NO');
-  const delta = selling ? -amount : amount;
-  const afterYes = cents(yes + (side === 'YES' ? delta : 0)), afterNo = cents(no + (side === 'NO' ? delta : 0));
-  if (afterYes < 0 || afterNo < 0) throw new TypeError('cannot sell more shares than issued');
-  if (afterYes > 1e6 || afterNo > 1e6) throw new TypeError('issued quantities exceed the supported model range');
-  const signedCost = lmsrCost(afterYes, afterNo, liquidity) - lmsrCost(yes, no, liquidity);
-  const grossCost = Math.abs(signedCost), fee = cents(grossCost * feeRate / 10000);
-  const before = yesPrice(yes, no, liquidity), after = yesPrice(afterYes, afterNo, liquidity);
-  return freeze({ side, shares: amount, selling, grossCost: cents(grossCost), fee, totalCost: cents(grossCost + fee), proceeds: Math.max(0, cents(grossCost - fee)), priceBefore: side === 'YES' ? before : 1 - before, priceAfter: side === 'YES' ? after : 1 - after, qYes: afterYes, qNo: afterNo, maxLoss: cents(liquidity * Math.log(2)), simulation: true, unit: CONTRACT_ATELIER_STAKE_UNIT });
-}
-
 /**
  * Create a fictional contract atelier. `seed` rebuilds the same starter set;
  * `now` is injectable for deterministic tests.
@@ -251,6 +448,7 @@ export function createContractAtelier({ seed = "local-contracts", now = null } =
   const atelierSeed = safeText(seed) || "local-contracts";
   let counter = 0;
   const contracts = new Map();
+  const houseOperationReplay = new Map();
   const trace = [];
   let sequence = 0;
 
@@ -267,9 +465,9 @@ export function createContractAtelier({ seed = "local-contracts", now = null } =
     return sequence;
   }
 
-  function buildContract({ key, type, role = 'house', topic = 'custom', title, logic, outcomes, houseMode = 'single', feeBps = CONTRACT_ATELIER_DEFAULT_FEE_BPS, liquidityB = 100, houseCapital = 100 }) {
+  function buildContract({ key, type, role, topic, title, logic, outcomes, housePool = null }) {
     const marketType = safeText(type);
-    if (!CONTRACT_ATELIER_MARKET_TYPES.includes(marketType)) {
+    if (!CONTRACT_ATELIER_ACCEPTED_MARKET_TYPES.includes(marketType)) {
       throw new TypeError(`unknown market type: ${marketType || "(missing)"}`);
     }
     const creatorRole = safeText(role);
@@ -280,29 +478,23 @@ export function createContractAtelier({ seed = "local-contracts", now = null } =
     if (!CONTRACT_ATELIER_TOPICS.includes(contractTopic)) {
       throw new TypeError(`unknown topic: ${contractTopic || "(missing)"}`);
     }
-    const normalizedLogic = normalizeContractLogic(logic);
-    const normalizedTitle = boundedTitle(title);
-    const normalizedOutcomes = normalizeOutcomes(marketType, outcomes);
-    if (!CONTRACT_ATELIER_HOUSE_MODES.includes(houseMode)) throw new TypeError('unknown house mode');
-    const liquidity = finite(liquidityB, 'liquidity', { min: 0.01 }), capital = finite(houseCapital, 'house capital'), fee = finite(feeBps, 'fee basis points', { max: 10000 });
-    if (marketType === 'yes_no' && capital < liquidity * Math.log(2)) throw new TypeError('house capital must cover the LMSR maximum loss');
+    const normalizedHousePool = normalizeHousePoolConfig(housePool, creatorRole);
     counter += 1;
     const tokenHash = hashContractAtelierSeed(`${atelierSeed}:${counter}:${title}`);
     const id = `ctr:${tokenHash.slice(0, 8)}:${String(counter).padStart(4, "0")}`;
+    const normalizedLogic = normalizeContractLogic(logic);
     return freeze({
       id,
       key: safeText(key) || `contract-${counter}`,
       type: marketType,
       role: creatorRole,
       topic: contractTopic,
-      title: normalizedTitle,
+      title: boundedTitle(title),
       logic: normalizedLogic,
       logicSummary: describeContractLogic(normalizedLogic),
-      outcomes: normalizedOutcomes,
-      houseMode, feeBps: fee, liquidityB: liquidity, houseCapital: capital,
-      houseContributors: freeze([]), positions: freeze([]), qYes: 0, qNo: 0,
-      cashFlow: 0, feesEarned: 0,
+      outcomes: normalizeOutcomes(marketType, outcomes),
       stakes: freeze([]),
+      housePool: normalizedHousePool,
       status: "open",
       resolution: null,
       createdAt: nowIso(now),
@@ -329,7 +521,7 @@ export function createContractAtelier({ seed = "local-contracts", now = null } =
     return freeze(includeResolved ? all : all.filter((contract) => contract.status === "open"));
   }
 
-  function placeStake({ contractId, side, amount, participant = 'local-player' } = {}) {
+  function placeStake({ contractId, side, amount } = {}) {
     const contract = get(contractId);
     if (!contract) throw new TypeError("unknown contract id");
     if (contract.status !== "open") throw new TypeError("contract is already resolved; stakes are closed");
@@ -340,15 +532,6 @@ export function createContractAtelier({ seed = "local-contracts", now = null } =
     const value = Number(amount);
     if (!Number.isFinite(value) || value <= 0) throw new TypeError("stake amount must be a positive number");
     if (value > CONTRACT_ATELIER_MAX_STAKE) throw new TypeError(`stake amount may not exceed ${CONTRACT_ATELIER_MAX_STAKE}`);
-    if (Math.round(value * 100) === 0) throw new TypeError('stake rounds to zero rehearsal credits');
-    if (contract.type === 'yes_no') {
-      if (contract.houseCapital < contract.liquidityB * Math.log(2)) throw new TypeError('house funding must cover the LMSR maximum loss before trading');
-      const trader = participantLabel(participant);
-      const quote = quoteBinaryTrade({ qYes: contract.qYes, qNo: contract.qNo, side: chosen, shares: value, b: contract.liquidityB, feeBps: contract.feeBps });
-      const position = freeze({ id: `${contract.id}:position-${contract.positions.length + 1}`, participant: trader, side: chosen, shares: quote.shares, amount: quote.shares, cost: quote.totalCost, unit: CONTRACT_ATELIER_STAKE_UNIT, at: nowIso(now), simulation: true });
-      const updated = freeze({ ...contract, positions: freeze([...contract.positions, position]), stakes: freeze([...contract.positions, position]), qYes: quote.qYes, qNo: quote.qNo, cashFlow: cents(contract.cashFlow + quote.totalCost), feesEarned: cents(contract.feesEarned + quote.fee) });
-      contracts.set(contract.id, updated); recordTrace('trade', contract.id, `${trader} · ${chosen} · ${quote.shares} simulated shares`); return position;
-    }
     const stake = freeze({
       id: `${contract.id}:stake-${contract.stakes.length + 1}`,
       side: chosen,
@@ -363,33 +546,133 @@ export function createContractAtelier({ seed = "local-contracts", now = null } =
     return stake;
   }
 
-  function totalStaked(contract) {
-    return contract.stakes.reduce((sum, stake) => sum + stake.amount, 0);
+  function housePoolFor(contractId) {
+    const contract = get(contractId);
+    if (!contract) throw new TypeError("unknown contract id");
+    if (!contract.housePool) throw new TypeError("contract has no house-pool accounting configuration");
+    return contract.housePool;
   }
 
-  function houseFunding({ contractId, participant, house, amount, capital } = {}, pool = false) {
-    const contract = get(contractId);
-    if (!contract || contract.type !== 'yes_no' || contract.status !== 'open') throw new TypeError('house funding needs an open algorithmic market');
-    if (contract.houseMode !== (pool ? 'pool' : 'single')) throw new TypeError('house mode does not match this funding action');
-    if (contract.positions.length) throw new TypeError('house contributors are fixed before trading starts');
-    const provider = participantLabel(participant ?? house), contribution = finite(amount ?? capital, 'capital', { min: 0.01 });
-    if (contract.houseContributors.some(row => row.provider === provider)) throw new TypeError('house provider already registered');
-    if (!pool && contract.houseContributors.length) throw new TypeError('single house already registered');
-    const raw = [...contract.houseContributors, { provider, capital: contribution }], total = raw.reduce((sum, row) => sum + row.capital, 0);
-    const contributors = freeze(raw.map(row => freeze({ provider: row.provider, capital: row.capital, shares: row.capital / total })));
-    const updated = freeze({ ...contract, houseCapital: total, houseContributors: contributors }); contracts.set(contract.id, updated); recordTrace('house', contract.id, `${provider} · ${contribution} rehearsal credits`); return updated;
+  function replaceHousePool(contract, registrations, contributions) {
+    const updated = freeze({
+      ...contract,
+      housePool: housePoolSnapshot({
+        mode: contract.housePool.mode,
+        capacityUnits: contract.housePool.capacityUnits,
+        registrations,
+        contributions,
+      }),
+    });
+    contracts.set(contract.id, updated);
+    return updated;
   }
-  function sellPosition({ contractId, positionId, shares, participant = null } = {}) {
+
+  /**
+   * Declare a local house's available capital budget. This is not a wallet
+   * deposit and does not move or reserve real value; it only establishes the
+   * cap against which later house-pool contributions are checked.
+   */
+  function registerHouse({ contractId, house, capital, capitalUnits, operationId } = {}) {
     const contract = get(contractId);
-    if (!contract || contract.type !== 'yes_no' || contract.status !== 'open') throw new TypeError('sale needs an open algorithmic market');
-    const position = contract.positions.find(row => row.id === positionId);
-    if (!position || (participant && participant !== position.participant)) throw new TypeError('unknown position or owner mismatch');
-    const amount = finite(shares, 'shares', { min: 0.01, max: position.shares });
-    const quote = quoteBinaryTrade({ qYes: contract.qYes, qNo: contract.qNo, side: position.side, shares: amount, b: contract.liquidityB, feeBps: contract.feeBps, selling: true });
-    const updatedPositions = freeze(contract.positions.map(row => row.id === positionId ? freeze({ ...row, shares: cents(row.shares - amount), amount: cents(row.shares - amount) }) : row));
-    contracts.set(contract.id, freeze({ ...contract, positions: updatedPositions, stakes: updatedPositions, qYes: quote.qYes, qNo: quote.qNo, cashFlow: cents(contract.cashFlow - quote.proceeds), feesEarned: cents(contract.feesEarned + quote.fee) }));
-    recordTrace('sell', contract.id, `${position.participant} · ${amount} simulated shares`);
-    return freeze({ positionId, side: position.side, shares: amount, proceeds: quote.proceeds, fee: quote.fee, simulation: true });
+    if (!contract) throw new TypeError("unknown contract id");
+    const pool = housePoolFor(contractId);
+    const houseId = boundedHouseId(house);
+    const units = resolveHousePoolUnits({
+      value: capital,
+      units: capitalUnits,
+      field: "house capital",
+      maxCredits: CONTRACT_ATELIER_MAX_HOUSE_POOL_CAPACITY,
+    });
+    const requestId = requiredOperationId(operationId);
+    const replayId = operationReplayKey(contract.id, requestId);
+    const prior = houseOperationReplay.get(replayId);
+    if (prior) {
+      if (prior.kind !== "register" || !sameHouse(prior.house, houseId) || prior.units !== units) {
+        throw new TypeError("operationId was already used with different house-registration parameters");
+      }
+      return contract.housePool;
+    }
+    if (contract.status !== "open") throw new TypeError("house registration is closed after resolution");
+    const registrations = pool.contributors.map((entry) => ({
+      house: entry.house,
+      capitalUnits: entry.declaredCapitalUnits,
+      operationId: entry.registrationOperationId,
+    }));
+    if (registrations.some((entry) => sameHouse(entry.house, houseId))) {
+      throw new TypeError(`house is already registered: ${houseId}`);
+    }
+    registrations.push({ house: houseId, capitalUnits: units, operationId: requestId });
+    const contributions = pool.contributions.map((entry) => ({
+      id: entry.id,
+      house: entry.house,
+      units: entry.units,
+      at: entry.at,
+      operationId: entry.operationId,
+    }));
+    const updated = replaceHousePool(contract, registrations, contributions);
+    houseOperationReplay.set(replayId, { house: houseId, units, kind: "register" });
+    recordTrace("house-register", contract.id, `${houseId} · ${creditsFromUnits(units)} ${CONTRACT_ATELIER_STAKE_UNIT} available`);
+    return updated.housePool;
+  }
+
+  /**
+   * Commit a registered house's declared capital to the existing contract's
+   * pool. Ownership is derived only from integer contribution units; no quote,
+   * fee, sale, payout, or second accounting engine is introduced.
+   */
+  function joinHousePool({ contractId, house = null, participant = null, amount, amountUnits, operationId } = {}) {
+    const contract = get(contractId);
+    if (!contract) throw new TypeError("unknown contract id");
+    const pool = housePoolFor(contractId);
+    const houseId = boundedHouseId(house ?? participant, "house");
+    const units = resolveHousePoolUnits({
+      value: amount,
+      units: amountUnits,
+      field: "house-pool contribution",
+      maxCredits: CONTRACT_ATELIER_MAX_HOUSE_POOL_CAPACITY,
+    });
+    const requestId = requiredOperationId(operationId);
+    const replayId = operationReplayKey(contract.id, requestId);
+    const prior = houseOperationReplay.get(replayId);
+    if (prior) {
+      if (prior.kind !== "contribute" || !sameHouse(prior.house, houseId) || prior.units !== units) {
+        throw new TypeError("operationId was already used with different house-contribution parameters");
+      }
+      return contract.housePool;
+    }
+    if (contract.status !== "open") throw new TypeError("house-pool contributions are closed after resolution");
+    const contributor = pool.contributors.find((entry) => sameHouse(entry.house, houseId));
+    if (!contributor) throw new TypeError(`house is not registered: ${houseId}`);
+    if (units > contributor.availableCapitalUnits) {
+      throw new TypeError(`house contribution exceeds available capital for ${houseId}`);
+    }
+    if (units > pool.remainingCapacityUnits) {
+      throw new TypeError("house contribution exceeds remaining pool capacity");
+    }
+    const contribution = {
+      id: `${contract.id}:house-contribution-${pool.contributions.length + 1}`,
+      house: contributor.house,
+      units,
+      operationId: requestId,
+      at: nowIso(now),
+    };
+    const registrations = pool.contributors.map((entry) => ({
+      house: entry.house,
+      capitalUnits: entry.declaredCapitalUnits,
+      operationId: entry.registrationOperationId,
+    }));
+    const contributions = [
+      ...pool.contributions.map((entry) => ({ id: entry.id, house: entry.house, units: entry.units, at: entry.at, operationId: entry.operationId })),
+      contribution,
+    ];
+    const updated = replaceHousePool(contract, registrations, contributions);
+    houseOperationReplay.set(replayId, { house: contributor.house, units, kind: "contribute", contributionId: contribution.id });
+    recordTrace("house-contribute", contract.id, `${contributor.house} · ${creditsFromUnits(units)} ${CONTRACT_ATELIER_STAKE_UNIT} committed`);
+    return updated.housePool;
+  }
+
+  function totalStaked(contract) {
+    return contract.stakes.reduce((sum, stake) => sum + stake.amount, 0);
   }
 
   /**
@@ -406,7 +689,7 @@ export function createContractAtelier({ seed = "local-contracts", now = null } =
     if (contract.status !== "open") throw new TypeError("contract is already resolved");
     const outcome = evaluateContractLogic(contract.logic, facts);
     let winningSide;
-    if (contract.type === 'yes_no' || contract.type === "binary") {
+    if (["binary", "yes_no", "home_away"].includes(contract.type)) {
       winningSide = outcome ? contract.outcomes[0] : contract.outcomes[1];
     } else if (contract.type === "pool") {
       winningSide = outcome ? contract.outcomes[0] : contract.outcomes[1];
@@ -422,9 +705,7 @@ export function createContractAtelier({ seed = "local-contracts", now = null } =
     const winningStakes = contract.stakes.filter((stake) => stake.side === winningSide);
     const winningTotal = winningStakes.reduce((sum, stake) => sum + stake.amount, 0);
     let payouts;
-    if (contract.type === 'yes_no') {
-      payouts = freeze(contract.positions.filter(p => p.side === winningSide && p.shares > 0).map(p => freeze({ stakeId: p.id, participant: p.participant, side: p.side, amount: p.shares, unit: CONTRACT_ATELIER_STAKE_UNIT, simulation: true })));
-    } else if (contract.type === "binary") {
+    if (["binary", "yes_no", "home_away"].includes(contract.type)) {
       // Fictional double-or-nothing paid by the rehearsal house; no real funds move.
       payouts = freeze(winningStakes.map((stake) => freeze({
         stakeId: stake.id,
@@ -455,19 +736,12 @@ export function createContractAtelier({ seed = "local-contracts", now = null } =
         });
       }));
     }
-    const grossHousePnl = cents(contract.cashFlow - payouts.reduce((sum, row) => sum + row.amount, 0));
-    let allocatedPnl = 0;
-    const houseContributors = freeze(contract.houseContributors.map((row, index, rows) => {
-      const pnl = index === rows.length - 1 ? cents(grossHousePnl - allocatedPnl) : cents(grossHousePnl * row.shares);
-      allocatedPnl = cents(allocatedPnl + pnl);
-      return freeze({ provider: row.provider, share: row.shares, pnl, simulation: true });
-    }));
     const resolution = freeze({
       winningSide,
       facts: freeze({ ...(facts && typeof facts === "object" ? facts : {}) }),
       totalStaked: Math.round(total * 100) / 100,
       payouts,
-      grossHousePnl, feesEarned: contract.feesEarned, houseContributors,
+      ...(contract.housePool ? { housePool: contract.housePool } : {}),
       at: nowIso(now),
       simulation: true,
       note: "Rehearsal resolution. No real payout, settlement, or value transfer occurs.",
@@ -480,6 +754,7 @@ export function createContractAtelier({ seed = "local-contracts", now = null } =
 
   function reset() {
     contracts.clear();
+    houseOperationReplay.clear();
     trace.length = 0;
     counter = 0;
     sequence = 0;
@@ -509,6 +784,7 @@ export function createContractAtelier({ seed = "local-contracts", now = null } =
         topic: contract.topic,
         status: contract.status,
         outcomes: contract.outcomes,
+        housePool: contract.housePool,
         totalStaked: Math.round(totalStaked(contract) * 100) / 100,
         stakeCount: contract.stakes.length,
       })),
@@ -540,6 +816,7 @@ export function createContractAtelier({ seed = "local-contracts", now = null } =
         role: contract.role,
         topic: contract.topic,
         status: contract.status,
+        housePool: contract.housePool,
         simulation: true,
       })),
       evidence: [{
@@ -548,7 +825,12 @@ export function createContractAtelier({ seed = "local-contracts", now = null } =
         contractIds: all.map((contract) => contract.id),
         status: "local",
       }],
-      capabilities: [{ id: "contract-atelier.stake", mode: "local-rehearsal", authority: "none", executable: false }],
+      capabilities: [
+        { id: "contract-atelier.stake", mode: "local-rehearsal", authority: "none", executable: false },
+        ...(all.some((contract) => contract.housePool)
+          ? [{ id: "contract-atelier.house-pool-accounting", mode: "local-rehearsal", authority: "none", executable: false }]
+          : []),
+      ],
       boundary: CONTRACT_ATELIER_BOUNDARY,
     });
   }
@@ -564,9 +846,9 @@ export function createContractAtelier({ seed = "local-contracts", now = null } =
     get,
     list,
     placeStake,
-    registerHouse: input => houseFunding(input, false),
-    joinHousePool: input => houseFunding(input, true),
-    sellPosition,
+    registerHouse,
+    joinHousePool,
+    getHousePool: housePoolFor,
     resolveContract,
     reset,
     getSnapshot,

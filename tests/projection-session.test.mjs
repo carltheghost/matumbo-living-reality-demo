@@ -700,7 +700,6 @@ test("projection session composes canonical identity and simultaneous owner slic
   assert.equal(snapshot.surfaceSummary.activeId, "contracts");
   assert.equal(snapshot.surfaceSummary.activeMounted, true);
   assert.equal(snapshot.surfaceSummary.activeOpened, true);
-  assert.equal(snapshot.activeFeature.surfaceOpen, true);
   assert.deepEqual(snapshot.surfaceSummary.openedIds, ["rooms", "contracts"]);
   assert.equal(snapshot.surfaceSummary.mountedCount, 5);
   assert.equal(snapshot.surfaceSummary.openedCount, 2);
@@ -886,20 +885,90 @@ test("mounted launch surface can expose its console state separately from its vi
   assert.equal(snapshot.surfaces["distribution-explorer"].localOnly, true);
 });
 
-test('mounted readiness preserves chat connection state without copying private content', () => {
+test("active surface visibility follows its mounted owner and preserves boolean fallback when absent", () => {
   const state = fixtureState();
-  state.feature.activeId = 'web-ai';
-  state.surfaces = { 'web-ai': {
-    source: 'web-ai-console', opened: true, persistence: 'local-browser',
-    personalChat: { provider: 'chatgpt', connected: true, pending: false, state: 'signed_in',
-      workspace: { messages: ['private message'], instructions: 'private notes' }, accountId: 'private-id' },
-  } };
-  const snapshot = createFixtureSession(state).getSnapshot();
-  assert.equal(snapshot.surfaceSummary.activeMounted, true);
-  assert.equal(snapshot.surfaceSummary.activeOpened, true);
-  assert.deepEqual(snapshot.surfaces['web-ai'].personalChat, {
-    provider: 'chatgpt', connected: true, pending: false, state: 'signed_in',
+  state.feature = { activeId: "web-ai", open: false };
+  state.surfaces = { "web-ai": { opened: true, source: "web-ai-console" } };
+  const session = createFixtureSession(state);
+  assert.equal(session.getSnapshot().activeFeature.navigatorOpen, false);
+  assert.equal(session.getSnapshot().activeFeature.surfaceOpen, true);
+  state.feature.open = true;
+  state.surfaces["web-ai"].opened = false;
+  assert.equal(session.getSnapshot().activeFeature.surfaceOpen, false);
+  state.surfaces["web-ai"] = null;
+  assert.equal(session.getSnapshot().activeFeature.surfaceOpen, true);
+  state.feature.open = false;
+  assert.equal(session.getSnapshot().activeFeature.surfaceOpen, false);
+  state.feature = { activeId: "rooms", open: false };
+  state.rooms.opened = true;
+  state.surfaces.rooms = null;
+  assert.equal(session.getSnapshot().activeFeature.surfaceOpen, true);
+});
+
+test("My GPT readiness and local persistence are observed without exposing conversation or account data", () => {
+  const state = fixtureState();
+  state.feature = { activeId: "web-ai", open: false };
+  state.surfaces = {
+    "web-ai": {
+      source: "web-ai-console", opened: true, persistence: "local-browser",
+      personalChat: {
+        provider: "chatgpt", connected: true, pending: true, state: "verified", persistence: "local-browser",
+        activeAccountId: "private-account-123", credentials: "private-credentials-123",
+        workspace: { messages: ["private-conversation-123"], assistantNotes: "private-notes-123" },
+      },
+      conversationWorkspace: { messages: ["private-conversation-456"] },
+    },
+    rooms: { source: "rooms-console", opened: false, conversationWorkspace: { messages: ["private-room-123"] } },
+  };
+  const session = createFixtureSession(state);
+  const first = session.getSnapshot();
+  assert.equal(first.surfaces["web-ai"].persistence, "local-browser");
+  assert.deepEqual(first.surfaces["web-ai"].personalChat, {
+    provider: "chatgpt", connected: true, pending: true, state: "verified", persistence: "local-browser",
   });
-  assert.equal(snapshot.surfaces['web-ai'].persistence, 'local-browser');
-  assert.equal(JSON.stringify(snapshot.surfaces).includes('private'), false);
+  assert.equal(Object.isFrozen(first.surfaces["web-ai"].personalChat), true);
+  assert.doesNotMatch(JSON.stringify(first), /private-(?:account|credentials|conversation|notes|room)-/);
+  state.surfaces["web-ai"].personalChat = { provider: "openai", connected: false, pending: false, state: "key_needed", persistence: "local-browser" };
+  const second = session.getSnapshot();
+  assert.equal(second.surfaces["web-ai"].personalChat.state, "key_needed");
+  assert.equal(first.surfaces["web-ai"].personalChat.state, "verified");
+  assert.equal(second.neuralMesh.selectedType, "agent");
+  assert.equal(second.neuralMesh.recordCount, 5);
+  assert.equal(second.neuralMesh.traceCount, 1);
+  assert.equal(second.neuralMesh.externalExecution, false);
+  state.surfaces["web-ai"].personalChat = { provider: "private-account-123", state: "private-conversation-123", persistence: "private-path-123" };
+  assert.deepEqual(session.getSnapshot().surfaces["web-ai"].personalChat, {
+    provider: null, connected: false, pending: false, state: null, persistence: false,
+  });
+});
+
+test("Agent observes its Bot Plaza owner separately from the Neural Mesh", () => {
+  const state = fixtureState();
+  const session = createFixtureSession(state, {
+    getAgentBlockSnapshot: () => ({ source: "bot-plaza-console", opened: true, selectedBotId: "bot:local", bots: [{ id: "bot:local", name: "private-bot-name" }] }),
+  });
+  const snapshot = session.getSnapshot();
+  assert.equal(snapshot.agentBlock.source, "bot-plaza-console");
+  assert.equal(snapshot.agentBlock.selectedBotId, "bot:local");
+  assert.equal(snapshot.agentBlock.botCount, 1);
+  assert.equal(snapshot.agentBlock.noFabrication, false);
+  assert.equal(snapshot.neuralMesh.source, "neural-mesh-console");
+  assert.equal(snapshot.neuralMesh.selectedId, "agent:control");
+  assert.equal(snapshot.neuralMesh.recordCount, 5);
+  assert.doesNotMatch(JSON.stringify(snapshot), /private-bot-name/);
+});
+
+test("missing optional owners and an absent migration preview preserve the shared observation", () => {
+  const session = createProjectionSession({
+    getActiveFeature: () => ({ activeId: "web-ai", open: false }),
+    getBlockMigrationSnapshot: () => { throw new Error("optional owner unavailable"); },
+  });
+  const snapshot = session.getSnapshot();
+  assert.equal(snapshot.activeFeature.surfaceOpen, false);
+  assert.equal(snapshot.blockMigration.source, null);
+  assert.equal(snapshot.blockMigration.noFabrication, true);
+  assert.deepEqual(snapshot.blockMigration.preview, { mappingCount: 0, safeCount: 0, deferredCount: 0, applyCount: 0 });
+  assert.equal(snapshot.neuralMesh.source, null);
+  assert.equal(snapshot.surfaces["web-ai"], undefined);
+  assert.equal(snapshot.executable, false);
 });

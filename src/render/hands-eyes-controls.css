@@ -29,16 +29,8 @@
 #hands-eyes-panel footer{position:sticky;bottom:-24px;background:#0b1a20;padding-bottom:16px;z-index:2}
 .he-trackers{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.he-trackers .he-choice{border:1px solid #8fd4c52b;border-radius:12px;padding:12px}
 #gesture-input-camera-tracking{min-height:44px;padding:8px 12px;border:1px solid #a2dec766;border-radius:8px;color:#dbf6e9;background:#16332f;cursor:pointer}
-@media(max-width:700px){
-  body #reality-assembly .assembly-header{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));height:auto;gap:6px;padding:8px;min-height:106px}
-  body #reality-assembly .assembly-header .assembly-brand{order:0;margin:0;max-width:100%;font-size:16px;overflow:hidden}
-  body #reality-assembly .assembly-header [data-directory-toggle]{order:1}
-  body #reality-assembly .assembly-header [data-view-tools]{order:2}
-  body #reality-assembly .assembly-header [data-surface-text-view]{order:3}
-  body #reality-assembly .assembly-header #hands-eyes-trigger{order:4;min-width:0;font-size:12px!important;padding:7px!important}
-  body #reality-assembly .assembly-header #api-connections-trigger{order:5;min-width:0;font-size:12px!important;padding:7px!important;justify-content:center}
-  body #reality-assembly:not([data-space-view=feature]) .assembly-header #hands-eyes-trigger{grid-column:span 2}
-  body #reality-assembly .assembly-header [data-directory-toggle],body #reality-assembly .assembly-header [data-view-tools],body #reality-assembly .assembly-header [data-surface-text-view]{font-size:12px!important;padding:7px!important}
-  body #reality-assembly .assembly-space-context,body #reality-assembly[data-space-view=feature] .assembly-space-context{top:139px}
-  #hands-eyes-panel{top:125px;max-height:calc(100dvh - 134px)}
-}
+/* The current Assembly measures and arranges its own header. Only the
+   tracking entry is styled here; historical header offsets are not reused. */
+#reality-assembly .assembly-header #hands-eyes-trigger{flex:none;min-height:44px}
+
+@media(pointer:coarse){#hands-eyes-trigger,#hands-eyes-panel button,#hands-eyes-panel select,#hands-eyes-calibration button,#hands-eyes-live button{min-height:44px;min-width:44px}}

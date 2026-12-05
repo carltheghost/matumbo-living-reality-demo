@@ -19,10 +19,10 @@ import {
   ReverseWindowExpiredError,
   CancelRejectedError,
   JournalNotFoundError,
-} from "../domains/token.js?v=20261003-skin360";
+} from "../domains/token.js";
 
 /**
- * @param {() => import("../domains/token.js?v=20261003-skin360").QuoteEngine} engineFactory
+ * @param {() => import("../domains/token.js").QuoteEngine} engineFactory
  */
 export function runTokenLifecycleSelfTest(engineFactory) {
   const rows = [];

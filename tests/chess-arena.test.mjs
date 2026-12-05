@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three-r179.1/build/three.module.js';
-import {createChessArenaState,applyChessArenaMove,undoChessArenaMove} from '../src/domains/chess-arena.js';
+import {createChessArenaState,applyChessArenaMove,undoChessArenaMove,restoreChessArenaGame,CHESS_ARENA_START_FEN} from '../src/domains/chess-arena.js';
 import {chooseAiMove} from '../src/domains/chess-ai.js';
 import {
   AVATAR_CHIBI_FALLBACK_URL,
@@ -188,4 +188,17 @@ test('chess renderer is standard-piece-only and does not depend on avatar textur
   assert.equal(typeof CHESS_ROLE_GLYPHS_BLACK.k,'string');
   assert.equal(AVATAR_CHIBI_FALLBACK_URL,null);
   assert.deepEqual(CHESS_BUST_CROPS,{});
+});
+
+
+test('restored classic snapshots retain legal history and reject a divergent cached line',()=>{
+  let state=createChessArenaState();
+  for(const [from,to]of [['e2','e4'],['e7','e5'],['g1','f3']])state=applyChessArenaMove(state,from,to).state;
+  const legacy={...state};delete legacy.initialFen;
+  assert.equal(restoreChessArenaGame(legacy).fen(),state.fen);
+  assert.equal(restoreChessArenaGame(legacy).history().length,3);
+  assert.throws(()=>restoreChessArenaGame({...state,fen:CHESS_ARENA_START_FEN}),/does not match/);
+  assert.throws(()=>state.board[0].push(null),TypeError);
+  assert.throws(()=>state.legalMoves.pop(),TypeError);
+  assert.deepEqual(undoChessArenaMove(state,99),createChessArenaState());
 });

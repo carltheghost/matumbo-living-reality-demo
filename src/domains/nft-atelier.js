@@ -8,7 +8,7 @@
  * same atelier; nothing here is a uniqueness, ownership, or value claim.
  */
 
-import { sha256Hex } from "./token-sha256.js?v=20261003-skin360";
+import { sha256Hex } from "./token-sha256.js";
 
 export const NFT_ATELIER_SCHEMA_VERSION = 1;
 export const NFT_ATELIER_SOURCE = "nft-atelier";

@@ -25,15 +25,16 @@ export function mountOrbitNavigation({documentRoot=globalThis.document,host,read
   let drag=null,lastHeading=null,destroyed=false;const listeners=[];
   function listen(element,type,handler,options){element.addEventListener(type,handler,options);listeners.push([element,type,handler,options]);}
   function update(){if(destroyed)return;const {position,target}=readCamera();const heading=((Math.atan2(position[0]-target[0],position[2]-target[2])*180/Math.PI)%360+360)%360;const rounded=Math.round(heading)%360;if(lastHeading===rounded)return;lastHeading=rounded;arrow.style.transform=`rotate(${rounded}deg)`;dial.setAttribute('aria-valuenow',String(rounded));dial.setAttribute('aria-valuetext',`${rounded} degrees around the current space`);}
-  function change(delta){const current=readCamera();onChange(orbitCamera({...current,...delta}));update();}
+  function change(delta){if(destroyed)return;const current=readCamera();onChange(orbitCamera({...current,...delta}));update();}
   function action(text,label,delta){const button=documentRoot.createElement('button');button.type='button';button.textContent=text;button.setAttribute('aria-label',label);listen(button,'click',()=>change(delta));actions.append(button);}
   action('↶','Turn viewpoint left',{yaw:-Math.PI/12});action('↷','Turn viewpoint right',{yaw:Math.PI/12});action('+','Travel closer',{zoom:.85});action('−','Travel farther',{zoom:1/.85});
   const angle=event=>{const rect=dial.getBoundingClientRect(),x=event.clientX-rect.left-rect.width/2,y=event.clientY-rect.top-rect.height/2;return Math.hypot(x,y)<6?null:Math.atan2(y,x);};
-  listen(dial,'pointerdown',event=>{if(event.button!==undefined&&event.button!==0)return;drag={id:event.pointerId,angle:angle(event)};dial.setPointerCapture?.(event.pointerId);dial.focus();event.preventDefault();event.stopPropagation();});
+  listen(dial,'pointerdown',event=>{if(drag||event.isPrimary===false||(event.button!==undefined&&event.button!==0)||![event.clientX,event.clientY].every(Number.isFinite))return;drag={id:event.pointerId,angle:angle(event)};dial.setPointerCapture?.(event.pointerId);dial.focus();event.preventDefault();event.stopPropagation();});
   listen(dial,'pointermove',event=>{if(!drag||drag.id!==event.pointerId)return;const next=angle(event);if(next!==null&&drag.angle!==null)change({yaw:orbitPointerDelta(drag.angle,next)});drag.angle=next;event.preventDefault();event.stopPropagation();});
   const end=event=>{if(drag?.id===event.pointerId){drag=null;if(dial.hasPointerCapture?.(event.pointerId))dial.releasePointerCapture?.(event.pointerId);}event.stopPropagation();};
   listen(dial,'pointerup',end);listen(dial,'pointercancel',end);listen(dial,'lostpointercapture',()=>{drag=null;});
   listen(dial,'wheel',event=>{if(!Number.isFinite(event.deltaY)||event.ctrlKey)return;change({zoom:Math.exp(Math.max(-100,Math.min(100,event.deltaY))*.002)});event.preventDefault();event.stopPropagation();},{passive:false});
   listen(dial,'keydown',event=>{const commands={ArrowLeft:{yaw:-Math.PI/24},ArrowRight:{yaw:Math.PI/24},ArrowUp:{pitch:Math.PI/36},ArrowDown:{pitch:-Math.PI/36},PageUp:{zoom:.85},PageDown:{zoom:1/.85}};const command=commands[event.key];if(command){change(command);event.preventDefault();event.stopPropagation();}});
-  update();return {update,destroy(){destroyed=true;for(const [element,type,handler,options]of listeners)element.removeEventListener(type,handler,options);root.remove();}};
+  function cancel(){if(!drag)return;const id=drag.id;drag=null;if(dial.hasPointerCapture?.(id))dial.releasePointerCapture?.(id);}
+  update();return {update,cancel,destroy(){if(destroyed)return;cancel();destroyed=true;for(const [element,type,handler,options]of listeners)element.removeEventListener(type,handler,options);root.remove();}};
 }

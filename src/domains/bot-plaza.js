@@ -17,7 +17,7 @@
  *   execution exists anywhere in this module.
  */
 
-import { createMuseAgent, designFromPrompt } from "./muse-agent.js?v=20261003-skin360";
+import { createMuseAgent, designFromPrompt } from "./muse-agent.js?v=20260922-cache2";
 
 export const BOT_PLAZA_SCHEMA_VERSION = 1;
 export const BOT_PLAZA_SOURCE = "bot-plaza";
@@ -642,7 +642,6 @@ export function createProposalQueue({ storage = null, now = null } = {}) {
 
   function updateProposal(id, patch, { by } = {}) {
     if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new TypeError("patch must be an object");
-    // Expiry is a queue invariant, including writes made without a preceding read.
     sweepExpired();
     const index = indexOf(id);
     if (index < 0) throw new TypeError("unknown proposal id");
@@ -1047,8 +1046,6 @@ function writeStored(storage, state) {
   }
 }
 
-/** Factories come from trusted shipped modules, never JSON/script URLs. A
- * changed factory version rests until its capabilities are reviewed again. */
 export function createBotRegistry({ storage = null, now = null, pluginFactories = {} } = {}) {
   const store = storage ?? (() => { try { return globalThis.localStorage; } catch { return null; } })();
   const bots = new Map(); // id -> { record, plugin }

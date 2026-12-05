@@ -1,10 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-// The issuer's private registry belongs to the mounted canonical URL graph.
-import { createHandle, revoke } from '../src/domains/portal-sessions/opaque-handle.js?v=20261003-skin360';
-import { createHandle as createForeignHandle } from '../src/domains/portal-sessions/opaque-handle.js?issuer=foreign';
-import { enterPortal, returnToLens } from '../src/domains/portal-sessions/entry-return.js?v=20261003-skin360';
+import { createHandle, revoke } from '../src/domains/portal-sessions/opaque-handle.js';
+import { enterPortal, returnToLens } from '../src/domains/portal-sessions/entry-return.js';
 
 function handle(serviceId = 'youtube', issuedAt = 100, ttlMs = 100) {
   return createHandle({
@@ -64,28 +62,6 @@ test('forged handle fails closed', () => {
   );
 });
 
-test('a handle from a different module URL issuer is not a canonical issued capability', () => {
-  const foreign = createForeignHandle({ serviceId: 'foreign', capabilities: ['read'], issuedAt: 100, ttlMs: 100 });
-  assert.throws(() => enterPortal(foreign, 'https://example.com', 110), /invalid opaque portal handle/);
-  assert.throws(() => returnToLens(foreign, 120), /invalid opaque portal handle/);
-});
-
-test('even an unchanged frozen copy is not an issued portal handle', () => {
-  const original = handle('clone');
-  const clone = Object.freeze({ ...original });
-  assert.throws(() => enterPortal(clone, 'https://example.com', 110), /invalid opaque portal handle/);
-  enterPortal(original, 'https://example.com', 110);
-  assert.throws(() => returnToLens(clone, 120), /invalid opaque portal handle/);
-  assert.equal(returnToLens(original, 120).sessionId, original.handleId);
-});
-
-test('revocation prevents entry with both the original and returned handle', () => {
-  const original = handle('revoked');
-  const revoked = revoke(original);
-  assert.throws(() => enterPortal(original, 'https://example.com', 110), /invalid opaque portal handle/);
-  assert.throws(() => enterPortal(revoked, 'https://example.com', 110), /invalid opaque portal handle/);
-});
-
 test('expired handle fails closed', () => {
   const portalHandle = handle('youtube', 100, 10);
 
@@ -106,4 +82,30 @@ test('outputs expose only the opaque handle identifier, not internal identifiers
   assert.equal(returned.sessionId, portalHandle.handleId);
   assert.equal('serviceId' in entered, false);
   assert.equal('serviceId' in returned, false);
+});
+
+test('exact frozen copies and handles from a foreign issuer cannot enter or return', async () => {
+  const original = handle('canonical');
+  const otherIssuer = await import('../src/domains/portal-sessions/opaque-handle.js?issuer=foreign-entry');
+  const foreign = otherIssuer.createHandle({ serviceId: 'foreign', capabilities: ['resolve-session'], issuedAt: 100, ttlMs: 100 });
+  enterPortal(original, 'https://example.com', 110);
+  for (const candidate of [Object.freeze({ ...original }), foreign]) {
+    assert.throws(() => enterPortal(candidate, 'https://example.com', 111), /invalid opaque portal handle/);
+    assert.throws(() => returnToLens(candidate, 112), /invalid opaque portal handle/);
+  }
+  assert.equal(returnToLens(original, 113).sessionId, original.handleId);
+});
+
+test('revocation prevents entry using either view and prevents return of an existing portal session', () => {
+  const original = handle('revoked-before-entry');
+  const revoked = revoke(original);
+  for (const candidate of [original, revoked]) {
+    assert.throws(() => enterPortal(candidate, 'https://example.com', 110), /invalid opaque portal handle/);
+  }
+  const entered = handle('revoked-after-entry');
+  enterPortal(entered, 'https://example.com', 110);
+  const revokedAfterEntry = revoke(entered);
+  for (const candidate of [entered, revokedAfterEntry]) {
+    assert.throws(() => returnToLens(candidate, 120), /invalid opaque portal handle/);
+  }
 });

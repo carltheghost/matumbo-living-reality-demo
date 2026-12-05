@@ -58,7 +58,7 @@ export function reversalWindowInfo(receiptTick, currentTick, windowTicks = FALLB
   const elapsed = ct - rt;
   if (elapsed < 0) return { eligible: false, ticksLeft: 0 };
   const ticksLeft = wt - elapsed;
-  // The canonical engine permits reversal at exactly windowTicks old.
+  // The canonical engine includes the exact window boundary.
   return { eligible: ticksLeft >= 0, ticksLeft: Math.max(0, Math.floor(ticksLeft)) };
 }
 
@@ -117,7 +117,7 @@ export function journalSummary(row, currentTick, windowTicks) {
     tick: Number(r.tick) || 0,
     hash: shortHash(r.hash),
     prevHash: shortHash(r.prevHash),
-    reversible: info.eligible,
+    reversible: info.eligible && r.links?.economicKernel !== true && !String(r.action ?? "").startsWith("economic:") && !["genesis", "reverse", "cancel"].includes(r.action),
     ticksLeft: info.ticksLeft,
   };
 }
@@ -132,7 +132,7 @@ export async function resolveTokenFacade() {
     if (typeof window !== 'undefined' && window.TumboToken) return window.TumboToken;
   } catch { /* ignore */ }
   try {
-    const mod = await import('../domains/token.js?v=20261003-skin360');
+    const mod = await import('../domains/token.js');
     if (mod && typeof mod.ensureTumboTokenFacade === 'function') {
       return mod.ensureTumboTokenFacade({ seed: true });
     }
@@ -310,7 +310,7 @@ export function mountTokenTicker({ documentRoot = (typeof document !== 'undefine
   try {
     const link = documentRoot.createElement('link');
     link.rel = 'stylesheet';
-    link.href = new URL('./token-ticker.css?v=20261003-skin360', import.meta.url).href;
+    link.href = new URL('./token-ticker.css', import.meta.url).href;
     documentRoot.head.append(link);
   } catch { /* CSS is cosmetic; never break the panel */ }
 
@@ -370,7 +370,7 @@ export function mountTokenTicker({ documentRoot = (typeof document !== 'undefine
       }
       facade = found;
       try {
-        const mod = await import('../domains/token.js?v=20261003-skin360');
+        const mod = await import('../domains/token.js');
         if (mod && Number.isFinite(Number(mod.REVERSE_WINDOW_TICKS))) {
           windowTicks = Number(mod.REVERSE_WINDOW_TICKS);
         }
@@ -387,13 +387,15 @@ export function mountTokenTicker({ documentRoot = (typeof document !== 'undefine
 
   // If the unified core boots after the ticker and installs window.TumboToken,
   // its first 'tumbo:token' event re-arms the link without a reload.
+  const onCoreReady = () => { if (!facade && !disposed) boot(1); };
   try {
-    documentRoot.addEventListener('tumbo:token', () => { if (!facade) boot(1); }, { once: true });
+    documentRoot.addEventListener('tumbo:token', onCoreReady, { once: true });
   } catch { /* ignore */ }
   boot(1);
 
   return () => {
     disposed = true;
+    documentRoot.removeEventListener?.('tumbo:token', onCoreReady);
     mounted = false;
     if (timer) clearTimeout(timer);
     for (const off of unsubscribers) { try { off(); } catch { /* ignore */ } }

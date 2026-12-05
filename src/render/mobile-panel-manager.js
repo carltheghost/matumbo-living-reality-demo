@@ -1,7 +1,7 @@
 // Guarded: token-trade-mount's module graph is mid-flight (its imports don't
 // match token.js yet); a static import would fail the whole module graph and
 // red-banner the boot. Boots automatically once the lane lands a consistent graph.
-import("./token-trade-mount.js?v=20261003-skin360").catch(() => {});
+import("./token-trade-mount.js?v=20261204-reviewed-backlog1").catch(() => {});
 /** Mobile panel manager — 2D UI chrome/layout only.
  *
  * On narrow viewports (<=700px) only one floating panel may be visible at a
@@ -15,6 +15,8 @@ import("./token-trade-mount.js?v=20261003-skin360").catch(() => {});
  * or authority state. It only toggles `hidden` / `open` / visibility-class
  * presentation flags on 2D overlay elements.
  */
+import { isControllerOwnedPanel } from './panel-controller-ownership.js';
+
 const NARROW_QUERY = '(max-width:700px)';
 const BODY_OPEN_CLASS = 'mobile-panel-open';
 
@@ -31,8 +33,7 @@ function collectPanels(documentRoot) {
     ? Array.from(documentRoot.querySelectorAll('aside'))
     : [];
   for (const el of asides) {
-    if (!el || !el.id || EXCLUDED_IDS.has(el.id)) continue;
-    if (el.closest?.('[data-controller-owned="tracking"],[data-controller-owned="voice"]')) continue;
+    if (!el || !el.id || EXCLUDED_IDS.has(el.id) || isControllerOwnedPanel(el)) continue;
     if(el.parentElement?.closest?.('aside'))continue;
     // Object skins and Assembly chrome are owned by the spatial renderer,
     // not loose floating panels. A mobile keeper election must not hide the
@@ -50,7 +51,7 @@ function collectPanels(documentRoot) {
   // (#readout.visible). It used to stack on top of consoles on phones.
   const readout = documentRoot.getElementById ? documentRoot.getElementById('readout') : null;
   if (readout && !EXCLUDED_IDS.has(readout.id)) panels.push({ id: readout.id || 'readout', kind: 'class-visible', el: readout });
-  return panels;
+  return panels.filter(panel => !isControllerOwnedPanel(panel.el));
 }
 
 function classSaysVisible(el, names) {

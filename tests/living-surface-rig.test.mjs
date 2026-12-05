@@ -10,7 +10,7 @@ test('reading remains attached and front-facing at every camera angle without mo
     const rig=new THREE.Group(),skin=new THREE.Group(),face=createLivingSurfaceMap(shape).primary;
     rig.position.set(2,1,-3);rig.scale.setScalar(2.6);skin.position.set(...face.position);rig.add(skin);
     const position=rig.position.clone(),localSkin=skin.position.clone(),eye=new THREE.Vector3(...camera).add(position);
-    turnLivingSurfaceTowardCamera(rig,eye);
+    turnLivingSurfaceTowardCamera(rig,eye,face.position);
     const toward=eye.clone().sub(skin.getWorldPosition(new THREE.Vector3())).normalize();
     const normal=new THREE.Vector3(0,0,1).applyQuaternion(skin.getWorldQuaternion(new THREE.Quaternion()));
     assert.ok(normal.dot(toward)>.99999,`${shape} is readable at ${camera}`);

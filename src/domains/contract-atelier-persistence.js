@@ -1,41 +1,51 @@
 /** Durable manual contract rehearsals. This journal replays the existing atelier
  * engine; it cannot change the shared outcome desk, token owner, or real funds.
  * The digest detects damaged state, not authenticated authorship or chain proof. */
-import { createContractAtelier, CONTRACT_ATELIER_BOUNDARY, CONTRACT_ATELIER_SOURCE } from './contract-atelier.js?v=20261003-skin360';
-import { sha256Hex } from './token-sha256.js?v=20261003-skin360';
+import { createContractAtelier, CONTRACT_ATELIER_BOUNDARY, CONTRACT_ATELIER_SOURCE } from './contract-atelier.js';
+import { sha256Hex } from './token-sha256.js';
 
 export const CONTRACT_ATELIER_STORAGE_KEY = 'matumbo.contract-atelier.v1';
 export const CONTRACT_ATELIER_MAX_COMMANDS = 1000;
 export const CONTRACT_ATELIER_MAX_BACKUP_CHARS = 2_000_000;
 const FORMAT = 'matumbo-manual-contract-atelier-v1';
 const FIELDS = Object.freeze({
-  createContract:['key','type','role','topic','title','logic','outcomes','houseMode','feeBps','liquidityB','houseCapital'],
-  placeStake:['contractId','side','amount','participant'],
-  registerHouse:['contractId','participant','house','amount','capital'],
-  joinHousePool:['contractId','participant','house','amount','capital'],
-  sellPosition:['contractId','positionId','shares','participant'],
+  createContract:['key','type','role','topic','title','logic','outcomes','housePool'],
+  placeStake:['contractId','side','amount'],
+  registerHouse:['contractId','house','capital','capitalUnits','operationId'],
+  joinHousePool:['contractId','participant','house','amount','amountUnits','operationId'],
   resolveContract:['contractId','facts','winner'],
 });
 function browserStorage() { try { return globalThis.localStorage ?? null; } catch { return null; } }
 const clone = value => JSON.parse(JSON.stringify(value));
+const backupSize = raw => new TextEncoder().encode(raw).byteLength;
 function freeze(value) { if(value && typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value);}return value; }
 function plain(value, fields, label, exact=false) {
   if(!value || typeof value!=='object' || Array.isArray(value) || ![Object.prototype,null].includes(Object.getPrototypeOf(value)) || Object.keys(value).some(key=>!fields.includes(key)) || (exact && fields.some(key=>!Object.hasOwn(value,key))))throw new TypeError(`${label} has unsupported or missing fields`);
 }
-function json(value, depth=0) {
-  if(depth>16)throw new TypeError('Manual contract input is too deeply nested');
+function json(value, depth=0, seen=new Set(), budget={nodes:0}) {
+  if(depth>16 || ++budget.nodes>50000)throw new TypeError('Manual contract input exceeds its bounded JSON capacity');
   if(value===null || typeof value==='boolean' || (typeof value==='number' && Number.isFinite(value)))return;
   if(typeof value==='string' && value.length<=4000)return;
-  if(Array.isArray(value) && value.length<=128){value.forEach(row=>json(row,depth+1));return;}
-  if(value && typeof value==='object' && [Object.prototype,null].includes(Object.getPrototypeOf(value)) && Object.keys(value).length<=128){
-    for(const [key,row]of Object.entries(value)){if(['__proto__','prototype','constructor'].includes(key))throw new TypeError('Manual contract input contains an unsafe key');json(row,depth+1);}return;
+  if(value && typeof value==='object' && (Array.isArray(value) || [Object.prototype,null].includes(Object.getPrototypeOf(value)))) {
+    if(seen.has(value))throw new TypeError('Manual contract input contains a cycle');
+    if(Object.getOwnPropertySymbols(value).length)throw new TypeError('Manual contract input contains unsupported symbols');
+    const descriptors=Object.getOwnPropertyDescriptors(value), keys=Object.keys(value);
+    if(keys.length>128 || (Array.isArray(value) && (value.length>128 || keys.length!==value.length)))throw new TypeError('Manual contract input requires bounded dense JSON');
+    seen.add(value);
+    for(const key of keys){
+      if(['__proto__','prototype','constructor'].includes(key) || !Object.hasOwn(descriptors[key],'value'))throw new TypeError('Manual contract input contains an unsafe key or accessor');
+      json(descriptors[key].value,depth+1,seen,budget);
+    }
+    seen.delete(value);return;
   }
   throw new TypeError('Manual contract input requires bounded plain JSON');
 }
 function parameters(method,input={}) {
   const fields=FIELDS[method];if(!fields)throw new TypeError('Unsupported manual contract command');
   plain(input,fields,'Manual contract command');
-  const normalized=Object.fromEntries(Object.entries(input).filter(([,value])=>value!==undefined));json(normalized);return clone(normalized);
+  const entries=Object.entries(Object.getOwnPropertyDescriptors(input));
+  if(Object.getOwnPropertySymbols(input).length || entries.some(([,descriptor])=>!Object.hasOwn(descriptor,'value')))throw new TypeError('Manual contract input contains an accessor or symbol');
+  const normalized=Object.fromEntries(entries.filter(([,descriptor])=>descriptor.enumerable && descriptor.value!==undefined).map(([key,descriptor])=>[key,descriptor.value]));json(normalized);return clone(normalized);
 }
 function iso(value) {
   const date=new Date(value);if(!Number.isFinite(date.getTime()))throw new TypeError('Invalid manual contract clock');return date.toISOString();
@@ -71,7 +81,7 @@ export function createPersistentContractAtelier({seed='local-contracts',now=()=>
   }
   function adopt(candidate) {
     const raw=JSON.stringify(candidate.journal);
-    if(raw.length>CONTRACT_ATELIER_MAX_BACKUP_CHARS)throw new Error('Manual contract backup capacity reached; export before starting another rehearsal');
+    if((raw.length>CONTRACT_ATELIER_MAX_BACKUP_CHARS || backupSize(raw)>CONTRACT_ATELIER_MAX_BACKUP_CHARS))throw new Error('Manual contract backup capacity reached; export before starting another rehearsal');
     if(storage){
       try{storage.setItem(CONTRACT_ATELIER_STORAGE_KEY,raw);}
       catch(error){persistence={mode:'browser',status:'save-failed',error:String(error?.message??error)};throw new Error(`Manual contract was not changed because saving failed: ${persistence.error}`);}
@@ -89,23 +99,23 @@ export function createPersistentContractAtelier({seed='local-contracts',now=()=>
     adopt(candidate);return result;
   }
   function importState(raw) {
-    if(typeof raw!=='string' || raw.length>CONTRACT_ATELIER_MAX_BACKUP_CHARS)throw new TypeError('Manual contract backup exceeds its JSON limit');
+    if(typeof raw!=='string' || (raw.length>CONTRACT_ATELIER_MAX_BACKUP_CHARS || backupSize(raw)>CONTRACT_ATELIER_MAX_BACKUP_CHARS))throw new TypeError('Manual contract backup exceeds its JSON limit');
     let journal;try{journal=JSON.parse(raw);}catch{throw new TypeError('Manual contract backup is not valid JSON');}
     const candidate=replay(journal);assertCurrent({recover:true});adopt(candidate);return getSnapshot();
   }
   function getSnapshot(){return freeze({...current.studio.getSnapshot(),persistence:{...persistence},commandCount:current.journal.commands.length});}
   if(storage && restore){
-    try{savedRaw=storage.getItem(CONTRACT_ATELIER_STORAGE_KEY);if(savedRaw){if(savedRaw.length>CONTRACT_ATELIER_MAX_BACKUP_CHARS)throw new TypeError('Manual contract backup exceeds its JSON limit');current=replay(JSON.parse(savedRaw));persistence={mode:'browser',status:'restored',error:null};}}
+    try{savedRaw=storage.getItem(CONTRACT_ATELIER_STORAGE_KEY);if(savedRaw){if((savedRaw.length>CONTRACT_ATELIER_MAX_BACKUP_CHARS || backupSize(savedRaw)>CONTRACT_ATELIER_MAX_BACKUP_CHARS))throw new TypeError('Manual contract backup exceeds its JSON limit');current=replay(JSON.parse(savedRaw));persistence={mode:'browser',status:'restored',error:null};}}
     catch(error){persistence={mode:'browser',status:'held',error:String(error?.message??error)};}
   }else if(storage){try{savedRaw=storage.getItem(CONTRACT_ATELIER_STORAGE_KEY);}catch(error){persistence={mode:'browser',status:'held',error:String(error?.message??error)};}}
   const api={
-    get: id=>current.studio.get(id),list: options=>current.studio.list(options),getSnapshot,
+    get: id=>current.studio.get(id),list: options=>current.studio.list(options),getHousePool: id=>current.studio.getHousePool(id),getSnapshot,
     createContribution:()=>current.studio.createContribution(),
     exportState:()=>JSON.stringify(current.journal),importState,
     reloadFromStorage(){
       if(!storage)return getSnapshot();const raw=storage.getItem(CONTRACT_ATELIER_STORAGE_KEY);
       if(!raw)throw new Error('No saved manual contract collection to reload');
-      if(raw.length>CONTRACT_ATELIER_MAX_BACKUP_CHARS)throw new TypeError('Manual contract backup exceeds its JSON limit');
+      if((raw.length>CONTRACT_ATELIER_MAX_BACKUP_CHARS || backupSize(raw)>CONTRACT_ATELIER_MAX_BACKUP_CHARS))throw new TypeError('Manual contract backup exceeds its JSON limit');
       const candidate=replay(JSON.parse(raw));current=candidate;savedRaw=raw;persistence={mode:'browser',status:'restored',error:null};return getSnapshot();
     },
     reset(){assertCurrent({recover:true});adopt(envelope(current.journal.seed,clock()));return getSnapshot();},

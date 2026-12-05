@@ -9,8 +9,7 @@
  * nothing here creates remote delivery or verified participant identity.
  */
 
-import { createRoomWorkspace } from '../domains/room-workspace.js?v=20261005-voice';
-import { mountRoomConversations } from './room-conversations.js?v=20261007-voice-conversation-refresh';
+import { createRoomConversationWorkspace, mountRoomConversations } from './room-conversations.js?v=20261204-reviewed-backlog1';
 
 export const ROOM_SPACES_SOURCE = "spatial-rooms";
 export const ROOM_SPACES_CONSOLE_SOURCE = "room-spaces-console";
@@ -339,12 +338,7 @@ export function createRoomSpaces({
 
   let currentProjection = projection;
   let canonicalSummary = summarizeRooms(currentProjection);
-  let localStorage = storage;
-  if (storage === undefined) {
-    try { localStorage = windowRoot?.localStorage ?? null; }
-    catch { localStorage = { getItem() { throw new Error('Storage unavailable.'); }, setItem() { throw new Error('Storage unavailable.'); } }; }
-  }
-  const workspace = createRoomWorkspace({ storage: localStorage, seedRooms: canonicalSummary.rooms });
+  const workspace = createRoomConversationWorkspace({ windowRoot, storage, seedRooms: canonicalSummary.rooms });
   let summary;
   function refreshSummary() {
     const local = workspace.snapshot();
@@ -369,8 +363,9 @@ export function createRoomSpaces({
   }
   const nodes = new Map();
   let conversations = null;
-  // Mount within the existing owner: Object and Text views capture the same
-  // controls, and message context follows the selected room portal.
+  let destroyed = false;
+  // Mount within the existing owner: the current renderer reparents these
+  // same controls, and message context follows the selected room portal.
   conversations = mountRoomConversations({
     documentRoot, windowRoot, host: panel, workspace,
     onSelect: id => selectRoom(id, 'conversation-selector'),
@@ -647,17 +642,22 @@ export function createRoomSpaces({
     });
   }
 
-  closeButton.addEventListener("click", () => setOpen(false, "close"));
+  const onCloseButton = () => setOpen(false, "close");
+  closeButton.addEventListener("click", onCloseButton);
   function runRoomAction(action) {
     try { action(); }
     catch (error) { conversations?.render(); statusEl.textContent = error.message; }
   }
-  replayButton.addEventListener("click", () => runRoomAction(() => replay("button")));
-  enterButton.addEventListener("click", () => runRoomAction(() => enterRoom("button")));
-  leaveButton.addEventListener("click", () => runRoomAction(() => leaveRoom("button")));
-  documentRoot.addEventListener("keydown", (event) => {
+  const onReplayButton = () => runRoomAction(() => replay("button"));
+  const onEnterButton = () => runRoomAction(() => enterRoom("button"));
+  const onLeaveButton = () => runRoomAction(() => leaveRoom("button"));
+  replayButton.addEventListener("click", onReplayButton);
+  enterButton.addEventListener("click", onEnterButton);
+  leaveButton.addEventListener("click", onLeaveButton);
+  const onKeyDown = event => {
     if (event.key === "Escape" && opened) setOpen(false, "escape");
-  });
+  };
+  documentRoot.addEventListener("keydown", onKeyDown);
 
   syncNodes();
   render();
@@ -683,6 +683,14 @@ export function createRoomSpaces({
     // back up their plaintext workspace without polluting SIMFABRIC entities.
     exportConversations: () => workspace.exportData(),
     destroy: () => {
+      if (destroyed) return;
+      destroyed = true;
+      opened = false;
+      documentRoot.removeEventListener?.("keydown", onKeyDown);
+      closeButton.removeEventListener?.("click", onCloseButton);
+      replayButton.removeEventListener?.("click", onReplayButton);
+      enterButton.removeEventListener?.("click", onEnterButton);
+      leaveButton.removeEventListener?.("click", onLeaveButton);
       nodes.forEach((node) => disposeNode(node, raycastTargets));
       nodes.clear();
       conversations?.destroy();

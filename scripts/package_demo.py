@@ -10,7 +10,7 @@ from build_pages import build, ROOT
 
 def package(destination):
     destination = Path(destination).resolve()
-    if destination == ROOT or any(destination.is_relative_to(ROOT / part) for part in ('src','vendor','assets','public')):
+    if destination == ROOT or any(destination.is_relative_to(ROOT / part) for part in ('src','vendor','assets','public','services/vivo/web')):
         raise ValueError('Package output must be separate from source assets.')
     destination.mkdir(parents=True, exist_ok=True)
     archive_path = destination / 'matumbo-static-demo.zip'

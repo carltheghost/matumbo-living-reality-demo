@@ -3,8 +3,7 @@ import {
   CONTRACT_ATELIER_CONSOLE_SOURCE,
   CONTRACT_ATELIER_STAKE_UNIT,
   describeContractLogic,
-} from "../domains/contract-atelier.js?v=20261003-skin360";
-import { createPersistentContractAtelier } from "../domains/contract-atelier-persistence.js?v=20261003-skin360";
+} from "../domains/contract-atelier.js?v=20260922-cache2";
 import {
   OUTCOME_CONTRACTS_BOUNDARY,
   OUTCOME_CONTRACTS_NO_VALUE,
@@ -12,12 +11,15 @@ import {
   OUTCOME_RESULT_VOID,
   OUTCOME_STAKE_UNIT,
   createOutcomeContracts,
-} from "../domains/outcome-contracts.js?v=20261003-skin360";
+} from "../domains/outcome-contracts.js?v=20260922-cache2";
 // Display order for "Contracts for your review": readiness-ranked by the
 // TypeSafe judgment integration. Order only — approve/edit/dismiss behavior
 // is untouched. Import is additive; bot-plaza.js has no renderer imports,
 // so there is no cycle.
-import { rankProposalsForReview } from "../domains/bot-plaza.js?v=20261003-skin360";
+import { rankProposalsForReview } from "../domains/bot-plaza.js?v=20260922-cache2";
+
+import { createPersistentContractAtelier } from "../domains/contract-atelier-persistence.js";
+import { mountManualContractTools } from "./manual-contract-tools.js";
 
 export { CONTRACT_ATELIER_CONSOLE_SOURCE };
 export const CONTRACT_ATELIER_RENDER_SOURCE = CONTRACT_ATELIER_CONSOLE_SOURCE;
@@ -75,7 +77,8 @@ function buildLogic(kind, propA, propB, propC) {
 
 export function createContractAtelierConsole({
   documentRoot = globalThis.document,
-  windowRoot = globalThis.window ?? globalThis,
+  windowRoot = documentRoot?.defaultView ?? globalThis,
+  storage = undefined,
   atelier = null,
   relicVault = null,
   onSelect = null,
@@ -121,68 +124,17 @@ export function createContractAtelierConsole({
     throw new Error("Contract Atelier console mount points are missing");
   }
 
-  const studio = atelier ?? createPersistentContractAtelier();
-  const persistenceEl = element(documentRoot, "p", "contract-atelier-empty");
-  persistenceEl.setAttribute("role", "status");
-  persistenceEl.dataset.manualContractStorage = "true";
-  panel.append(persistenceEl);
-  let backupInput = null;
-  if (studio.exportState && studio.importState) {
-    const backup = element(documentRoot, "details", "contract-atelier-backup");
-    backup.append(element(documentRoot, "summary", "contract-atelier-section-label", "Save or restore manual contract rehearsals"));
-    backup.append(element(documentRoot, "p", "contract-atelier-empty", "This backup replays manually authored markets, stakes, house contributors, sales and resolutions. Export before replacement or reset. Approved sports books and shared awards keep their separate canonical history."));
-    backupInput = element(documentRoot, "textarea", "contract-atelier-text-input");
-    backupInput.setAttribute("aria-label", "Manual contract backup JSON");
-    backupInput.setAttribute("placeholder", "Paste an exported manual contract backup here");
-    backupInput.setAttribute("rows", "5");
-    backupInput.setAttribute("maxlength", "2000000");
-    backupInput.dataset.manualContractBackup = "true";
-    const exportButton = element(documentRoot, "button", "contract-atelier-action", "Export manual contract backup");
-    const importButton = element(documentRoot, "button", "contract-atelier-action", "Replace manual contracts from backup");
-    const reloadButton = element(documentRoot, "button", "contract-atelier-action", "Reload saved manual contracts");
-    exportButton.type = importButton.type = reloadButton.type = "button";
-    exportButton.dataset.manualContractExport = "true";
-    importButton.dataset.manualContractImport = "true";
-    reloadButton.dataset.manualContractReload = "true";
-    exportButton.addEventListener("click", () => {
-      try {
-        const raw = studio.exportState();
-        backupInput.value = raw;
-        if (windowRoot.Blob && windowRoot.URL?.createObjectURL) {
-          const url = windowRoot.URL.createObjectURL(new windowRoot.Blob([raw], { type: "application/json" }));
-          const link = element(documentRoot, "a");link.href = url;link.download = "matumbo-manual-contracts.json";link.click();
-          windowRoot.setTimeout?.(() => windowRoot.URL.revokeObjectURL(url), 1000);
-        }
-        statusEl.textContent = "Manual contract backup generated. Save the JSON download or copy the text.";
-        render();publish("export", "button");
-      } catch (error) { statusEl.textContent = `Export blocked: ${error?.message ?? error}`;render(); }
-    });
-    importButton.addEventListener("click", () => {
-      try { studio.importState(backupInput.value);selectedId = null;statusEl.textContent = "Manual contracts restored after replay validation.";render();publish("import", "button"); }
-      catch (error) { statusEl.textContent = `Import blocked: ${error?.message ?? error}`;render(); }
-    });
-    reloadButton.addEventListener("click", () => {
-      try { studio.reloadFromStorage();selectedId = null;statusEl.textContent = "Saved manual contract history reloaded.";render();publish("reload", "button"); }
-      catch (error) { statusEl.textContent = `Reload blocked: ${error?.message ?? error}`;render(); }
-    });
-    backup.append(exportButton, backupInput, importButton, reloadButton);panel.append(backup);
-  }
-  if (![...(typeInput.options ?? typeInput.children ?? [])].some(option => option.value === 'yes_no')) {
-    const option = element(documentRoot, 'option', null, 'YES / NO · algorithmic house');
-    option.value = 'yes_no'; typeInput.append(option);
-  }
-  const houseModeInput = element(documentRoot, 'select', 'contract-atelier-select-input');
-  houseModeInput.id = 'contract-atelier-house-mode';
-  houseModeInput.setAttribute('aria-label', 'Algorithmic house ownership');
-  for (const [value, label] of [['single', 'Single house'], ['pool', 'House pool']]) {
-    const option = element(documentRoot, 'option', null, label); option.value = value; houseModeInput.append(option);
-  }
-  houseModeInput.value = 'single';
-  houseModeInput.hidden = typeInput.value !== 'yes_no';
-  typeInput.addEventListener('change', () => { houseModeInput.hidden = typeInput.value !== 'yes_no'; });
-  createButton.parentElement?.append(houseModeInput);
+  const studio = atelier ?? createPersistentContractAtelier({ storage });
   let opened = panel.hidden !== true;
   let selectedId = null;
+  const manualTools = mountManualContractTools({
+    documentRoot, windowRoot, panel, createHost: createButton.parentElement, studio,
+    onChange(action, message) {
+      if (["import", "reload"].includes(action)) selectedId = null;
+      statusEl.textContent = message; render(); publish(action, "button");
+    },
+    onError(message) { statusEl.textContent = `Manual action blocked: ${message}`; render(); },
+  });
 
   function snapshot(action = "read", method = "api") {
     const review = proposalQueue ? readReviewQueue() : null;
@@ -197,7 +149,7 @@ export function createContractAtelierConsole({
       reviewQueue: review ? { wired: true, pending: review.pending.length, decided: review.decided.length } : null,
       localOnly: true,
       simulation: true,
-      persistence: studio.getSnapshot().persistence?.mode === "browser" || deskSnapshot().persistence?.mode === "durable",
+      persistence: ["saved", "restored"].includes(studio.getSnapshot().persistence?.status) || deskSnapshot().persistence?.mode === "durable",
       wallet: false,
       chain: false,
       settlement: false,
@@ -216,12 +168,11 @@ export function createContractAtelierConsole({
     if (action === "select" || action === "create" || action === "stake" || action === "resolve"
       || action === "outcome-select" || action === "outcome-create" || action === "outcome-join"
       || action === "outcome-grade" || action === "outcome-claim" || action === "outcome-transfer"
-      || action === 'house' || action === 'sell'
-      || action === "review-approve" || action === "review-edit" || action === "review-dismiss"
-      || action === "import" || action === "reload") onSelect?.(next);
+      || action === "house" || action === "import" || action === "reload"
+      || action === "review-approve" || action === "review-edit" || action === "review-dismiss") onSelect?.(next);
     if (action === "replay") onReplay?.(next);
     if (action === "reset") onReset?.(next);
-    if (["create", "stake", "resolve", "house", "sell", "reset", "import", "reload"].includes(action)) onChange?.(studio.createContribution(), next);
+    if (["create", "stake", "resolve", "house", "reset", "import", "reload"].includes(action)) onChange?.(studio.createContribution(), next);
     return next;
   }
 
@@ -242,6 +193,8 @@ export function createContractAtelierConsole({
     const total = contract.stakes.reduce((sum, stake) => sum + stake.amount, 0);
     card.append(kvRow(documentRoot, "STAKED", `${Math.round(total * 100) / 100} ${CONTRACT_ATELIER_STAKE_UNIT}`));
 
+    manualTools.renderHouseAccounting(card, contract);
+
     if (contract.stakes.length) {
       const stakes = element(documentRoot, "div", "contract-atelier-stakes");
       stakes.append(element(documentRoot, "div", "contract-atelier-section-label", "REHEARSAL STAKES"));
@@ -253,42 +206,6 @@ export function createContractAtelierConsole({
     }
 
     if (contract.status === "open") {
-      if (contract.type === 'yes_no') {
-        const houseBox = element(documentRoot, 'div', 'contract-atelier-box');
-        houseBox.append(element(documentRoot, 'div', 'contract-atelier-section-label', 'HOUSE FUNDING · REHEARSAL CREDITS'));
-        houseBox.append(kvRow(documentRoot, 'CAPITAL', `${contract.houseCapital} · maximum loss ${(contract.liquidityB * Math.log(2)).toFixed(2)}`));
-        contract.houseContributors.forEach(row => houseBox.append(kvRow(documentRoot, row.provider, `${row.capital} credits · ${(row.shares * 100).toFixed(1)}%`)));
-        if (!contract.positions.length && (contract.houseMode === 'pool' || !contract.houseContributors.length)) {
-          const name = element(documentRoot, 'input', 'contract-atelier-text-input');
-          name.placeholder = 'House contributor name'; name.setAttribute('aria-label', 'House contributor name');
-          const capital = element(documentRoot, 'input', 'contract-atelier-text-input');
-          capital.type = 'number'; capital.min = '0.01'; capital.step = '0.01'; capital.placeholder = 'Simulated capital'; capital.setAttribute('aria-label', 'Simulated house capital');
-          const button = element(documentRoot, 'button', 'contract-atelier-action', contract.houseMode === 'pool' ? 'Join house pool' : 'Register house');
-          button.type = 'button';
-          button.addEventListener('click', () => {
-            try {
-              studio[contract.houseMode === 'pool' ? 'joinHousePool' : 'registerHouse']({ contractId: contract.id, participant: name.value, capital: capital.value });
-              statusEl.textContent = 'HOUSE FUNDED · SIMULATED ONLY';
-            } catch (error) { statusEl.textContent = `HOUSE BLOCKED · ${error.message}`; }
-            render(); publish('house', 'button');
-          });
-          houseBox.append(name, capital, button);
-        }
-        card.append(houseBox);
-        for (const position of contract.positions.filter(row => row.shares > 0)) {
-          const saleBox = element(documentRoot, 'div', 'contract-atelier-box');
-          saleBox.append(kvRow(documentRoot, position.participant, `${position.side} · ${position.shares} simulated shares`));
-          const shares = element(documentRoot, 'input', 'contract-atelier-text-input');
-          shares.type = 'number'; shares.min = '0.01'; shares.max = String(position.shares); shares.step = '0.01'; shares.value = String(position.shares); shares.setAttribute('aria-label', `Shares to sell from ${position.participant}'s ${position.side} position`);
-          const sell = element(documentRoot, 'button', 'contract-atelier-action', 'Sell shares (simulated)'); sell.type = 'button';
-          sell.addEventListener('click', () => {
-            try { const result = studio.sellPosition({ contractId: contract.id, positionId: position.id, participant: position.participant, shares: shares.value }); statusEl.textContent = `SOLD · ${result.proceeds} REHEARSAL CREDITS`; }
-            catch (error) { statusEl.textContent = `SELL BLOCKED · ${error.message}`; }
-            render(); publish('sell', 'button');
-          });
-          saleBox.append(shares, sell); card.append(saleBox);
-        }
-      }
       const stakeBox = element(documentRoot, "div", "contract-atelier-box");
       stakeBox.append(element(documentRoot, "div", "contract-atelier-section-label", "PLACE A REHEARSAL STAKE"));
       const sideSelect = element(documentRoot, "select", "contract-atelier-select-input");
@@ -303,24 +220,22 @@ export function createContractAtelierConsole({
       amountInput.type = "number";
       amountInput.min = "1";
       amountInput.placeholder = `Amount (${CONTRACT_ATELIER_STAKE_UNIT})`;
-      const participantInput = element(documentRoot, 'input', 'contract-atelier-text-input');
-      participantInput.placeholder = 'Participant name'; participantInput.setAttribute('aria-label', 'Participant name');
-      participantInput.value = 'local-player';
       const stakeButton = element(documentRoot, "button", "contract-atelier-action", "Stake (fictional)");
       stakeButton.type = "button";
       stakeButton.id = "contract-atelier-stake";
       stakeButton.addEventListener("click", () => {
         try {
-          studio.placeStake({ contractId: contract.id, side: sideSelect.value, amount: amountInput.value, participant: participantInput.value });
+          studio.placeStake({ contractId: contract.id, side: sideSelect.value, amount: amountInput.value });
           statusEl.textContent = `STAKED · ${sideSelect.value} · FICTIONAL ONLY`;
           amountInput.value = "";
         } catch (error) {
           statusEl.textContent = `STAKE BLOCKED · ${String(error?.message ?? error).toUpperCase().slice(0, 80)}`;
+          render(); return;
         }
         render();
         publish("stake", "button");
       });
-      stakeBox.append(sideSelect, ...(contract.type === 'yes_no' ? [participantInput] : []), amountInput, stakeButton);
+      stakeBox.append(sideSelect, amountInput, stakeButton);
       card.append(stakeBox);
 
       const resolveBox = element(documentRoot, "div", "contract-atelier-box");
@@ -353,6 +268,7 @@ export function createContractAtelierConsole({
           statusEl.textContent = `RESOLVED · WINNER: ${resolved.resolution.winningSide} · REHEARSAL ONLY`;
         } catch (error) {
           statusEl.textContent = `RESOLVE BLOCKED · ${String(error?.message ?? error).toUpperCase().slice(0, 80)}`;
+          render(); return;
         }
         render();
         publish("resolve", "button");
@@ -377,8 +293,7 @@ export function createContractAtelierConsole({
 
   function render() {
     const state = studio.getSnapshot();
-    const storage = state.persistence ?? {mode:"memory",status:"session-only",error:null};
-    persistenceEl.textContent = `Manual atelier: ${storage.mode === "browser" && ["saved", "restored"].includes(storage.status) ? "saved in this browser" : storage.status === "held" ? "saved history held" : "in memory; export to keep"}.${storage.error ? ` ${storage.error}.` : ""} Reset affects manual rehearsals; approved outcome books and awards stay in their shared history.`;
+    manualTools.renderStorageStatus(state);
     if (!statusEl.textContent || statusEl.textContent === "READY · LOCAL SESSION ONLY") statusEl.textContent = `${state.open} OPEN · ${state.resolved} RESOLVED · ${CONTRACT_ATELIER_STAKE_UNIT.toUpperCase()} ONLY`;
     listEl.replaceChildren();
     studio.list().forEach((contract) => {
@@ -429,7 +344,7 @@ export function createContractAtelierConsole({
         title: titleInput.value,
         logic: buildLogic(logicKindInput.value, propAInput.value, propBInput.value, propCInput.value),
         outcomes: parsedOutcomes.length ? parsedOutcomes : null,
-        houseMode: houseModeInput.value,
+        ...manualTools.readCreateOptions(),
       });
       selectedId = contract.id;
       titleInput.value = "";
@@ -440,6 +355,7 @@ export function createContractAtelierConsole({
       statusEl.textContent = `OPENED · ${contract.title.toUpperCase()} · FICTIONAL ONLY`;
     } catch (error) {
       statusEl.textContent = `CREATE BLOCKED · ${String(error?.message ?? error).toUpperCase().slice(0, 80)}`;
+      render(); return;
     }
     render();
     publish("create", "button");
@@ -478,7 +394,7 @@ export function createContractAtelierConsole({
     }
     return outcomesStudio.transferAward({ nftId, toHolder });
   };
-  const deskReset = () => { if (typeof outcomesStudio.reset === "function") outcomesStudio.reset(); };
+  const deskReset = () => { if (!outcomeDesk && typeof outcomesStudio.reset === "function") outcomesStudio.reset(); };
   let selectedOutcomeId = null;
 
   const outcomeSection = element(documentRoot, "div", "contract-atelier-box");
@@ -744,7 +660,7 @@ export function createContractAtelierConsole({
 
   function readReviewQueue() {
     if (!proposalQueue) return { pending: [], decided: [] };
-    const nowMs = proposalQueue.getNowMs?.() ?? Date.now();
+    const nowMs = Date.now();
     const all = proposalQueue.getProposals();
     const pending = all.filter((proposal) => proposal.status === "pending" && !isEffectivelyExpired(proposal, nowMs));
     // Readiness-ranked display order only (deterministic heuristic; nothing
@@ -763,7 +679,6 @@ export function createContractAtelierConsole({
   }
 
   function approveProposal(proposal) {
-    let notificationError = null;
     try {
       if(typeof approveContractProposal==='function') {
         approveContractProposal(proposal);
@@ -775,17 +690,18 @@ export function createContractAtelierConsole({
         creator: `bot:${proposal.botName}`,
         status: "open",
       });
-      // The book now exists. Finish the queue transition before optional
-      // observer hooks so a hook failure cannot invite a duplicate approval.
+      // Legacy hosts retain their callback; never suppress a failed binding.
+      // Commit approval before notifying optional observers. A faulty hook
+      // must never roll back a user decision or leave the proposal pending.
       proposalQueue.setProposalStatus(proposal.id, "approved", { by: "user" });
       if (typeof onContractApproved === "function") {
         try { onContractApproved({ contract, proposal }); }
-        catch (error) { notificationError = error; }
+        catch (error) {
+          statusEl.dataset.approvalNotificationError = String(error?.message ?? error).slice(0, 120);
+        }
       }
       }
-      statusEl.textContent = notificationError
-        ? `APPROVED · BOOK OPENED · HOOK FAILED: ${String(notificationError?.message ?? notificationError).toUpperCase().slice(0, 60)} · SIMULATED ONLY`
-        : `APPROVED · BOOK OPENED · "${String(proposal.eventLabel).toUpperCase().slice(0, 44)}" · SIMULATED ONLY`;
+      statusEl.textContent = `APPROVED · BOOK OPENED · "${String(proposal.eventLabel).toUpperCase().slice(0, 44)}" · SIMULATED ONLY`;
     } catch (error) {
       // The draft stays pending so Tumbo can fix it and approve again.
       statusEl.textContent = `APPROVE BLOCKED · ${String(error?.message ?? error).toUpperCase().slice(0, 80)}`;
@@ -946,7 +862,7 @@ export function createContractAtelierConsole({
     if (decided.length) {
       const details = element(documentRoot, "details", "contract-atelier-review-decided");
       details.append(element(documentRoot, "summary", null, `DECIDED · ${decided.length}`));
-      const nowMs = proposalQueue.getNowMs?.() ?? Date.now();
+      const nowMs = Date.now();
       decided.forEach((proposal) => {
         const label = proposal.status === "pending" && isEffectivelyExpired(proposal, nowMs)
           ? "EXPIRED" : String(proposal.status).toUpperCase();
@@ -967,18 +883,21 @@ export function createContractAtelierConsole({
 
   renderOutcomes();
   renderReview();
+  function resetManual(method = "api") {
+    studio.reset(); selectedId = null; deskReset(); selectedOutcomeId = null; editingProposalId = null;
+    statusEl.textContent = "MANUAL ATELIER RESET · STARTER SET RESTORED";
+    render(); renderOutcomes(); renderReview(); return publish("reset", method);
+  }
   resetButton.addEventListener("click", () => {
-    try { studio.reset();selectedId = null;statusEl.textContent = "MANUAL ATELIER RESET · SHARED APPROVED BOOKS AND AWARDS PRESERVED"; }
-    catch (error) { statusEl.textContent = `Reset blocked: ${error?.message ?? error}`; }
-    render();
-    publish("reset", "button");
+    try { resetManual("button"); }
+    catch (error) { statusEl.textContent = `Reset blocked: ${error?.message ?? error}`; render(); }
   });
   render();
 
   return Object.freeze({
     open: (method = "api") => setOpen(true, method),
     close: (method = "api") => setOpen(false, method),
-    reset: (method = "api") => { studio.reset(); selectedId = null; render(); renderOutcomes(); renderReview(); return publish("reset", method); },
+    reset: resetManual,
     select: (contractId, method = "api") => { selectedId = contractId; render(); return publish("select", method); },
     create: (input, method = "api") => {
       const contract = studio.createContract(input);
@@ -996,12 +915,16 @@ export function createContractAtelierConsole({
       render();
       return publish("resolve", method);
     },
+    registerHouse: (input, method = "api") => { studio.registerHouse(input); render(); return publish("house", method); },
+    joinHousePool: (input, method = "api") => { studio.joinHousePool(input); render(); return publish("house", method); },
+    getHousePool: id => studio.getHousePool(id),
+    exportState: () => studio.exportState?.(),
+    importState: (raw, method = "api") => { studio.importState(raw); selectedId = null; render(); return publish("import", method); },
+    reloadFromStorage: (method = "api") => { studio.reloadFromStorage(); selectedId = null; render(); return publish("reload", method); },
+    createContribution: () => studio.createContribution(),
     replay: (method = "api") => publish("replay", method),
-    exportState: () => { if (!studio.exportState) throw new Error("This injected atelier has no backup owner");return studio.exportState(); },
-    importState: (raw, method = "api") => { if (!studio.importState) throw new Error("This injected atelier has no backup owner");studio.importState(raw);selectedId = null;render();return publish("import", method); },
     refresh: () => { renderOutcomes(); renderReview(); return snapshot(); },
     getSnapshot: () => snapshot(),
-    createContribution: () => studio.createContribution(),
     getOutcomeSnapshot: () => deskSnapshot(),
     getReviewQueue: () => proposalQueue,
     outcomeBoundary: OUTCOME_CONTRACTS_BOUNDARY,

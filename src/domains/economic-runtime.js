@@ -4,36 +4,35 @@ import {
   economicJson,
   economicDigest,
   ECONOMIC_POOLS
-} from './economic-kernel.js?v=20261003-skin360';
+} from './economic-kernel.js';
 import {
   createEconomicFinance
-} from './economic-finance.js?v=20261003-skin360';
+} from './economic-finance.js';
 import {
   createComputeJobs
-} from './compute-jobs.js?v=20261003-skin360';
+} from './compute-jobs.js';
 import {
   createComputeAccount
-} from './compute-account.js?v=20261003-skin360';
+} from './compute-account.js';
 import {
   createComputeExchangeLedger
-} from './compute-exchange.js?v=20261003-skin360';
+} from './compute-exchange.js';
 import {
   createContributionVault
-} from './contribution-vault.js?v=20261003-skin360';
+} from './contribution-vault.js';
 import {
   createEconomicTimeline
-} from './economic-timeline.js?v=20261003-skin360';
+} from './economic-timeline.js';
 import {
   createCreatorEconomy,
   createDesignSession
-} from './creator-economy.js?v=20261003-skin360';
+} from './creator-economy.js';
 import {
   serializeTokenEngine,
   loadTokenEngine
-} from './token-store.js?v=20261003-skin360';
+} from './token-store.js';
 
 export const ECONOMIC_STORAGE_KEY = 'matumbo.ourplace.economic-runtime.v1';
-const CORE_FIELDS = ['ledger', '_receipts', '_issuedQuotes', '_issuedQuoteIds', '_executedQuoteIds', '_cancelledQuoteIds', '_reversedJournalKeys', 'botPricing'];
 const same = (a, b) => economicDigest(a) === economicDigest(b);
 // Browser persistence belongs to the domain owner, never to scene projections.
 function browserStorage() {
@@ -57,6 +56,15 @@ export function createEconomicRuntime({
     restoreStatus = 'no-stored-bundle',
     saving = false,
     disposed = false;
+  const attachedLedger = engine?.ledger;
+  let ready = false, savedRaw = null;
+  function assertCurrent() {
+    if (!ready) return;
+    if (disposed) throw new Error('Economic runtime has been disposed');
+    if (engine.ledger !== attachedLedger) throw new Error('Canonical ledger owner changed; remount economics against its verified checkpoint');
+    if (restoreStatus.startsWith('stored-history-rejected:')) throw new Error(`Economic history is held: ${restoreStatus}`);
+    if (storage && storage.getItem(ECONOMIC_STORAGE_KEY) !== savedRaw) throw new Error('Another tab changed economic history; reload before editing');
+  }
 
   function build(owner, saved = null) {
     const observations = new Map();
@@ -71,12 +79,14 @@ export function createEconomicRuntime({
       }
     const kernel = createEconomicKernel({
         engine: owner,
-        clock
+        clock,
+        beforeExecute: owner === engine ? assertCurrent : null
       }),
       account = createComputeAccount({
         now: clock,
         maxEvents: 4000
       });
+    try {
     const advanceClock = kernel.register('clock.advance', (input, ctx) => {
       if (input.explicit !== true || !Number.isSafeInteger(input.deltaMs) || input.deltaMs < 1 || input.deltaMs > 86400000) throw new Error('Explicit rehearsal clock advance must be between 1ms and one day');
       if (!ctx.restoring) {
@@ -181,14 +191,14 @@ export function createEconomicRuntime({
       settleCreatorPlan,
       advanceClock
     };
+    } catch (error) { kernel.dispose(); throw error; }
   }
   let parts;
   if (restore && storage) {
-    const originalCore = Object.fromEntries(CORE_FIELDS.map(key => [key, engine[key]]));
     const originalOffset = clockOffsetMs;
-    let adopted = false;
     try {
       const raw = storage.getItem(ECONOMIC_STORAGE_KEY);
+      savedRaw = raw;
       if (raw) {
         if (raw.length > 16_000_000) throw new Error('Local economic snapshot is oversized');
         const data = JSON.parse(raw),
@@ -204,26 +214,50 @@ export function createEconomicRuntime({
         }, 0);
         if (recordedOffset !== data.clockOffsetMs) throw new Error('Rehearsal clock differs from its command history');
         clockOffsetMs = data.clockOffsetMs;
-        if (engine.ledger.journalCount() !== 4) throw new Error('A current active token owner cannot be replaced by stored history');
-        const candidate = loadTokenEngine(JSON.stringify(data.token), {
-          config: engine.config
-        });
+        const candidate = loadTokenEngine(JSON.stringify(data.token), { config: engine.config });
+        // Validate the paired command/account streams on an isolated restored
+        // owner, then verify that its entire journal is already present here.
+        // The running owner and every reservation holder retain object identity.
         const validated = build(candidate, data);
         validated.kernel.dispose();
-        // Only after every domain and receipt has validated may the one owner adopt the stored state.
-        for (const key of CORE_FIELDS) engine[key] = candidate[key];
-        adopted = true;
+        const expected = candidate.ledger._journals, actual = engine.ledger._journals;
+        if (!engine.ledger.verifyChain().ok || actual.length < expected.length ||
+            expected.some((row, index) => !same(row, actual[index]))) {
+          throw new Error('The active token owner does not contain this paired history; restore its canonical snapshot before attaching economics');
+        }
+        if (actual.slice(expected.length).some(row => row.links?.economicKernel === true)) {
+          throw new Error('Canonical economic receipts are newer than the saved domain commands');
+        }
         parts = build(engine, data);
         restoreStatus = storeStatus = 'restored-validated-local-bundle';
       }
     } catch (error) {
-      if (adopted)
-        for (const key of CORE_FIELDS) engine[key] = originalCore[key];
       clockOffsetMs = originalOffset;
       restoreStatus = storeStatus = `stored-history-rejected: ${error.message}`;
     }
   }
+  if (!parts && engine?.ledger?._journals.some(row => row.links?.economicKernel === true)) {
+    throw new Error(`Economic history requires its matching domain checkpoint; ${restoreStatus}`);
+  }
   parts ??= build(engine);
+  ready = true;
+
+  // Current UI callers share these exact owners. Guard direct credit, consent,
+  // design and timeline mutations as well as kernel commands against stale
+  // tabs; read-only snapshots remain available when persistence is held.
+  const readMethods = new Set(['snapshot', 'exportState', 'serialize', 'verify', 'preflightReceipt', 'exportDesign']);
+  function guardPublicOwner(owner) {
+    return Object.freeze(Object.fromEntries(Object.entries(owner).map(([name, value]) => [name,
+      typeof value !== 'function' || readMethods.has(name) ? value : (...args) => {
+        assertCurrent();
+        const result = value(...args);
+        changed();
+        return result;
+      }
+    ])));
+  }
+  const publicParts = { ...parts };
+  for (const name of ['account', 'exchange', 'vault', 'timeline', 'creator', 'designSession']) publicParts[name] = guardPublicOwner(parts[name]);
 
   function exportState() {
     const body = {
@@ -249,7 +283,10 @@ export function createEconomicRuntime({
     if (disposed) return false;
     try {
       if (!storage) return false;
-      storage.setItem(ECONOMIC_STORAGE_KEY, exportState());
+      assertCurrent();
+      const raw = exportState();
+      storage.setItem(ECONOMIC_STORAGE_KEY, raw);
+      savedRaw = raw;
       storeStatus = 'saved-local-bundle';
       return true;
     } catch (error) {
@@ -263,6 +300,7 @@ export function createEconomicRuntime({
     saving = true;
     queueMicrotask(() => {
       saving = false;
+      if (disposed) return;
       persist();
       try {
         onChange?.(snapshot());
@@ -280,6 +318,7 @@ export function createEconomicRuntime({
     descriptorHash,
     kind = 'adoption'
   }) {
+    assertCurrent();
     const design = parts.creator.snapshot().designs.find(row => row.key === designKey);
     if (!design || design.descriptorHash !== descriptorHash) throw new Error('Applied design must match its registered version');
     const period = new Date(clock()).toISOString().slice(0, 10),
@@ -329,6 +368,7 @@ export function createEconomicRuntime({
     planId,
     idempotencyKey
   }) {
+    assertCurrent();
     const prior = parts.creator.snapshot().payoutPlans.find(row => row.planId === planId);
     if (prior) {
       if (prior.period !== period) throw new Error('Payout plan belongs to another period');
@@ -358,7 +398,7 @@ export function createEconomicRuntime({
     });
   }
   return Object.freeze({
-    ...parts,
+    ...publicParts,
     observeAdoption,
     planCreatorPayout,
     snapshot,

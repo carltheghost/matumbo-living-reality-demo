@@ -129,3 +129,9 @@ describe('journalSummary', () => {
     assert.equal(s.ticksLeft, 0);
   });
 });
+
+it("does not offer generic reversal for owner-managed economic receipts or compensations", () => {
+  for (const row of [{action:"economic:payment"},{action:"payment",links:{economicKernel:true}},{action:"genesis"},{action:"reverse"},{action:"cancel"}]) {
+    assert.equal(journalSummary({...row,tick:10},11,1000).reversible,false);
+  }
+});

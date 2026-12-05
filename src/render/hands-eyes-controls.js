@@ -51,6 +51,7 @@ export function mountHandsEyesControls({ session, getAssembly, onOpen = () => {}
     <section><h3>02 <span>Choose how to move</span></h3>
       <label class="he-field">Hand action<select data-he-mode><option value="interact">Interact with objects</option><option value="arrange">Arrange objects</option></select></label>
       <p class="he-note" data-he-guide>Open your hand first. Pinch over an object to use its original controls.</p>
+      <button data-he-reset-layout>Reset Home layout</button>
       <label class="he-choice"><input data-he-gaze-pinch type="checkbox"><span><strong>Look, then pinch</strong><small>Use calibrated gaze to aim; your hand confirms.</small></span></label>
       <label class="he-choice"><input data-he-dwell type="checkbox"><span><strong>Gaze navigation</strong><small>Look steadily for 1.8 seconds to open a space or feature.</small></span></label>
       <label class="he-choice" data-he-replay-row hidden><input data-he-replay type="checkbox"><span><strong>Let this video control objects</strong><small>Off by default. A recorded gesture can then act on this local world.</small></span></label>
@@ -76,6 +77,7 @@ export function mountHandsEyesControls({ session, getAssembly, onOpen = () => {}
   // handlers and lifecycle, so no duplicate stream or preview is created.
   camera.setPanelOpen(true);
   const sourcePanel=camera.getPanelElement?.() ?? doc.getElementById('hand-lens-panel');
+  const sourceParent=sourcePanel?.parentNode??sourcePanel?.parentElement,sourceNext=sourcePanel?.nextSibling;
   if(sourcePanel)q('[data-he-camera]').append(sourcePanel);
   camera.setPanelOpen(false);
   const interaction=createTrackingInteraction({clock,isActive:()=>getAssembly()?.active===true,
@@ -179,6 +181,7 @@ export function mountHandsEyesControls({ session, getAssembly, onOpen = () => {}
   listen(hands,'change',()=>{camera.setHandDetectionEnabled(hands.checked);configure();render();});
   listen(eyes,'change',()=>{if(eyes.checked&&camera.getState()==='running')void eye.enable();else eye.disable();calibrationResult=null;configure();render();});
   for(const el of [mode,gazePinch,dwell,replay])listen(el,'change',()=>{configure();render();});
+  listen(q('[data-he-reset-layout]'),'click',()=>{interaction.reset('home-layout-reset');getAssembly()?.resetTrackingHomeLayout?.();render();});
   listen(q('[data-he-calibrate]'),'click',startCalibration);listen(q('[data-he-clear]'),'click',()=>{eye.clearCalibration();calibrationResult=null;interaction.reset();render();});
   listen(cq('[data-he-capture]'),'click',capture);listen(cq('[data-he-cancel]'),'click',cancelCalibration);
   listen(doc,'keydown',event=>{
@@ -193,6 +196,8 @@ export function mountHandsEyesControls({ session, getAssembly, onOpen = () => {}
   render();configure();
   return {open,close,stop,
     getSnapshot:()=>({available:true,opened,calibrating,targetIndex,observedHands,camera:camera.getSnapshot(),eyes:eye.getSnapshot(),interaction:interaction.snapshot()}),
-    destroy(){if(destroyed)return;stop();destroyed=true;view.clearInterval(timer);for(const unsubscribe of unsubscribers)unsubscribe?.();for(const remove of events)remove();session.setInteractionHandler(null);session.setOpenHandler(null);eye.destroy();for(const el of [trigger,panel,cursor,indicator,calibration,style,phoneEntry])el?.remove();},
+    destroy(){if(destroyed)return;stop();destroyed=true;view.clearInterval(timer);for(const unsubscribe of unsubscribers)unsubscribe?.();for(const remove of events)remove();session.setInteractionHandler(null);session.setOpenHandler(null);eye.destroy();
+      if(sourcePanel&&sourceParent){if(sourceNext?.parentNode===sourceParent&&sourceParent.insertBefore)sourceParent.insertBefore(sourcePanel,sourceNext);else sourceParent.append(sourcePanel);camera.setPanelOpen(false);}
+      for(const el of [trigger,panel,cursor,indicator,calibration,style,phoneEntry])el?.remove();},
   };
 }

@@ -7,9 +7,10 @@ import {mountLocalVoiceNotes,readLocalVoiceNotes} from '../src/render/local-voic
 
 test('Reality Lens routes its Speak to write voice shortcut into the encrypted message notebook', async () => {
   const source = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
-  assert.match(source, /mountLocalVoiceNotes\(/);
-  assert.match(source, /textContent='Voice messages'/);
-  assert.match(source, /id==='rooms'\|\|id==='voice-messages'\)\{featureNavigator\.close\(\);localVoiceNotes\.open\(\);return;\}/);
+  assert.match(source, /mountRealityVoiceTools\(/);
+  assert.match(source, /realityVoiceTools\.destroy\(\)/);
+  // Navigation and cleanup are exercised through the mounted adapter in
+  // reality-voice-tools.test.mjs; main retains only the owner composition.
 });
 
 function setup(t,{storage}={}){

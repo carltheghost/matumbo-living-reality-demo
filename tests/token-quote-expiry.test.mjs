@@ -1,53 +1,180 @@
-/** Trade controls exercise issued current-engine quotes, expiry and real settlement. */
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import {createTokenEngine,CONFIG,fmt,quoteHash} from '../src/domains/token.js';
-import {requestTokenTradeQuote,isTokenTradeQuoteFresh,settleTokenTradeQuote} from '../src/render/token-trade.js';
-function funded(){const token=createTokenEngine();token.faucet('u:trader','TUMBO',50_000,{idempotencyKey:'fund'});return token;}
-const quote=(token,action='buy',amountIn=1000)=>requestTokenTradeQuote({token,action,amountIn,acct:'trader'});
-function withTime(time,fn){const original=Date.now;Date.now=()=>time;try{return fn();}finally{Date.now=original;}}
-test('trade quote has the actual direction, rational output, hash and expiry',()=>{
-  const q=withTime(100_000,()=>quote(funded()));assert.equal(q.fromAsset,'TUMBO');assert.equal(q.toAsset,'sMIMAS');assert.equal(q.from,'u:trader');
-  assert.equal(q.amountOut,Math.floor(q.amountIn*CONFIG.price.num/CONFIG.price.den));assert.equal(q.expiresAt,100_000+CONFIG.quoteTtlMs);
-  assert.equal(q.hash,quoteHash(q));assert.ok(Object.isFrozen(q));
+/** Quote expiry and confirmation-policy coverage for the canonical engine. */
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  CONFIG,
+  QuoteError,
+  createTokenEngine,
+  fmt,
+  installFacade,
+} from "../src/domains/token.js";
+
+const isQuoteFresh = (quote, now = Date.now()) => Boolean(quote && now < quote.expiresAt);
+
+function funded(amountFluff = 50_000) {
+  const engine = createTokenEngine();
+  engine.faucet("u:alice", "TUMBO", amountFluff, { idempotencyKey: "quote-fund" });
+  return engine;
+}
+
+function getQuote(engine, { action = "buy", amountIn = 1000, ttlMs = CONFIG.quoteTtlMs } = {}) {
+  return engine.quote({
+    action,
+    from: "u:alice",
+    fromAsset: action === "sell" ? "sMIMAS" : "TUMBO",
+    toAsset: action === "sell" ? "TUMBO" : "sMIMAS",
+    amountIn,
+    ttlMs,
+  });
+}
+
+test("fmt formats fluff exactly in the canonical display contract", () => {
+  assert.equal(fmt(1000), "1.000 TUMBO-SIM");
+  assert.equal(fmt(2500), "2.500 TUMBO-SIM");
 });
-test('sell quote uses the reciprocal market pair',()=>{
-  const q=quote(funded(),'sell');assert.equal(q.fromAsset,'sMIMAS');assert.equal(q.toAsset,'TUMBO');
-  assert.equal(q.amountOut,Math.floor(q.amountIn*CONFIG.price.den/CONFIG.price.num));
+
+test("buy quotes include a signed hash, exact output, and wall-clock expiry", () => {
+  const engine = createTokenEngine();
+  const before = Date.now();
+  const quote = getQuote(engine, { action: "buy", amountIn: 1000 });
+  assert.equal(quote.action, "buy");
+  assert.equal(quote.from, "u:alice");
+  assert.equal(quote.to, "sys:market");
+  assert.equal(quote.fromAsset, "TUMBO");
+  assert.equal(quote.toAsset, "sMIMAS");
+  assert.equal(quote.amountIn, 1000);
+  assert.equal(quote.amountOut, 10_000);
+  assert.ok(quote.expiresAt >= before + CONFIG.quoteTtlMs);
+  assert.match(quote.hash, /^[0-9a-f]{16}$/);
 });
-test('invalid amounts fail explicitly and old artificial sentinels are real quotes',()=>{
-  const token=funded();for(const amount of [0,-1,0.5,NaN,Number.MAX_SAFE_INTEGER+1])assert.throws(()=>quote(token,'buy',amount));
-  assert.ok(quote(token,'buy',7777));
+
+test("sell quotes route sMIMAS into TUMBO", () => {
+  const quote = getQuote(createTokenEngine(), { action: "sell", amountIn: 500 });
+  assert.equal(quote.fromAsset, "sMIMAS");
+  assert.equal(quote.toAsset, "TUMBO");
+  assert.equal(quote.amountOut, 50);
 });
-test('freshness disables confirmation at the exact expiry boundary',()=>{
-  const q=quote(funded());assert.equal(isTokenTradeQuoteFresh(q,q.expiresAt-1),true);assert.equal(isTokenTradeQuoteFresh(q,q.expiresAt),false);
-  assert.equal(isTokenTradeQuoteFresh(q,q.expiresAt+1),false);assert.equal(isTokenTradeQuoteFresh(null),false);assert.equal(isTokenTradeQuoteFresh({expiresAt:NaN}),false);
+
+test("unsupported or too-small market requests fail closed", () => {
+  const engine = createTokenEngine();
+  assert.throws(
+    () => engine.quote({ action: "buy", from: "u:alice", fromAsset: "sMIMAS", toAsset: "TUMBO", amountIn: 7777 }),
+    QuoteError,
+  );
+  assert.throws(
+    () => engine.quote({ action: "sell", from: "u:alice", fromAsset: "sMIMAS", toAsset: "TUMBO", amountIn: 1 }),
+    /rounds to zero/,
+  );
 });
-test('expired confirmation returns a requote reason without moving points',()=>{
-  const token=funded(),q=withTime(100_000,()=>quote(token)),count=token.ledger.journalCount();
-  const result=withTime(q.expiresAt,()=>settleTokenTradeQuote(token,q));assert.equal(result.ok,false);assert.equal(result.reason,'quote-expired');
-  assert.equal(token.ledger.journalCount(),count);assert.equal(token.balance('u:trader','TUMBO'),50_000);
+
+test("isQuoteFresh is false at and after expiry", () => {
+  const engine = createTokenEngine();
+  const quote = getQuote(engine, { ttlMs: 1000 });
+  assert.equal(isQuoteFresh(quote, quote.expiresAt - 1), true);
+  assert.equal(isQuoteFresh(quote, quote.expiresAt), false);
+  assert.equal(isQuoteFresh(quote, quote.expiresAt + 1), false);
 });
-test('a fresh replacement enables confirmation after expiry',()=>{
-  const token=funded(),old=withTime(100_000,()=>quote(token));
-  withTime(old.expiresAt+1,()=>{const fresh=quote(token);assert.notEqual(fresh.id,old.id);assert.equal(isTokenTradeQuoteFresh(old),false);
-    assert.equal(isTokenTradeQuoteFresh(fresh),true);assert.equal(settleTokenTradeQuote(token,fresh).ok,true);});
+
+test("executing an expired quote is rejected without moving funds", () => {
+  const engine = funded(10_000);
+  const quote = getQuote(engine, { ttlMs: -1 });
+  const before = engine.balance("u:alice", "TUMBO");
+  assert.equal(isQuoteFresh(quote), false);
+  assert.throws(() => engine.execute(quote, { idempotencyKey: "expired" }), /expired/);
+  assert.equal(engine.balance("u:alice", "TUMBO"), before);
+  assert.equal(engine.ledger._journals.some((row) => row.idempotencyKey === "expired"), false);
 });
-test('fresh trade pays the configured tithe and exact integer output',()=>{
-  const token=funded(),q=quote(token,'buy',10_000),result=settleTokenTradeQuote(token,q);assert.equal(result.ok,true);
-  const tithe=Math.floor(q.amountIn*CONFIG.titheBps/CONFIG.titheDenominator);assert.equal(result.tx.tithe,tithe);
-  assert.equal(token.balance('sys:void','TUMBO'),tithe);assert.equal(token.balance('u:trader','TUMBO'),40_000);
-  assert.equal(token.balance('u:trader','sMIMAS'),q.amountOut);assert.equal(token.ledger.verifyChain().ok,true);assert.equal(fmt(2500),'2.500 TUMBO-SIM');
+
+test("settlement reports the exact Void tithe and output", () => {
+  const engine = funded(10_000);
+  const quote = getQuote(engine, { action: "buy", amountIn: 10_000 });
+  const beforeVoid = engine.balance("sys:void", "TUMBO");
+  const receipt = engine.execute(quote, { idempotencyKey: "settle" });
+  assert.equal(receipt.tithe, 10);
+  assert.equal(receipt.amountOut, 100_000);
+  assert.equal(engine.balance("sys:void", "TUMBO"), beforeVoid + 10);
+  assert.equal(engine.balance("u:alice", "TUMBO"), 0);
+  assert.equal(engine.balance("u:alice", "sMIMAS"), 100_000);
 });
-test('reconfirmation replays a single trade receipt',()=>{
-  const token=funded(),q=quote(token),first=settleTokenTradeQuote(token,q),count=token.ledger.journalCount(),second=settleTokenTradeQuote(token,q);
-  assert.equal(second.ok,true);assert.equal(second.tx.id,first.tx.id);assert.equal(token.ledger.journalCount(),count);
+
+test("installFacade exposes the canonical TumboToken surface", () => {
+  const fake = {};
+  const facade = installFacade(fake, { force: true });
+  assert.equal(fake.TumboToken, facade);
+  assert.equal(typeof facade.balance, "function");
+  assert.equal(typeof facade.fmt, "function");
+  assert.equal(typeof facade.on, "function");
+  assert.equal(typeof facade.quote, "function");
+  assert.equal(typeof facade.execute, "function");
 });
-test('forged and cross-engine trade quotes fail without a financial mutation',()=>{
-  const token=funded(),q=quote(token),count=token.ledger.journalCount(),altered={...q,amountOut:q.amountOut+1};altered.hash=quoteHash(altered);
-  assert.equal(settleTokenTradeQuote(token,altered).ok,false);assert.equal(settleTokenTradeQuote(funded(),q).ok,false);assert.equal(token.ledger.journalCount(),count);
+
+function confirmPolicy(quote, now) {
+  if (!isQuoteFresh(quote, now)) return { action: "requote", confirmEnabled: false };
+  return { action: "open-confirm", confirmEnabled: true };
+}
+
+function countdownPolicy(quote, now) {
+  const remaining = quote ? Math.max(0, quote.expiresAt - now) : 0;
+  return {
+    remaining,
+    confirmEnabled: remaining > 0,
+    label: remaining > 0 ? `Expires in ${Math.ceil(remaining / 1000)}s` : "Quote expired - re-quote required",
+  };
+}
+
+function settlePolicy(quote, now, settleFn, reQuoteFn) {
+  if (!isQuoteFresh(quote, now)) {
+    return { rejected: true, refreshed: reQuoteFn(), reason: "quote-expired" };
+  }
+  return { rejected: false, result: settleFn(quote, now) };
+}
+
+test("quote expiring before confirm triggers a re-quote flow", () => {
+  const engine = createTokenEngine();
+  const quote = getQuote(engine, { action: "sell", amountIn: 2000, ttlMs: 10 });
+  const afterExpiry = quote.expiresAt;
+  const policy = confirmPolicy(quote, afterExpiry);
+  assert.equal(policy.action, "requote");
+  assert.equal(policy.confirmEnabled, false);
+  const next = getQuote(engine, { action: "sell", amountIn: 2000 });
+  assert.ok(isQuoteFresh(next, afterExpiry));
 });
-test('cancelled selection cannot be confirmed',()=>{
-  const token=funded(),q=quote(token);token.cancelQuote(q.id);const count=token.ledger.journalCount();
-  assert.equal(settleTokenTradeQuote(token,q).ok,false);assert.equal(token.ledger.journalCount(),count);
+
+test("countdown reaching zero disables confirm", () => {
+  const quote = getQuote(createTokenEngine(), { ttlMs: 1000 });
+  const mid = countdownPolicy(quote, quote.expiresAt - 1);
+  assert.equal(mid.confirmEnabled, true);
+  const end = countdownPolicy(quote, quote.expiresAt);
+  assert.equal(end.confirmEnabled, false);
+  assert.match(end.label, /expired/i);
+});
+
+test("expired confirmation rejects and refreshes the quote", () => {
+  const engine = funded();
+  const quote = getQuote(engine, { ttlMs: -1, amountIn: 3000 });
+  const expiredAt = quote.expiresAt;
+  const outcome = settlePolicy(
+    quote,
+    expiredAt + 10,
+    (candidate) => engine.execute(candidate, { idempotencyKey: "ui-expired" }),
+    () => getQuote(engine, { amountIn: quote.amountIn }),
+  );
+  assert.equal(outcome.rejected, true);
+  assert.equal(outcome.reason, "quote-expired");
+  assert.ok(outcome.refreshed);
+  assert.ok(isQuoteFresh(outcome.refreshed, expiredAt + 10));
+});
+
+test("fresh confirmation settles with tithe data available", () => {
+  const engine = funded(10_000);
+  const quote = getQuote(engine, { amountIn: 10_000 });
+  const outcome = settlePolicy(
+    quote,
+    quote.expiresAt - 1,
+    (candidate) => engine.execute(candidate, { idempotencyKey: "ui-fresh" }),
+    () => getQuote(engine, { amountIn: quote.amountIn }),
+  );
+  assert.equal(outcome.rejected, false);
+  assert.equal(outcome.result.tithe, 10);
 });

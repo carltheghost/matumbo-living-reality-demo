@@ -10,7 +10,7 @@ import {
   createBotRuntime,
   getAtelierTemplate,
   validateAtelierRule,
-} from "../domains/bot-plaza.js?v=20261003-skin360";
+} from "../domains/bot-plaza.js";
 
 export { BOT_PLAZA_BOUNDARY, BOT_PLAZA_CONSOLE_SOURCE };
 export const BOT_PLAZA_RENDER_SOURCE = BOT_PLAZA_CONSOLE_SOURCE;
@@ -50,6 +50,7 @@ export function createBotPlazaConsole({
   registry = null,
   runtime = null,
   onReplay = null,
+  now = Date.now,
 } = {}) {
   const $ = (id) => documentRoot?.getElementById?.(id);
   const panel = $("bot-plaza-console");
@@ -352,8 +353,10 @@ export function createBotPlazaConsole({
   function formatExpiry(proposal) {
     if (proposal.status !== "pending") return null;
     // The queue owns proposal time; a host may provide a simulation clock.
-    const ms = Date.parse(proposal.expiresAt) - (proposalQueue?.getNowMs?.() ?? Date.now());
-    if (!Number.isFinite(ms) || ms <= 0) return "expiring now";
+    const current = proposalQueue?.getNowMs?.() ?? (typeof now === "function" ? now() : now);
+    const ms = Date.parse(proposal.expiresAt) - Number(current);
+    if (!Number.isFinite(ms)) return "expiry unavailable";
+    if (ms <= 0) return "expires in 0m (expired)";
     const hours = Math.floor(ms / 3600000);
     const minutes = Math.floor((ms % 3600000) / 60000);
     if (hours >= 48) return `expires in ${Math.floor(hours / 24)}d ${hours % 24}h`;

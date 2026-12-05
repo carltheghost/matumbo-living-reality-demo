@@ -1,4 +1,4 @@
-import { REALITY_TAB_SIZE_MIN, REALITY_TAB_SIZE_MAX, resolveRealityTabPosition } from '../domains/reality-tab-layout.js';
+import { REALITY_TAB_SIZE_MIN, REALITY_TAB_SIZE_MAX, resolveRealityTabPosition } from '../domains/reality-tab-layout.js?v=20261204-reviewed-backlog1';
 
 /** Camera input observes this canvas in normalized top-left coordinates.
  * It calls the existing owner/controller directly, never dispatching pointer
@@ -91,7 +91,7 @@ export function createHomeTransformStore({ids,storage=null}={}){
 }
 
 export function createRealityTrackingInput({THREE,canvas,camera,isActive,getOwner,getArrange,pick,getRay,getDisplayedPosition,
-  select,previewFeature,commitFeature,restore,activateSpace,activateFeature,activateNavigation,getSurface,getHome,previewHome,commitHome,cancelHome,setBusy=()=>{},onHover=()=>{}}={}){
+  select,previewFeature,commitFeature,restore,activateSpace,activateFeature,activateNavigation,getSurface,getHome,previewHome,commitHome,cancelHome,resolvePosition=resolveRealityTabPosition,setBusy=()=>{},onHover=()=>{}}={}){
   let held=null,target=null,source=null,lastReason=null;
   function publicTarget(value){return value?{kind:value.kind,id:value.id,label:value.label??value.id,
     actionId:value.actionId??null,controlActionability:value.controlActionability===true,dwellAllowed:value.dwellAllowed===true}:null;}
@@ -107,17 +107,23 @@ export function createRealityTrackingInput({THREE,canvas,camera,isActive,getOwne
   }
   function editable(session){
     const owner=getOwner(),state=owner.getSnapshot();
-    if(owner!==session.owner||state.mode==='past'||state.revision!==session.revision)return false;
+    if(owner!==session.owner||state.mode==='past'||state.revision!==session.revision
+      ||state.mutationRevision!==session.mutationRevision||state.branchId!==session.branchId||state.mode!==session.mode)return false;
     if(session.kind==='space')return true;
     const object=state.objects.find(item=>item.id===session.id);
-    return Boolean(object&&!object.anchor&&!object.locked);
+    return Boolean(object&&!object.anchor&&!object.locked&&!object.pinned);
+  }
+  function sameSurfaceOwner(session){
+    const owner=getOwner(),state=owner.getSnapshot();
+    return owner===session.owner&&state.mode===session.mode&&state.branchId===session.branchId
+      &&state.revision===session.revision&&state.mutationRevision===session.mutationRevision;
   }
   function preview(session){
     if(!editable(session))return cancel('owner-changed-or-read-only');
     if(session.kind==='space')session.next=previewHome(session.id,session.next);
     else {
       const state=session.owner.getSnapshot(),objects=state.objects.map(object=>object.id===session.id?{...object,...session.next}:object);
-      session.next.position=resolveRealityTabPosition(session.id,session.next.position,objects);
+      session.next.position=resolvePosition(session.id,session.next.position,objects);
       previewFeature(session.id,session.next);
     }
     return result(true);
@@ -153,26 +159,29 @@ export function createRealityTrackingInput({THREE,canvas,camera,isActive,getOwne
           let original;
           if(target.kind==='space')original=getHome?.(target.id);
           else original=state.objects.find(object=>object.id===target.id);
-          if(!original||original.locked||original.anchor)return result(true,'object-locked');
+          if(!original||original.locked||original.anchor||original.pinned)return result(true,'object-locked');
           select?.(target.id,target.kind);
           const displayed=getDisplayedPosition(target.id,target.kind),normal=camera.getWorldDirection(new THREE.Vector3());
           const plane=new THREE.Plane().setFromNormalAndCoplanarPoint(normal,new THREE.Vector3(...displayed));
           const hit=getRay(point).intersectPlane(plane,new THREE.Vector3());
           if(!hit)return result(true,'no-drag-plane');
-          held={id:target.id,kind:target.kind==='space'?'space':'feature',owner,revision:owner.getSnapshot().revision,arrange:true,
+          held={id:target.id,kind:target.kind==='space'?'space':'feature',owner,revision:owner.getSnapshot().revision,
+            mutationRevision:owner.getSnapshot().mutationRevision,branchId:state.branchId,mode:state.mode,arrange:true,
             original:copy(original),next:copy(original),plane,hit,start:point,last:point,dragged:false};
           setBusy(true);
           return result(true);
         }
         const surface=getSurface?.();
         if(['control','surface'].includes(target.kind)&&surface?.handleTrackingInput({type:'down',...point})){
-          held={id:target.id,kind:'surface',surface,arrange:false,start:point,last:point};return result(true);
+          held={id:target.id,kind:'surface',surface,arrange:false,start:point,last:point,
+            owner,revision:state.revision,mutationRevision:state.mutationRevision,branchId:state.branchId,mode:state.mode};return result(true);
         }
         held={id:target.id,kind:target.kind,arrange:false,start:point,last:point,dragged:false};return result(true);
       }
       if(!held)return result(true,'no-held-pinch');
       held.last=point;
       if(held.surface){
+        if(!sameSurfaceOwner(held))return cancel('surface-owner-changed');
         if(input.type==='up'&&!['control','surface'].includes(pick(point)?.kind)){
           held.surface.handleTrackingInput({type:'cancel'});held=null;target=null;onHover(null);return result(true,'surface-release-not-visible');
         }

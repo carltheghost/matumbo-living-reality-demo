@@ -4,7 +4,6 @@ import { mountMyGpt, GPT_REQUEST_TIMEOUT_MS } from '../src/render/my-gpt.js';
 import { createWebAiConsole } from '../src/render/web-ai.js';
 import { GPT_STORAGE_KEY } from '../src/domains/my-gpt.js';
 import { WEB_AI_STORAGE_KEYS } from '../src/domains/web-ai.js';
-import { createRealitySurfaceDocument } from '../src/render/reality-surface-document.js';
 
 // A small DOM adapter exercises event behavior and real domain persistence.
 function element(tag = 'div') {
@@ -305,7 +304,7 @@ test('closing and minimizing the owning Web + AI surface stop voice and reopen p
   const speech = speechBrowser();
   const context = setup({ configureWindow: speech.configureWindow }); context.api.destroy();
   const consoleApi = createWebAiConsole({ documentRoot: context.doc, windowRoot: context.win, storage: context.storage });
-  t.after(() => consoleApi.close());
+  t.after(() => consoleApi.destroy());
   consoleApi.openGptProvider('openai'); await flushRequests();
   const openedContext = consoleApi.getVoiceContext();
   for (const action of ['close', 'minimize']) {
@@ -743,13 +742,16 @@ test('destroy aborts pending work and prevents a late answer from mutating persi
   assert.equal(context.host.children.length, 0);
 });
 
-test('Web + AI owns one My GPT surface and preserves all existing sections', async () => {
+test('Web + AI owns one My GPT surface and preserves all existing sections', async t => {
   const context = setup(); context.api.destroy();
   const consoleApi = createWebAiConsole({ documentRoot: context.doc, windowRoot: context.win, storage: context.storage });
-  assert.equal(consoleApi.getState().tab, 'gpt');
+  t.after(() => consoleApi.destroy());
+  assert.equal(consoleApi.getState().tab, 'web');
   assert.equal(walk(context.doc).filter(item => item.dataset.myGpt === 'true').length, 1);
   assert.equal(context.requests.length, 0);
-  consoleApi.open(); await new Promise(resolve => setImmediate(resolve));
+  consoleApi.open();
+  assert.equal(context.requests.length, 0, 'The existing default WEB tab remains inert');
+  consoleApi.setTab('gpt'); await new Promise(resolve => setImmediate(resolve));
   assert.equal(context.requests[0].path, '/api/gpt/status');
   for (const tab of ['web', 'ai', 'economy', 'gpt']) {
     consoleApi.setTab(tab);
@@ -762,29 +764,74 @@ test('Web + AI owns one My GPT surface and preserves all existing sections', asy
   }
   assert.ok(consoleApi.getGptSnapshot().workspace.profiles.length);
   const panel = walk(context.doc).find(item => item.id === 'web-ai-console');
-  const semantic = createRealitySurfaceDocument({ element: panel, feature: { id: 'web-ai' } });
-  const blocks = semantic.read();
-  assert.equal(blocks.find(item => item.kind === 'heading').text, 'My GPT');
-  assert.ok(blocks.findIndex(item => item.text === 'Message My GPT') < blocks.findIndex(item => item.text === 'Account & setup'));
-  assert.ok(blocks.findIndex(item => item.text === 'Message My GPT') < blocks.findIndex(item => item.text === 'Web + AI'));
-  semantic.dispose();
+  const objectFace = element('div'); context.doc.body.appendChild(objectFace);
+  objectFace.appendChild(panel);
+  const prompt = label(panel, 'Message My GPT');
+  const composer = classNode(panel, 'my-gpt-composer');
+  const ordered = walk(panel);
+  assert.ok(ordered.indexOf(prompt) < ordered.findIndex(item => item.tagName === 'SUMMARY' && item.textContent === 'Account & setup'));
+  assert.equal(label(objectFace, 'Message My GPT'), prompt, 'The current object face uses the same live control');
+  assert.equal(classNode(objectFace, 'my-gpt-composer'), composer);
+  assert.equal(walk(context.doc).filter(item => item.dataset.myGpt === 'true').length, 1);
+  const webTab = walk(panel).find(item => item.dataset.tab === 'web');
+  await webTab.fire('keydown', { key: 'End' });
+  assert.equal(consoleApi.getState().tab, 'gpt');
+  const gptTab = walk(panel).find(item => item.dataset.tab === 'gpt');
+  assert.equal(gptTab.tabIndex, 0); assert.equal(webTab.tabIndex, -1);
+  await gptTab.fire('keydown', { key: 'ArrowRight' });
+  assert.equal(consoleApi.getState().tab, 'web');
+  assert.equal(label(objectFace, 'Message My GPT'), prompt);
+
 });
 
-test('OAuth callback selects My GPT over a saved Web tab and consumes the callback flag', async () => {
+test('OAuth callback selects My GPT over a saved Web tab and consumes the callback flag', async t => {
   const context = setup({ href: 'http://127.0.0.1:8082/?feature=web-ai&gpt_connected=1', fetcher: path => response(path === '/api/gpt/models' ? { models: [] } : status()) }); context.api.destroy();
   context.storage.setItem(WEB_AI_STORAGE_KEYS.lastTab, 'web');
   const consoleApi = createWebAiConsole({ documentRoot: context.doc, windowRoot: context.win, storage: context.storage });
+  t.after(() => consoleApi.destroy());
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(consoleApi.getState().tab, 'gpt');
   assert.equal(new URL(context.win.location.href).searchParams.has('gpt_connected'), false);
   assert.deepEqual(context.requests.map(item => item.path), ['/api/gpt/status', '/api/gpt/models']);
 });
 
-test('shared provider link and explicit owner handoff select the requested GPT mode over a saved web tab', () => {
+test('shared provider link and explicit owner handoff select the requested GPT mode over a saved web tab', t => {
   const context = setup({ href: 'http://127.0.0.1:8082/?feature=web-ai&gpt-provider=openai' }); context.api.destroy();
   context.storage.setItem(WEB_AI_STORAGE_KEYS.lastTab, 'web');
   const consoleApi = createWebAiConsole({ documentRoot: context.doc, windowRoot: context.win, storage: context.storage });
+  t.after(() => consoleApi.destroy());
   assert.equal(consoleApi.getState().tab, 'gpt'); assert.equal(consoleApi.getGptSnapshot().provider, 'openai'); assert.equal(context.requests.length, 0);
   consoleApi.openGptProvider('chatgpt'); assert.equal(consoleApi.getGptSnapshot().provider, 'chatgpt'); assert.equal(consoleApi.getState().opened, true);
   assert.throws(() => consoleApi.openGptProvider('unknown')); assert.equal(consoleApi.getGptSnapshot().provider, 'chatgpt');
+});
+
+
+test('Connections lives inside the current AI owner and hands back to the same GPT conversation without inference', async t => {
+  const context = setup(); context.api.destroy();
+  context.doc.getElementById = id => walk(context.doc).find(item => item.id === id) ?? null;
+  const navigations = [];
+  const owner = createWebAiConsole({ documentRoot: context.doc, windowRoot: context.win, storage: context.storage,
+    onOpenFeature: (id, options) => navigations.push({ id, options }) });
+  t.after(() => owner.destroy());
+  owner.open(); owner.setTab('ai');
+  const panel = context.doc.getElementById('web-ai-console');
+  const networkPanel = context.doc.getElementById('api-connections-panel');
+  assert.equal(networkPanel.dataset.embedded, 'true');
+  assert.equal(networkPanel.getAttribute('role'), 'region');
+  assert.ok(walk(panel).includes(networkPanel));
+  assert.equal(context.requests.length, 0, 'Mount and ordinary navigation request no provider data');
+  await context.doc.getElementById('api-connections-trigger').click();
+  assert.equal(networkPanel.hidden, false);
+  await namedButton(networkPanel, 'Open API setup').click();
+  assert.equal(owner.getState().tab, 'gpt');
+  assert.equal(owner.getGptSnapshot().provider, 'openai');
+  assert.equal(networkPanel.hidden, true);
+  await flushRequests();
+  assert.deepEqual(context.requests.map(item => item.path), ['/api/gpt/status']);
+  assert.ok(context.requests.every(item => !item.options.method || item.options.method === 'GET'));
+  owner.setTab('ai'); await context.doc.getElementById('api-connections-trigger').click();
+  const helper = walk(networkPanel).find(item => item.dataset.plugin === 'lens-guide');
+  await namedButton(helper, 'Open in Bot Plaza').click();
+  assert.deepEqual(navigations, [{ id: 'bot-plaza', options: { botId: 'lens-guide' } }]);
+  assert.equal(walk(context.doc).filter(item => item.dataset.myGpt === 'true').length, 1);
 });

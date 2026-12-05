@@ -61,6 +61,41 @@ class RejectedBodyDrainTests(unittest.TestCase):
         self.assertEqual(connection.settimeout.call_args.args[0], .1)
 
 
+class AcceptedBodyDeadlineTests(unittest.TestCase):
+    def test_exact_declared_bytes_are_read_without_consuming_another_request(self):
+        stream, connection = io.BytesIO(b"{}next-request"), Mock()
+        connection.gettimeout.return_value = 10
+        self.assertEqual(bridge.read_request_body(stream, connection, 2), b"{}")
+        self.assertEqual(stream.read(), b"next-request")
+        self.assertEqual(connection.settimeout.call_args.args[0], 10)
+
+    def test_total_deadline_stops_a_trickle_before_provider_invocation(self):
+        stream, connection = Mock(), Mock()
+        stream.read1.return_value = b"x"
+        connection.gettimeout.return_value = 10
+        with patch.object(bridge.time, "monotonic", side_effect=[0, 8, 9.5, 10.1]):
+            with self.assertRaises(TimeoutError):
+                bridge.read_request_body(stream, connection, 3)
+        self.assertEqual(stream.read1.call_count, 2)
+        self.assertEqual([call.args[0] for call in connection.settimeout.call_args_list], [2, .5, 10])
+
+    def test_incomplete_body_is_rejected_and_restores_socket_timeout(self):
+        stream, connection = io.BytesIO(b"{"), Mock()
+        connection.gettimeout.return_value = 10
+        with self.assertRaises(bridge.BridgeError) as error:
+            bridge.read_request_body(stream, connection, 2)
+        self.assertEqual(error.exception.code, "incomplete_body")
+        self.assertEqual(connection.settimeout.call_args.args[0], 10)
+
+    def test_current_app_entrypoints_are_allowlisted_without_exposing_source_secrets(self):
+        root = Path(__file__).resolve().parents[1]
+        for name in ["index.html", "cast-receiver.html", "presentation-receiver.html", "field-lab-grab.html", "field-lab-phone.html", "field-lab-studio.html", "src/render/web-ai.js", "src/render/my-gpt.js", "src/render/api-connections.js", "src/render/room-conversations.js"]:
+            with self.subTest(path=name):
+                self.assertEqual(bridge.static_path(root, "/" + name), root / name)
+        for name in ["scripts/gpt_bridge.py", "scripts/provider_bridge.py", "services/vivo/server/app.py", "requirements-gpt.txt"]:
+            self.assertIsNone(bridge.static_path(root, "/" + name))
+
+
 class ProviderStateTests(unittest.TestCase):
     def test_status_does_not_expose_key_or_send_request(self):
         state = bridge.ProviderState("unit-test-secret", requester=lambda *args: self.fail("Unexpected inference"))
@@ -88,6 +123,14 @@ class ProviderStateTests(unittest.TestCase):
     def test_returned_key_is_redacted(self):
         state = bridge.ProviderState("unit-test-secret", requester=lambda prompt, key, model: {"choices": [{"message": {"content": "echo " + key}}]})
         self.assertEqual(state.chat({"prompt": "Explain."})["content"], "echo [redacted]")
+
+    def test_full_credential_is_redacted_before_answer_truncation(self):
+        secret = 'unit-test-secret'
+        text = 'x' * 15995 + secret
+        state = bridge.ProviderState(secret, requester=lambda *_: {'choices': [{'message': {'content': text}}]})
+        content = state.chat({'prompt': 'A short question.'})['content']
+        self.assertNotIn('unit-', content)
+        self.assertLessEqual(len(content), 16000)
 
     def test_input_cannot_select_upstream_model_tools_or_credentials(self):
         state = bridge.ProviderState("unit-test-secret", requester=reply)

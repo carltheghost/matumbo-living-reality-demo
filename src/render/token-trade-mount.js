@@ -7,7 +7,7 @@
 import {
   createTokenBuyConsole,
   createTokenSellConsole,
-} from "./token-trade.js?v=20261003-skin360";
+} from "./token-trade.js";
 
 const FEATURES = Object.freeze([
   Object.freeze({

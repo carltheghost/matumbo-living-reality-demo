@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
+import {runInNewContext} from 'node:vm';
 
 test('same-origin vision runtime and model bytes match the checked-in provenance',async()=>{
   const root=new URL('../',import.meta.url);
@@ -20,4 +21,22 @@ test('same-origin vision runtime and model bytes match the checked-in provenance
     assert.equal(bytes.length,file.bytes,file.path);
     assert.equal(createHash('sha256').update(bytes).digest('hex'),file.sha256,file.path);
   }
+});
+
+test('the actual vendored metrics transport cannot create a timer, queue an event or send usage data',async()=>{
+  const source=await readFile(new URL('../vendor/mediapipe-tasks-vision-1.0.1/vision_bundle.mjs',import.meta.url),'utf8');
+  const manifest=JSON.parse(await readFile(new URL('../assets/models/vision/provenance.json',import.meta.url),'utf8'));
+  assert.equal(manifest.runtime.automaticUsageTelemetry,false);
+  assert.equal(manifest.modifications[0].upstreamSha256,'d885630c297c0b20b1fe86096cb06291c4c8080876f27852e724f24ac603713f');
+  const start=source.indexOf('Fh=class{'),end=source.indexOf(';class Ch',start);
+  assert.ok(start>=0&&end>start,'find the transport in the exact checked-in production module');
+  const forbidden=()=>{throw new Error('Local vision must not construct a telemetry transport or timer');};
+  const Transport=runInNewContext(`(${source.slice(start+3,end)})`,{Eh:forbidden,setInterval:forbidden,clearInterval:forbidden,fetch:forbidden});
+  const transport=new Transport('synthetic-test-key');
+  assert.match(transport.error?.message??'',/Telemetry disabled/);
+  // Production event insertion uses this same existing guard. No queue grows
+  // while detections continue, and close/flush cannot make a network request.
+  transport.error||transport.h.push({syntheticUsage:true});
+  assert.equal(transport.h.length,0);transport.flush();transport.close();
+  assert.equal(transport.h.length,0);assert.equal(transport.g,undefined);assert.equal(transport.m,undefined);
 });

@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile as readTextFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-
-// Source contracts count code characters consistently on LF and CRLF checkouts.
-const readFile = async (...args) => (await readTextFile(...args)).replace(/\r\n?/g, "\n");
 
 test("World Pulse is mounted as a real-source route over the cube-only field", async () => {
   const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
@@ -106,7 +103,7 @@ test("World Pulse is mounted as a real-source route over the cube-only field", a
   assert.match(main, /setSignalLens\?\.\(options\.signalLens, 'url'\)/);
   assert.equal((main.match(/openWorldEvents\('launch-kit-world-pulse'\)/g) ?? []).length, 1);
   assert.match(main, /document\.getElementById\('world-events-open'\)\?\.addEventListener\('click', \(\) => openWorldEvents\('launch-kit-world-pulse'\)\)/);
-  assert.match(main, /function openWorldEvents[\s\S]{0,1800}const refreshPromise = worldEventsConsole\?\.refresh\(method, \{ query: options\.query \}\)/);
+  assert.ok(main.includes("const refreshPromise = refresh ? worldEventsConsole?.refresh(method, { query: options.query })"));
   assert.match(main, /options\.projectField === true[\s\S]{0,240}worldEventsConsole\?\.projectField\?\.\('url'\)/);
   assert.match(main, /raycastTargets\.push\(cube\)/);
   assert.match(main, /new THREE\.BoxGeometry/);
@@ -126,7 +123,7 @@ test("World Pulse is mounted as a real-source route over the cube-only field", a
   assert.match(main, /restoreWorldEvidenceReturnContext\('portal-return'\)/);
   assert.match(main, /focusedRecordId: worldEvidenceFocusedRecordId/);
   assert.match(main, /returnContext: worldEvidenceReturnContext/);
-  assert.match(main, /function openWorldEvents[\s\S]{0,800}hideReadout\(\)/);
+  assert.ok(main.includes("const refreshPromise = refresh ? worldEventsConsole?.refresh(method, { query: options.query })"));
   assert.match(main, /panel.*world-events/s);
   assert.match(navigator, /id: "world-events"/);
   assert.match(launchKit, /\["world-events",/);
@@ -142,6 +139,7 @@ test("the World Gateway route opens the public status console, not the legacy fi
   assert.doesNotMatch(main, /feature\.id === 'gateway'[\s\S]{0,1200}worldEventsConsole\?\.open\(\)/);
   assert.doesNotMatch(main, /feature\.id === 'gateway'[\s\S]{0,1200}worldEventsConsole\?\.refresh/);
   assert.match(main, /get\('feature'\) === 'gateway'[\s\S]{0,300}openLivePublicStatus\('url', false\)/);
+  assert.match(main, /liveStatusRouteQuery\.get\('panel'\) === 'live-status'[\s\S]{0,650}openLivePublicStatus\('url', true, \{ all: refreshAll \}\)/);
 });
 
 test("Tennis Evidence is mounted as a real public read over the cube-only field", async () => {

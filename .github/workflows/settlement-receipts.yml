@@ -1,0 +1,39 @@
+name: Settlement receipt verification and credential boundary
+
+on:
+  pull_request:
+    paths:
+      - "src/domains/outcome-contracts.js"
+      - "src/domains/outcome-persistence.js"
+      - "src/domains/contract-ledger.js"
+      - "tests/outcome-contracts.test.mjs"
+      - "tests/outcome-persistence.test.mjs"
+      - "tests/contract-ledger.test.mjs"
+      - "tests/settlement-receipts.test.mjs"
+      - "tests/contract-ledger-security.test.mjs"
+      - ".github/workflows/settlement-receipts.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  settlement:
+    name: Settlement receipts / replay / credential boundary
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check settlement modules
+        run: |
+          node --check src/domains/outcome-contracts.js
+          node --check src/domains/outcome-persistence.js
+          node --check src/domains/contract-ledger.js
+      - name: Run outcome grading, persistence, ledger and receipt regressions
+        run: |
+          node --test             tests/outcome-contracts.test.mjs             tests/outcome-persistence.test.mjs             tests/contract-ledger.test.mjs             tests/settlement-receipts.test.mjs             tests/contract-ledger-security.test.mjs

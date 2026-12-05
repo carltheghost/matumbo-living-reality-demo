@@ -166,6 +166,8 @@ export function createCameraInput({
     : null;
   let stream = null;
   let active = false;
+  let starting = false;
+  let startGeneration = 0;
   let frameHandle = null;
   let previousFrame = null;
   // Retain only the latest bounded motion vector for local diagnostics and
@@ -223,6 +225,7 @@ export function createCameraInput({
   }
 
   function disable(method = "button") {
+    startGeneration += 1;
     cancelSampling();
     releaseStream();
     active = false;
@@ -290,34 +293,45 @@ export function createCameraInput({
   }
 
   async function enable(method = "button") {
-    if (active) return getSnapshot();
+    if (active || starting) return getSnapshot();
     const mediaDevices = globalThis.navigator?.mediaDevices;
     if (typeof mediaDevices?.getUserMedia !== "function") {
       active = false;
       setStatus("unsupported");
       return getSnapshot();
     }
+    const attempt = ++startGeneration;
+    starting = true;
     setStatus("requesting");
     try {
-      stream = await mediaDevices.getUserMedia({
+      const nextStream = await mediaDevices.getUserMedia({
         video: { facingMode: "user", width: { ideal: 320 }, height: { ideal: 240 } },
         audio: false,
       });
+      if (attempt !== startGeneration) {
+        streamTracks(nextStream).forEach(track => track.stop());
+        return getSnapshot();
+      }
+      stream = nextStream;
       video.muted = true;
       video.playsInline = true;
       video.srcObject = stream;
       await video.play?.();
-    active = true;
-    previousFrame = null;
+      if (attempt !== startGeneration) return getSnapshot();
+      active = true;
+      previousFrame = null;
       lastMotion = null;
       samples = 0;
       if (sampleEl) sampleEl.textContent = "0";
       setStatus("active", "CAMERA MOTION ACTIVE · ORBIT ONLY · NO CUBE EDITS · NO FRAMES STORED OR SENT");
       sample();
     } catch (error) {
+      if (attempt !== startGeneration) return getSnapshot();
       releaseStream();
       active = false;
       setStatus(error?.name === "NotAllowedError" ? "denied" : "error");
+    } finally {
+      starting = false;
     }
     return getSnapshot();
   }

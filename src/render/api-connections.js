@@ -173,9 +173,9 @@ function element(documentRoot, tag, className, text) {
   return node;
 }
 
-export function mountApiConnections({ documentRoot = globalThis.document, windowRoot = globalThis.window, fetchImpl = globalThis.fetch, onOpenFeature = null, onOpen = null, autoCheck = false, getLocalTools = null } = {}) {
+export function mountApiConnections({ documentRoot = globalThis.document, windowRoot = globalThis.window, fetchImpl = globalThis.fetch, onOpenFeature = null, onOpen = null, autoCheck = false, getLocalTools = null, host = null, discoverOnMount = true } = {}) {
   if (!documentRoot?.body) return null;
-  const previous = documentRoot.getElementById('api-connections-panel');
+  const previous = documentRoot.getElementById?.('api-connections-panel');
   if (previous) return null;
   const stylesheet = element(documentRoot, 'link');
   stylesheet.rel = 'stylesheet';
@@ -187,7 +187,8 @@ export function mountApiConnections({ documentRoot = globalThis.document, window
   trigger.setAttribute('aria-controls', 'api-connections-panel'); trigger.setAttribute('aria-expanded', 'false');
   const panel = element(documentRoot, 'section', 'api-connections-panel');
   panel.id = 'api-connections-panel'; panel.hidden = true;
-  panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-labelledby', 'api-connections-title');
+  if (host) { panel.dataset.embedded = 'true'; trigger.dataset.embedded = 'true'; }
+  panel.setAttribute('role', host ? 'region' : 'dialog'); panel.setAttribute('aria-labelledby', 'api-connections-title');
   const head = element(documentRoot, 'div', 'api-connections-head');
   const titleBlock = element(documentRoot, 'div');
   titleBlock.appendChild(element(documentRoot, 'span', 'api-connections-eyebrow', 'REALITY LENS'));
@@ -310,7 +311,7 @@ export function mountApiConnections({ documentRoot = globalThis.document, window
   }
   body.appendChild(existing);
   panel.appendChild(element(documentRoot, 'p', 'api-connections-footer', 'Assistant replies are advisory text. Source checks and replies stay in this page session.'));
-  documentRoot.body.append(trigger, panel);
+  (host || documentRoot.body).append(trigger, panel);
 
   let destroyed = false, checking = false, sending = false, bridgeUrl = null, bridgeError = null, nvidia = null, gpt = null, gptError = null, localTools = [], lastCheckAt = null, automaticCheckStarted = false;
   let checkController = null, sendController = null, discoveryController = null;
@@ -464,6 +465,7 @@ export function mountApiConnections({ documentRoot = globalThis.document, window
   }
   function close() {
     if (destroyed || panel.hidden) return;
+    cancel();
     panel.hidden = true; trigger.setAttribute('aria-expanded', 'false');
     if (documentRoot.activeElement && panel.contains(documentRoot.activeElement)) (focusBeforeOpen?.isConnected ? focusBeforeOpen : trigger).focus();
   }
@@ -482,7 +484,7 @@ export function mountApiConnections({ documentRoot = globalThis.document, window
   if (autoCheck) {
     automaticCheckStarted = true;
     void checkConnections({ automatic: true });
-  } else if (resolveApiBridgeUrl(windowRoot?.location)) {
+  } else if (discoverOnMount && resolveApiBridgeUrl(windowRoot?.location)) {
     discoveryController = new AbortController();
     void detectBridge({ signal: discoveryController.signal });
   }

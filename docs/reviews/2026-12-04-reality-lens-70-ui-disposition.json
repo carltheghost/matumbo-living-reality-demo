@@ -1,0 +1,268 @@
+{
+  "pr": 70,
+  "sourceHead": "706e6b5d12801d4cf7649aa67f6ac5609702f2a1",
+  "base": "01afc3cf34d624bab402741ed219407958198655",
+  "scope": "Remaining UI and chess paths assigned to review_live_wave; other #70 domains are covered by coordinated owner reports.",
+  "paths": [
+    {
+      "path": "src/domains/chess-arena.js",
+      "disposition": "ported",
+      "behavior": "Replay the complete local legal history, including legacy snapshots; immutable rows/moves, terminal draw reason and legal takeback from the actual starting FEN.",
+      "evidence": [
+        "tests/chess-arena.test.mjs"
+      ],
+      "sourceBlob": "13a174658d9edc77736a272c771426e8d8e90d22",
+      "baselineBlob": "9770dd2e7e4d1e61310d90b5a8e7127548aecb17",
+      "candidateSha256": "d31fafffd7f613ebd3482b010f5710a8f867de2014dc72437760e13cb8cb3baf"
+    },
+    {
+      "path": "src/domains/chess-ai.js",
+      "disposition": "ported",
+      "behavior": "Search uses the same restored legal line, so repetition is visible to the existing local AI. Existing difficulty/search budget remains.",
+      "evidence": [
+        "tests/chess-ai.test.mjs"
+      ],
+      "sourceBlob": "e8160e2781e35f98e17c18789acb6bfbdd1f3031",
+      "baselineBlob": "c36d906f568ec988a6c9defd65ffda82a83aa24c",
+      "candidateSha256": "602838a552be570d03bc092a93f49fb58f5f8676b830621a669b5e2fe7ca5042"
+    },
+    {
+      "path": "src/render/chess-arena-pieces.js",
+      "disposition": "ported",
+      "behavior": "Transparent canvas glyph margins no longer intercept squares behind them. Current standard pieces, shared geometry and approved avatar boundaries retained.",
+      "evidence": [
+        "tests/chess-sprite-picking.test.mjs"
+      ],
+      "sourceBlob": "b85f349f832fae16a08f26f45f7aea0f700fe875",
+      "baselineBlob": "569c3df62f85799342d5357c5ec66f5165bed4e1",
+      "candidateSha256": "f78642176f1088cdcfda5a5842ca712fc593a42d6e801ccaf4db1394667c81f6"
+    },
+    {
+      "path": "src/render/chess-arena.js",
+      "disposition": "composed",
+      "behavior": "Takebacks, animation generations, captured-piece disposal, spherical view and read-only projectSquare ported. Current classic/2D/4D controls and renderer retained. Added immediate reduced-motion moves and explicit draws for tap, undo, reset and appearance. Atlas capture event and offscreen fallback sizing replaced by current live DOM canvas.",
+      "evidence": [
+        "tests/chess-owner-transitions.test.mjs",
+        "tests/chess-4d-session.test.mjs"
+      ],
+      "sourceBlob": "72679a5945b562185149e14938c3de08a675eaea",
+      "baselineBlob": "86961ac830c6ef925fe2a67f9fc0e3f42ffa638f",
+      "candidateSha256": "658787ca4ee6e7dcfd4d3322d86c27f701e57d4f38a8f3c8ac06840fd09ddf2a"
+    },
+    {
+      "path": "src/render/person-studio-scene.js",
+      "disposition": "ported",
+      "behavior": "All catalog outfits have real interactive garment targets; geometryOnly now truthfully describes existing procedural Agent Smith. Physical identity and all prior joints remain.",
+      "evidence": [
+        "tests/person-studio-scene.test.mjs",
+        "tests/person-studio-mesh-scale.test.mjs"
+      ],
+      "sourceBlob": "1ca802c51dde93f2b4c0be8d044cea52d50b237d",
+      "baselineBlob": "417b06ae86f9bdd54319604206c21d4ef7f8f19c",
+      "candidateSha256": "f41202f040e1d8ff2295e629f6f9d23d30e5cf98f5f37d8602bcf4632c9bb09e"
+    },
+    {
+      "path": "src/render/person-studio.js",
+      "disposition": "composed",
+      "behavior": "Local portrait preview and truthful avatar/standard-chess copy ported. Existing editor, persistence, approvals, pose and renderer kept. ready: owner.ready return seam remains owned by the coordinated economics follow-up.",
+      "evidence": [
+        "tests/person-studio.test.mjs",
+        "tests/person-studio-scene.test.mjs"
+      ],
+      "sourceBlob": "b7b9dc35dc06a9fe9160078b55c7d3c1911dc3ce",
+      "baselineBlob": "aab3d3f250d5992e3653ff98853bb9e9e679df29",
+      "candidateSha256": "e8aa8cb0538e8ed335648e160488ab69d7e03b88c6f1f87edd8da94841b09d6e"
+    },
+    {
+      "path": "src/render/person-studio.css",
+      "disposition": "composed",
+      "behavior": "160px portrait preview, compact Explore access, 44px controls and phone navigation sizing ported. Historical blanket hiding of TabEngine/pinned tools not adopted: current accepted neighboring/pinned owner visibility retained.",
+      "evidence": [
+        "tests/mobile-layout.test.mjs"
+      ],
+      "sourceBlob": "bf0cd6d55608750399540de51e95a1586ac4a61f",
+      "baselineBlob": "100abfea6afb7b4fc57150fa355f5a8eb4423ef5",
+      "candidateSha256": "fa2b4ee9e2532cd03ddc2b2b3bf3fd0414b0254b03c174f4b034a931c6b91238"
+    },
+    {
+      "path": "src/render/photo-mascot.js",
+      "disposition": "ported",
+      "behavior": "Newer look request wins; late textures disposed; pending requests invalidated at teardown; dispose idempotent.",
+      "evidence": [
+        "tests/photo-mascot.test.mjs"
+      ],
+      "sourceBlob": "cb1b3725ec08aabab545d9c3585b2cf6caa6972c",
+      "baselineBlob": "36c33709db8d966074b45be789062b27f1e9d40a",
+      "candidateSha256": "a270a11da04c72544ed62f2b44aa3ef47b7070cd5a4eb4d33f64063ccedf02b6"
+    },
+    {
+      "path": "src/render/photo-mascot-presence.js",
+      "disposition": "ported",
+      "behavior": "44px close target; persisted validated look drives appearance. Current lazy owner and per-frame hooks retained.",
+      "evidence": [
+        "tests/photo-mascot-presence.test.mjs"
+      ],
+      "sourceBlob": "7b3b488b04e619fa383a29bf6b52bd10946512d5",
+      "baselineBlob": "068c5f87e23841ff83a535ffe226c7dd528fe584",
+      "candidateSha256": "3d63418b27904ff09f17d251d6bfa1d6eda69b05a38db0273ed2aa55b12964bf"
+    },
+    {
+      "path": "src/render/photo-mascot-mount.js",
+      "disposition": "composed",
+      "behavior": "Nonblocking optional preload, closed-owner look updates, truthful pressed state after Escape/scene close and teardown fencing. Retained current translucent cube HUD affordance.",
+      "evidence": [
+        "tests/photo-mascot-mount.test.mjs"
+      ],
+      "sourceBlob": "9b4041b90ec879fc37eb931a8f349c59ccd9e901",
+      "baselineBlob": "927922f07e1c64f2e658f9353eedf6f08fb5582c",
+      "candidateSha256": "05a907d1ab7d1b635dd4b2cf8f472ceaf693efb889903ff8d836ffc08ff92929"
+    },
+    {
+      "path": "src/render/photo-mascot-set.js",
+      "disposition": "retained-identical",
+      "behavior": "Source70 and base have the exact same blob; manifest, lazy preload and validated local storage choice already retained.",
+      "evidence": [
+        "tests/photo-mascot-set.test.mjs"
+      ],
+      "sourceBlob": "3606f908f1440b13f588d1ab0eeac76af84b8e6c",
+      "baselineBlob": "3606f908f1440b13f588d1ab0eeac76af84b8e6c",
+      "candidateSha256": "880ad1aeb61d24a4656fc3a7dcb9bf16cdfb0d4b67e3e9bbd2cf5611108255e6"
+    },
+    {
+      "path": "src/render/tumbo-chibi-rig.js",
+      "disposition": "composed",
+      "behavior": "Finite frame/mode validation, safe seed, exact gesture endpoints and optional-builder description ported. Current avatar-motion already provides every historical missing export, so retained shared gesture functions and timing instead of alternate local math/mascot blink.",
+      "evidence": [
+        "tests/tumbo-chibi-rig.test.mjs",
+        "tests/avatar-motion.test.mjs"
+      ],
+      "sourceBlob": "67f83fb8be6c9922068656b03f7a22e04f3b3ed4",
+      "baselineBlob": "935d19b785f72d4b8f4471ce2b539c00fd486bbe",
+      "candidateSha256": "6409242bbca33ab94140f5d6337e0d4985201277e6d835953807848c3d9bbbe1"
+    },
+    {
+      "path": "src/render/feature-navigator.js",
+      "disposition": "composed",
+      "behavior": "Only actual replay owners expose replay; async rejection shown; void host result says REQUESTED rather than claiming completion. Updated descriptions/route for already-composed rooms, MyGPT and persisted creators. Current 40T policy, Original Seal and full feature registry retained.",
+      "evidence": [
+        "tests/ui70-owner-transitions.test.mjs",
+        "tests/feature-navigator.test.mjs",
+        "tests/token-supply-policy.test.mjs"
+      ],
+      "sourceBlob": "7ab6f9ebd2684ccde4c28c3b8adc141c9030aada",
+      "baselineBlob": "5ee739d1e18d9a15eeba518ce3118a61f553c5d0",
+      "candidateSha256": "a285802b300c26d0f12a79033f07e7568127e8c2b0ce7faaf40a009a0cd5f269"
+    },
+    {
+      "path": "src/render/reality-command-deck.js",
+      "disposition": "composed",
+      "behavior": "Current deck gains real runtime observation, observer teardown/remount, minimum touch target/focus outline and branch/timeline forwarding to actual Assembly controls. Existing mobile dock selectors/layout retained. Historical replacement grouped/search drawer is supplied by current Assembly catalog; fallback descriptions/reload by index runtime fallback.",
+      "evidence": [
+        "tests/ui70-owner-transitions.test.mjs",
+        "tests/mobile-layout.test.mjs",
+        "tests/runtime-fallback.test.mjs",
+        "tests/runtime-failure-surface.test.mjs"
+      ],
+      "sourceBlob": "aa155b6e85ba9d7fdd2abed477ed1eb898b27dab",
+      "baselineBlob": "b13d37f78dead673fd49d5891423431328af7f83",
+      "candidateSha256": "37c2230a37fcf5a0449156798579c08883c89af8fc949eb5fe3d644dfbfb1939"
+    },
+    {
+      "path": "src/render/reality-lens-chrome.js",
+      "disposition": "replaced-by-current-owner",
+      "behavior": "Its six group IDs and resolver exist in reality-lens-engine; current Assembly has grouped directory, search, keyboard/focus close and canonical owner activation. Runtime ready/error messaging and non-WebGL fallback directory already live in index. Requested the root-owned Assembly search haystack additionally include kicker/description, matching this helper. No second chrome owner mounted.",
+      "evidence": [
+        "src/domains/reality-lens-engine.js: REALITY_LENS_GROUPS/resolveRealityLensGroup",
+        "src/render/reality-assembly.js: catalogSections/applySearch/setDirectory",
+        "index.html: feature-nav-fallback/runtime-status"
+      ],
+      "sourceBlob": "1543cf33a6b698ffcf82b8351407adab97dfeb21",
+      "baselineBlob": null,
+      "candidateSha256": null
+    },
+    {
+      "path": "src/render/youtube-surface.js",
+      "disposition": "ported",
+      "behavior": "Hard bounded fetch+JSON timeout, explicit cancellation, stale-response fencing, bounded metadata/results, selected external watch link, results toggle, one controller per owner, teardown/remount. Kept current provider order and removed historical health claims. No provider was contacted by these tests.",
+      "evidence": [
+        "tests/youtube-surface.test.mjs",
+        "tests/ui70-owner-transitions.test.mjs"
+      ],
+      "sourceBlob": "d587086edf53e53908c30fb0d9b4e1cf8f911715",
+      "baselineBlob": "79d8be3293602828ebb27e24c424ebf4d6cc62e4",
+      "candidateSha256": "cc462d0ad9f99f94438c6ddc998e29a29071e971be87667acc16affd484a0751"
+    },
+    {
+      "path": "src/render/city-journey.js",
+      "disposition": "ported",
+      "behavior": "Explicit space route cannot be consumed/reset by legacy city navigation or popstate. Current canonical route owner retains it.",
+      "evidence": [
+        "tests/city-journey.test.mjs"
+      ],
+      "sourceBlob": "d0f9a9d424c0e49cd053c664ef0c0c9ace665c15",
+      "baselineBlob": "1ebd82d0f40844d01bf3bd1e7d31a95c38da4b31",
+      "candidateSha256": "11a9b479f445a3becf61020e1e052cd394a265975bed6e3565202bcad9193fa6"
+    },
+    {
+      "path": "src/render/agent.js",
+      "disposition": "replaced-by-current-owner",
+      "behavior": "Only non-cache source70 difference is matumbo:surface-capture repaint event for old snapshot atlas. Current direct DOM canvas retains its pointer/idle/reduced-motion draw path; composed tree contains no capture-event dispatcher. No new renderer needed.",
+      "evidence": [
+        "src/render/agent.js: scene3d render calls",
+        "src/render/reality-assembly.js: mountFeatureSurface"
+      ],
+      "sourceBlob": "68cba375ac14617d1749e8a00c2f5952092e9605",
+      "baselineBlob": "4d1f81443f77d5fb0d949a4db8323a221f9d6dfd",
+      "candidateSha256": "7cb8229c498a9b9d5781f2c8f33152e22c8a41aa282ea259775e751435acea56"
+    },
+    {
+      "path": "src/render/reality-25-bridge.js",
+      "disposition": "replaced-by-current-owner",
+      "behavior": "Retained current valid template literals: historical escaped backticks cause SyntaxError at line318. Only other difference is unused old atlas capture repaint event. Current routed Reality .25 bridge already renders its own scene; canonical root unchanged.",
+      "evidence": [
+        "node --check src/render/reality-25-bridge.js",
+        "evidence/ui70-original-reality25.mjs fails syntax"
+      ],
+      "sourceBlob": "bb605971a042003512764a3a79c2efdd06a237cc",
+      "baselineBlob": "2a89a5d2f77ab56689fe9052e0929ecbcd06f283",
+      "candidateSha256": "19e92a3b9471bd0e7a10c9ad70738f3af41b753b6f8e7342bf07fb865224bf20"
+    },
+    {
+      "path": "src/render/lens-intent-stream.js",
+      "disposition": "retained-superset",
+      "behavior": "Current accepts both hand tap and explicit hand select, plus grab and other supported sources. Source70 would remove explicit hand select. Retained current behavior used by tracking ports.",
+      "evidence": [
+        "tests/lens-intent-stream.test.mjs"
+      ],
+      "sourceBlob": "53da08ab809ce7cbd930fabe2a0d91522ac25af1",
+      "baselineBlob": "cdf981d4067a02921ee5b60fc1d19858faf6df46",
+      "candidateSha256": "d09ca1ae21b7c5bb9edce113279dcdabc68237f402a618a6b04cc2d220caa657"
+    },
+    {
+      "path": "src/render/block-world.js",
+      "disposition": "composed",
+      "behavior": "Ported unassigned newly registered feature catch-all. Kept current Original Seal/future routes, XYZ and scalar-adapter scale, quaternion transforms, shell-relative lid/peek placement and manipulated hover\u2014all newer than source70.",
+      "evidence": [
+        "tests/block-world.test.mjs",
+        "tests/block-world-object-identity.test.mjs",
+        "tests/block-world-container-peek.test.mjs",
+        "tests/block-world-direct-input.test.mjs"
+      ],
+      "sourceBlob": "ae0cef2792dc0b6a277c7cef79c2317ddd9d5b5d",
+      "baselineBlob": "98df5953553237541f62799b5fd6f72f0c6003b4",
+      "candidateSha256": "b4eff68ca62f4526dbd3ba589105d100a64aa8e94c3f52513fab4a61095cfa9a"
+    },
+    {
+      "path": "src/render/market-constellation.js",
+      "disposition": "replaced-by-current-owner",
+      "behavior": "Only non-cache source70 difference is old atlas capture repaint/listener cleanup. Current live DOM constellation uses draw on resize, visibility, data and pointer changes; no snapshot dispatcher exists.",
+      "evidence": [
+        "src/render/market-constellation.js: draw/update/setVisible",
+        "src/render/reality-assembly.js: mountFeatureSurface"
+      ],
+      "sourceBlob": "7352508d7adba1f66deaa628642dee8f51acf9f9",
+      "baselineBlob": "e5fcaeb75c511c27b988b0770de98f9db1e35f81",
+      "candidateSha256": "fc41423b0ef498e69b05e2170f5e03487cd8456c3bbe1d863126c9223e4cb39e"
+    }
+  ]
+}

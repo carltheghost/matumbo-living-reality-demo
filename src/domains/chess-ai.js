@@ -14,8 +14,8 @@
  * wallet, ledger, signing, settlement, or anything outside the board.
  * Projection only.
  */
-import {Chess} from '../vendor/chess-1.4.0/chess.js?v=20261003-skin360';
-import {restoreChessArenaGame} from './chess-arena.js?v=20261003-skin360';
+import {Chess} from '../vendor/chess-1.4.0/chess.js?v=20260922-cache2';
+import {restoreChessArenaGame} from './chess-arena.js?v=20261205-reviewed-ui';
 
 export const CHESS_AI_SOURCE = 'chess-ai-local';
 

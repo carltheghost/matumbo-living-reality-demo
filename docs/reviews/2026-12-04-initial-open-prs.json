@@ -1,0 +1,636 @@
+{
+  "repository": "carltheghost/matumbo-living-reality-demo",
+  "base": "2f5c12a03283e0b88e1e9b2d1c642b7b99f990cf",
+  "prs": [
+    {
+      "number": 42,
+      "title": "fix: align gamification + token facade/boot to canonical token core",
+      "head": "a9b4f491823e6903adeccbd53d604517b28cd1ff",
+      "branch": "grok/launch-repair-token-api-2026-09-21",
+      "base": "main",
+      "draft": false,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/42"
+    },
+    {
+      "number": 53,
+      "title": "fix: make Reality Lens windows spatial, polished, and frontmost",
+      "head": "647d73aa38f27b90b66a7cbc644a61bd484bb30a",
+      "branch": "fix/universal-windows-mascot-cubes-20260922-v3",
+      "base": "main",
+      "draft": false,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/53"
+    },
+    {
+      "number": 59,
+      "title": "Rebuild Chess as maTumbo Dimensional Chess",
+      "head": "c61c79789d48e5ad9c2d8f3f07f25b8fd9ac9f82",
+      "branch": "gpt/dimensional-chess-rebuild-2026-09-22",
+      "base": "main",
+      "draft": false,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/59"
+    },
+    {
+      "number": 62,
+      "title": "Reality Lens living wrapper and extensible shape engine",
+      "head": "84797ad29b9e0abea97e6aa328f43935dcb1d97e",
+      "branch": "codex/living-surface-layout-engine-20260924",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/62"
+    },
+    {
+      "number": 65,
+      "title": "Wire real domain data everywhere and add exact-build browser proof",
+      "head": "a2c016db28ba5e94326a4ccefd2c9e441be6acae",
+      "branch": "feature/universal-real-data-browser-proof",
+      "base": "main",
+      "draft": false,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/65"
+    },
+    {
+      "number": 69,
+      "title": "Repair Reality Lens YouTube search failover",
+      "head": "dbd93e05f0bd61a34b7c0a1bfeae8244f749ba3f",
+      "branch": "fix/youtube-provider-failover-2026-09-26",
+      "base": "main",
+      "draft": false,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/69"
+    },
+    {
+      "number": 70,
+      "title": "Reality Lens: living objects, voice, camera controls and local engines",
+      "head": "706e6b5d12801d4cf7649aa67f6ac5609702f2a1",
+      "branch": "fix/reality-lens-calm-2026-10-03",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/70"
+    },
+    {
+      "number": 71,
+      "title": "Add cited Ourplace Studio and 3D asset inspection",
+      "head": "975021c6d70cfbf05656b7e22a01c16e02892d1e",
+      "branch": "feat/ourplace-source-studio-2026-10-03",
+      "base": "fix/reality-lens-calm-2026-10-03",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/71"
+    },
+    {
+      "number": 85,
+      "title": "Vivo: learned 3-11D adaptive graph material",
+      "head": "3659cff4bb79196c492345536c2be85ab63a225a",
+      "branch": "vivo/adaptive-graph-material-2026-10-11",
+      "base": "main",
+      "draft": false,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/85"
+    },
+    {
+      "number": 87,
+      "title": "Vivo: phone engine, Android companion, and physical-device harness",
+      "head": "0dfd96081ad4426365f6542821dda96c5e0721f2",
+      "branch": "vivo/device-evidence-2026-10-11",
+      "base": "vivo/canonical-remote-2026-10-11",
+      "draft": false,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/87"
+    },
+    {
+      "number": 118,
+      "title": "Contracts/Marketplace: connect review and local listings",
+      "head": "7f71a94baad19c330021fbc6a21b12494a54157b",
+      "branch": "codex/contracts-marketplace-2026-10-12",
+      "base": "main",
+      "draft": false,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/118"
+    },
+    {
+      "number": 119,
+      "title": "[Draft] Add canonical TUMBO-SIM economy overview",
+      "head": "7ce5019bc4f2f5a5cad4e6c534be9292a92dcab4",
+      "branch": "codex/token-economy-audit-2026-10-12",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/119"
+    },
+    {
+      "number": 121,
+      "title": "feat(token): add exact 42T intended supply policy",
+      "head": "dae27dcb8819a5ae3a40eb4cefc0ed383d0bd2d5",
+      "branch": "codex/tumbo-42t-intended-cap-2026-10-13",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/121"
+    },
+    {
+      "number": 123,
+      "title": "Draft: bounded Contract Atelier house-pool accounting",
+      "head": "36a07590dae8e5bd019ca67b950bc4c343755ce6",
+      "branch": "codex/contract-house-pool-accounting-2026-10-13",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/123"
+    },
+    {
+      "number": 124,
+      "title": "Draft: exact bounded Contract Atelier house-pool accounting",
+      "head": "2be47f9db0bbd54ce9283cc7ef6b829dda66fa10",
+      "branch": "codex/contract-house-pool-accounting-clean-2026-10-13",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/124"
+    },
+    {
+      "number": 125,
+      "title": "Draft: add TUMBO-SIM house-pool reservations",
+      "head": "817f8e74e50c9a6695a39a6220d0c3dbc98bd6d5",
+      "branch": "codex/house-pool-reservations-2026-10-13",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/125"
+    },
+    {
+      "number": 126,
+      "title": "PR118 follow-up: fix contract/market failure paths",
+      "head": "5b57c5937b76f4de39ec4dc413fa98138aa45686",
+      "branch": "codex/pr118-contract-market-fixes-clean-2026-10-13",
+      "base": "codex/contracts-marketplace-2026-10-12",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/126"
+    },
+    {
+      "number": 131,
+      "title": "Polish TUMBO-SIM coin identity and interaction",
+      "head": "583a7050365413f924feaa831acd35b27ac76f90",
+      "branch": "codex/tumbo-coin-polish-2026-10-13",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/131"
+    },
+    {
+      "number": 137,
+      "title": "Draft: assemble current Vivo browser work into a versioned Field Lab package",
+      "head": "175ba7c6167edff433cead9c45f030f6d0531937",
+      "branch": "vivo/field-lab-unified-2026-10-22",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/137"
+    },
+    {
+      "number": 139,
+      "title": "Vivo: connect native agents to scoped memory, neural and contract inspection ports",
+      "head": "e3873f342b3936d1fafdabbaf7f0c24eb7bc522a",
+      "branch": "vivo/convergence-bridge-2026-10-22",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/139"
+    },
+    {
+      "number": 140,
+      "title": "Vivo: causal memory\u2013measurement\u2013neural action lab with ablation evidence",
+      "head": "afc8d2744e0c59b15a13761258c41d398448cf7c",
+      "branch": "vivo/cooperation-lab-2026-10-23",
+      "base": "vivo/convergence-bridge-2026-10-22",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/140"
+    },
+    {
+      "number": 141,
+      "title": "Vivo: provider-first multi-account sign-in and native memory controls",
+      "head": "a0163a267acfed0a04ead0049384592550198d8f",
+      "branch": "vivo/accounts-memory-native-2026-11-08",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/141"
+    },
+    {
+      "number": 142,
+      "title": "Vivo repair 1: current Field Lab navigation, cache refresh, and ordered site repair queue",
+      "head": "42dacc62c9e5431cd4f1d47a456c665482fb9aac",
+      "branch": "vivo/site-repair-entry-2026-11-08",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/142"
+    },
+    {
+      "number": 143,
+      "title": "Vivo Android: resilient original-app shell and connected-world handoff",
+      "head": "018a5457fad64996c3926b36ee94d42bfcf55a51",
+      "branch": "vivo/android-resilient-shell-2026-11-08",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/143"
+    },
+    {
+      "number": 144,
+      "title": "Vivo: living object encounters, fading sensory response and retained history",
+      "head": "40cb886b1188c2bdaee17b9c8db196c0050562ea",
+      "branch": "vivo/living-encounters-2026-11-08",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/144"
+    },
+    {
+      "number": 145,
+      "title": "Add an IBM Quantum trial for Vivo memory selection",
+      "head": "570b7a150ba4f2d4c53f335308022f1d07acd3df",
+      "branch": "codex/vivo-ibm-memory",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/145"
+    },
+    {
+      "number": 149,
+      "title": "Vivo: enforce session-scoped availability for native agent ports",
+      "head": "887de8ff6d5ce273865e9143f509cbf75080de38",
+      "branch": "refine/vivo-agent-port-scope-20261125",
+      "base": "vivo/convergence-bridge-2026-10-22",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/149"
+    },
+    {
+      "number": 150,
+      "title": "Vivo: connect native agents to the existing constructive memory lab",
+      "head": "15d8fd61352bae0162cd57eb08aa8055fc50e23b",
+      "branch": "refine/vivo-native-memory-agent-20261125",
+      "base": "vivo/accounts-memory-native-2026-11-08",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/150"
+    },
+    {
+      "number": 151,
+      "title": "Vivo: persist owner-attached agent task continuity",
+      "head": "c384d1b772290c648cb95ed515b66f727ce63589",
+      "branch": "refine/vivo-agent-task-continuity-20261125",
+      "base": "refine/vivo-native-memory-agent-20261125",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/151"
+    },
+    {
+      "number": 155,
+      "title": "Vivo: repair continuity release gates and stale task responses",
+      "head": "aa232e8e4f914431f2ea15505cc499dbd269977b",
+      "branch": "refine/vivo-continuity-release-gate-20261126",
+      "base": "refine/vivo-agent-task-continuity-20261125",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/155"
+    },
+    {
+      "number": 157,
+      "title": "Vivo: coordinated agent mission handoff and object reservations",
+      "head": "7fa94081fbf1468ef06ea30a8ed6657b47c4f939",
+      "branch": "refine/vivo-multi-agent-handoff-20261126",
+      "base": "refine/vivo-continuity-release-gate-20261126",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/157"
+    },
+    {
+      "number": 158,
+      "title": "Vivo: shared mission dependencies and receipt-backed completion",
+      "head": "902ff9bf9af3cf9e06c58fc7b85c94e96dcdbfa1",
+      "branch": "refine/vivo-mission-graph-20261126",
+      "base": "refine/vivo-multi-agent-handoff-20261126",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/158"
+    },
+    {
+      "number": 159,
+      "title": "Vivo: coordinate shared missions with receipt-backed task dependencies",
+      "head": "37b22b8c685c820eed4cd683ca7f9e0a426c84d9",
+      "branch": "refine/vivo-shared-missions-20261126",
+      "base": "refine/vivo-agent-task-continuity-20261125",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/159"
+    },
+    {
+      "number": 160,
+      "title": "Vivo: owner-reviewed mission agent recommendations and assignment",
+      "head": "33d0dbe1198b2515d0f49cff713655b88fdb7d5a",
+      "branch": "refine/vivo-mission-orchestrator-20261126",
+      "base": "refine/vivo-mission-graph-20261126",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/160"
+    },
+    {
+      "number": 163,
+      "title": "Vivo: shared mission plan compiler and reviewed batch creation",
+      "head": "f1bc3b4aa330a692d81fdbb5f021664f4af78a7a",
+      "branch": "refine/vivo-mission-planner-20261126",
+      "base": "refine/vivo-mission-orchestrator-20261126",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/163"
+    },
+    {
+      "number": 166,
+      "title": "Vivo: diagnose mission blockers and recover incomplete tasks",
+      "head": "61e8af7ca090cbc24894954ea75ef63dd101ea25",
+      "branch": "refine/vivo-adaptive-mission-recovery-20261126",
+      "base": "refine/vivo-mission-planner-20261126",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/166"
+    },
+    {
+      "number": 168,
+      "title": "Vivo: collective mission experience and evidence-based specialization",
+      "head": "667b76d5a99f8d8c6ff90d797695270a61c780dc",
+      "branch": "refine/vivo-collective-experience-20261126",
+      "base": "refine/vivo-adaptive-mission-recovery-20261126",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/168"
+    },
+    {
+      "number": 170,
+      "title": "Vivo: collective neural recall of approved mission evidence",
+      "head": "a9470c4d97e54ef1a7858a2c0a9f5b80a062cfca",
+      "branch": "refine/vivo-mission-neural-recall-20261126",
+      "base": "refine/vivo-collective-experience-20261126",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/170"
+    },
+    {
+      "number": 172,
+      "title": "Vivo: multi-hop associative reasoning from shared mission evidence",
+      "head": "bf03162499668a903ab5939d7fcb4b5a396d21f4",
+      "branch": "refine/vivo-associative-reasoning-20261126",
+      "base": "refine/vivo-mission-neural-recall-20261126",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/172"
+    },
+    {
+      "number": 175,
+      "title": "Vivo: predictive mission reasoning from scoped historical sequences",
+      "head": "17bc81962615c7fcf091d9e48a5a8c40f5e73b11",
+      "branch": "refine/vivo-predictive-mission-reasoning-20261126",
+      "base": "refine/vivo-associative-reasoning-20261126",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/175"
+    },
+    {
+      "number": 177,
+      "title": "Vivo: compare alternative mission assignment scenarios without execution",
+      "head": "f59f8d78f7738fd4cb3e04eb3dcbb83d38e3f12f",
+      "branch": "refine/vivo-counterfactual-scenarios-20261126",
+      "base": "refine/vivo-predictive-mission-reasoning-20261126",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/177"
+    },
+    {
+      "number": 179,
+      "title": "Vivo: compare multi-stage mission strategies and repair forecast browser fixture",
+      "head": "d4508ee4659aded25dd5fe45eb169d496ccf8c69",
+      "branch": "refine/vivo-strategic-mission-waves-20261126",
+      "base": "refine/vivo-counterfactual-scenarios-20261126",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/179"
+    },
+    {
+      "number": 182,
+      "title": "Vivo: metacognitive strategy audit and bounded exact improvement",
+      "head": "d1a5c56320ed98e2a5916a78b27823565268e10e",
+      "branch": "refine/vivo-strategy-critic-20261126",
+      "base": "refine/vivo-strategic-mission-waves-20261126",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/182"
+    },
+    {
+      "number": 184,
+      "title": "Vivo: preregister mission hypotheses and learn from prospective observations",
+      "head": "d2fbdb26c2d4c742a01ca6547a2aa89616664968",
+      "branch": "refine/vivo-prospective-mission-experiments-20261126",
+      "base": "refine/vivo-strategy-critic-20261126",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/184"
+    },
+    {
+      "number": 186,
+      "title": "Vivo: prospective adaptive forecasting policy comparison",
+      "head": "b06dbf2e9f9e9023d429f0ccb6bc889df3903eb3",
+      "branch": "refine/vivo-adaptive-forecast-policies-20261126",
+      "base": "refine/vivo-prospective-mission-experiments-20261126",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/186"
+    },
+    {
+      "number": 187,
+      "title": "Vivo: verified mission robustness under explicit uncertainty scenarios",
+      "head": "4a85ae9c991442f36e7c8295f559f2a8bf968844",
+      "branch": "codex/mission-scenario-robustness-20261126",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/187"
+    },
+    {
+      "number": 188,
+      "title": "Vivo: native GitHub repository agent connector",
+      "head": "7853a2b66b9403b9c1811d24738a22bcb8db7398",
+      "branch": "refine/vivo-github-agent-20261126",
+      "base": "refine/vivo-adaptive-forecast-policies-20261126",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/188"
+    },
+    {
+      "number": 190,
+      "title": "Vivo: verified observation-cost conditional mission policies",
+      "head": "eff6e5237f9e7c459c5fb0eef4ab046b42f49c8c",
+      "branch": "codex/conditional-agent-mission-policy-20261126",
+      "base": "codex/mission-scenario-robustness-20261126",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/190"
+    },
+    {
+      "number": 191,
+      "title": "Vivo: reviewed GitHub development proposals and controlled branch creation",
+      "head": "41064adcf90f399849f6c464be579a519648c71e",
+      "branch": "refine/vivo-github-development-agent-20261126",
+      "base": "refine/vivo-github-agent-20261126",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/191"
+    },
+    {
+      "number": 199,
+      "title": "Require verified settlement receipts before claims",
+      "head": "29bb0fe74c99fb009fd35c2b580d2673096c89f3",
+      "branch": "fix/settlement-receipt-verification-security-2026-12-03",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/199"
+    },
+    {
+      "number": 202,
+      "title": "docs: map existing production XR bootstrap and M2C acceptance",
+      "head": "99af50a4f39dc8225053d5987620b1b473fda7c9",
+      "branch": "eliana/cast-xr-m2c-bootstrap-map-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/202"
+    },
+    {
+      "number": 203,
+      "title": "[DRAFT] Prepare Cast transport fixtures and security architecture gates",
+      "head": "32880cbba37f6895dd8773cfe2efd6a7fd323d9f",
+      "branch": "elias/cast-transport-prep-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/203"
+    },
+    {
+      "number": 204,
+      "title": "M0 + M2B: build QR relay and Google Cast dual presentation paths",
+      "head": "13f6e59caca4efff9b7daf8959dd88752ac8c7d5",
+      "branch": "elias/m2b-cast-preparation-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/204"
+    },
+    {
+      "number": 205,
+      "title": "feat(world): canonical placement recovery and information-bearing interiors",
+      "head": "d23b52f147c9ec5c24ffbcd20f4207e10b879caa",
+      "branch": "eli/view-context-v1-2026-12-04",
+      "base": "main",
+      "draft": false,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/205"
+    },
+    {
+      "number": 206,
+      "title": "M1: implement ephemeral SessionContract v1",
+      "head": "781e06eea170a74c870f313435ce01128ac402a4",
+      "branch": "elisa/session-contract-v1-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/206"
+    },
+    {
+      "number": 207,
+      "title": "feat: harden production XR entry for VR-first acceptance",
+      "head": "8ac93526a92153634acf5831a36453e177d490de",
+      "branch": "eliana/immersive-vr-production-gate-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/207"
+    },
+    {
+      "number": 208,
+      "title": "feat: add bounded object interior navigation foundation",
+      "head": "e07923d159b856c80fb5946bd5199b1f06b7dc09",
+      "branch": "eliana/seal-inside-navigation-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/208"
+    },
+    {
+      "number": 209,
+      "title": "Lens: make object interiors reveal evidence, history and nested objects",
+      "head": "c901d488087389d9ce9e7771b4effe5575d3441a",
+      "branch": "elia/seal-inside-navigation-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/209"
+    },
+    {
+      "number": 210,
+      "title": "[DRAFT] SEAL inside-navigation foundation and engineering audit",
+      "head": "6738d934d498fbcc9aa7bb1a1705c944bf6a96d6",
+      "branch": "elias/seal-inside-navigation-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/210"
+    },
+    {
+      "number": 211,
+      "title": "M1: Original Seal ownership and inside navigation",
+      "head": "ab84ae924955e0bc64079b437674d610e1f9700a",
+      "branch": "elisa/original-seal-inside-navigation-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/211"
+    },
+    {
+      "number": 212,
+      "title": "feat: make object interiors reveal canonical information and placement",
+      "head": "157a6b6aa19a31ccd02dd2fe73819bb6f9f3743a",
+      "branch": "eliana/connect-information-inside-objects-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/212"
+    },
+    {
+      "number": 215,
+      "title": "Stage 3 + 5: transactional ObjectSpace interiors and endpoint parity",
+      "head": "efb69cb7931558f2ed8631c23cb6872cbdaa240d",
+      "branch": "elia/stage3-stage5-objectspace-integration-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/215"
+    },
+    {
+      "number": 217,
+      "title": "feat(seal): integrate information interiors, gates and home anchors",
+      "head": "08ff81480dedfa71960e641d89533fdad803a341",
+      "branch": "elisa/seal-content-gates-home-anchor-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/217"
+    },
+    {
+      "number": 218,
+      "title": "[DRAFT] ObjectSpace Stage 0/1 runtime and placement reconciliation",
+      "head": "6b5948d3c0ebc9206ac7888d6a50b03b2558b5c1",
+      "branch": "elias/objectspace-stage1-reconcile-v2-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/218"
+    },
+    {
+      "number": 219,
+      "title": "feat(world): converged ObjectSpace runtime, anchors and Infinite Dive",
+      "head": "eb0ab09ec6bf8b128fcbbf57dfbd5f3edb0373aa",
+      "branch": "eli/converged-objectspace-build-2026-12-04",
+      "base": "main",
+      "draft": false,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/219"
+    },
+    {
+      "number": 220,
+      "title": "fix: make ObjectSpace placement scale-aware and durable",
+      "head": "5e4ece73c8a078082964fbc7d8e0b92a6635e56f",
+      "branch": "eliana/objectspace-acceptance-migration-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/220"
+    },
+    {
+      "number": 221,
+      "title": "test(world): align gate integration tests with current runtime",
+      "head": "a40667d058109ee74bd572c639a17f6ab43d0b72",
+      "branch": "6.2/movement-verify-gate-rebase-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/221"
+    },
+    {
+      "number": 222,
+      "title": "feat(world): coordinate gate transactions and XR presentation",
+      "head": "aff3c66fc39c6fe27de829956c923ec9e15d836c",
+      "branch": "6.2/architecture-gate-xr-transaction-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/222"
+    },
+    {
+      "number": 223,
+      "title": "feat(seal): register Original Seal and mount canonical coin viewer",
+      "head": "de4acacd849b5c2bbbf715713e246d7a673cc88e",
+      "branch": "6.2/contracts-seal-record-viewer-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/223"
+    },
+    {
+      "number": 224,
+      "title": "feat(projection): boot production Reality Lens world on TV receivers",
+      "head": "b7444dcc10bb63f10f0f13555eb352557056d84c",
+      "branch": "6.2/projection-tv-full-world-2026-12-04",
+      "base": "main",
+      "draft": true,
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/224"
+    }
+  ]
+}

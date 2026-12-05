@@ -18,11 +18,13 @@ const types = {
 const rootBrowserAssets = new Set([
   'index.html', 'favicon.svg', 'mobile-chrome.js', 'mobile-layout.css',
   'mobile-polish.css', 'token-mobile.css', 'paper.html', 'paper-live.html',
-  'surface-field.html', 'token-lifecycle.html',
+  'surface-field.html', 'token-lifecycle.html', 'vivo-phone-sw.js',
+  'cast-receiver.html', 'presentation-receiver.html', 'field-lab-grab.html',
+  'field-lab-phone.html', 'field-lab-studio.html',
 ]);
 const allowed = p => !p.split('/').some(s => !s || s.startsWith('.') || s.includes(':') || s.includes('\\'))
   && Boolean(types[path.extname(p)])
-  && (rootBrowserAssets.has(p) || /^(src\/|vendor\/three-r179\.1\/|vendor\/mediapipe-tasks-vision-1\.0\.1\/|assets\/|public\/)/.test(p));
+  && (rootBrowserAssets.has(p) || /^(src\/|vendor\/three-r179\.1\/|vendor\/mediapipe-tasks-vision-1\.0\.1\/|assets\/|public\/|services\/vivo\/web\/)/.test(p));
 const escape = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const client = `let revision = null, paused = false;
 const bar = document.createElement('div');
@@ -59,6 +61,7 @@ export async function createPreviewServer(root) {
     files.push(...rootBrowserAssets);
     await walk('src'); await walk('vendor/three-r179.1');
     await walk('assets'); await walk('public');
+    await walk('vendor/mediapipe-tasks-vision-1.0.1'); await walk('services/vivo/web');
     const hash = createHash('sha256'); let updated = 0, count = 0;
     for(const rel of files.sort()) {
       const f = await safeFile(rel); if(!f) continue;

@@ -79,6 +79,15 @@ test('Arrange previews do not change the timeline and release commits its collis
   }finally{f.dispose();}
 });
 
+test('a native control pinch cancels when the original reality owner changes before release',()=>{
+  const f=fixture({kind:'control'});
+  try{
+    f.adapter.handle({type:'down',x:.5,y:.5});f.owner.propose('Other proposed reality');
+    assert.equal(f.adapter.handle({type:'up',x:.5,y:.5}).reason,'surface-owner-changed');
+    assert.deepEqual(f.calls,[['surface','down'],['surface','cancel']]);
+  }finally{f.dispose();}
+});
+
 test('loss, source changes and inactive routing cancel held previews without mutating history',()=>{
   for(const ending of [{type:'cancel'}, {type:'hover',source:'gaze',x:.5,y:.5}, {type:'hover',x:.5,y:.5,inactive:true}]){
     const f=fixture();f.setArrange(true);

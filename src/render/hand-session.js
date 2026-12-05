@@ -730,9 +730,9 @@ export function createHandLensSession({
     setInteractionHandler: (handler) => { interactionHandler = typeof handler === 'function' ? handler : null; },
     setOpenHandler: (handler) => {
       openHandler = typeof handler === 'function' ? handler : null;
-      if (hudButton && openHandler) {
-        hudButton.textContent = 'Hands & eyes';
-        hudButton.setAttribute('aria-label', 'Open Hands and eyes controls');
+      if (hudButton) {
+        hudButton.textContent = openHandler ? 'Hands & eyes' : 'HAND LENS';
+        hudButton.setAttribute('aria-label', openHandler ? 'Open Hands and eyes controls' : 'Open Hand Lens controls');
       }
     },
     refreshAirKeyMap,

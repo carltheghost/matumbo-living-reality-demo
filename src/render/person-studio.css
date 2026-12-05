@@ -42,23 +42,6 @@ body.person-studio-mode #feature-shell{z-index:120}
 .studio-hint button{pointer-events:auto;margin-top:8px;font-size:10px!important;padding:6px 14px!important;background:rgba(8,21,35,.6)!important}.studio-clear-view .studio-inspector,.studio-clear-view .studio-identity,.studio-clear-view .studio-title{display:none}.studio-clear-view .studio-hint{bottom:166px}
 body.person-studio-mode #explain,body.person-studio-mode #explain-toggle,body.person-studio-mode #whitepaper,body.person-studio-mode #whitepaper-toggle{display:none!important}
 body.person-studio-mode #explain-white-paper{display:none!important}
-body.person-studio-mode #matumbo-command-deck{display:none!important}
-/* Person Studio owns its whole visible space while open. Legacy HUD rails,
-   launchers and city controls would otherwise sit above its touch targets. */
-body.person-studio-mode #hud,
-body.person-studio-mode #city-journey,
-body.person-studio-mode #persistent-block-launcher,
-body.person-studio-mode #token-ticker,
-body.person-studio-mode #token-transfer-chip,
-body.person-studio-mode #token-transfer-console,
-body.person-studio-mode .tl-dock,
-body.person-studio-mode .tl-layer,
-body.person-studio-mode .tv-chip,
-body.person-studio-mode .tv-panel,
-body.person-studio-mode .tv-peek,
-body.person-studio-mode .tt-chip-peek,
-body.person-studio-mode .bot-presence-bubbles{display:none!important}
-
 /* Mobile Person Studio: compact thumb-friendly navigation.
    The five personal-space destinations are a dock, not a full-screen panel.
    The 3-D avatar remains the visual priority. */

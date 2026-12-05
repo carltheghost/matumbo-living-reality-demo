@@ -633,7 +633,7 @@ function socialExplorerSlice(snapshot) {
 // coordinates, draft payload, trace, or apply control is duplicated here.
 function blockMigrationSlice(snapshot) {
   const manifest = isRecord(snapshot?.manifest) ? snapshot.manifest : {};
-  const preview = isRecord(snapshot?.preview) ? snapshot.preview : null;
+  const preview = isRecord(snapshot?.preview) ? snapshot.preview : {};
   const draft = isRecord(snapshot?.draft?.draft) ? snapshot.draft.draft : {};
   const counts = isRecord(manifest?.counts) ? manifest.counts : isRecord(manifest?.statusCounts) ? manifest.statusCounts : {};
   const previewCounts = isRecord(preview?.counts) ? preview.counts : {};
@@ -778,6 +778,25 @@ function assetTokenSlice(snapshot) {
   };
 }
 
+function neuralMeshSlice(snapshot) {
+  const summary = isRecord(snapshot?.summary) ? snapshot.summary : {};
+  return {
+    source: snapshot?.source ?? null,
+    opened: snapshot?.opened === true,
+    selectedType: typeof snapshot?.selectedType === "string" ? snapshot.selectedType : null,
+    selectedId: typeof snapshot?.selectedId === "string" ? snapshot.selectedId : null,
+    recordCount: Number.isInteger(summary.recordCount) ? summary.recordCount : 0,
+    traceCount: Array.isArray(snapshot?.trace) ? snapshot.trace.length : 0,
+    localOnly: snapshot?.localOnly === true,
+    simulation: snapshot?.simulation === true,
+    advisoryOnly: true,
+    biometric: false,
+    externalExecution: false,
+    authority: "none",
+    noFabrication: typeof snapshot?.selectedId !== "string",
+  };
+}
+
 function t402Slice(snapshot) {
   const summary = isRecord(snapshot?.summary) ? snapshot.summary : {};
   return {
@@ -799,26 +818,12 @@ function agentBlockSlice(snapshot) {
   return {
     source: snapshot?.source ?? null, opened: snapshot?.opened === true,
     selectedSection: typeof snapshot?.selectedSection === "string" ? snapshot.selectedSection : null,
+    selectedBotId: typeof snapshot?.selectedBotId === "string" ? snapshot.selectedBotId : null,
     sections,
-    botCount: Number.isInteger(snapshot?.botCount) ? snapshot.botCount : 0,
+    botCount: Number.isInteger(snapshot?.botCount) ? snapshot.botCount : asArray(snapshot?.bots).length,
     localOnly: snapshot?.localOnly === true, simulation: snapshot?.simulation === true,
     advisoryOnly: true, identityAuthority: "none", biometric: false, rawTrace: false,
-    externalExecution: false, noFabrication: typeof snapshot?.selectedSection !== "string",
-  };
-}
-
-// Neural Mesh is an owner distinct from the Agent Block console. Its local
-// selection is observable; raw records and traces remain with that owner.
-function neuralMeshSlice(snapshot) {
-  return {
-    source: snapshot?.source ?? null,
-    opened: snapshot?.opened === true,
-    selectedId: typeof snapshot?.selectedId === "string" ? snapshot.selectedId : null,
-    localOnly: snapshot?.localOnly === true,
-    simulation: snapshot?.simulation === true,
-    advisoryOnly: true, biometric: false, identityAuthority: "none",
-    externalExecution: false, authority: "none",
-    noFabrication: typeof snapshot?.selectedId !== "string",
+    externalExecution: false, noFabrication: typeof snapshot?.selectedSection !== "string" && typeof snapshot?.selectedBotId !== "string",
   };
 }
 
@@ -981,6 +986,25 @@ function intentTimelineSlice(snapshot) {
 // the owners of their interaction details. Keeping the index compact also
 // means a host can inspect every route without accidentally treating this
 // session as a second domain store.
+const PERSONAL_CHAT_PROVIDERS = new Set(["chatgpt", "openai"]);
+const PERSONAL_CHAT_STATES = new Set([
+  "unavailable", "signed_out", "signed_in", "verified", "configured",
+  "key_needed", "plan_disabled", "reauth_required",
+]);
+
+function personalChatReadiness(value) {
+  if (!isRecord(value)) return null;
+  // Account identifiers, messages, imported workspaces and assistant notes
+  // stay with My GPT. This facet only describes the existing connection.
+  return {
+    provider: PERSONAL_CHAT_PROVIDERS.has(value.provider) ? value.provider : null,
+    connected: value.connected === true,
+    pending: value.pending === true,
+    state: PERSONAL_CHAT_STATES.has(value.state) ? value.state : null,
+    persistence: value.persistence === "local-browser" ? "local-browser" : false,
+  };
+}
+
 function mountedSurfaceSlice(surfaceSnapshots) {
   const input = isRecord(surfaceSnapshots) ? surfaceSnapshots : {};
   const surfaces = {};
@@ -1012,15 +1036,8 @@ function mountedSurfaceSlice(surfaceSnapshots) {
         : typeof value?.summary?.reason === "string" ? value.summary.reason : null,
       localOnly: value?.localOnly === true || value?.externalNetwork === false,
       simulation: value?.simulation === true,
-      persistence: typeof value?.persistence === 'string' ? value.persistence : value?.persistence === true,
-      // Aggregate connection readiness only. Never copy personal chat content,
-      // assistant notes, room messages, credentials, or provider account IDs.
-      personalChat: isRecord(value?.personalChat) ? {
-        provider: typeof value.personalChat.provider === 'string' ? value.personalChat.provider : null,
-        connected: value.personalChat.connected === true,
-        pending: value.personalChat.pending === true,
-        state: typeof value.personalChat.state === 'string' ? value.personalChat.state : 'unavailable',
-      } : null,
+      persistence: typeof value?.persistence === "string" ? value.persistence : value?.persistence === true,
+      personalChat: personalChatReadiness(value?.personalChat),
     };
   });
   return surfaces;
@@ -1051,7 +1068,7 @@ function mountedSurfaceSummary(surfaces, activeFeatureId = null) {
   };
 }
 
-function surfaceIsOpen(activeId, cube, sports, contracts, person, worldEvents, rooms, deviceProjection, gesture, assetMarket, launchDistribution, launchKit, liveGateway, protocolEvidence, socialExplorer, blockMigration, migrationSnapshot, arenaGames, assetToken, t402, agentBlock, pictureMatter, ledgerProof, multiSportEvents, navigatorOpen) {
+function surfaceIsOpen(activeId, cube, sports, contracts, person, worldEvents, rooms, deviceProjection, gesture, assetMarket, launchDistribution, launchKit, liveGateway, protocolEvidence, socialExplorer, blockMigration, migrationSnapshot, arenaGames, assetToken, t402, neuralMesh, agentBlock, pictureMatter, ledgerProof, multiSportEvents, navigatorOpen) {
   if (activeId === "block-world" || activeId === "runtime-sync") return cube.fieldOpen;
   if (activeId === "sports-events") return sports.opened;
   if (activeId === "contracts") return contracts.opened;
@@ -1071,6 +1088,7 @@ function surfaceIsOpen(activeId, cube, sports, contracts, person, worldEvents, r
   if (activeId === "arena") return arenaGames.opened;
   if (activeId === "paycore" || activeId === "asset-token") return assetToken.opened;
   if (activeId === "t402") return t402.opened;
+  if (activeId === "neural-mesh") return neuralMesh.opened;
   if (activeId === "agent") return agentBlock.opened;
   if (activeId === "picture-matter") return pictureMatter.opened;
   if (activeId === "ledger") return ledgerProof.opened;
@@ -1136,8 +1154,8 @@ export function createProjectionSession({
   getArenaGamesSnapshot = () => null,
   getAssetTokenSnapshot = () => null,
   getT402Snapshot = () => null,
-  getAgentBlockSnapshot = () => null,
   getNeuralMeshSnapshot = () => null,
+  getAgentBlockSnapshot = () => null,
   getPictureMatterSnapshot = () => null,
   getLedgerProofSnapshot = () => null,
   getMultiSportEventsSnapshot = () => null,
@@ -1180,8 +1198,8 @@ export function createProjectionSession({
     const arenaGamesSnapshot = read(getArenaGamesSnapshot);
     const assetTokenSnapshot = read(getAssetTokenSnapshot);
     const t402Snapshot = read(getT402Snapshot);
-    const agentBlockSnapshot = read(getAgentBlockSnapshot);
     const neuralMeshSnapshot = read(getNeuralMeshSnapshot);
+    const agentBlockSnapshot = read(getAgentBlockSnapshot);
     const pictureMatterSnapshot = read(getPictureMatterSnapshot);
     const ledgerProofSnapshot = read(getLedgerProofSnapshot);
     const multiSportEventsSnapshot = read(getMultiSportEventsSnapshot);
@@ -1211,8 +1229,8 @@ export function createProjectionSession({
     const arenaGames = arenaGamesSlice(arenaGamesSnapshot);
     const assetToken = assetTokenSlice(assetTokenSnapshot);
     const t402 = t402Slice(t402Snapshot);
-    const agentBlock = agentBlockSlice(agentBlockSnapshot);
     const neuralMesh = neuralMeshSlice(neuralMeshSnapshot);
+    const agentBlock = agentBlockSlice(agentBlockSnapshot);
     const pictureMatter = pictureMatterSlice(pictureMatterSnapshot);
     const ledgerProof = ledgerProofSlice(ledgerProofSnapshot);
     const multiSportEvents = multiSportEventsSlice(multiSportEventsSnapshot);
@@ -1245,18 +1263,19 @@ export function createProjectionSession({
       arenaGames,
       assetToken,
       t402,
+      neuralMesh,
       agentBlock,
       pictureMatter,
       ledgerProof,
       multiSportEvents,
-      blockWorldSnapshotConsoleSlice,
       activeFeature.open,
     );
     const canonicalProjection = projectionIdentity(projection, envelope, blockWorldSnapshot);
     const surfaces = mountedSurfaceSlice(surfaceSnapshots);
-    // The mounted owner covers every registered route, including personal
-    // chat and dedicated 3D rooms. Prefer it over the older partial route map.
-    if (Object.prototype.hasOwnProperty.call(surfaces, activeFeature.id)) {
+    // A mounted route's own visibility wins over a navigator that may have
+    // closed after handing control to that route. Missing optional owners
+    // retain the dedicated-facet/navigator fallback above.
+    if (surfaces[activeFeature.id]?.mounted === true) {
       activeFeature.surfaceOpen = surfaces[activeFeature.id].opened;
     }
     const snapshot = {
@@ -1287,6 +1306,7 @@ export function createProjectionSession({
       arenaGames,
       assetToken,
       t402,
+      neuralMesh,
       agentBlock,
       pictureMatter,
       ledgerProof,
@@ -1324,9 +1344,8 @@ export function createProjectionSession({
       selectedArenaModeId: arenaGames.selectedModeId,
       selectedAssetTokenId: assetToken.selectedId,
       selectedT402RecordId: t402.selectedId,
-      selectedAgentSectionId: agentBlock.selectedSection,
-      neuralMesh,
       selectedNeuralMeshId: neuralMesh.selectedId,
+      selectedAgentSectionId: agentBlock.selectedSection,
       selectedPictureMatterId: pictureMatter.selectedId,
       selectedLedgerProofId: ledgerProof.selectedId,
       selectedMultiSportEventId: multiSportEvents.selectedId,

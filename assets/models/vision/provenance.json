@@ -3,7 +3,8 @@
     "package": "@mediapipe/tasks-vision",
     "version": "1.0.1",
     "license": "Apache-2.0",
-    "integrity": "sha512-rvRE2FmAZ6ZxKSw7wq+e+jQDpN3t1B/tD2mJz9SmAzb1msoDkd4dMoE4wAh8Z30Um0PQwLiHr9QtomhmXk3aUQ=="
+    "integrity": "sha512-rvRE2FmAZ6ZxKSw7wq+e+jQDpN3t1B/tD2mJz9SmAzb1msoDkd4dMoE4wAh8Z30Um0PQwLiHr9QtomhmXk3aUQ==",
+    "automaticUsageTelemetry": false
   },
   "modelDocumentation": [
     "https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker",
@@ -42,8 +43,8 @@
     },
     {
       "path": "vendor/mediapipe-tasks-vision-1.0.1/vision_bundle.mjs",
-      "bytes": 155439,
-      "sha256": "d885630c297c0b20b1fe86096cb06291c4c8080876f27852e724f24ac603713f",
+      "bytes": 155521,
+      "sha256": "b9d41aa3207638817d4adbb5b6b6530f61bf6f50a522cec6d466b9b312b9928a",
       "source": "https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-1.0.1.tgz"
     },
     {
@@ -81,6 +82,21 @@
       "bytes": 3758596,
       "sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
       "source": "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+    },
+    {
+      "path": "vendor/mediapipe-tasks-vision-1.0.1/MATUMBO-NOTICE.md",
+      "bytes": 894,
+      "sha256": "0c9cb94cda7affc700c13716189f5a74655fb17efd7bfb7e3da1ba268749d4e3",
+      "source": "maTumbo project modification"
+    }
+  ],
+  "modifications": [
+    {
+      "path": "vendor/mediapipe-tasks-vision-1.0.1/vision_bundle.mjs",
+      "upstreamSha256": "d885630c297c0b20b1fe86096cb06291c4c8080876f27852e724f24ac603713f",
+      "reason": "Disable automatic usage telemetry for local-only tracking",
+      "reproducer": "scripts/provision_vision.py",
+      "notice": "vendor/mediapipe-tasks-vision-1.0.1/MATUMBO-NOTICE.md"
     }
   ]
 }

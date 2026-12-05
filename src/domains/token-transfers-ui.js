@@ -15,11 +15,13 @@ import {
   makeGlassCube,
   addGlassLighting,
   glassTintFor,
-} from "../render/glass-style.js?v=20261003-skin360";
+} from "../render/glass-style.js";
 import {
   attachTokenTransfers,
   FLUFF_PER_TUMBO_SIM,
-} from "./token-transfers.js?v=20261003-skin360";
+} from "./token-transfers.js";
+
+import { ensureTumboTokenFacade } from "./token.js";
 
 export const TOKEN_TRANSFER_UI_VERSION = "20260922-token-transfers-cube3";
 export const TOKEN_TRANSFER_UI_SOURCE = "tumbo-token-transfer-console";
@@ -47,7 +49,7 @@ const CSS = `
 .tt-head h2{margin:4px 0 3px;color:#e0fbff;font-size:18px;letter-spacing:.01em}
 .tt-head p{margin:0;color:#8baab5;font-size:10px;line-height:1.4}
 .tt-head-actions{display:flex;gap:6px;flex:0 0 auto}
-.tt-icon-btn{appearance:none;min-width:40px;min-height:40px;border:1px solid rgba(137,222,239,.2);border-radius:9px;background:rgba(84,170,195,.08);color:#9bc7d2;font-size:13px;cursor:pointer;touch-action:manipulation}
+.tt-icon-btn{appearance:none;min-width:40px;min-height:44px;border:1px solid rgba(137,222,239,.2);border-radius:9px;background:rgba(84,170,195,.08);color:#9bc7d2;font-size:13px;cursor:pointer;touch-action:manipulation}
 .tt-icon-btn:hover,.tt-icon-btn:focus-visible{color:#eaffff;border-color:rgba(178,244,255,.6);outline:none}
 .tt-body{overflow-y:auto;overflow-x:hidden;padding:12px 14px 14px;scrollbar-width:thin;scrollbar-color:rgba(111,217,239,.42) rgba(5,20,28,.62)}
 .tt-section{margin-bottom:14px}
@@ -58,7 +60,7 @@ const CSS = `
 .tt-balance span{display:block;margin-top:2px;color:#6e99a5;font-size:7px;letter-spacing:.08em;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tt-form{display:grid;gap:7px}
 .tt-form label{display:grid;gap:3px;color:#8fbbb0;font-size:8px;letter-spacing:.09em;text-transform:uppercase}
-.tt-form input,.tt-form select{width:100%;min-width:0;min-height:40px;padding:8px 9px;border:1px solid rgba(130,225,202,.2);border-radius:8px;background:rgba(3,19,20,.78);color:#d7fff0;font-size:12px;outline:none;touch-action:manipulation}
+.tt-form input,.tt-form select{width:100%;min-width:0;min-height:44px;padding:8px 9px;border:1px solid rgba(130,225,202,.2);border-radius:8px;background:rgba(3,19,20,.78);color:#d7fff0;font-size:12px;outline:none;touch-action:manipulation}
 .tt-form input:focus,.tt-form select:focus{border-color:rgba(165,255,225,.72);box-shadow:0 0 0 2px rgba(66,190,152,.14)}
 .tt-form-row{display:grid;grid-template-columns:1fr 1fr;gap:7px}
 .tt-btn{appearance:none;min-height:44px;border:1px solid rgba(133,244,211,.3);border-radius:9px;padding:9px 10px;background:rgba(42,167,132,.16);color:#d5fff1;font-size:9px;font-weight:750;letter-spacing:.07em;text-transform:uppercase;cursor:pointer;touch-action:manipulation;transition:.16s ease}
@@ -233,12 +235,17 @@ export function mountTokenTransferConsole(options) {
   const opts = options || {};
   const doc = opts.documentRoot || (typeof document !== "undefined" ? document : null);
   if (!doc || !doc.createElement || !doc.body || !doc.getElementById) return null;
-  if (doc.getElementById("token-transfer-chip")) return doc.__TUMBO_TOKEN_TRANSFER_UI__ ?? { alreadyMounted: true };
+  if (doc.getElementById("token-transfer-chip")) {
+    const mounted = doc.__TUMBO_TOKEN_TRANSFER_UI__;
+    if (opts.embedded) mounted?.setEmbedded?.();
+    return mounted ?? { alreadyMounted: true };
+  }
   injectStyles(doc);
   let facade = null;
   let engine = null;
   try {
-    facade = attachTokenTransfers(typeof window !== "undefined" ? window.TumboToken : undefined, { ledgerOptions: opts.engineOptions || {} });
+    const owner = opts.facade ?? (typeof window !== "undefined" ? window.TumboToken : null) ?? ensureTumboTokenFacade();
+    facade = attachTokenTransfers(owner, { engine: opts.engine ?? owner.engine });
     engine = facade.tokenTransfers;
   } catch (_) {
     return null;
@@ -268,6 +275,8 @@ export function mountTokenTransferConsole(options) {
     facade: facade,
     engine: engine,
     scene: null,
+    cleanup: [],
+    disposed: false,
     expanded: false,
     byId: function (id) {
       try {
@@ -277,7 +286,7 @@ export function mountTokenTransferConsole(options) {
       }
     },
   };
-  const embedded=opts.embedded===true||doc.body.classList?.contains('assembly-mode')===true;
+  const embedded=opts.embedded===true||Boolean(doc.getElementById('asset-launch'))||doc.body.classList?.contains('assembly-mode')===true;
   if(embedded){chip.hidden=true;chip.style.display='none';panel.dataset.tokenEmbedded='true';}
   try {
     const keyInput = ctx.byId("tt-key");
@@ -296,13 +305,19 @@ export function mountTokenTransferConsole(options) {
     engine: engine,
     open: function () { openPanel(ctx); },
     close: function () { closePanel(ctx); },
+    setEmbedded: function () {
+      chip.hidden = true; chip.style.display = "none"; panel.dataset.tokenEmbedded = "true";
+      ctx.scene?.dispose?.(); ctx.scene = null;
+    },
     dispose: function () { disposeConsole(ctx); },
   };
+  ctx.controller = controller;
   doc.__TUMBO_TOKEN_TRANSFER_UI__ = controller;
   return controller;
 }
 
 function openPanel(ctx) {
+  if (ctx.disposed) return;
   try {
     ctx.panel.hidden = false;
     ctx.chip.setAttribute("data-selected", "true");
@@ -318,6 +333,10 @@ function closePanel(ctx) {
 }
 
 function disposeConsole(ctx) {
+  if (ctx.disposed) return;
+  ctx.disposed = true;
+  for (const cleanup of ctx.cleanup.splice(0)) { try { cleanup?.(); } catch {} }
+  if (ctx.doc.__TUMBO_TOKEN_TRANSFER_UI__ === ctx.controller) delete ctx.doc.__TUMBO_TOKEN_TRANSFER_UI__;
   try {
     if (ctx.scene && typeof ctx.scene.dispose === "function") ctx.scene.dispose();
   } catch (_) {}
@@ -478,7 +497,7 @@ function wireChipInteractions(ctx) {
   chip.addEventListener("focus", showPeek);
   chip.addEventListener("blur", hidePeek);
   try {
-    window.addEventListener("resize", function () {
+    const onResize = function () {
       try {
         const rect = chip.getBoundingClientRect();
         const next = clampToViewport(rect.left, rect.top, rect.width, rect.height);
@@ -487,7 +506,9 @@ function wireChipInteractions(ctx) {
         chip.style.right = "auto";
         chip.style.bottom = "auto";
       } catch (_) {}
-    });
+    };
+    window.addEventListener("resize", onResize);
+    ctx.cleanup.push(() => window.removeEventListener("resize", onResize));
   } catch (_) {}
   try {
     const minimize = ctx.byId("tt-minimize");
@@ -763,6 +784,7 @@ function refreshAll(ctx) {
 }
 
 function submitTransfer(ctx, isReplay) {
+  if (ctx.disposed) return;
   let action = "send";
   let from = "";
   let to = "";
@@ -853,8 +875,8 @@ function wirePanel(ctx) {
     }
     try {
       if (ctx.facade && typeof ctx.facade.on === "function") {
-        ctx.facade.on("receipt", function () { refreshAll(ctx); pulse(ctx); });
-        ctx.facade.on("balance-changed", function () { refreshBalances(ctx); });
+        ctx.cleanup.push(ctx.facade.on("receipt", function () { if (!ctx.disposed) { refreshAll(ctx); pulse(ctx); } }));
+        ctx.cleanup.push(ctx.facade.on("balance-changed", function () { if (!ctx.disposed) refreshBalances(ctx); }));
       }
     } catch (_) {}
   } catch (_) {}
@@ -863,6 +885,7 @@ function wirePanel(ctx) {
 function autoMountTokenTransferConsole() {
   try {
     if (typeof document === "undefined" || typeof window === "undefined") return;
+    if (document.getElementById("asset-launch")) return; // The native Token owner mounts on explicit open.
     let params = null;
     try {
       const search = window.location && window.location.search ? window.location.search : "";

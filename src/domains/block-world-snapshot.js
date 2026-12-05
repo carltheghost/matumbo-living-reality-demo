@@ -1,3 +1,10 @@
+import { createObjectId, createStableObjectId, isCoordinateDerivedLegacyId } from "./living-object-identity.js";
+const snapshotCoordinateLegacyIds = new Map();
+function migratedSnapshotObjectId(worldId, legacyId) {
+  const key = worldId + "|" + legacyId;
+  if (!snapshotCoordinateLegacyIds.has(key)) snapshotCoordinateLegacyIds.set(key, createObjectId());
+  return snapshotCoordinateLegacyIds.get(key);
+}
 import {
   BLOCK_TYPES,
   BLOCK_WORLD_ID,
@@ -7,7 +14,7 @@ import {
   BLOCK_WORLD_UPDATED_AT,
   DEFAULT_BLOCK_WORLD,
   createBlockWorldContribution,
-} from "./block-world.js?v=20261003-skin360";
+} from "./block-world.js?v=20260922-cache2";
 
 export const BLOCK_WORLD_SNAPSHOT_SCHEMA_VERSION = 1;
 export const BLOCK_WORLD_SNAPSHOT_SOURCE = "block-world-snapshot";
@@ -236,7 +243,7 @@ function flagErrors(record, errors) {
   });
 }
 
-function normalizeContents(rawContents, blockType, path, errors, contentCountRef) {
+function normalizeContents(rawContents, blockType, blockId, path, errors, contentCountRef) {
   if (!Array.isArray(rawContents)) {
     errors.push(errorRecord("contents-shape", path, `${path} must be an array.`));
     return [];
@@ -264,7 +271,13 @@ function normalizeContents(rawContents, blockType, path, errors, contentCountRef
       ? rawOffset.map((value, axis) => integer(value, `${entryPath}.offset[${axis}]`, errors, { minimum: -BLOCK_WORLD_SNAPSHOT_MAX_CONTENT_OFFSET, maximum: BLOCK_WORLD_SNAPSHOT_MAX_CONTENT_OFFSET }))
       : [0, 1, 0];
     contentCountRef.count += 1;
-    return { contentType, label, blockType: BLOCK_TYPE_SET.has(nestedType) ? nestedType : blockType, offset };
+    const contentId = typeof entry.id === "string" && entry.id.trim()
+      ? entry.id
+      : blockId + "/content:" + (index + 1);
+    if (entry.ownerBlockId !== undefined && entry.ownerBlockId !== blockId) {
+      errors.push(errorRecord("content-owner", entryPath + ".ownerBlockId", "Nested content ownerBlockId must match its owning block ID."));
+    }
+    return { id: contentId, ownerBlockId: blockId, contentType, label, blockType: BLOCK_TYPE_SET.has(nestedType) ? nestedType : blockType, offset };
   });
   return contents;
 }
@@ -299,8 +312,11 @@ function normalizeSnapshotRecord(record, errors, warnings) {
     errors.push(errorRecord("blocks-too-large", "$.blocks", `Snapshot exceeds ${BLOCK_WORLD_SNAPSHOT_MAX_BLOCKS} blocks.`));
   }
   const seenCoordinates = new Set();
+  const seenObjectIds = new Set();
   const contentCountRef = { count: 0 };
-  const blocks = sourceBlocks.slice(0, BLOCK_WORLD_SNAPSHOT_MAX_BLOCKS).map((entry, index) => {
+  const orderedBlocks = sourceBlocks.slice(0, BLOCK_WORLD_SNAPSHOT_MAX_BLOCKS).slice().sort((a, b) =>
+    String(a?.x + ":" + a?.y + ":" + a?.z).localeCompare(String(b?.x + ":" + b?.y + ":" + b?.z)));
+  const blocks = orderedBlocks.map((entry, index) => {
     const path = `$.blocks[${index}]`;
     if (!isRecord(entry)) {
       errors.push(errorRecord("block-shape", path, `${path} must be an object.`));
@@ -315,8 +331,18 @@ function normalizeSnapshotRecord(record, errors, warnings) {
     const blockType = entry.blockType ?? entry.type;
     if (!BLOCK_TYPE_SET.has(blockType)) errors.push(errorRecord("unknown-block-type", `${path}.blockType`, `${path}.blockType is not a known block type.`));
     const safeBlockType = BLOCK_TYPE_SET.has(blockType) ? blockType : "stone";
+    const legacyId = entry.legacyId ?? (typeof entry.id === "string" && !/^obj_[0-9a-f]{32}$/.test(entry.id) ? entry.id : null);
+    const objectId = typeof entry.id === "string" && /^obj_[0-9a-f]{32}$/.test(entry.id)
+      ? entry.id
+      : isCoordinateDerivedLegacyId(legacyId)
+        ? migratedSnapshotObjectId(worldId, legacyId)
+        : typeof legacyId === "string" && legacyId.trim()
+          ? createStableObjectId("block-world:" + worldId, "snapshot-legacy-id:" + legacyId)
+          : createObjectId();
+    if (seenObjectIds.has(objectId)) errors.push(errorRecord("duplicate-object-id", path + ".id", "Snapshot contains a duplicate canonical object ID."));
+    seenObjectIds.add(objectId);
     const contentCountBefore = contentCountRef.count;
-    const contents = normalizeContents(entry.contents ?? [], safeBlockType, `${path}.contents`, errors, contentCountRef);
+    const contents = normalizeContents(entry.contents ?? [], safeBlockType, objectId, `${path}.contents`, errors, contentCountRef);
     const container = entry.container === undefined ? contents.length > 0 : entry.container === true;
     if (!container && contents.length > 0) errors.push(errorRecord("container-required", `${path}.container`, `${path} must be a container when nested contents are present.`));
     const open = entry.open === true;
@@ -328,6 +354,9 @@ function normalizeSnapshotRecord(record, errors, warnings) {
       warnings.push(warningRecord("contents-limit", `${path}.contents`, "Nested content was truncated to the supported limit."));
     }
     return {
+      id: objectId,
+      legacyId,
+      transformRevision: Number.isInteger(entry.transformRevision) ? entry.transformRevision : (Number.isInteger(entry.transform?.revision) ? entry.transform.revision : 0),
       x,
       y,
       z,

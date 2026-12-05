@@ -1,23 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import {FEATURE_DEFINITIONS} from '../src/render/feature-navigator.js';
-import {REALITY_LENS_GROUPS,resolveRealityLensGroup} from '../src/domains/reality-lens-engine.js';
 
 test('clean root remains Reality Assembly forever', async () => {
   const landing = await import('../src/core/default-landing.js');
   assert.equal(landing.resolveDefaultFeature('', ''), 'reality-lens');
 
   const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
-  assert.match(main, /if \(cleanRealityLanding\) \{\s*featureNavigator\.close\(\);\s*realityAssembly\.open\(\)/);
+  const cleanLanding = main.match(/const cleanRealityLanding = ([\s\S]*?);\s*if \(cleanRealityLanding\) \{([\s\S]*?)\n\}/);
+  assert.ok(cleanLanding, 'the plain root route must have an explicit Reality Assembly landing');
+  assert.match(cleanLanding[1], /get\('feature'\)/);
+  assert.match(cleanLanding[1], /get\('panel'\)/);
+  assert.match(cleanLanding[1], /location\?\.hash/);
+  assert.match(cleanLanding[2], /featureNavigator\.close\(\)/);
+  assert.match(cleanLanding[2], /realityAssembly\.open\(\)/);
 });
 
-test('native landing contains six spaces and every feature retains a valid home', () => {
-  assert.equal(REALITY_LENS_GROUPS.length,6);
-  const groups=new Set(REALITY_LENS_GROUPS.map(group=>group.id));
-  assert.equal(groups.size,6);
-  assert.equal(new Set(FEATURE_DEFINITIONS.map(feature=>feature.id)).size,FEATURE_DEFINITIONS.length);
-  for(const feature of FEATURE_DEFINITIONS)assert.ok(groups.has(resolveRealityLensGroup(feature.id)),feature.id);
+test('final assembly spacing keeps the feature rings separated', async () => {
+  const source = await readFile(new URL('../src/render/reality-assembly.js', import.meta.url), 'utf8');
+  assert.match(source, /realityLensEngine\.placeInFunnel/);
+  const { REALITY_LENS_GROUPS, realityLensEngine } = await import('../src/domains/reality-lens-engine.js');
+  const centers = REALITY_LENS_GROUPS.map((group) => ({
+    id: group.id,
+    position: realityLensEngine.placeInFunnel({ id: group.id, groupId: group.id, depth: group.depth }).position,
+  }));
+  for (let i = 0; i < centers.length; i += 1) {
+    for (let j = i + 1; j < centers.length; j += 1) {
+      const distance = Math.hypot(...centers[i].position.map((value, axis) => value - centers[j].position[axis]));
+      assert.ok(distance > 1.4, `${centers[i].id} and ${centers[j].id} group centers must remain separated (${distance})`);
+    }
+  }
 });
 
 test('central cube has six local-style face systems', async () => {
@@ -54,7 +66,7 @@ test('TUMBO-SIM transfer chip is one continuously rotating cube', async () => {
 
 test('desktop tabs use six decorated faces and movable panels', async () => {
   const source = await readFile(new URL('../src/render/tab-engine.js', import.meta.url), 'utf8');
-  assert.match(source, /const faceMarks = \[/);
+  assert.ok(source.includes("const faceMarks = ["));
   assert.match(source, /symbol: '⌖', code: 'TACT'/);
   assert.match(source, /symbol: 'T', code: 'TUMBO'/);
   assert.match(source, /symbol: 'Ω', code: 'REALITY'/);
@@ -68,17 +80,25 @@ test('desktop tabs use six decorated faces and movable panels', async () => {
 
 test('desktop tabs stay on the right and use the TUMBO-SIM minimized glass language', async () => {
   const source = await readFile(new URL('../src/render/tab-engine.js', import.meta.url), 'utf8');
-  assert.match(source, /\.tl-dock--desktop\s*\{[\s\S]*?right:\s*12px;/);
-  assert.doesNotMatch(source, /\.tl-dock--desktop\s*\{[^}]*left:\s*12px;/);
-  assert.match(source, /\.tl-layer--desktop\s*\{[\s\S]*?right:\s*154px;/);
-  assert.doesNotMatch(source, /\.tl-layer--desktop\s*\{[^}]*left:\s*92px;/);
-  assert.match(source, /\.tl-chip\s*\{[^}]*border:\s*0;/);
-  assert.match(source, /\.tl-cube-face\s*\{[^}]*linear-gradient\(145deg/);
-  assert.match(source, /\.tl-chip-cube\s*\{[\s\S]*?transform-style:\s*preserve-3d/);
+  const rule = (selector) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return source.match(new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+  };
+  const dock = rule('.tl-dock--desktop');
+  const layer = rule('.tl-layer--desktop');
+  const face = rule('.tl-cube-face');
+  const cube = rule('.tl-chip-cube');
+  assert.match(dock, /right:\s*12px;/);
+  assert.doesNotMatch(dock, /left:\s*12px;/);
+  assert.match(layer, /right:\s*154px;/);
+  assert.match(layer, /left:\s*auto;/);
+  assert.match(face, /border:\s*1px solid rgba\(154,239,255,\.52\)/);
+  assert.match(face, /linear-gradient\(145deg/);
+  assert.match(cube, /transform-style:\s*preserve-3d/);
+  assert.match(cube, /animation:\s*tl-minimized-cube-spin/);
   assert.match(source, /@keyframes\s+tl-minimized-cube-spin/);
   assert.match(source, /\.tl-cube-face--front/);
   assert.match(source, /cubeEl\.className = 'tl-chip-cube'/);
-  assert.match(source, /\.tl-dock--desktop \{[\s\S]*?right:\s*12px;/);
 });
 
 test('all tab surfaces expose six face marks and movable panels, including Token Transfer', async () => {

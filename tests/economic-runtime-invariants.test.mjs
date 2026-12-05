@@ -2,25 +2,27 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createTokenEngine
-} from '../src/domains/token.js?v=20261003-skin360';
+} from '../src/domains/token.js';
 import {
   createEconomicRuntime,
   ECONOMIC_STORAGE_KEY
-} from '../src/domains/economic-runtime.js?v=20261003-skin360';
+} from '../src/domains/economic-runtime.js';
 import {
   economicDigest
-} from '../src/domains/economic-kernel.js?v=20261003-skin360';
+} from '../src/domains/economic-kernel.js';
 import {
   runLocalComputeTool
-} from '../src/domains/compute-jobs.js?v=20261003-skin360';
+} from '../src/domains/compute-jobs.js';
 import {
   economicChecksum,
   stableEconomicString
-} from '../src/domains/economic-timeline.js?v=20261003-skin360';
+} from '../src/domains/economic-timeline.js';
+
+import { loadTokenEngine } from '../src/domains/token-store.js';
 
 const at = Date.UTC(2026, 9, 3);
 
-function fixture(raw = null) {
+function fixture(raw = null, restoreCanonical = false) {
   const rows = new Map(raw ? [
     [ECONOMIC_STORAGE_KEY, raw]
   ] : []);
@@ -28,7 +30,7 @@ function fixture(raw = null) {
     getItem: key => rows.get(key) ?? null,
     setItem: (key, value) => rows.set(key, value)
   };
-  const engine = createTokenEngine(),
+  const engine = restoreCanonical ? loadTokenEngine(JSON.parse(raw).token) : createTokenEngine(),
     runtime = createEconomicRuntime({
       engine,
       storage,
@@ -136,7 +138,7 @@ function assertRejected(raw, pattern) {
 test('paid compute and consent reload exactly once with protected debit and consumed entitlement', () => {
   const source = paidFixture(),
     count = source.engine.ledger.journalCount();
-  const restored = fixture(source.runtime.exportState());
+  const restored = fixture(source.runtime.exportState(), true);
   assert.equal(restored.runtime.snapshot().restoreStatus, 'restored-validated-local-bundle');
   assert.equal(restored.engine.ledger.journalCount(), count);
   assert.deepEqual(restored.runtime.account.snapshot(), source.runtime.account.snapshot());
@@ -295,7 +297,7 @@ test('legacy shared WebAI spend and receipt claims remain valid with exact debit
     beneficiary: 'u:you',
     idempotencyKey: 'reward'
   });
-  const restored = fixture(source.runtime.exportState());
+  const restored = fixture(source.runtime.exportState(), true);
   assert.equal(restored.runtime.snapshot().restoreStatus, 'restored-validated-local-bundle');
   assert.deepEqual(restored.runtime.compute.validateRestoredState(), {
     ok: true,
@@ -333,7 +335,7 @@ test('pending and cancelled compute jobs retain their exact causal credit state 
     jobId: 'cancelled',
     idempotencyKey: 'cancel'
   });
-  const restored = fixture(source.runtime.exportState());
+  const restored = fixture(source.runtime.exportState(), true);
   assert.equal(restored.runtime.snapshot().restoreStatus, 'restored-validated-local-bundle');
   assert.equal(restored.runtime.account.snapshot().reservedUsd, 0.05);
   assert.deepEqual(restored.runtime.compute.snapshot().jobs.map(row => row.status), ['reserved', 'cancelled']);
@@ -386,7 +388,7 @@ test('accepted timeline events at the exact shared metadata bounds export and re
       length: 100
     }, (_, index) => [`key${index}`, 0]))
   });
-  const restored = fixture(source.runtime.exportState());
+  const restored = fixture(source.runtime.exportState(), true);
   assert.equal(restored.runtime.snapshot().restoreStatus, 'restored-validated-local-bundle');
   assert.deepEqual(restored.runtime.timeline.snapshot(), source.runtime.timeline.snapshot());
   source.runtime.dispose();
@@ -403,7 +405,7 @@ function assertDomainReversalBlocked(f, receipt) {
 
 test('paid compute and consent incentives retain their domain ownership across generic reversal attempts and reload', () => {
   const source = paidFixture();
-  const restored = fixture(source.runtime.exportState());
+  const restored = fixture(source.runtime.exportState(), true);
   for (const f of [source, restored]) {
     const payments = f.engine.ledger._journals.filter(row => row.action === 'economic:incentive.claim');
     assert.equal(payments.length, 2);
@@ -424,7 +426,7 @@ test('a paid creator entitlement cannot be generically reversed or paid again af
   source.runtime.observeAdoption({ designKey: design.key, actor: 'u:visitor', sessionId: 'qualified-use', descriptorHash: design.descriptorHash });
   source.runtime.planCreatorPayout({ planId: 'protected-plan', idempotencyKey: 'plan' });
   source.runtime.settleCreatorPlan({ planId: 'protected-plan', idempotencyKey: 'settle' });
-  const restored = fixture(source.runtime.exportState());
+  const restored = fixture(source.runtime.exportState(), true);
   for (const f of [source, restored]) {
     const receipt = f.engine.ledger._journals.find(row => row.action === 'economic:creator.settle');
     assert.ok(receipt);

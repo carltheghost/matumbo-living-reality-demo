@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRoomSpaces, summarizeRooms } from '../src/render/room-spaces.js';
 import { createLivingRealityProjection } from '../src/core/demo-projection.js';
-import { createRealitySurfaceDocument } from '../src/render/reality-surface-document.js';
 import { ROOM_WORKSPACE_KEY } from '../src/domains/room-workspace.js';
 import * as THREE from '../vendor/three-r179.1/build/three.module.js';
 import { webcrypto } from 'node:crypto';
@@ -112,18 +111,17 @@ test('voice recording is explicit, previews without autoplay, saves into origina
 test('explicit preview and voice buttons play and stop the same native audio through original surface handlers', async () => {
   const browser = voiceBrowser(), context = setup({ windowRoot: browser.windowRoot }); await createLocalRoom(context); await selectVoicePrivacy(context); await recordClip(context, browser); context.api.open();
   const preview = label(context.panel, 'Voice recording preview'); assert.equal(preview.playCalls || 0, 0); assert.equal(preview.controls, true);
-  const surface = createRealitySurfaceDocument({ element: context.panel, feature: { id: 'rooms' } });
-  const previewAction = surface.read().find(item => item.text === 'Play preview'); assert.ok(previewAction?.actionId);
-  assert.equal(surface.activate(previewAction.actionId), true); await Promise.resolve(); await Promise.resolve();
+  // Current Reality Assembly reparents the original controls into its object face.
+  const objectFace = context.doc.createElement('div'); context.doc.body.appendChild(objectFace); objectFace.appendChild(context.panel);
+  await button(context.panel, 'Play preview').click();
   assert.equal(preview.playCalls, 1); assert.equal(preview.paused, false);
   await button(context.panel, 'Stop preview').click(); assert.equal(preview.paused, true); assert.equal(preview.currentTime, 0); assert.ok(preview.src, 'Stop preserves the preview source');
   await button(context.panel, 'Save local voice').click();
   const audio = label(context.panel, 'Voice message playback'); assert.equal(audio.playCalls || 0, 0); assert.equal(audio.controls, true);
-  const voiceAction = surface.read().find(item => item.text === 'Play voice'); assert.ok(voiceAction?.actionId);
-  assert.equal(surface.activate(voiceAction.actionId), true); await Promise.resolve(); await Promise.resolve();
+  await button(context.panel, 'Play voice').click();
   assert.equal(audio.playCalls, 1); assert.equal(audio.paused, false); assert.ok(audio.src, 'Play loads the saved plain clip directly');
   await button(context.panel, 'Stop voice').click(); assert.equal(audio.paused, true); assert.equal(audio.currentTime, 0);
-  surface.dispose(); context.api.destroy(); assert.equal(browser.urls.size, 0);
+  context.api.destroy(); assert.equal(browser.urls.size, 0);
 });
 
 test('explicit playback surfaces browser permission and codec failures without auto-retrying', async () => {
@@ -265,12 +263,15 @@ test('Lock pressed during decryption prevents a late result from exposing audio'
 test('Rooms mounts one conversation owner, with original enter controls and composer captured before optional evidence', () => {
   const context = setup(); context.api.open();
   assert.equal(walk(context.doc).filter(item => item.dataset.roomConversations === 'true').length, 1);
-  const semantic = createRealitySurfaceDocument({ element: context.panel, feature: { id: 'rooms' } });
-  const blocks = semantic.read();
-  assert.ok(blocks.find(item => item.text === 'Conversation room'));
-  assert.ok(blocks.find(item => item.text === 'Enter selected room'));
-  assert.ok(blocks.findIndex(item => item.text === 'Message this local room') < blocks.findIndex(item => item.text === 'Room spaces & projection evidence'));
-  assert.equal(semantic.snapshot().canonicalOwners, 1); semantic.dispose(); context.api.destroy();
+  const objectFace = context.doc.createElement('div'); context.doc.body.appendChild(objectFace); objectFace.appendChild(context.panel);
+  const controls = walk(context.panel), composer = label(context.panel, 'Message this local room');
+  assert.ok(label(context.panel, 'Conversation room'));
+  assert.ok(button(context.panel, 'Enter selected room'));
+  const evidence = controls.find(item => item.tagName === 'SUMMARY' && item.textContent === 'Room spaces & projection evidence');
+  assert.ok(evidence);
+  assert.ok(controls.indexOf(composer) < controls.indexOf(evidence));
+  assert.equal(walk(context.doc).filter(item => item.dataset.roomConversations === 'true').length, 1);
+  context.api.destroy();
 });
 
 test('create, write, select, leave and reload use the same message context as the room portal', async () => {
@@ -337,4 +338,24 @@ test('persistent failures expose session-only history and the safe export remind
 test('viewer role uses explicit viewer membership rather than the first room member', () => {
   const projection = { source: 'spatial-rooms', simulation: true, entities: [{ kind: 'spatial-room', id: 'room:one', label: 'One', context: 'social' }, { kind: 'room-membership', id: 'member:other', roomId: 'room:one', memberId: 'another-person', role: 'owner' }, { kind: 'room-membership', id: 'member:viewer', roomId: 'room:one', memberId: 'viewer', role: 'observer' }], evidence: [{ kind: 'local-membership-filter', viewerId: 'viewer' }] };
   assert.equal(summarizeRooms(projection).rooms[0].role, 'observer');
+});
+
+
+test('room owner teardown restores original controls and saved history can remount once', async () => {
+  const context = setup();
+  const toolbar = context.doc.getElementById('room-console-toolbar');
+  const enter = context.doc.getElementById('room-console-enter');
+  await createLocalRoom(context, 'Retained workspace');
+  await send(context, 'Retained message');
+  context.api.destroy(); context.api.destroy();
+  assert.equal(toolbar.parentNode, context.panel);
+  assert.equal(enter.parentNode, toolbar);
+  assert.equal(context.doc.getElementById('room-console-replay').parentNode, toolbar);
+  assert.equal(walk(context.panel).filter(item => item.dataset.roomConversations === 'true').length, 0);
+  const remounted = createRoomSpaces({ documentRoot: context.doc, windowRoot: {}, storage: context.storage, projection: createLivingRealityProjection().world });
+  assert.equal(walk(context.panel).filter(item => item.dataset.roomConversations === 'true').length, 1);
+  assert.equal(context.doc.getElementById('room-console-enter'), enter);
+  assert.equal(remounted.exportConversations().messages[0].text, 'Retained message');
+  assert.equal(remounted.getSnapshot().conversationWorkspace.storageError, null);
+  remounted.destroy();
 });

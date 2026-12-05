@@ -316,7 +316,7 @@ test("domain handback resolves the current cube draft without creating a block",
   assert.equal(mapped.mappingId, "migration:world-contracts");
   assert.equal(mapped.legacyId, "world-contracts");
   assert.deepEqual(mapped.coordinate, [6, 0, 4]);
-  assert.equal(mapped.blockId, "block:6:0:4");
+  assert.equal(mapped.blockId, world.blocks.find((block) => block.legacyId === "block:6:0:4").id);
   assert.equal(mapped.found, true);
   assert.equal(mapped.reason, null);
   assert.equal(mapped.returnFeature, "migration");
@@ -326,7 +326,7 @@ test("domain handback resolves the current cube draft without creating a block",
   assert.equal(Object.isFrozen(mapped), true);
   assert.equal(JSON.stringify(world.blocks), before);
 
-  const missing = resolveBlockMigrationHandback({ blocks: world.blocks.filter((block) => block.id !== "block:6:0:4") }, "world-contracts");
+  const missing = resolveBlockMigrationHandback({ blocks: world.blocks.filter((block) => block.legacyId !== "block:6:0:4") }, "world-contracts");
   assert.equal(missing.action, "show-in-cube-blocked");
   assert.equal(missing.found, false);
   assert.equal(missing.reason, "cube-not-found-in-current-draft");

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>maTumbo Living Reality Ω</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./mobile-layout.css?v=20261003-skin360" />
+  <link rel="stylesheet" href="./mobile-layout.css?v=20260924-mobile1" />
   <style>
     :root {
       --ink:#dff7ff;
@@ -143,6 +143,19 @@
     #reality-lens button:hover{color:#d8fbff;background:rgba(104,225,255,.09)}
     #reality-lens button[aria-pressed="true"]{border-color:rgba(139,241,255,.35);background:rgba(104,225,255,.13);color:#e4fcff;box-shadow:0 0 16px rgba(92,222,255,.1)}
     #asset-launch{position:absolute;right:20px;left:auto;top:280px;z-index:22;width:min(330px,calc(100vw - 40px));max-height:calc(100vh - 300px);padding:14px 15px 12px;border:1px solid rgba(188,156,255,.2);border-radius:18px;background:linear-gradient(160deg,rgba(13,10,25,.9),rgba(3,8,13,.82));box-shadow:0 16px 52px rgba(0,0,0,.34),inset 0 0 28px rgba(176,134,255,.055);backdrop-filter:blur(14px);pointer-events:auto;overflow:hidden}
+    #asset-launch .asset-launch-identity{display:flex;align-items:center;gap:10px;margin-bottom:10px;padding:7px 8px;border:1px solid rgba(232,201,121,.3);border-radius:12px;background:linear-gradient(135deg,rgba(232,201,121,.12),rgba(7,23,35,.52));box-shadow:inset 0 1px 0 rgba(255,239,183,.12)}
+    #asset-launch .asset-launch-emblem{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;border:2px solid #e8c979;border-radius:50%;background:radial-gradient(circle at 34% 28%,#fff1bb 0,#c99b47 35%,#4b2d14 100%);box-shadow:inset 0 0 0 3px rgba(57,34,14,.72),0 0 18px rgba(232,201,121,.2);color:#173c53;font:800 22px/1 system-ui,sans-serif;text-shadow:0 1px 0 rgba(255,255,255,.55)}
+    #asset-launch .asset-launch-identity-copy{display:grid;min-width:0;gap:2px}
+    #asset-launch .asset-launch-identity-copy strong{color:#f2e2b6;font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+    #asset-launch .asset-launch-identity-copy small{color:#b7c5bf;font-size:8px;line-height:1.35;letter-spacing:.04em;overflow-wrap:anywhere}
+    #asset-launch .asset-launch-strap{margin:0;color:#b8b0c9;font-size:10px;line-height:1.35}
+    #asset-launch .asset-launch-details{margin-top:8px;border-top:1px solid rgba(232,201,121,.22);padding-top:7px}
+    #asset-launch .asset-launch-details summary{display:flex;align-items:center;min-height:40px;padding:7px 8px;border:1px solid rgba(232,201,121,.28);border-radius:9px;background:rgba(232,201,121,.08);color:#f0dfb2;font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;list-style:none}
+    #asset-launch .asset-launch-details summary::-webkit-details-marker{display:none}
+    #asset-launch .asset-launch-details summary::before{content:'+';margin-right:7px;color:#e8c979;font-size:16px;line-height:1}
+    #asset-launch .asset-launch-details[open] summary::before{content:'−'}
+    #asset-launch .asset-launch-details-body{display:grid;gap:8px;padding-top:8px}
+    #asset-launch .asset-launch-details-body p{font-size:10px}
     /* Cube-first mode keeps the field readable instead of stacking the old
        rounded selector rails and launch map over the interaction surface.
        The feature directory remains available through OPEN FEATURES / F. */
@@ -161,14 +174,15 @@
     #asset-launch .eyebrow{font-size:9px;letter-spacing:.18em;color:#bba6ef;text-transform:uppercase}
     #asset-launch h2{margin:5px 0 4px;font-size:17px;letter-spacing:.02em;font-weight:650}
     #asset-launch p{margin:0;color:#a9a0bc;font-size:11px;line-height:1.4}
-    #asset-launch .launch-metrics{display:flex;gap:8px;margin:11px 0 9px}
+    #asset-launch .launch-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:11px 0 9px}
     #asset-launch .metric{flex:1;padding:7px 8px;border:1px solid rgba(190,159,255,.12);border-radius:10px;background:rgba(151,114,235,.05)}
     #asset-launch .metric b{display:block;color:#e3d9ff;font-size:13px;font-weight:650}
-    #asset-launch .metric span{display:block;margin-top:2px;color:#8e83aa;font-size:8px;letter-spacing:.09em;text-transform:uppercase}
+    #asset-launch .metric span{display:block;margin-top:2px;color:#8e83aa;font-size:8px;line-height:1.25;letter-spacing:.09em;text-transform:uppercase}
+    #asset-launch .asset-supply-note{margin:0 0 9px;padding:6px 7px;border-left:2px solid rgba(141,225,193,.52);border-radius:0 7px 7px 0;background:rgba(68,139,112,.08);color:#a8ddc9;font-size:8px;line-height:1.35;letter-spacing:.03em;overflow-wrap:anywhere}
     #asset-launch-button{appearance:none;width:100%;border:1px solid rgba(202,176,255,.27);border-radius:10px;padding:8px 10px;background:rgba(155,119,238,.13);color:#eadfff;font-size:10px;letter-spacing:.09em;text-transform:uppercase;cursor:pointer;transition:.2s ease}
     #asset-launch-button:hover{background:rgba(174,138,255,.23);border-color:rgba(221,202,255,.55);transform:translateY(-1px)}
     #asset-launch-status{margin-top:8px;color:#88d9c1;font-size:8px;letter-spacing:.1em;text-transform:uppercase}
-    #distribution-list{display:grid;gap:4px;margin-top:10px;max-height:22vh;overflow:auto;padding-right:2px}
+    #distribution-list{display:grid;gap:4px;margin-top:10px;max-height:20vh;overflow:auto;padding-right:2px;scrollbar-width:thin;scrollbar-color:rgba(188,156,255,.6) rgba(7,15,22,.6)}
     .distribution-row{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;border:1px solid rgba(145,232,255,.08);border-radius:8px;padding:6px 7px;background:rgba(7,15,22,.48);color:#9ab6c0;text-align:left;font-size:9px;cursor:pointer}
     .distribution-row:hover,.distribution-row[aria-pressed="true"]{border-color:rgba(173,145,255,.35);background:rgba(121,93,203,.15);color:#ecf5ff}
     .distribution-row-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2157,7 +2171,7 @@
         </div>
         <button id="feature-close" type="button" aria-label="Close feature navigator">×</button>
       </div>
-    <div id="feature-count" role="status" aria-live="polite">36 openable local features</div>
+    <div id="feature-count" role="status" aria-live="polite">32 openable local features</div>
       <div id="camera-actions"><button id="camera-reset" type="button">RESET CAMERA · R</button><button id="camera-input-open" type="button" aria-controls="camera-input-panel" aria-expanded="false">CAMERA MOTION</button><button id="story-mode-open" type="button" aria-controls="story-mode-console">STORIES</button><span id="camera-gesture-hint" title="Drag the empty field to orbit the camera; use the wheel or trackpad to travel.">CAMERA ORBIT: EMPTY-FIELD DRAG · WHEEL: TRAVEL</span></div>
       <nav id="feature-nav" aria-label="Openable maTumbo features">
         <div id="feature-nav-fallback" aria-label="Static local feature directory">
@@ -2170,7 +2184,8 @@
             <li><a class="feature-nav-fallback-item" href="?feature=block-world&amp;build=control4&amp;fresh=20260903-reality-lens"><strong>Block World / Fabric</strong><span>voxel space</span></a></li>
             <li><a class="feature-nav-fallback-item" href="?panel=runtime-sync&amp;build=control4&amp;fresh=20260903-reality-lens"><strong>Local Merge 4 Sync</strong><span>versioned cube handoff</span></a></li>
             <li><a class="feature-nav-fallback-item" href="?feature=migration&amp;build=control4&amp;fresh=20260903-reality-lens"><strong>Migration Bridge</strong><span>old project → blocks</span></a></li>
-            <li><a class="feature-nav-fallback-item" href="?feature=asset-token&amp;build=control4&amp;fresh=20260903-reality-lens"><strong>TUMBO Asset Token</strong><span>fixed allocation</span></a></li>
+            <li><a class="feature-nav-fallback-item" href="?feature=asset-token&amp;build=control4&amp;fresh=20260903-reality-lens"><strong>TUMBO Asset Token</strong><span>fixed allocation</span></a>
+<a class="feature-nav-fallback-item" href="?feature=original-seal&amp;build=control4&amp;fresh=20260903-reality-lens"><strong>The Original Seal</strong><span>fixed allocation</span></a></li>
             <li><a class="feature-nav-fallback-item" href="?feature=asset-market&amp;build=control4&amp;fresh=20260903-reality-lens"><strong>Asset Market Evidence</strong><span>public market read</span></a></li>
             <li><a class="feature-nav-fallback-item" href="?feature=launch-distribution&amp;build=control4&amp;fresh=20260903-reality-lens"><strong>Launch Distribution</strong><span>social experiment</span></a></li>
             <li><a class="feature-nav-fallback-item" href="?feature=social-explorer&amp;build=control4&amp;fresh=20260903-reality-lens"><strong>Social Explorer / Re-market</strong><span>discover → reuse</span></a></li>
@@ -2200,7 +2215,7 @@
             <li><a class="feature-nav-fallback-item" href="?feature=web-ai&amp;build=control4&amp;fresh=20260923-reality-lens"><strong>Web + AI</strong><span>browse and ask</span></a></li>
             <li><a class="feature-nav-fallback-item" href="?feature=academy&amp;build=control4&amp;fresh=20260904-academy"><strong>Financial Academy</strong><span>learn → test → progress</span></a></li>
             <li><a class="feature-nav-fallback-item" href="?feature=projections&amp;build=control4&amp;fresh=20260903-reality-lens"><strong>Phone / PC / XR</strong><span>one canonical view</span></a></li>
-            <li><a class="feature-nav-fallback-item" data-directory-kind="tool" href="?panel=launch-kit&amp;build=control4&amp;fresh=20260903-reality-lens"><strong>Launch Kit</strong><span>everything in one view</span></a></li>
+            <li><a class="feature-nav-fallback-item" href="?panel=launch-kit&amp;build=control4&amp;fresh=20260903-reality-lens"><strong>Launch Kit</strong><span>everything in one view</span></a></li>
           </ul>
         </div>
       </nav>
@@ -2285,17 +2300,32 @@
       <div id="readout-meta" class="meta"></div>
     </div>
     <aside id="asset-launch" aria-labelledby="asset-launch-title">
+      <div class="asset-launch-identity" aria-label="TUMBO Asset Token simulation display">
+        <span class="asset-launch-emblem" aria-hidden="true">T</span>
+        <div class="asset-launch-identity-copy">
+          <strong>TUMBO Asset Token</strong>
+          <small id="asset-token-state">TUMBO-SIM display unit · policy metadata only</small>
+        </div>
+      </div>
       <div class="eyebrow">Social experiment · space explorer</div>
       <h2 id="asset-launch-title">TUMBO Asset Token</h2>
-      <p>Explore a fixed fictional allocation map. This preview has no value, wallet, claim, or external transfer.</p>
+      <p class="asset-launch-strap">Fictional allocation map · local simulation only · no wallet, claim, mint, or external transfer.</p>
       <div class="launch-metrics" aria-label="TUMBO asset-token summary">
-        <div class="metric"><b id="asset-supply">—</b><span>fixed TUMBO-SIM units</span></div>
+        <div class="metric"><b id="asset-supply">—</b><span>issued simulation</span></div>
+        <div class="metric"><b id="asset-policy-max">—</b><span>intended max · policy</span></div>
         <div class="metric"><b id="asset-allocation-count">—</b><span>aggregate pools</span></div>
       </div>
-      <button id="asset-launch-button" type="button">Preview launch map</button>
-      <button id="launch-console-open" type="button" aria-controls="launch-console" aria-expanded="false">Open full launch registry</button>
-      <div id="asset-launch-status" role="status" aria-live="polite">SIMULATED MAP READY · NO WALLET · NO TRANSFER</div>
-      <div id="distribution-list" role="group" aria-label="Simulated TUMBO allocation pools"></div>
+      <p id="asset-supply-note" class="asset-supply-note">Exact unit and supply policy load from the local simulation.</p>
+      <details id="asset-launch-details" class="asset-launch-details">
+        <summary>Inspect allocation map and controls</summary>
+        <div class="asset-launch-details-body">
+          <p>Rows are aggregate fictional cohorts in the local launch registry. Replay stays in this browser; no issuance or transfer occurs.</p>
+          <button id="asset-launch-button" type="button">Preview launch map</button>
+          <button id="launch-console-open" type="button" aria-controls="launch-console" aria-expanded="false">Open full launch registry</button>
+          <div id="asset-launch-status" role="status" aria-live="polite">SIMULATED MAP READY · NO WALLET · NO TRANSFER</div>
+          <div id="distribution-list" role="group" aria-label="Simulated TUMBO allocation pools"></div>
+        </div>
+      </details>
     </aside>
     <aside id="launch-console" hidden aria-hidden="true" aria-labelledby="launch-console-title">
       <div id="launch-console-head">
@@ -2330,10 +2360,10 @@
         </div>
       </section>
       <div id="launch-console-summary" aria-label="Launch distribution reconciliation summary">
-        <div class="launch-console-metric"><b id="launch-console-supply">—</b><span>fixed supply</span></div>
+        <div class="launch-console-metric"><b id="launch-console-supply">—</b><span>issued simulation · policy</span></div>
         <div class="launch-console-metric"><b id="launch-console-row-count">—</b><span>registry rows</span></div>
         <div class="launch-console-metric"><b id="launch-console-basis">—</b><span>basis points</span></div>
-        <div class="launch-console-metric"><b id="launch-console-units">—</b><span>row units</span></div>
+        <div class="launch-console-metric"><b id="launch-console-units">—</b><span>fictional registry units</span></div>
       </div>
       <div id="launch-console-coverage-lens" role="group" aria-label="Launch registry coverage lens">
         <span id="launch-console-coverage-lens-label">Coverage</span>
@@ -2345,7 +2375,7 @@
         <button type="button" data-launch-coverage-lens="grants" aria-pressed="false">GRANTS</button>
         <button type="button" data-launch-coverage-lens="reserves" aria-pressed="false">RESERVES</button>
       </div>
-      <div id="launch-console-coverage-lens-status" role="status" aria-live="polite">COVERAGE · ALL · 18/18 ROWS · 10,000 BP · 1,000,000,000 TUMBO-SIM · CANONICAL TOTALS UNCHANGED</div>
+      <div id="launch-console-coverage-lens-status" role="status" aria-live="polite">COVERAGE · ALL · 18/18 ROWS · 10,000 BP · registry rehearsal · issued simulation/policy shown on Asset Token surface · CANONICAL TOTALS UNCHANGED</div>
       <div id="launch-console-event" aria-label="Deterministic launch event">—</div>
       <div id="launch-console-reconciliation" role="status" aria-live="polite">RECONCILIATION PENDING</div>
       <div id="launch-console-rehearsal-status" role="status" aria-live="polite" data-status="pending">FULL REGISTRY REHEARSAL NOT RUN · SELECT THE ACTION TO CHECK EVERY ROW</div>
@@ -3797,7 +3827,7 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "./vendor/three-r179.1/build/three.module.js?v=20260922-cache2",
+      "three": "./vendor/three-r179.1/build/three.module.js",
       "three/addons/": "./vendor/three-r179.1/examples/jsm/"
     }
   }
@@ -3857,13 +3887,11 @@
         setStaticDirectoryOpen(true);
       };
       const staticCubes = () => [...staticDirectory?.querySelectorAll('.feature-nav-fallback-item') ?? []];
-      const staticFeatureCount = () => staticCubes().filter((item) => item.dataset.directoryKind !== 'tool').length;
       // Correct the static feature-count label from the actual pre-rendered
-      // feature count. Helper tools stay navigable without inflating the
-      // canonical feature total. This runs pre-boot; main.js owns it after boot.
+      // card count. This runs pre-boot; main.js owns the label after boot.
       const featureCountEl = document.getElementById('feature-count');
       if (featureCountEl) {
-        featureCountEl.textContent = `${staticFeatureCount()} openable local features`;
+        featureCountEl.textContent = `${staticCubes().length} openable local features`;
       }
       const focusStaticCube = (cube, { moveFocus = false } = {}) => {
         if (!cube || state !== 'error') return;
@@ -4000,10 +4028,110 @@
       }, 30000) ?? null;
     })();
   </script>
-    <script type="module" src="./src/render/voice-fallback.js?v=20261005-voice"></script>
-    <script type="module" src="./src/main.js?v=20261007-open-dollar-market-quotes" onerror="globalThis.__MATUMBO_RUNTIME__?.markFailed?.(event, 'module load')"></script>
-    <script type="module" src="./src/render/universal-reality-bridge.js?v=20261003-skin360"></script>
-    <script type="module" src="./src/render/reality-command-deck.js?v=20261003-skin360"></script>
-    <script type="module" src="./mobile-chrome.js?v=20261003-skin360"></script>
+    <script type="module" src="./src/render/voice-fallback.js"></script>
+    <script type="module">
+      (async () => {
+        const params = new URLSearchParams(location.search);
+        const receiverMode = params.get("object-space-receiver") === "1";
+        if (receiverMode) {
+          const receiverId = params.get("receiver-id");
+          const expectedTransport = receiverId === "cast-receiver" ? "cast"
+            : receiverId === "presentation-projector" ? "presentation" : null;
+          if (!expectedTransport) throw new Error("OBJECT_SPACE_RECEIVER_ID_INVALID");
+          if (parent === window) throw new Error("RECEIVER_WORLD_REQUIRES_AUTHENTICATED_PARENT");
+          const origin = location.origin;
+          const session = await new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => {
+              removeEventListener("message", receiveSession);
+              reject(new Error("OBJECT_SPACE_RECEIVER_SESSION_HANDSHAKE_TIMEOUT"));
+            }, 20000);
+            function receiveSession(event) {
+              if (event.source !== parent || event.origin !== origin
+                || event.data?.type !== "matumbo:receiver-session"
+                || event.data?.receiverId !== receiverId) return;
+              clearTimeout(timeout);
+              removeEventListener("message", receiveSession);
+              resolve(event.data.session);
+            }
+            addEventListener("message", receiveSession);
+            parent.postMessage({ type: "matumbo:receiver-world-request", receiverId }, origin);
+          });
+          if (!session || session.transport !== expectedTransport || session.receiverId !== receiverId
+            || session.authenticated !== true || session.readOnly !== true
+            || typeof session.sessionId !== "string" || !session.sessionId
+            || typeof session.presenterId !== "string" || !session.presenterId
+            || (expectedTransport === "cast" && (typeof session.senderId !== "string" || !session.senderId))
+            || (expectedTransport === "presentation" && session.connectionId !== session.sessionId)) {
+            throw new Error("OBJECT_SPACE_RECEIVER_SESSION_AUTHENTICATION_FAILED");
+          }
+          window.__MATUMBO_RECEIVER_SESSION__ = Object.freeze(session);
+          const initialAppSessionProvider = typeof window.__MATUMBO_GET_SESSION_CONTEXT__ === "function"
+            ? window.__MATUMBO_GET_SESSION_CONTEXT__.bind(window) : null;
+          window.__MATUMBO_GET_SESSION_CONTEXT__ = async () => {
+            const provider = initialAppSessionProvider
+              ?? (typeof window.__MATUMBO_GET_AUTH_SESSION_CONTEXT__ === "function"
+                ? window.__MATUMBO_GET_AUTH_SESSION_CONTEXT__.bind(window) : null);
+            const appSession = provider
+              ? await Promise.resolve().then(() => provider()).catch(() => null)
+              : null;
+            const appAuthenticated = appSession?.authenticated === true
+              && typeof appSession.principalId === "string" && appSession.principalId.trim()
+              && typeof appSession.sessionId === "string" && appSession.sessionId.trim()
+              && Number.isFinite(appSession.expiresAt) && appSession.expiresAt > Date.now();
+            if (appAuthenticated) {
+              return Object.freeze({
+                ...appSession,
+                receiverSessionId: session.sessionId,
+                receiverId: session.receiverId,
+                transport: session.transport,
+              });
+            }
+            return Object.freeze({
+              sessionId: session.sessionId,
+              presenterId: session.presenterId,
+              receiverId: session.receiverId,
+              receiverSessionId: session.sessionId,
+              transport: session.transport,
+              principalId: null,
+            });
+          };
+          const [THREE, controlsModule, receiverModule] = await Promise.all([
+            import("three"),
+            import("three/addons/controls/TransformControls.js"),
+            import("./src/presentation/object-space-world-receiver.js"),
+          ]);
+          window.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__ = receiverModule.installObjectSpaceWorldReceiver({
+            globalRoot: window,
+            THREE,
+            TransformControlsClass: controlsModule.TransformControls,
+          });
+          document.documentElement.dataset.objectSpaceReceiver = "true";
+        }
+        await import("./src/main.js?v=20261204-reviewed-backlog1");
+        if (receiverMode) {
+          window.dispatchEvent(new CustomEvent("matumbo:object-space-runtime-ready", {
+            detail: {
+              runtime: window.__TUMBO_OBJECT_SPACE__,
+              movement: window.__TUMBO_WORLD_MOVEMENT__,
+            },
+          }));
+        }
+        await import("./src/render/universal-reality-bridge.js?v=20261204-reviewed-backlog1");
+        await import("./src/render/reality-command-deck.js?v=20261204-reviewed-backlog1");
+        await import("./mobile-chrome.js?v=20261204-reviewed-backlog1");
+      })().catch(error => {
+        const session = window.__MATUMBO_RECEIVER_SESSION__;
+        if (session) {
+          parent.postMessage({
+            type: "matumbo:receiver-world-failed",
+            receiverId: session.receiverId,
+            sessionId: session.sessionId,
+            reason: String(error?.message ?? error),
+          }, location.origin);
+        }
+        globalThis.__MATUMBO_RUNTIME__?.markFailed?.(error, "receiver world bootstrap");
+        try { console.error("[object-space-receiver] production world bootstrap failed:", error); } catch {}
+      });
+    </script>
 </body>
 </html>

@@ -106,9 +106,22 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(params["agent_name_hint"], "maTumbo Reality Lens")
         self.assertEqual(params["redirect_uri"], "http://127.0.0.1:8082/api/gpt/callback")
         self.assertEqual(params["resource"], gpt.RESOURCE)
-        self.assertEqual(params["scope"], gpt.SCOPES)
+        self.assertEqual(params["scope"], gpt.IDENTITY_SCOPES)
         self.assertEqual(params["code_challenge"], base64.urlsafe_b64encode(hashlib.sha256(pending["verifier"].encode()).digest()).decode().rstrip("="))
         self.assertNotIn("id_token_hint", params)
+        self.assertFalse(transport.calls)
+
+    def test_plan_scope_requires_explicit_checkbox_before_authorization(self):
+        state, transport = fixture()
+        for value in ({}, {"enablePlan": False}, {"newAccount": True}):
+            authorization = state.sign_in(value, 8082)["authorizationUrl"]
+            params = parse_qs(urlsplit(authorization).query)
+            self.assertNotIn("chatgpt.tokens.use.direct", params["scope"][0].split())
+            self.assertNotIn("resource.invoke", params["scope"][0].split())
+        authorization = state.sign_in({"enablePlan": True}, 8082)["authorizationUrl"]
+        params = parse_qs(urlsplit(authorization).query)
+        self.assertIn("chatgpt.tokens.use.direct", params["scope"][0].split())
+        self.assertEqual(params["prompt"], ["consent"])
         self.assertFalse(transport.calls)
 
     def test_callback_validates_identity_scopes_and_public_status(self):

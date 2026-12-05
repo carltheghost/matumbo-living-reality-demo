@@ -11,7 +11,7 @@ export function installVoiceFallback({ documentRoot = globalThis.document, windo
       getContext: () => JSON.stringify(['static-fallback', windowRoot.location.href]),
       onNavigate: () => {
         const note = documentRoot.querySelector('#voice-dictation-panel [data-vd-status]');
-        if (note) note.textContent = 'The 3D app did not load. Your words are available to copy; Rooms and My GPT need the app to finish loading.';
+        if (note) note.textContent = 'The 3D app did not load. Your words are available to copy; voice messages and AI tools need the app to finish loading.';
       },
     });
     windowRoot.__TUMBO_VOICE__ = fallback;

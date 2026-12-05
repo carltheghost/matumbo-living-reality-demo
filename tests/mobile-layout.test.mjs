@@ -34,7 +34,7 @@ function stripMediaBlocks(source) {
 test('index.html wires the mobile layer with cache-busted URLs', () => {
   assert.match(html, /<meta name="viewport"[^>]*width=device-width/);
   assert.match(html, /<link rel="stylesheet" href="\.\/mobile-layout\.css\?v=[^"]+"/);
-  assert.match(html, /<script type="module" src="\.\/mobile-chrome\.js\?v=[^"]+"><\/script>/);
+  assert.match(html, /await import\("\.\/mobile-chrome\.js\?v=[^"]+"\)/);
 });
 
 test('mobile-layout.css only styles narrow viewports (desktop untouched)', () => {

@@ -1,4 +1,4 @@
-import {FEATURE_DEFINITIONS} from './feature-navigator.js?v=20261003-skin360';
+import {FEATURE_DEFINITIONS} from './feature-navigator.js?v=20261204-reviewed-backlog1';
 export const CITY_DISTRICTS=Object.freeze([
   ['finance','Finance','paycore'],['academy','Academy','academy'],['t402','T402','t402'],
   ['contracts','Contracts','contracts'],['arena','Arena','arena'],['rooms','Rooms','rooms'],['receipt','Receipt evidence','ledger'],

@@ -34,7 +34,15 @@
 // 1. The ONE config constant: supply, market float, tithe, TTL, price.
 // ---------------------------------------------------------------------------
 
-import { TOKEN_TOTAL_SUPPLY, SMIMAS_TOTAL_SUPPLY, MARKET_TUMBO_FLOAT, FAUCET_BOOTSTRAP_FLUFF, VOID_TITHE_BPS, QUOTE_TTL_MS, MARKET_RATE } from './token-config.js?v=20261003-skin360';
+import {
+  TOKEN_TOTAL_SUPPLY,
+  SMIMAS_TOTAL_SUPPLY,
+  MARKET_TUMBO_FLOAT,
+  FAUCET_BOOTSTRAP_FLUFF,
+  VOID_TITHE_BPS,
+  QUOTE_TTL_MS,
+  MARKET_RATE,
+} from "./token-config.js";
 
 export const CONFIG = Object.freeze({
   /** Total issued supply, in integer fluff (1 TUMBO-SIM = 1000 fluff). */
@@ -174,11 +182,11 @@ export function receiptChainHash(r) {
   return fnv1a64Hex(body);
 }
 
-// Purpose escrow custody is capability based and never serialized. Ordinary
-// token adapters cannot acquire a debit handle from a transfer request.
+// Local rehearsal purpose accounts use an owner-issued, non-serializable debit
+// capability. This leaves the canonical supply, system accounts and quote owner
+// unchanged; a wallet transfer cannot spend another domain's held funds.
 const economicCustodians = new WeakMap();
-const economicHistoryLimits = new WeakMap();
-const isEconomicCustodyAccount = account => /^b:econ(?:omic)?-/.test(account);
+const isEconomicCustodyAccount = (account) => /^b:econ(?:omic)?-/.test(account);
 export class TokenLedger {
   constructor() {
     this._balances = new Map();
@@ -225,26 +233,20 @@ export class TokenLedger {
     return this._journals.length;
   }
 
-  claimEconomicCustody({ maxJournals = Infinity, maxQuotes = Infinity } = {}) {
-    if (economicCustodians.has(this)) throw new Error('Economic custody already has an owner');
-    for (const limit of [maxJournals, maxQuotes]) if (limit !== Infinity && (!Number.isSafeInteger(limit) || limit < 1)) throw new RangeError('Economic history limits must be positive integers');
-    if (this._journals.length > maxJournals) throw new Error('Canonical history exceeds its local export capacity');
+  claimEconomicCustody() {
+    if (economicCustodians.has(this)) throw new Error("Economic custody already has an owner");
     const handle = Object.freeze({});
     economicCustodians.set(this, handle);
-    economicHistoryLimits.set(this, Object.freeze({ maxJournals, maxQuotes }));
     return handle;
   }
 
-  economicHistoryLimits() { return economicHistoryLimits.get(this) ?? { maxJournals: Infinity, maxQuotes: Infinity }; }
-
   releaseEconomicCustody(handle) {
-    if (!handle || economicCustodians.get(this) !== handle) throw new Error('Owner-issued economic custody handle required');
+    if (!handle || economicCustodians.get(this) !== handle) throw new Error("Owner-issued economic custody handle required");
     economicCustodians.delete(this);
-    economicHistoryLimits.delete(this);
   }
 
   onCommit(callback) {
-    if (typeof callback !== 'function') throw new TypeError('commit listener must be a function');
+    if (typeof callback !== "function") throw new TypeError("commit listener must be a function");
     this._commitListeners.add(callback);
     return () => this._commitListeners.delete(callback);
   }
@@ -268,13 +270,12 @@ export class TokenLedger {
     const replay = this._receipts.get(idempotencyKey);
     if (replay) {
       if (this._requestKeys.get(idempotencyKey) !== request) {
-        const error = new Error('IDEM_MISMATCH: idempotency key belongs to another request');
-        error.code = 'IDEM_MISMATCH';
+        const error = new Error("IDEM_MISMATCH: idempotency key belongs to another request");
+        error.code = "IDEM_MISMATCH";
         throw error;
       }
       return replay;
     }
-    if (this._journals.length >= this.economicHistoryLimits().maxJournals) throw new Error('Canonical local history is full; export before starting a new rehearsal');
     if (!Array.isArray(postings) || postings.length === 0) {
       throw new TypeError("post() requires a non-empty postings array");
     }
@@ -312,12 +313,10 @@ export class TokenLedger {
       const k = this._key(p.account, p.asset);
       const next = (applied.has(k) ? applied.get(k) : (this._balances.get(k) ?? 0)) + p.amount;
       if (!Number.isSafeInteger(next)) throw new RangeError("balance exceeds the safe integer range");
-      applied.set(k, next);
-    }
-    for (const [k, next] of applied) {
       if (next < 0 && !this._negativeOk.has(k)) {
-        throw new Error(`insufficient funds: ${k} holds ${this._balances.get(k) ?? 0}`);
+        throw new Error(`insufficient funds: ${p.account} holds ${this._balances.get(k) ?? 0} ${p.asset}`);
       }
+      applied.set(k, next);
     }
     for (const p of postings) this.openAccount(p.account, p.asset);
     for (const [k, v] of applied) this._balances.set(k, v);
@@ -350,7 +349,7 @@ export class TokenLedger {
     this._requestKeys.set(idempotencyKey, request);
     this._journals.push(receipt);
     for (const callback of [...this._commitListeners]) {
-      try { callback(receipt); } catch { /* observers cannot unwind a journal */ }
+      try { callback(receipt); } catch { /* Observers cannot unwind a committed journal. */ }
     }
     return receipt;
   }
@@ -465,19 +464,29 @@ export function quoteHash(q) {
 
 export class QuoteEngine {
   constructor(config = CONFIG) {
-    assertFluff(config?.price?.num, 'config.price.num');
-    assertFluff(config?.price?.den, 'config.price.den');
-    if (!config.price.num || !config.price.den || config.price.num > 1_000_000 || config.price.den > 1_000_000) throw new RangeError('market rate must be a positive bounded rational');
-    assertFluff(config?.titheBps, 'config.titheBps');
-    assertFluff(config?.titheDenominator, 'config.titheDenominator');
-    if (!config.titheDenominator || config.titheBps > config.titheDenominator) throw new RangeError('tithe basis points exceed the denominator');
-    if (!Number.isSafeInteger(config.quoteTtlMs) || config.quoteTtlMs <= 0) throw new RangeError('quote TTL must be positive integer milliseconds');
-    this.config = Object.freeze({ ...config, supply: Object.freeze({ ...config.supply }), price: Object.freeze({ ...config.price }) });
+    assertFluff(config?.price?.num, "config.price.num");
+    assertFluff(config?.price?.den, "config.price.den");
+    if (!config.price.num || !config.price.den || config.price.num > 1_000_000 || config.price.den > 1_000_000) {
+      throw new RangeError("market rate must be a positive bounded rational");
+    }
+    assertFluff(config?.titheBps, "config.titheBps");
+    assertFluff(config?.titheDenominator, "config.titheDenominator");
+    if (!config.titheDenominator || config.titheBps > config.titheDenominator) {
+      throw new RangeError("tithe basis points exceed the denominator");
+    }
+    if (!Number.isSafeInteger(config.quoteTtlMs) || config.quoteTtlMs <= 0) {
+      throw new RangeError("quote TTL must be positive integer milliseconds");
+    }
+    this.config = Object.freeze({
+      ...config,
+      supply: Object.freeze({ ...config.supply }),
+      price: Object.freeze({ ...config.price }),
+    });
     this.ledger = new TokenLedger();
     this._receipts = new Map(); // idempotencyKey -> receipt
     this._executedQuoteIds = new Set(); // consumed quote ids
     this._issuedQuoteIds = new Set(); // quote ids ever issued (Part C)
-    this._issuedQuotes = new Map(); // only this engine can issue a firm quote
+    this._issuedQuotes = new Map(); // quote id -> immutable firm quote
     this._cancelledQuoteIds = new Set(); // cancelled quote ids (Part C)
     this._reversedJournalKeys = new Set(); // idempotency keys already reversed (Part C)
     this._listeners = new Map();
@@ -568,7 +577,6 @@ export class QuoteEngine {
     if (typeof ttl !== "number" || !Number.isFinite(ttl)) {
       throw new TypeError("ttlMs must be a finite number of milliseconds");
     }
-    if (this._issuedQuotes.size >= this.ledger.economicHistoryLimits().maxQuotes) throw new Error('Local quote history is full; export before starting a new rehearsal');
     const q = {
       id: newId("q"),
       action,
@@ -582,7 +590,7 @@ export class QuoteEngine {
     };
     q.hash = quoteHash(q);
     this._issuedQuoteIds.add(q.id); // Part C: track issued quotes for cancel()
-    this._issuedQuotes.set(q.id, q.hash);
+    this._issuedQuotes.set(q.id, Object.freeze({ ...q }));
     return Object.freeze(q);
   }
 
@@ -627,9 +635,9 @@ export class QuoteEngine {
     }
     const replay = this._receipts.get(key);
     if (replay) {
-      if (!quote || replay.quoteId !== quote.id || quoteHash(quote) !== this._issuedQuotes.get(quote.id)) {
-        const error = new QuoteError('IDEM_MISMATCH: idempotency key belongs to another quote');
-        error.code = 'IDEM_MISMATCH';
+      if (!quote || replay.quoteId !== quote.id || quoteHash(quote) !== this._issuedQuotes.get(quote.id)?.hash) {
+        const error = new QuoteError("IDEM_MISMATCH: idempotency key belongs to another quote");
+        error.code = "IDEM_MISMATCH";
         throw error;
       }
       return replay;
@@ -643,8 +651,8 @@ export class QuoteEngine {
     }
 
     this._validateQuoteShape(quote);
-    if (!this._issuedQuotes.has(quote.id) || this._issuedQuotes.get(quote.id) !== quote.hash) {
-      throw new QuoteError('quote rejected: it was not issued by this engine or was tampered with');
+    if (!this._issuedQuotes.has(quote.id) || this._issuedQuotes.get(quote.id).hash !== quote.hash) {
+      throw new QuoteError("quote rejected: it was not issued by this engine or was tampered with");
     }
     if (quoteHash(quote) !== quote.hash) {
       throw new QuoteError("quote rejected: hash mismatch — the quote was tampered with");
@@ -728,9 +736,9 @@ export class QuoteEngine {
     const key = idempotencyKey ?? newId("faucet");
     const replay = this._receipts.get(key);
     if (replay) {
-      if (replay.action !== 'faucet' || replay.postings?.[1]?.account !== to || replay.postings?.[1]?.asset !== asset || replay.postings?.[1]?.amount !== amount) {
-        const error = new Error('IDEM_MISMATCH: idempotency key belongs to another faucet request');
-        error.code = 'IDEM_MISMATCH';
+      if (replay.action !== "faucet" || replay.postings?.[1]?.account !== to || replay.postings?.[1]?.asset !== asset || replay.postings?.[1]?.amount !== amount) {
+        const error = new Error("IDEM_MISMATCH: idempotency key belongs to another faucet request");
+        error.code = "IDEM_MISMATCH";
         throw error;
       }
       return replay;
@@ -771,9 +779,9 @@ export class QuoteEngine {
     }
     const replay = this._receipts.get(key);
     if (replay) {
-      if (replay.kind !== 'cancellation' || replay.quoteId !== quoteId) {
-        const error = new CancelRejectedError('IDEM_MISMATCH: key belongs to another cancellation');
-        error.code = 'IDEM_MISMATCH';
+      if (replay.kind !== "cancellation" || replay.quoteId !== quoteId) {
+        const error = new CancelRejectedError("IDEM_MISMATCH: key belongs to another cancellation");
+        error.code = "IDEM_MISMATCH";
         throw error;
       }
       return replay;
@@ -821,20 +829,15 @@ export class QuoteEngine {
         `unknown journal (idempotencyKey=${String(idempotencyKey)} journalId=${String(journalId)})`
       );
     }
+    if (original.links?.economicKernel === true || original.action.startsWith("economic:")) {
+      throw new QuoteError("Economic journals require the owning domain refund or cancellation transition");
+    }
     if (original.action === "genesis") {
       throw new QuoteError(`genesis journal ${original.id} cannot be reversed`);
     }
     if (original.action === "reverse" || original.action === "cancel") {
       throw new QuoteError(
         `lifecycle journals cannot be reversed (journal ${original.id} is a ${original.action})`
-      );
-    }
-    // Economic domains own their compensation rules and paired command history.
-    // Negating a payout here could bypass approvals and leave a fulfilled or
-    // paid domain record attached to balances that no longer reflect its receipt.
-    if (original.links?.economicKernel === true) {
-      throw new QuoteError(
-        `economic journal ${original.id} cannot use a generic reversal; use its owning domain refund or cancellation flow`
       );
     }
     const rkey = `reverse:${original.idempotencyKey}`;
@@ -1100,12 +1103,28 @@ export class TumboUserLedger {
     this._locks = new Map();
     this._sendKeys = new Map(); // idempotencyKey -> display receipt
     for (const journal of quoteEngine.ledger._journals) {
-      if (journal.action === 'lock' && journal.links?.walletLock) {
+      if (journal.action === "lock" && journal.links?.walletLock) {
         const meta = journal.links;
-        this._locks.set(journal.id, Object.freeze({ id: journal.id, acct: toDisplayAccount(meta.owner), asset: toDisplayAsset(meta.asset), amountFluff: meta.amountFluff, label: meta.label, lockedAt: new Date(journal.ts).toISOString(), unlocksAt: meta.unlocksAt, status: 'locked', simulation: true, source: TUMBO_TOKEN_SOURCE }));
+        this._locks.set(journal.id, Object.freeze({
+          id: journal.id,
+          acct: toDisplayAccount(meta.owner),
+          asset: toDisplayAsset(meta.asset),
+          amountFluff: meta.amountFluff,
+          label: meta.label,
+          lockedAt: new Date(journal.ts).toISOString(),
+          unlocksAt: meta.unlocksAt,
+          status: "locked",
+          simulation: true,
+          source: TUMBO_TOKEN_SOURCE,
+        }));
       }
-      const closedId = journal.action === 'unlock' ? journal.links?.unlocks : journal.action === 'reverse' ? journal.links?.reverses : null;
-      if (closedId && this._locks.has(closedId)) this._locks.set(closedId, Object.freeze({ ...this._locks.get(closedId), status: journal.action === 'unlock' ? 'released' : 'reversed' }));
+      const closedId = journal.action === "unlock" ? journal.links?.unlocks : journal.action === "reverse" ? journal.links?.reverses : null;
+      if (closedId && this._locks.has(closedId)) {
+        this._locks.set(closedId, Object.freeze({
+          ...this._locks.get(closedId),
+          status: journal.action === "unlock" ? "released" : "reversed",
+        }));
+      }
     }
   }
 
@@ -1206,8 +1225,8 @@ export class TumboUserLedger {
     const cached = this._sendKeys.get(key);
     if (cached) {
       if (cached.from !== (displayFrom === TUMBO_TOKEN_DEFAULT_ACCOUNT ? TUMBO_TOKEN_DEFAULT_ACCOUNT : toDisplayAccount(coreFrom)) || cached.to !== toDisplayAccount(coreTo) || cached.asset !== toDisplayAsset(coreAsset) || cached.amountFluff !== fluff || cached.memo !== note) {
-        const error = new Error('IDEM_MISMATCH: idempotency key belongs to another send');
-        error.code = 'IDEM_MISMATCH';
+        const error = new Error("IDEM_MISMATCH: idempotency key belongs to another send");
+        error.code = "IDEM_MISMATCH";
         throw error;
       }
       const replay = Object.freeze({ ...cached, duplicate: true });
@@ -1267,7 +1286,7 @@ export class TumboUserLedger {
     idempotencyKey = null,
   } = {}) {
     const coreAcct = toCoreAccount(acct);
-    if (!isUserAccount(coreAcct)) throw new Error('lock() requires a user or bot account');
+    if (!isUserAccount(coreAcct)) throw new Error("lock() requires a user or bot account");
     const coreAsset = toCoreAsset(asset);
     const fluff = assertFluff(amountFluff, "amountFluff");
     if (fluff <= 0) throw new TypeError("amountFluff must be greater than 0");
@@ -1286,7 +1305,20 @@ export class TumboUserLedger {
           { account: coreAcct, asset: coreAsset, amount: -fluff },
           { account: ESCROW_ACCOUNT, asset: coreAsset, amount: fluff },
         ],
-        { idempotencyKey: key, action: "lock", memo: label.trim().slice(0, 80), authority: "internal", links: { walletLock: true, owner: coreAcct, asset: coreAsset, amountFluff: fluff, label: label.trim().slice(0, 80), unlocksAt: unlockIso } }
+        {
+          idempotencyKey: key,
+          action: "lock",
+          memo: label.trim().slice(0, 80),
+          authority: "internal",
+          links: {
+            walletLock: true,
+            owner: coreAcct,
+            asset: coreAsset,
+            amountFluff: fluff,
+            label: label.trim().slice(0, 80),
+            unlocksAt: unlockIso,
+          },
+        }
       );
     } catch (err) {
       if (/insufficient funds/.test(err?.message || "")) {
@@ -1319,7 +1351,7 @@ export class TumboUserLedger {
       vault: true, lock: entry, accounts: Object.freeze([coreAcct]),
       asset: coreAsset, amountFluff: fluff,
     });
-    this._emitBoth('receipt', { receipt: journal });
+    this._emitBoth("receipt", { receipt: entry, tx: entry, duplicate: false });
     return entry;
   }
 
@@ -1329,16 +1361,16 @@ export class TumboUserLedger {
     const entry = this._locks.get(lockId);
     if (!entry) throw new Error("unknown-lock");
     if (entry.status !== "locked") throw new Error("lock-not-active");
-    const opening = this._engine.ledger._journals.find(row => row.id === lockId);
-    if (opening && this._engine._reversedJournalKeys.has(opening.idempotencyKey)) throw new Error('lock-was-reversed');
     if (entry.unlocksAt && Date.now() < Date.parse(entry.unlocksAt)) {
       const error = new Error("lock-not-matured");
       error.code = "lock-not-matured";
       throw error;
     }
+    const opening = this._engine.ledger._journals.find(row => row.id === lockId);
+    if (opening && this._engine._reversedJournalKeys.has(opening.idempotencyKey)) throw new Error("lock-was-reversed");
     const coreAcct = toCoreAccount(entry.acct);
     const coreAsset = toCoreAsset(entry.asset);
-    const journal = this._engine.ledger.post(
+    this._engine.ledger.post(
       [
         { account: ESCROW_ACCOUNT, asset: coreAsset, amount: -entry.amountFluff },
         { account: coreAcct, asset: coreAsset, amount: entry.amountFluff },
@@ -1355,7 +1387,7 @@ export class TumboUserLedger {
       vault: true, lock: released, accounts: Object.freeze([coreAcct]),
       asset: coreAsset, amountFluff: entry.amountFluff,
     });
-    this._emitBoth('receipt', { receipt: journal });
+    this._emitBoth("receipt", { receipt: released, tx: released, duplicate: false });
     return released;
   }
 
@@ -1416,9 +1448,11 @@ export function seedDemoWallet(userLedger, { creditFluff = 120500, lockFluff = 2
     memo: "Simulated starter credit for the demo wallet",
     idempotencyKey: "seed:faucet-credit:v1",
   });
-  const alreadyInitialized = eng.ledger._journals.some(row => row.idempotencyKey === 'seed:vault-lock:v1' ||
-    (row.links?.walletLock && row.links.owner === 'u:you' && row.links.label === 'Demo vault reserve' &&
-      row.links.amountFluff === lockFluff && row.links.unlocksAt === '2027-01-01T00:00:00.000Z'));
+  const alreadyInitialized = eng.ledger._journals.some((row) =>
+    row.action === "lock" && row.links?.walletLock === true &&
+    row.links.owner === "u:you" && row.links.amountFluff === lockFluff &&
+    row.links.label === "Demo vault reserve" &&
+    row.links.unlocksAt === "2027-01-01T00:00:00.000Z");
   if (!alreadyInitialized) userLedger.lock({
     acct: "you", asset: "TUMBO-SIM", amountFluff: lockFluff,
     label: "Demo vault reserve", unlocksAt: "2027-01-01T00:00:00.000Z",

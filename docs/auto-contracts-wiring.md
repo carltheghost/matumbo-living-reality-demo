@@ -38,9 +38,13 @@ a deterministic clock.
 Connect the existing visible controls to the scan function:
 
 ```js
-onScanRequested: () => contractFlow.scanAndQueue(),
-onRefreshEvidence: ({ contractId }) => contractFlow.scanAndQueue(),
+onScanRequested: () => runUserRequestedContractScan(),
+onRefreshEvidence: ({ contractId }) => runUserRequestedContractScan(),
 ```
+
+The application-owned `runUserRequestedContractScan` shares one in-flight
+promise and calls the existing `contractFlow.scanAndQueue()` owner. The visible
+controls retain their own status and review rendering.
 
 The scan:
 
@@ -92,9 +96,11 @@ either visible control when current evidence is needed.
 
 For Kalshi, the local bridge reads open, non-multivariate markets only. This
 avoids the zero-quote bundle records at the top of the unfiltered feed. Current
-dollar-denominated bid, ask, and last-price fields are already probabilities
-and must not be converted to cents. The bridge remains a fixed, read-only,
-short-cached route; user scans are the only trigger.
+dollar-denominated bid, ask, and last-price fields are 0–1 unit prices,
+not model probabilities or confidence scores, and must not be divided by 100. The local browser uses the fixed, read-only, same-origin `/api/public/kalshi/markets`
+bridge route. Static hosting does not invent a direct cross-origin fallback.
+Market prices retain provider-reported, unverified provenance; user scans are
+the only contract-scan trigger.
 
 The engine remains idempotent by game id, so a requested repeat scan does not
 create duplicate drafts.
@@ -164,7 +170,7 @@ NO MAINNET
 Run the lane tests with:
 
 ```bash
-node --test tests/auto-contracts.test.mjs
+node --test tests/auto-contracts.test.mjs tests/contract-scan-network-boundary.test.mjs tests/odds-feeds.test.mjs
 ```
 
 The tests use fake ESPN events and a fake outcome-contract factory, so they do

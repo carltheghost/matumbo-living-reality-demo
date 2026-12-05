@@ -26,8 +26,10 @@
  * dock" and can never red-banner the boot.
  */
 
-import { TabEngine } from './tab-engine.js?v=20261003-skin360';
-import { initTabAR } from './tab-ar-tabs.js?v=20261003-skin360';
+import { TabEngine } from './tab-engine.js?v=20261204-window53';
+import { initTabAR } from './tab-ar-tabs.js?v=20260922-cache2';
+
+import { isControllerOwnedPanel } from './panel-controller-ownership.js';
 
 const NARROW_QUERY = '(max-width:700px)';
 
@@ -73,8 +75,7 @@ function collectPanels(documentRoot) {
     ? Array.from(documentRoot.querySelectorAll('aside'))
     : [];
   for (const el of asides) {
-    if (!el || EXCLUDED_IDS.has(el.id)) continue;
-    if (el.closest?.('[data-controller-owned="tracking"],[data-controller-owned="voice"]')) continue;
+    if (!el || EXCLUDED_IDS.has(el.id) || isControllerOwnedPanel(el)) continue;
     // The TabEngine's own layer/dock are divs, never asides — no self-hit.
     // asset-launch is class-driven (portal-destination-visible /
     // asset-route-hidden / cube-first-hidden + body mode classes), NOT the
@@ -88,6 +89,10 @@ function collectPanels(documentRoot) {
           : 'hidden',
       el,
     });
+  }
+  for(const el of documentRoot.querySelectorAll?.('[data-floating-panel="true"][id]')||[]){
+    if(!el.id||EXCLUDED_IDS.has(el.id)||isControllerOwnedPanel(el)||panels.some(panel=>panel.el===el))continue;
+    panels.push({id:el.id,kind:'hidden',el});
   }
   const gesture = documentRoot.getElementById
     ? documentRoot.getElementById('gesture-input-panel')
@@ -103,7 +108,7 @@ function collectPanels(documentRoot) {
   if (readout && !EXCLUDED_IDS.has(readout.id) && !panels.some((p) => p.el === readout)) {
     panels.push({ id: readout.id || 'readout', kind: 'class-visible', el: readout });
   }
-  return panels;
+  return panels.filter(panel => !isControllerOwnedPanel(panel.el));
 }
 
 function classSaysVisible(el, names) {
@@ -291,8 +296,8 @@ export function initTabDock({
       try {
         engine.registerTab({
           id,
-          title: TITLES[id] || node.getAttribute?.('aria-label') || humanize(id),
-          icon: ICONS[id] || '◈',
+          title: TITLES[id] || node.getAttribute?.('data-panel-space-title') || node.getAttribute?.('aria-label') || humanize(id),
+          icon: ICONS[id] || node.getAttribute?.('data-panel-space-icon') || '◈',
           open,
           close,
           node,

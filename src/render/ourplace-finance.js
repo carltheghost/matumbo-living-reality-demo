@@ -1,9 +1,9 @@
 import {
   ECONOMIC_POOLS
-} from '../domains/economic-kernel.js?v=20261003-skin360';
+} from '../domains/economic-kernel.js';
 import {
   runLocalComputeTool
-} from '../domains/compute-jobs.js?v=20261003-skin360';
+} from '../domains/compute-jobs.js';
 
 function fluff(value) {
   if (!/^\d+(?:\.\d{0,3})?$/.test(String(value))) throw new Error('Enter a non-negative amount with at most three decimal places');

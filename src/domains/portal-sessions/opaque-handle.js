@@ -1,9 +1,8 @@
 let handleCounter = 0;
 
 const HANDLE_ID = /^h_[0-9a-f]{8}$/i;
-// Object membership is local to this page session. A frozen clone or guessed
-// identifier does not become an issued handle, and revocation also covers the
-// original immutable object and any session already holding it.
+// Every immutable view of one issued handle shares its revocation record.
+// Keeping this private also rejects copied or independently issued objects.
 const issuedHandles = new WeakMap();
 
 function fnv1a(input) {
@@ -36,11 +35,11 @@ export function createHandle({ serviceId, capabilities, issuedAt, ttlMs }) {
   if (!Number.isFinite(ttlMs) || ttlMs < 0) {
     throw new TypeError('ttlMs must be a non-negative finite number');
   }
+  const expiresAt = issuedAt + ttlMs;
+  assertFiniteNumber(expiresAt, 'expiresAt');
 
   handleCounter += 1;
   const handleId = `h_${fnv1a(`${serviceId}${issuedAt}${handleCounter}`)}`;
-  const expiresAt = issuedAt + ttlMs;
-  assertFiniteNumber(expiresAt, 'expiresAt');
   const handle = Object.freeze({
     schemaVersion: 1,
     handleId,
@@ -54,14 +53,6 @@ export function createHandle({ serviceId, capabilities, issuedAt, ttlMs }) {
   return handle;
 }
 
-export function isIssuedHandle(handle) {
-  return Boolean(handle && typeof handle === 'object' && issuedHandles.has(handle));
-}
-
-export function isHandleRevoked(handle) {
-  return issuedHandles.get(handle)?.revoked === true;
-}
-
 export function isExpired(handle, now) {
   if (!handle || typeof handle !== 'object') {
     throw new TypeError('handle must be an object');
@@ -72,7 +63,7 @@ export function isExpired(handle, now) {
 }
 
 export function revoke(handle) {
-  if (!isIssuedHandle(handle) || !HANDLE_ID.test(handle.handleId)) {
+  if (!handle || typeof handle !== 'object' || !issuedHandles.has(handle) || !HANDLE_ID.test(String(handle.handleId ?? ''))) {
     throw new TypeError('invalid handle');
   }
   const record = issuedHandles.get(handle);
@@ -88,4 +79,12 @@ export function revoke(handle) {
   });
   issuedHandles.set(revoked, record);
   return revoked;
+}
+
+export function isAuthenticHandle(handle) {
+  return Boolean(handle && typeof handle === 'object' && issuedHandles.has(handle));
+}
+
+export function isHandleRevoked(handle) {
+  return isAuthenticHandle(handle) && issuedHandles.get(handle).revoked === true;
 }

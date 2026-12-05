@@ -151,7 +151,7 @@ describe("system-account firewall", () => {
     assert.equal(eng.balance("sys:vault", "TUMBO"), 1_000_000, "vault credited by lock");
     const released = wallet.unlock(lock.id);
     assert.equal(released.status, "released");
-    assert.equal(eng.balance("sys:escrow", "TUMBO"), 0, "escrow released by unlock");
+    assert.equal(eng.balance("sys:vault", "TUMBO"), 0, "vault released by unlock");
     assert.equal(wallet.balance("alice", "TUMBO-SIM"), 50_000_000, "alice whole");
 
     // quote settlement debits sys:market and tithes sys:void

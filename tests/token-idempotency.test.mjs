@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTokenEngine, TumboUserLedger, quoteHash, receiptChainHash } from '../src/domains/token.js';
 import { createTokenFacade } from '../src/domains/token-facade.js';
-import { bootToken } from '../src/domains/token-boot.js';
+import { bootToken, restorePersisted, LEGACY_STORAGE_KEY, TOKEN_STORAGE_KEY } from '../src/domains/token-boot.js';
 import { TokenActivityLedger } from '../src/domains/token-activity.js';
 import { createTokenVaultLedger } from '../src/domains/token-vault.js';
 import { serializeTokenEngine, loadTokenEngine } from '../src/domains/token-store.js';
@@ -107,4 +107,35 @@ test('activity replay restores external wallet history and bounded daily claims'
   assert.equal(restored.day, 2); assert.equal(restored.receipts().filter(row => row.action === 'lock').length, 1);
   assert.throws(() => restored.drip('u:alice', 'TUMBO', 'another-day-2'), e => e.code === 'FAUCET_COOLDOWN');
   assert.equal(restored.act('presence', { account: 'u:alice', day: 1 }, 'day-1').id, activity.act('presence', { account: 'u:alice', day: 1 }, 'day-1').id);
+});
+test('boot migration promotes only a validated full legacy snapshot and preserves the source', () => {
+  const saved = globalThis.localStorage;
+  const values = new Map();
+  globalThis.localStorage = {
+    getItem: key => values.has(key) ? values.get(key) : null,
+    setItem: (key, value) => values.set(key, String(value)),
+    removeItem: key => values.delete(key),
+  };
+  try {
+    const source = funded();
+    source.faucet('u:bob', 'TUMBO', 123, { idempotencyKey: 'legacy-bob' });
+    const raw = serializeTokenEngine(source);
+    values.set(LEGACY_STORAGE_KEY, raw);
+    const migrated = restorePersisted(createTokenEngine());
+    assert.equal(migrated.status, 'migrated-legacy-snapshot');
+    assert.equal(migrated.owner.balance('u:bob', 'TUMBO'), 123);
+    assert.equal(values.get(TOKEN_STORAGE_KEY), raw);
+    assert.equal(values.get(LEGACY_STORAGE_KEY), raw);
+
+    values.clear();
+    const metadataOnly = JSON.stringify({ v: 1, tick: 8, tip: 'metadata-only', simulation: true });
+    values.set(LEGACY_STORAGE_KEY, metadataOnly);
+    const skipped = restorePersisted(createTokenEngine());
+    assert.equal(skipped.status, 'legacy-snapshot-skipped');
+    assert.equal(values.get(LEGACY_STORAGE_KEY), metadataOnly);
+    assert.equal(values.has(TOKEN_STORAGE_KEY), false);
+  } finally {
+    if (saved === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = saved;
+  }
 });

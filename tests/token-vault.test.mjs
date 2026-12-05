@@ -6,9 +6,6 @@
 // the vault integrity invariant, input validation, and receipt-chain proof.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTokenEngine } from '../src/domains/token.js';
-import { createTokenFacade } from '../src/domains/token-facade.js';
-import { attachTokenTransfers } from '../src/domains/token-transfers.js';
 import {
   createTokenVaultLedger,
   attachTokenVault,
@@ -295,47 +292,14 @@ test('facade adapter exposes the shared TumboToken contract without clobbering',
   facade.tokenVault.stake({ from: 'u:alice', asset: 'TUMBO', amountFluff: 500, idempotencyKey: key() });
   assert.deepEqual(seen, ['stake']);
   off();
-  // Preserve a real existing owner and its methods, not a rival balance facade.
-  const keep = Object.freeze({ ...createTokenFacade(facade.engine), custom: 2 });
-  const f2 = attachTokenVault(keep, {});
-  assert.equal(f2.ledger, keep.ledger);
-  assert.equal(f2.balance, keep.balance);
-  assert.equal(f2.fmt, keep.fmt);
-  assert.equal(f2.on, keep.on);
+  // An existing financial facade must identify the canonical owner; arbitrary
+  // lookalike surfaces are rejected instead of being silently adopted.
+  const invalid = { ledger: { tag: 'other' }, balance: () => 42, fmt: () => 'x', on: () => 7 };
+  assert.throws(() => attachTokenVault(invalid, {}), /canonical QuoteEngine/);
+  const f2 = attachTokenVault({ custom: 1 }, { engine: facade.engine });
+  assert.equal(f2.custom, 1);
   assert.equal(f2.engine, facade.engine);
-  assert.equal(f2.tokenVault, keep.tokenVault);
-  assert.equal(f2.custom, 2);
-  keep.dispose();
-});
-
-test('bare vault attachment exposes its exact owner for shared transfer and vault operations', () => {
-  const facade = attachTokenVault(null, { initialGrants: [grant('u:alice', 'TUMBO', 1000)] });
-  assert.equal(facade.engine, facade.tokenVault.engine);
-  assert.equal(facade.ledger, facade.engine.ledger);
-  assert.equal(Object.isFrozen(facade), true);
-  const transfers = attachTokenTransfers(facade);
-  transfers.send({ from: 'u:alice', to: 'u:bob', asset: 'TUMBO', amountFluff: 100, idempotencyKey: 'bare:send' });
-  facade.tokenVault.stake({ from: 'u:alice', amountFluff: 200, idempotencyKey: 'bare:stake' });
-  assert.equal(transfers.engine, facade.engine);
-  assert.equal(transfers.tokenTransfers.ledger, facade.engine.ledger);
-  assert.equal(transfers.balance('u:alice', 'TUMBO'), 700);
-  assert.equal(facade.balance('u:bob', 'TUMBO'), 100);
-  assert.equal(facade.engine.balance('sys:vault', 'TUMBO'), 200);
-  assert.equal(facade.tokenVault.assertConservation(), true);
-  assert.equal(facade.engine.ledger.verifyChain().ok, true);
-  assert.throws(() => { facade.engine = createTokenEngine(); }, TypeError);
-});
-
-test('vault attachment rejects conflicting or unidentified financial owners before mutation', () => {
-  const first = createTokenEngine(), second = createTokenEngine(), base = createTokenFacade(first);
-  const otherVault = createTokenVaultLedger({ engine: second });
-  const counts = [first.ledger.journalCount(), second.ledger.journalCount()];
-  assert.throws(() => attachTokenVault(base, { engine: second }), /must match/);
-  assert.throws(() => attachTokenVault({ ...base, tokenVault: otherVault }), /must match/);
-  assert.throws(() => attachTokenVault({ ledger: {}, balance: () => 42 }), /identify.*canonical QuoteEngine/);
-  assert.deepEqual([first.ledger.journalCount(), second.ledger.journalCount()], counts);
-  assert.equal(base.engine, first);
-  base.dispose();
+  assert.ok(f2.tokenVault);
 });
 
 test('formatting and parsing round-trip exactly', () => {

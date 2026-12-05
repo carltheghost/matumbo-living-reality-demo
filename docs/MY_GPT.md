@@ -1,59 +1,38 @@
-# My GPT in Reality Lens
+# My GPT in Web + AI
 
-Open **Network & tools → Web + AI → My GPT**. My GPT uses the existing object's controls and Text view. It combines a local conversation surface, your assistant collection and selected imported history.
+Open the existing **Web + AI** object and choose **MY GPT**. The original WEB, AI HELP and COMPUTE sections remain available. Assistant profiles, selected conversation history and reviewed drafts belong to this same object; closing it does not create another surface.
 
-## Connect a provider
+## Local workspace
 
-**ChatGPT plan:** On the local preview, open **Account & setup**, check **Allow this app to use my ChatGPT plan**, then choose **Continue with ChatGPT**. OpenAI's page lets you choose your account/workspace and authorize plan usage. Complete that step yourself, return to My GPT, refresh status and load the account's available models. Choose a model before sending. Account availability, plan limits and workspace policy are decided by OpenAI; a successful sign-in is distinct from a completed answer.
+Create a local assistant profile with instructions and reference notes. You can save a supported ChatGPT GPT link, open that link yourself, or import a ChatGPT JSON export. Import follows the selected branch and retains only ordinary user/assistant text; system messages, tool calls, analysis, images and hidden branches are excluded. A custom GPT link does not give the app its configuration or account history. Export local history before removing it; clearing uses a second visible confirmation.
 
-This uses the documented local/open-source Sign in with ChatGPT flow. It creates a maTumbo registration; it does not reuse Codex credentials, cookies or undocumented ChatGPT endpoints. Sign-in does not grant access to ChatGPT conversations or custom GPT configuration. [Official overview](https://developers.openai.com/siwc/token-sharing-open-source) · [Registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) · [Models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)
+The workspace stores readable text in this browser under `tumbo.my-gpt.workspace.v1`. It has bounded profiles, conversations, messages and imports. A storage conflict preserves the newer saved workspace and leaves the divergent draft exportable. An unavailable store is shown as session-only; private material is not silently treated as saved.
 
-**OpenAI API:** Select OpenAI API to use the key configured in the local bridge environment. API usage has its own billing and account limits. Browser controls never accept or retain API keys. In Codex, use the OpenAI Developers secure key setup flow; if that connector requests reauthentication, reconnect it before provisioning. No key is included in the repository, exports or static deployment. The model is selected by the server's `OPENAI_MODEL` configuration; the default is `gpt-6.1-sol`. The app distinguishes a configured key from a verified response.
+## Optional local provider bridge
 
-The Python bridge keeps credentials server-side. Windows account records are protected using current-user DPAPI outside the checkout; Unix records use an owner-only local directory. The static GitHub Pages build cannot provide this local account service. My GPT's local collection and import/export still work there, with account connection clearly unavailable.
+The hosted page can use local profiles, imports and exports. Account operations require opening the app through its separate loopback bridge. From a checkout of this repository:
 
-## Start the local bridge
-
-From the repository root, install the optional sign-in validation dependencies into the same Python environment used by the launcher:
-
-```powershell
-py -3 -m pip install -r requirements-gpt.txt
-.\scripts\launch-demo.ps1 -StaticPort 8082
+```sh
+python -m pip install -r requirements-gpt.txt
+python scripts/provider_bridge.py --port 8082
 ```
 
-If the owned bridge is already running older source, stop it with `scripts/stop-demo.ps1` and launch it again. These scripts verify the checkout and process identity before taking action. NVIDIA and static serving retain their existing routes.
+Open `http://127.0.0.1:8082/?feature=web-ai`, choose MY GPT, then open **Account & setup**. Merely starting the bridge or opening the object does not send a provider prompt.
 
-## Use your GPT collection
+**ChatGPT plan:** choose an existing local registration or add an account. The plan-use checkbox starts clear. Checking it adds the plan-use permission to the authorization request; otherwise sign-in requests identity/session scopes only. Press **Continue with ChatGPT** to use the official authorization page, then return to the app. The bridge validates state, PKCE, nonce, signed identity, issuer, audience and returned granted scopes before saving the registration. Loading available models is a separate account read. A message is allowed only with the currently selected authorized account and a model returned for it.
 
-Expand **My GPT collection**. Give an assistant a name and optionally save its `https://chatgpt.com/g/g-…` link. **Open** opens that original GPT on ChatGPT. Saving a link does not extract its configuration or make that hosted GPT callable through the model API.
+**OpenAI API:** configuration uses `OPENAI_API_KEY` and an optional `OPENAI_MODEL` in the local server environment. This mode has separate API billing. The app never asks for a key in its browser form, stores it in browser storage, or sends it in a URL. A configured credential is shown as untested until an explicitly sent message receives a completed response.
 
-For an assistant that runs inside maTumbo, enter the instructions and reference knowledge you want it to use. This is a local assistant version; its behavior may differ from the original GPT. Select the assistant above the conversation before sending. The instructions and knowledge are included only in explicit requests you make with that assistant.
+Only the selected assistant instructions, bounded reference notes and selected bounded conversation are sent. The bridge supplies no tools, computer control, trade, wallet or payment authority. Optional provider use remains subject to the account's availability and limits. This integration review used fixtures and local HTTP tests, with no live sign-in or inference.
 
-There are up to 12 profiles, with 8000 instruction characters and 12000 knowledge characters per profile. Importing a profile with an existing ID preserves both configurations instead of overwriting the existing one.
+On Windows the bridge uses current-user DPAPI for stored credentials. On Unix it uses an owner-only directory and file; those Unix records are not encrypted at rest. Failure to establish the store leaves a visibly session-only bridge and preserves the earlier file. Credentials are outside the public site tree and are never served by the static asset allowlist. Disconnect removes selected local credentials and reports whether remote revocation was actually confirmed.
 
-## Bring selected history
+## Voice
 
-Expand **Local history & import** and choose a JSON file. Supported inputs are selected ChatGPT `conversations.json` entries and My GPT JSON exports. The file picker is also available through the object's Text view. Import stays on this device and does not call a model.
+**Listen** starts the browser speech service explicitly; that service may transmit audio to its provider. Stop, review the editable words, then **Send**. Read-aloud is optional. **Hands-free turns** requires its own checkbox before **Start voice dialogue** can submit a recognized pause. The selected provider, account, assistant, model and conversation remain the destination. Closing, minimizing, hiding the page, or changing that destination stops voice activity. Recognized text cannot sign in or grant plan permission.
 
-The importer follows the selected branch of a ChatGPT conversation and retains visible user/assistant text. It excludes tool-directed messages, hidden analysis and non-text attachments. It does not synchronize with ChatGPT. Choose a conversation in the local history before continuing it; pressing Send shares its recent text with the selected provider.
+## Connection evidence
 
-Import limits are 2 MB per file/workspace, 60 conversations, and 100 visible text messages per conversation, with 16000 characters per message. Oversized imports are rejected before changing existing data. A full history requires an explicit export/clear step; starting another chat does not silently evict the oldest one. Exports contain personal instructions, knowledge and conversations, so store them where you want that information kept.
+Opening a panel, finding a key or completing sign-in does not prove that inference works. The UI distinguishes unavailable, configured, authorized and verified replies. Timeouts release controls, retain the prompt locally and ignore late answers. Stopping local waiting does not claim that remote processing was cancelled.
 
-## What Send does
-
-Send transmits the selected assistant's instructions/knowledge and up to 20 recent messages, capped at 24000 message characters, to the selected provider through the local bridge. A new prompt may contain up to 8000 characters. Other conversations, browser history, wallets and app objects are not automatically included. The model has no tools or authority to change accounts, make payments or execute code.
-
-There is one inference in flight and a local six-request-per-minute limit. Plan inference uses the official Responses API with `store:false` and `stream:true`; the bridge waits for a completed text response and enforces local time/output limits. Provider processing and plan/API usage may already occur before cancellation. Client cancellation stops displaying the pending answer; it is not a promise to reverse provider usage.
-
-Chat data and assistant profiles use local browser storage. That is separate from protected provider credentials and is not an encrypted archive. Storage failures are shown rather than reported as successful persistence. Use **Export local data** to keep a portable backup.
-
-If another tab has changed the saved workspace, an older tab keeps its new edits in memory and shows a warning instead of replacing the newer saved copy. Export that tab before reloading, then import the backup. A different continuation with the same conversation ID is recovered as a separate conversation; repeated imports of the same backup do not create more copies. This is an optimistic conflict check, not an atomic transaction between simultaneously writing tabs.
-
-## Verification
-
-```powershell
-node --test tests/my-gpt.test.mjs tests/my-gpt-ui.test.mjs tests/web-ai-lens-return.test.mjs tests/web-ai-compute.test.mjs
-py -3 -m unittest discover -s tests -p "test_gpt_bridge.py"
-```
-
-The bridge's automated tests use injected provider responses and generated test identities. Passing them does not establish successful owner sign-in, plan eligibility, a funded API account or a real model answer. See the delivery acceptance record for the checks actually performed on this revision.
+Protocol references: [OpenAI ChatGPT plan usage overview](https://developers.openai.com/siwc/token-sharing-open-source) and [registration and sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in). The provider contracts were reviewed on 2026-12-04; only a successful request from an authorized configured installation establishes live service availability.

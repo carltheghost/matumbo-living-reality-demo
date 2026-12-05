@@ -1,0 +1,175 @@
+{
+  "sourceHead": "706e6b5d12801d4cf7649aa67f6ac5609702f2a1",
+  "base": "7f772039a7914e782d3dc66af71e34045ef5193f",
+  "paths": [
+    {
+      "path": "src/domains/my-gpt.js",
+      "sourceBlob": "60d98a19d061c1c95279bd69d9a329d216096a9c",
+      "currentSha256": "df8638fed18e27d3321ae5d45ae13f4c8f569b0c0fbc44532388cbf82ce57d0d",
+      "disposition": "retained-exact",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "src/domains/network-tools.js",
+      "sourceBlob": "a3d7beb6c10309a2c02a2f3eaae3aeab3f19d7ae",
+      "currentSha256": "3b8fff009c4d0f0cc62bbd4f87da060048228f4688c490c03cba0475bd7d11db",
+      "disposition": "retained-exact",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "src/domains/provider-navigation.js",
+      "sourceBlob": "06fb0cd76b23e6078d9000bcb7eeedce45b08e08",
+      "currentSha256": "1a709527cb75d7d4c65c3b0d13879a41adb97d8c335c746a64b48dacd3ecb402",
+      "disposition": "retained-exact",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "src/render/my-gpt.js",
+      "sourceBlob": "94a402d6f5ff7c3a31b0d9cfb862efd23bc4aa16",
+      "currentSha256": "1328b7e14ffca7a27e432071410e60df92e8eccdfe507b0e52daf3783f47f006",
+      "disposition": "retained-exact",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "src/render/room-conversations.js",
+      "sourceBlob": "5ed16cf472a9fe6b4c60945a8ad90eb81b983023",
+      "currentSha256": "5992938ac4a1163a6397d119140951352442d68d8eeaa06bcf2a5b37bd046df9",
+      "disposition": "adapted-to-current-owner",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "src/render/room-spaces.js",
+      "sourceBlob": "6b99bd58adc5ebdb9f1bba1880465d0b6a89554a",
+      "currentSha256": "c29588d2c3f9f0c5c5af93baa96bd04583f3bc4c427cabc1d3193653a5765f7e",
+      "disposition": "adapted-to-current-owner",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "src/render/web-ai.js",
+      "sourceBlob": "44cf7a2c457be39c1cbad9847b4181725b3a2245",
+      "currentSha256": "863436c1a7eaad18c6945c15d067fc1c764faa3a9f4b4ecef09d07849a7d84d0",
+      "disposition": "adapted-to-current-owner",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "src/render/api-connections.js",
+      "sourceBlob": "2a11aaa2915643a1d51781a35b855ccb154af655",
+      "currentSha256": "8e4ca58efe0013bc15def9ec7dcd1e69b7463f9ab468f11e0d2da86ce8a1c6f8",
+      "disposition": "adapted-to-current-owner",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "src/render/api-connections.css",
+      "sourceBlob": "094cc42e4c136fb0be60e75074d88707f3988638",
+      "currentSha256": "dafec5af6966bf8bc5da4d6649a2fc0944b5ce5c2dc80dc2fdacdad4193edd2d",
+      "disposition": "adapted-to-current-owner",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "scripts/gpt_bridge.py",
+      "sourceBlob": "240b4e74172f5d6d03cc0fde9b28f20c15be44e9",
+      "currentSha256": "ede1a877eea161c6f8821627cc8b9892d9bdb07a1a2f45aef3fcba03ed5e6b34",
+      "disposition": "adapted-to-current-owner",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "scripts/provider_bridge.py",
+      "sourceBlob": "990acfb1b1af69351263ae5c795ae154bb77f752",
+      "currentSha256": "f76370932fddd483fccbfe0b53f9805d2e4ae7e3fb3c332b22b2834d42775163",
+      "disposition": "adapted-to-current-owner",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "scripts/verify-network-tools.cjs",
+      "sourceBlob": "cd125ae516df9a2dfc38643cd9f88ffdf26f2b40",
+      "currentSha256": "787a97a5b4cad685bc6a5bb41099d4a1a39030a3d76616e89e29596216d29d2d",
+      "disposition": "adapted-to-current-owner",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "requirements-gpt.txt",
+      "sourceBlob": "7ef7ff6c91125666dacf4e626e6e44935f52e68f",
+      "currentSha256": "2ffd9d4f73f5571f8aa4c06e3fb2bbecca16d41d557fe756cb9ec358a6546e26",
+      "disposition": "adapted-to-current-owner",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "tests/my-gpt.test.mjs",
+      "sourceBlob": "744fbc16cea9de0b9032b12f7df2cf401f9767fe",
+      "currentSha256": "52c53916468b7b7e2e3fe3adfe01d74022ef004ef86c265ca3b1ff4b77637053",
+      "disposition": "retained-exact",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "tests/my-gpt-ui.test.mjs",
+      "sourceBlob": "ae70b575b2543767af56873e1fe7b8adfe1031dd",
+      "currentSha256": "fa541e552af59f976875214796f7a384f9ee49c4efd3611a45875a0053a0afcf",
+      "disposition": "adapted-to-current-owner",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "tests/room-conversations.test.mjs",
+      "sourceBlob": "bc5276aabe21b782556061967d0686ceab716195",
+      "currentSha256": "48557ea46dacd8469fe1df812790b10f89ebe4a03e188ad2e8e9afde22a653fb",
+      "disposition": "adapted-to-current-owner",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "tests/api-connections.test.mjs",
+      "sourceBlob": "b46225ff70245ace7b0b189eeee3b1618c8c05fd",
+      "currentSha256": "2d40225fe27a71ce84385d5337ed043208065118cd7fa4c52e9a6750536772a0",
+      "disposition": "retained-exact",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "tests/network-tools.test.mjs",
+      "sourceBlob": "a8b4d67be86c8f3ada8daaf344a8e835b296232a",
+      "currentSha256": "40dd1168f50ee51bdae1a2346a6ae444a6ad26cbe427b23dd1312e5ca8933f53",
+      "disposition": "retained-exact",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "tests/test_gpt_bridge.py",
+      "sourceBlob": "2cee57abfa268c863091534681e0bfedba344b19",
+      "currentSha256": "5a17e2dad804d2ce28de95cc6749de24b30f80f0676779261837655eda12bf5c",
+      "disposition": "adapted-to-current-owner",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "tests/test_provider_bridge.py",
+      "sourceBlob": "e98b765b4a1ce8f07a390369675d7229c44785bf",
+      "currentSha256": "0ac6f7d4cb5dc0bfad3c6f48d0df1e49b72f4fff77b1e9aeeb52a2cc914d80a8",
+      "disposition": "adapted-to-current-owner",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "docs/MY_GPT.md",
+      "sourceBlob": "47277e417400dd3bd43ad4b278b12f9f366b68f5",
+      "currentSha256": "1e230cc86ec1e2e050a877b5b5597d6d011d7ce972806ac2e01023398ddfbc3c",
+      "disposition": "adapted-to-current-owner",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "docs/API_CONNECTIONS.md",
+      "sourceBlob": "e9b5519ed1b7cfa78a3a6b634d415cfd2bf5ab5d",
+      "currentSha256": "42ac90c6309d0f1bd03a69eee167a5473b9ea3693446a1d20724c259eaaa16c6",
+      "disposition": "adapted-to-current-owner",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    },
+    {
+      "path": "docs/VOICE.md",
+      "sourceBlob": "013e15d859161a54778443a7e6248558db192622",
+      "currentSha256": "806839b94580424b26b6eb1acb5a178a326ac61da5a415c12130adb100c66672",
+      "disposition": "adapted-to-current-owner",
+      "behaviorEvidence": "2026-12-04-reality-lens-70-owner-ports.md"
+    }
+  ],
+  "dependencies": [
+    {
+      "path": "src/domains/lens-bot-plugins.js",
+      "owner": "review_legacy",
+      "reason": "single trusted plugin factory/registry owner"
+    }
+  ],
+  "historicalEvidencePolicy": "Earlier screenshots and acceptance files remain at their exact source commit and are not relabeled as current verification."
+}

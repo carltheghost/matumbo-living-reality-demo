@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTokenEngine, receiptChainHash, VOID_ACCOUNT, MARKET_MAKER, REVERSE_WINDOW_TICKS } from '../src/domains/token.js?v=20261003-skin360';
-import { serializeTokenEngine, loadTokenEngine } from '../src/domains/token-store.js?v=20261003-skin360';
-import { createEconomicKernel } from '../src/domains/economic-kernel.js?v=20261003-skin360';
+import { createTokenEngine, receiptChainHash, VOID_ACCOUNT, MARKET_MAKER, REVERSE_WINDOW_TICKS } from '../src/domains/token.js';
+import { serializeTokenEngine, loadTokenEngine } from '../src/domains/token-store.js';
+import { createEconomicKernel } from '../src/domains/economic-kernel.js';
 
 function fixture() {
   const engine = createTokenEngine();
@@ -141,7 +141,7 @@ test('a reversal cannot name canonical genesis as its original or an unissued re
     row.idempotencyKey = `reverse:${genesis.idempotencyKey}`; packet.reversed = [genesis.idempotencyKey];
   })), /revers|genesis/i);
   const corrupt = structuredClone(f.packet); corrupt.reversed.push('unissued-original');
-  assert.throws(() => loadTokenEngine(JSON.stringify(corrupt)), /reversal registry/i);
+  assert.throws(() => loadTokenEngine(JSON.stringify(corrupt)), /revers.*(?:registry|journal)/i);
 });
 
 test('snapshot reversal lifecycle preserves the exact tick window and rejects a balanced late compensation', () => {

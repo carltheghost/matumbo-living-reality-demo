@@ -4,7 +4,7 @@ import {
   WARDROBE_ATELIER_MAX_IMPORT_BYTES,
   WARDROBE_ERROR_IMMUTABLE,
   createWardrobeAtelier,
-} from "../domains/wardrobe-atelier.js?v=20261003-skin360";
+} from "../domains/wardrobe-atelier.js";
 
 export { WARDROBE_ATELIER_CONSOLE_SOURCE };
 export const WARDROBE_RENDER_SOURCE = WARDROBE_ATELIER_CONSOLE_SOURCE;
@@ -136,7 +136,7 @@ export function createWardrobeAtelierConsole({
   const backups = element(documentRoot, "details", "wardrobe-atelier-backups");
   backups.append(element(documentRoot, "summary", "wardrobe-atelier-section-label", "Saved designs & backups"));
   const backupStyle = element(documentRoot, "style");
-  backupStyle.textContent = ".wardrobe-atelier-backups{padding:10px;border:1px solid rgba(125,210,240,.22);border-radius:8px;background:rgba(5,20,30,.4)}.wardrobe-atelier-backups summary{cursor:pointer;min-height:28px;color:#c6eeff}.wardrobe-atelier-backups .wardrobe-atelier-card-actions{margin:8px 0}.wardrobe-atelier-backups label{display:grid;gap:8px;color:#accbd8;font-size:11px}.wardrobe-atelier-backups input{max-width:100%;color:#d9f5ff;min-height:40px}.wardrobe-atelier-backups input::file-selector-button{padding:8px;border-radius:6px;border:1px solid #6589a0;background:#143246;color:#eef7ff}";
+  backupStyle.textContent = ".wardrobe-atelier-backups{padding:10px;border:1px solid rgba(125,210,240,.22);border-radius:8px;background:rgba(5,20,30,.4)}.wardrobe-atelier-backups summary{cursor:pointer;min-height:44px;color:#c6eeff}.wardrobe-atelier-backups .wardrobe-atelier-card-actions{margin:8px 0}.wardrobe-atelier-backups label{display:grid;gap:8px;color:#accbd8;font-size:11px}.wardrobe-atelier-backups input{max-width:100%;color:#d9f5ff;min-height:44px}.wardrobe-atelier-backups input::file-selector-button{padding:8px;border-radius:6px;border:1px solid #6589a0;background:#143246;color:#eef7ff}";
   backups.append(backupStyle);
   const backupTools = element(documentRoot, "div", "wardrobe-atelier-card-actions");
   const exportButton = element(documentRoot, "button", "wardrobe-atelier-customize", "Export wardrobe JSON");exportButton.type = "button";

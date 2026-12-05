@@ -831,6 +831,7 @@ export function createHandCamera({
     if (destroyed || panel?.isConnected || typeof document === "undefined") return;
     panel = document.createElement("aside");
     panel.id = "hand-lens-panel";
+    panel.setAttribute("data-controller-owned", "tracking");
     panel.dataset.handLensPanel = "true";
     panel.hidden = true;
     panel.setAttribute("aria-label", "Hand Lens camera and local video controls");

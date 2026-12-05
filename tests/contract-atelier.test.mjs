@@ -49,10 +49,10 @@ test("all three market types open with their outcome rules", () => {
   const studio = atelier();
   const binary = studio.createContract({ type: "binary", role: "player", topic: "sports", title: "Binary demo", logic: "team wins" });
   assert.deepEqual(binary.outcomes, ["YES", "NO"]);
-  const pool = studio.createContract({ type: "pool", role: "house", topic: "weather", title: "Pool demo", logic: "rain", outcomes: ["RAIN", "DRY"] });
+  const pool = studio.createContract({ type: "yes_no", role: "house", topic: "weather", title: "Pool demo", logic: "rain", outcomes: ["RAIN", "DRY"] });
   assert.deepEqual(pool.outcomes, ["RAIN", "DRY"]);
   assert.throws(() => studio.createContract({ type: "pool", role: "house", topic: "weather", title: "Bad pool", logic: "rain", outcomes: ["RAIN"] }), TypeError);
-  const multi = studio.createContract({ type: "multi", role: "player", topic: "politics", title: "Multi demo", logic: "vote held", outcomes: ["A", "B", "C"] });
+  const multi = studio.createContract({ type: "over_under", role: "player", topic: "politics", title: "Multi demo", logic: "vote held", outcomes: ["A", "B", "C"] });
   assert.deepEqual(multi.outcomes, ["A", "B", "C"]);
   assert.throws(() => studio.createContract({ type: "multi", role: "player", topic: "politics", title: "Bad multi", logic: "vote held", outcomes: ["A", "A"] }), TypeError);
   for (const contract of [binary, pool, multi]) {
@@ -74,7 +74,7 @@ test("house and player roles are recorded on the contract", () => {
   assert.equal(house.role, "house");
   assert.equal(player.role, "player");
   assert.deepEqual([...CONTRACT_ATELIER_ROLES].sort(), ["house", "player"]);
-  assert.deepEqual([...CONTRACT_ATELIER_MARKET_TYPES].sort(), ["binary", "multi", "pool", "yes_no"]);
+  assert.deepEqual([...CONTRACT_ATELIER_MARKET_TYPES].sort(), ["home_away", "over_under", "yes_no"]);
   assert.deepEqual([...CONTRACT_ATELIER_TOPICS].sort(), ["custom", "politics", "sports", "transport", "weather"]);
   assert.deepEqual([...CONTRACT_ATELIER_LOGIC_KINDS].sort(), ["and", "condition", "if_else", "or"]);
 });
@@ -376,13 +376,29 @@ test("mounted multi contract shows a resolve hint about logic-satisfying facts",
   assert.ok(hints.length >= 1, "resolve hint element is present in the mounted console");
 });
 
-test("resetting manual atelier preserves the shared approved outcome desk", () => {
-  const doc = interactiveDocument();
-  let resets = 0;
-  const shared = {getSnapshot:()=>({}),list:()=>[],listNfts:()=>[],reset:()=>{resets++;}};
-  const controller = createContractAtelierConsole({documentRoot:doc,atelier:atelier("manual-reset"),outcomeDesk:shared});
-  doc.byId("contract-atelier-reset").click();
-  controller.reset();
-  assert.equal(resets,0,"manual reset must not erase another domain's approved books and awards");
-  assert.match(doc.byId("contract-atelier-status").textContent,/SHARED APPROVED BOOKS AND AWARDS PRESERVED/);
+
+test("mounted manual backups preserve current exact accounting and never reset an injected shared outcome owner", async () => {
+  const { createPersistentContractAtelier } = await import('../src/domains/contract-atelier-persistence.js');
+  const { createOutcomeContracts } = await import('../src/domains/outcome-contracts.js');
+  const values = new Map(), storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  const studio = createPersistentContractAtelier({ storage, now: () => FIXED_NOW });
+  const outcome = createOutcomeContracts(), before = outcome.list(); let resets = 0;
+  const shared = { ...outcome, reset() { resets++; return outcome.reset(); } };
+  const documentRoot = interactiveDocument(), changed = [];
+  const console = createContractAtelierConsole({ documentRoot, atelier: studio, outcomeDesk: shared, onChange: contribution => changed.push(contribution) });
+  const created = console.create({ type:'pool', role:'house', topic:'custom', title:'Saved mounted pool', logic:'accepted', outcomes:['YES','NO'], housePool:{mode:'pool',capacity:'100'} });
+  const id = created.selectedId;
+  console.registerHouse({ contractId:id, house:'Tumbo', capitalUnits:5001, operationId:'ui-register' });
+  console.joinHousePool({ contractId:id, house:'Tumbo', amountUnits:1001, operationId:'ui-contribution' });
+  assert.equal(console.getHousePool(id).committedCapitalUnits,1001);
+  const backup = console.exportState();
+  assert.equal(createPersistentContractAtelier({ storage, now: () => FIXED_NOW }).getHousePool(id).committedCapitalUnits,1001);
+  documentRoot.byId('contract-atelier-reset').click();
+  assert.equal(resets,0); assert.deepEqual(outcome.list(),before);
+  assert.equal(studio.get(id),null); assert.equal(changed.at(-1).source,'contract-atelier');
+  console.importState(backup);
+  assert.equal(console.getHousePool(id).availableCapitalUnits,4000);
+  const raw = console.exportState();
+  assert.throws(() => console.importState('{bad JSON'),/valid JSON/);
+  assert.equal(console.exportState(),raw); assert.equal(resets,0);
 });

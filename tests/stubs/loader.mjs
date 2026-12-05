@@ -25,14 +25,12 @@ export async function resolve(specifier, context, nextResolve) {
   if (specifier === "three") {
     return { url: new URL("./three.mjs", stubDir).href, shortCircuit: true };
   }
-  // Browser cache versions do not change a dependency's identity. Redirect
-  // the versioned imports too, so tests exercise the intended instrumented
-  // dependencies rather than a second, real builder/photo-set instance.
-  const parent = (context.parentURL || "").split(/[?#]/, 1)[0];
-  const modulePath = specifier.split(/[?#]/, 1)[0];
-  if (parent.endsWith(TARGET) && Object.hasOwn(relativeStubs, modulePath)) {
+  // Preserve cache-busted imports while matching the underlying module path.
+  const parent = (context.parentURL || "").split("?")[0];
+  const cleanSpecifier = specifier.split("?")[0];
+  if (parent.endsWith(TARGET) && Object.hasOwn(relativeStubs, cleanSpecifier)) {
     return {
-      url: new URL("./" + relativeStubs[modulePath], stubDir).href,
+      url: new URL("./" + relativeStubs[cleanSpecifier], stubDir).href,
       shortCircuit: true,
     };
   }

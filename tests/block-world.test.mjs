@@ -131,7 +131,10 @@ test("feature inventory renders one non-empty actionable block per enabled featu
   assert.ok(rail, "feature rail should mount dynamically");
   const clusters = rail.children.slice(1);
   assert.equal(clusters.length, 4);
-  assert.equal(clusters.reduce((count, cluster) => count + cluster.children[1].children.length, 0), FEATURE_DEFINITIONS.length);
+  const renderedFeatureIds = clusters.flatMap((cluster) => cluster.children[1].children.map((block) => block.dataset.featureId)).sort();
+  assert.equal(renderedFeatureIds.length, FEATURE_DEFINITIONS.length);
+  assert.deepEqual(renderedFeatureIds, FEATURE_DEFINITIONS.map((feature) => feature.id).sort(),
+    "every enabled feature must be assigned to exactly one visible cluster");
   assert.ok(clusters.every((cluster) => cluster.dataset.featureCluster));
   const worldToggle = clusters[0].children[0];
   worldToggle.listeners.get("focus")();
@@ -149,22 +152,6 @@ test("feature inventory renders one non-empty actionable block per enabled featu
   assert.equal(layer.getSnapshot().draft.blocks.length, createBlockWorldContribution().blocks.length);
 });
 
-test("new registered features remain reachable without a hardcoded cluster update", () => {
-  const documentRoot = makeDocument();
-  const navigated = [];
-  const layer = createBlockWorldLayer({documentRoot, projection:createBlockWorldContribution(),
-    onFeatureNavigate:(id)=>navigated.push(id)});
-  const future = {id:'future-reader',label:'Future reader',description:'A newly registered local reader.'};
-  layer.setFeatureInventory([...FEATURE_DEFINITIONS,future]);
-  const rail = documentRoot.getElementById('block-world-console').children.find(child=>child.id==='block-world-feature-rail');
-  const buttons = rail.children.slice(1).flatMap(cluster=>cluster.children[1].children);
-  assert.equal(buttons.length,FEATURE_DEFINITIONS.length+1);
-  const target = buttons.find(button=>button.dataset.featureId===future.id);
-  assert.ok(target,'a valid new feature should have a visible directory control');
-  target.listeners.get('click')();
-  assert.deepEqual(navigated,[future.id]);
-});
-
 test("directory keeps selected and hovered cubes reachable beyond the capped rows", () => {
   const base = createBlockWorldContribution();
   const documentRoot = makeDocument();
@@ -179,7 +166,7 @@ test("directory keeps selected and hovered cubes reachable beyond the capped row
     .map((child) => child.dataset.blockId);
   assert.equal(rowIds().includes(selected.id), true, "selected cube remains visible even when outside the first 18 IDs");
 
-  const hovered = base.blocks.find((block) => block.id === "block:6:2:2");
+  const hovered = base.blocks.find((block) => block.legacyId === "block:6:2:2");
   assert.ok(hovered, "fixture should expose a far hover target");
   layer.setHoveredBlock(hovered.id);
   assert.equal(rowIds().includes(hovered.id), true, "hovered cube remains visible even when outside the first 18 IDs");
@@ -266,8 +253,12 @@ test("moving a selected cube is one bounded immutable grid step and rejects coll
   }
   assert.ok(candidate, "fixture should include an empty adjacent cell");
   const moved = createBlockWorldMoveDraft(base, candidate.id, delta);
-  const movedBlock = moved.blocks.find((block) => block.blockType === candidate.blockType && block.source === "local-draft" && block.id !== candidate.id);
+  const movedBlock = moved.blocks.find((block) => block.id === candidate.id && block.source === "local-draft");
   assert.ok(movedBlock);
+  assert.equal(movedBlock.id, candidate.id, "moving a block must preserve its canonical identity");
+  assert.deepEqual(movedBlock.coordinate, [candidate.x + delta.dx, candidate.y + delta.dy, candidate.z + delta.dz]);
+  assert.deepEqual(movedBlock.transform.position, { x: movedBlock.x, y: movedBlock.y, z: movedBlock.z });
+  assert.equal(movedBlock.transform.revision, candidate.transform.revision + 1);
   assert.deepEqual(moved.lastEdit.from, [candidate.x, candidate.y, candidate.z]);
   assert.deepEqual(moved.lastEdit.to, [candidate.x + delta.dx, candidate.y + delta.dy, candidate.z + delta.dz]);
   assert.equal(base.blocks.some((block) => block.id === candidate.id), true);
@@ -408,30 +399,13 @@ test("renderer carry controls expose grab, hold, and place without changing cano
   const base = createBlockWorldContribution();
   const documentRoot = makeDocument();
   const layer = createBlockWorldLayer({ documentRoot, projection: base });
-  const directions = [
-    { dx: 1, dy: 0, dz: 0 },
-    { dx: -1, dy: 0, dz: 0 },
-    { dx: 0, dy: 0, dz: 1 },
-    { dx: 0, dy: 0, dz: -1 },
-  ];
-  let candidate = null;
-  let destination = null;
-  for (const block of base.blocks) {
-    const empty = directions.find((delta) => {
-      const x = block.x + delta.dx;
-      const y = block.y + delta.dy;
-      const z = block.z + delta.dz;
-      return x >= 0 && x < base.dimensions.width
-        && y >= 0 && y < base.dimensions.height
-        && z >= 0 && z < base.dimensions.depth
-        && !base.blocks.some((other) => other.x === x && other.y === y && other.z === z);
-    });
-    if (empty) {
-      candidate = block;
-      destination = empty;
-      break;
-    }
-  }
+  // Lock this regression to the negative-Z case that exposed the old
+  // assertion bug. UUID order must not decide which axis the test exercises.
+  const destination = { dx: 0, dy: 0, dz: -1 };
+  const candidate = base.blocks.find((block) =>
+    block.z > 0
+    && !base.blocks.some((other) =>
+      other.x === block.x && other.y === block.y && other.z === block.z - 1));
   assert.ok(candidate, "fixture should include an empty carry destination");
   layer.selectBlock(candidate.id, "test");
   const grabbed = layer.grabSelected();
@@ -440,11 +414,31 @@ test("renderer carry controls expose grab, hold, and place without changing cano
   assert.equal(layer.getSnapshot().draft.blocks.length, base.blocks.length - 1);
   const held = layer.holdSelected(destination);
   assert.equal(held.action, "hold");
-  assert.deepEqual(held.heldBlock.coordinate, [candidate.x + destination.dx, candidate.y, candidate.z]);
+  const expectedCoordinate = [
+    candidate.x + destination.dx,
+    candidate.y + destination.dy,
+    candidate.z + destination.dz,
+  ];
+  assert.deepEqual(held.heldBlock.coordinate, expectedCoordinate,
+    "hold applies the complete requested 3-D delta regardless of UUID ordering");
   const placed = layer.placeHeld();
   assert.equal(placed.action, "place");
   assert.equal(layer.getSnapshot().holding, false);
   assert.equal(layer.getSnapshot().draft.blocks.length, base.blocks.length);
   assert.equal(layer.getSnapshot().canonicalProjection.blocks.length, base.blocks.length);
-  assert.equal(layer.getSnapshot().draft.blocks.some((block) => block.x === candidate.x + destination.dx && block.y === candidate.y && block.z === candidate.z), true);
+  assert.equal(layer.getSnapshot().draft.blocks.some((block) =>
+    block.x === expectedCoordinate[0] && block.y === expectedCoordinate[1] && block.z === expectedCoordinate[2]), true);
+});
+
+
+test("a newly registered feature remains actionable before a curated rail group is assigned", () => {
+  const documentRoot = makeDocument(), navigated = [];
+  const layer = createBlockWorldLayer({documentRoot, projection:createBlockWorldContribution(), onFeatureNavigate:(id,method)=>navigated.push({id,method})});
+  layer.setFeatureInventory([...FEATURE_DEFINITIONS, {id:"local-new-owner",label:"Local new owner",description:"A real new local owner"}]);
+  const rail=documentRoot.getElementById("block-world-console").children.find(child=>child.id==="block-world-feature-rail");
+  const blocks=rail.children.slice(1).flatMap(cluster=>cluster.children[1].children);
+  const added=blocks.filter(block=>block.dataset.featureId==="local-new-owner");
+  assert.equal(added.length,1);added[0].listeners.get("click")();
+  assert.deepEqual(navigated,[{id:"local-new-owner",method:"feature-block"}]);
+  assert.ok(blocks.some(block=>block.dataset.featureId==="original-seal"));
 });

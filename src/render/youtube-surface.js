@@ -30,10 +30,8 @@ async function fetchSearchPayload(fetchFn,url,{signal,timeoutMs}){
  * because public mirrors can disappear without notice.
  */
 export const YOUTUBE_SEARCH_PROVIDERS=Object.freeze([
-  // Reviewed public instance list: TeamPiped/documentation, public-instances.
-  // These first two returned real search JSON with browser CORS on 2026-10-03.
-  'https://pipedapi.ducks.party',
   'https://api.piped.private.coffee',
+  'https://pipedapi.ducks.party',
   'https://pipedapi.kavin.rocks',
 ]);
 

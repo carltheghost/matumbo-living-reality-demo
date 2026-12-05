@@ -34,7 +34,8 @@ REVOKE = ISSUER + "/api/accounts/oauth/revoke"
 RESOURCE = "https://api.openai.com/v1"
 MODELS = RESOURCE + "/models"
 RESPONSES = RESOURCE + "/responses"
-SCOPES = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
+IDENTITY_SCOPES = "openid profile email offline_access"
+SCOPES = IDENTITY_SCOPES + " resource.invoke chatgpt.tokens.use.direct"
 DEFAULT_MODEL = "gpt-6.1-sol"
 MAX_BODY_BYTES = 131072
 MAX_RESPONSE_BYTES = 2_000_000
@@ -408,7 +409,7 @@ class GPTState:
             self.pending = {state: {"nonce": nonce, "verifier": verifier, "redirect": redirect, "expires": self.clock() + 600,
                                     "client_id": account_id, "subject": account.get("subject") if account else None}}
             args = {"client_id": account_id or "dynamic_agent_client", "ext_agent_host_id": self.data["host_id"], "response_type": "code",
-                    "redirect_uri": redirect, "scope": SCOPES, "resource": RESOURCE, "state": state, "nonce": nonce,
+                    "redirect_uri": redirect, "scope": SCOPES if value.get("enablePlan") is True else IDENTITY_SCOPES, "resource": RESOURCE, "state": state, "nonce": nonce,
                     "code_challenge_method": "S256", "code_challenge": base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")}
             if account_id is None:
                 args["agent_name_hint"] = "maTumbo Reality Lens"

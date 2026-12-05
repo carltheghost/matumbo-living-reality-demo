@@ -354,7 +354,7 @@ function mountConsole(overrides = {}) {
   return { documentRoot, lensConsole, events, selects, el };
 }
 
-function withNavigator(value, run) {
+async function withNavigator(value, run) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   const configurable = !descriptor || descriptor.configurable !== false;
   try {
@@ -366,7 +366,7 @@ function withNavigator(value, run) {
         enumerable: true,
       });
     }
-    return run();
+    return await run();
   } finally {
     if (configurable) {
       if (descriptor) Object.defineProperty(globalThis, "navigator", descriptor);
@@ -458,6 +458,93 @@ test("explicit camera toggle off stops the preview", async () => {
   });
   assert.equal(stopped, 1);
   assert.equal(lensConsole.getCameraState(), "off");
+});
+
+test("the configured tracking opener never captures a second camera and leaves rehearsal working", async () => {
+  let captures = 0;
+  let opens = 0;
+  await withNavigator({ mediaDevices: { getUserMedia: async () => { captures += 1; throw new Error('unexpected capture'); } } }, async () => {
+    const { lensConsole, el, events } = mountConsole({ onOpenTracking: () => { opens += 1; } });
+    lensConsole.open('test');
+    assert.equal(opens, 0);
+    assert.equal(captures, 0);
+    assert.equal(el('gesture-lens-toggle').textContent, 'Open Hands & eyes');
+    assert.match(el('gesture-lens-boundary').textContent, /opening its controls does not start capture/);
+    el('gesture-lens-toggle').click();
+    assert.equal(opens, 1);
+    assert.equal(captures, 0);
+    assert.equal(lensConsole.getCameraState(), 'off');
+    assert.equal(el('gesture-lens-preview').srcObject, null);
+    assert.equal(el('gesture-lens-preview-wrap').hidden, true);
+    el('gesture-lens-grab').click();
+    el('gesture-lens-release').click();
+    assert.ok(events.some(event => event.intent === 'grab'));
+    assert.ok(events.some(event => event.intent === 'release'));
+  });
+});
+
+test("an unavailable shared tracker does not fall back to requesting an independent camera", async () => {
+  let captures = 0;
+  await withNavigator({ mediaDevices: { getUserMedia: async () => { captures += 1; } } }, async () => {
+    for (const onOpenTracking of [() => false, () => { throw new Error('not mounted'); }]) {
+      const { lensConsole, el } = mountConsole({ onOpenTracking });
+      const result = await lensConsole.setCameraEnabled(true);
+      assert.equal(result.action, 'tracking-unavailable');
+      assert.equal(lensConsole.getCameraState(), 'off');
+      assert.match(el('gesture-lens-status').textContent, /CONTROLS UNAVAILABLE/);
+    }
+  });
+  assert.equal(captures, 0);
+  assert.throws(() => mountConsole({ onOpenTracking: true }), /must be a function/);
+});
+
+test("closing or explicitly stopping while permission is pending disposes a late stream", async () => {
+  for (const cancel of ['close', 'stop']) {
+    let resolveCapture;
+    let requests = 0;
+    let stopped = 0;
+    const stream = { getTracks: () => [{ stop: () => { stopped += 1; } }] };
+    await withNavigator({ mediaDevices: { getUserMedia: () => {
+      requests += 1;
+      return new Promise(resolve => { resolveCapture = resolve; });
+    } } }, async () => {
+      const { lensConsole, el } = mountConsole();
+      lensConsole.open();
+      const pending = lensConsole.setCameraEnabled(true);
+      await lensConsole.setCameraEnabled(true);
+      assert.equal(requests, 1, 'a pending permission request is shared');
+      if (cancel === 'close') lensConsole.close();
+      else await lensConsole.setCameraEnabled(false);
+      resolveCapture(stream);
+      assert.equal((await pending).action, 'camera-cancelled');
+      assert.equal(stopped, 1);
+      assert.equal(lensConsole.getCameraState(), 'off');
+      assert.equal(el('gesture-lens-preview').srcObject, null);
+      assert.equal(el('gesture-lens-preview').played, false);
+      assert.equal(el('gesture-lens-preview-wrap').hidden, true);
+    });
+  }
+});
+
+test("closing during video startup cannot restore a stopped preview", async () => {
+  let finishPlay;
+  let stopped = 0;
+  const stream = { getTracks: () => [{ stop: () => { stopped += 1; } }] };
+  await withNavigator({ mediaDevices: { getUserMedia: async () => stream } }, async () => {
+    const { lensConsole, el } = mountConsole();
+    el('gesture-lens-preview').play = () => new Promise(resolve => { finishPlay = resolve; });
+    lensConsole.open();
+    const pending = lensConsole.setCameraEnabled(true);
+    await Promise.resolve();
+    assert.equal(typeof finishPlay, 'function');
+    lensConsole.close();
+    finishPlay();
+    assert.equal((await pending).action, 'camera-cancelled');
+    assert.equal(stopped, 1);
+    assert.equal(lensConsole.getCameraState(), 'off');
+    assert.equal(el('gesture-lens-preview').srcObject, null);
+    assert.equal(el('gesture-lens-preview-wrap').hidden, true);
+  });
 });
 
 test("grab and release buttons emit gesture intents", () => {

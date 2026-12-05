@@ -44,8 +44,8 @@ import {
   ensureTumboTokenFacade,
   REVERSE_WINDOW_TICKS,
   ASSETS,
-} from "../domains/token.js?v=20261003-skin360";
-import { runTokenLifecycleSelfTest } from "./token-lifecycle-selftest.js?v=20261003-skin360";
+} from "../domains/token.js";
+import { runTokenLifecycleSelfTest } from "./token-lifecycle-selftest.js";
 
 const POS_KEY = "tumbo:token-lifecycle:cube-positions";
 const MAX_CUBES = 30;

@@ -3,8 +3,8 @@
  * QuoteEngine owns every balance and receipt. Tokens and open challenges stay
  * in memory; they are local capabilities, not network authentication/signing.
  */
-import { assertAccount, assertFluff, newId } from './token.js?v=20261003-skin360';
-import { FLUFF_PER_TUMBO } from './token-config.js?v=20261003-skin360';
+import { assertAccount, assertFluff, newId } from './token.js';
+import { FLUFF_PER_TUMBO } from './token-config.js';
 
 export const DEFAULT_PRICING = Object.freeze({
   'cube.spawn': 50,
@@ -28,7 +28,6 @@ export class Pay402 extends Error {
     this.name = 'Pay402'; this.code = 402; this.challenge = challenge;
   }
 }
-
 function accountFor(botId) {
   if (typeof botId !== 'string') throw new BotPayError('BAD_BOT', 'bot ID must be a string');
   try { return assertAccount(`b:${botId}`); }

@@ -49,6 +49,11 @@ function freshQuote(overrides = {}) {
     price: 0.62,
     updatedAt: new Date(NOW - 60_000).toISOString(),
     source: "kalshi",
+    quoteType: "market-implied-price",
+    probabilityEstimate: null,
+    modelConfidence: null,
+    verificationStatus: "provider-reported-unverified",
+    outcomeVerified: false,
     ...overrides,
   };
 }
@@ -90,7 +95,7 @@ test("fetchKalshiOdds normalizes public markets with a fake fetch", async () => 
   assert.equal(fakeFetch.calls[0].options.method, "GET");
 });
 
-test("fetchKalshiOdds reads current dollar quotes as probabilities and skips unpriced markets", async () => {
+test("fetchKalshiOdds reads dollar-denominated market prices and skips unpriced markets", async () => {
   const fakeFetch = makeFetch(() =>
     makeResponse({
       json: {
@@ -305,6 +310,14 @@ test("validateQuoteShape rejects malformed quotes", () => {
   );
 });
 
+test("validateQuoteShape rejects provider prices mislabelled as model certainty or verified outcomes", () => {
+  assert.equal(validateQuoteShape(freshQuote({ quoteType: "model-estimate" })), false);
+  assert.equal(validateQuoteShape(freshQuote({ probabilityEstimate: 0.99 })), false);
+  assert.equal(validateQuoteShape(freshQuote({ modelConfidence: 0.99 })), false);
+  assert.equal(validateQuoteShape(freshQuote({ verificationStatus: "verified" })), false);
+  assert.equal(validateQuoteShape(freshQuote({ outcomeVerified: true })), false);
+});
+
 test("validateQuoteShape rejects impossible prices", () => {
   assert.equal(validateQuoteShape(freshQuote({ price: 0 })), false);
   assert.equal(validateQuoteShape(freshQuote({ price: 1 })), false);
@@ -394,10 +407,40 @@ test("attachOddsToDraft attaches a fresh simulated quote", () => {
     assert.equal(result.oddsQuote.unit, "TUMBO_POINTS");
     assert.equal(result.oddsQuote.simulated, true);
     assert.equal(result.oddsQuote.realMoney, false);
+    assert.equal(result.oddsQuote.quoteType, "market-implied-price");
+    assert.equal(result.oddsQuote.probabilityEstimate, null);
+    assert.equal(result.oddsQuote.modelConfidence, null);
+    assert.equal(result.oddsQuote.verificationStatus, "provider-reported-unverified");
+    assert.equal(result.oddsQuote.outcomeVerified, false);
+    assert.equal(result.oddsQuote.freshnessStatus, "fresh-at-attachment");
+    assert.equal(result.oddsStatus, "market-price-observed");
+    assert.equal(result.oddsModelEstimate, null);
+    assert.equal(result.oddsOutcomeVerified, false);
     assert.equal(result.oddsUnavailable, null);
   } finally {
     Date.now = originalNow;
   }
+});
+
+test("market price remains separate from model probability and outcome verification", () => {
+  const originalNow = Date.now;
+  Date.now = () => NOW;
+  try {
+    const draft = { id: "draft-uncertainty", game: { title: "Springfield Isotopes win?", home: "Springfield Isotopes" } };
+    const odds = { markets: [{
+      marketId: "KALSHI-U", question: "Will the Springfield Isotopes win?",
+      outcomes: [{ name: "Yes", price: 0.62 }],
+      updatedAt: new Date(NOW - 30_000).toISOString(), source: "kalshi",
+    }] };
+    const result = attachOddsToDraft(draft, odds);
+    assert.equal(result.oddsQuote.price, 0.62);
+    assert.equal(result.oddsQuote.quoteType, "market-implied-price");
+    assert.equal(result.oddsQuote.probabilityEstimate, null);
+    assert.equal(result.oddsQuote.modelConfidence, null);
+    assert.equal(result.oddsQuote.outcomeVerified, false);
+    assert.equal(result.oddsVerificationStatus, "provider-reported-unverified");
+    assert.equal(result.oddsOutcomeVerified, false);
+  } finally { Date.now = originalNow; }
 });
 
 test("attachOddsToDraft rejects a stale quote", () => {
@@ -425,6 +468,8 @@ test("attachOddsToDraft rejects a stale quote", () => {
     const result = attachOddsToDraft(draft, odds);
 
     assert.equal(result.oddsQuote, null);
+    assert.equal(result.oddsStatus, "rejected-stale");
+    assert.equal(result.oddsOutcomeVerified, false);
     assert.match(result.oddsUnavailable ?? "", /stale/i);
   } finally {
     Date.now = originalNow;
@@ -474,6 +519,9 @@ test("attachOddsToDraft keeps drafts usable when no market matches", () => {
   const result = attachOddsToDraft(draft, odds);
 
   assert.equal(result.oddsQuote, null);
+  assert.equal(result.oddsStatus, "unavailable");
+  assert.equal(result.oddsModelEstimate, null);
+  assert.equal(result.oddsOutcomeVerified, false);
   assert.equal(result.id, "draft-4");
   assert.ok(result.oddsUnavailable);
 });
