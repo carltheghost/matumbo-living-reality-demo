@@ -12,8 +12,13 @@ const SIX=Object.freeze([
  ["lens:transitive","transitive"],["lens:own-read","ownRead"],["lens:possession","possession"]
 ]);
 const objectIdOf=record=>record?.identity?.objectId;
+export function hasInspectableSource(value,kind){
+ if(value===undefined||value===null||value?.present===false)return false;
+ if(kind==="evidence"&&(["missing","unavailable","error"].includes(value?.status)||(typeof value==="object"&&Object.hasOwn(value,"value")&&value.value==null)))return false;
+ return value?.status!=="missing";
+}
 function item(contentId,kind,label,value,sourcePath,ownerObjectId){
- const present=value!==undefined&&value!==null&&value?.status!=="missing"&&value?.present!==false;
+ const present=hasInspectableSource(value,kind);
  return freeze({contentId,kind,label,value:present?value:null,sourcePath,ownerObjectId,present});
 }
 export const OBJECT_INTERIOR_CONTENT_SCHEMA="matumbo.object-interior-content/1";
@@ -31,10 +36,11 @@ export function buildCanonicalObjectInterior(objectRecord,{resolveChild=()=>null
  const lenses=SIX.map(([regionId,key])=>item(regionId,"evidence",regionId,evidence[key]??null,"information.evidence.sixLenses."+key,objectId));
  const attached=(Array.isArray(info.content)?info.content:[]).map((value,index)=>item(String(value.id??value.objectId??"content:"+index),value.objectId?"nested-object":"content",String(value.label??value.title??value.kind??"Attached information"),value,"information.content["+index+"]",objectId));
  const history=[
-  ...(Array.isArray(info.forecastHistory?.receipts)?info.forecastHistory.receipts:[]),
-  ...(Array.isArray(info.event?.history)?info.event.history:[]),
-  ...(Array.isArray(info.provenance)?info.provenance:[]),
- ].map((value,index)=>item(String(value.id??value.receiptId??"history:"+index),"history",String(value.label??value.kind??value.type??"History record"),value,"information.history["+index+"]",objectId));
+  [info.forecastHistory?.receipts,"information.forecastHistory.receipts"],
+  [info.event?.history,"information.event.history"],
+  [info.provenance,"information.provenance"],
+ ].flatMap(([values,path])=>(Array.isArray(values)?values:[]).map((value,index)=>({value,path:path+"["+index+"]"})))
+ .map(({value,path},index)=>item(String(value?.id??value?.receiptId??"history:"+index),"history",String(value?.label??value?.kind??value?.type??"History record"),value,path,objectId));
  const deeds=(Array.isArray(info.transformations)?info.transformations:[]).map((value,index)=>item(String(value.transformationId??"deed:"+index),"deed","Transformation deed",value,"information.transformations["+index+"]",objectId));
  const resolvedChildren=resolveChild(objectId);
  const children=(Array.isArray(resolvedChildren)?resolvedChildren:[]).map(child=>{
@@ -50,7 +56,7 @@ export function buildCanonicalObjectInterior(objectRecord,{resolveChild=()=>null
   freeze({regionId:"object:integrity",label:"Integrity and commitments",depth:5,ownerObjectId:objectId,content:nonEmpty([
    item("object:integrity","integrity","Integrity commitment",objectRecord.integrity,"integrity",objectId),
    item("object:settlement","settlement","Settlement commitments",objectRecord.settlementCapsule,"settlementCapsule",objectId),
-   item("object:provenance","provenance","Provenance",info.provenance??[],"information.provenance",objectId),
+   item("object:provenance","provenance","Provenance",info.provenance,"information.provenance",objectId),
   ],"object:integrity")})
  );
  return freeze({schema:OBJECT_INTERIOR_CONTENT_SCHEMA,objectId,sourceRevision:objectRecord.revision?.aggregate??null,regions:regions.map(region=>({...region,contentCount:region.content.length,empty:region.content.length===0}))});

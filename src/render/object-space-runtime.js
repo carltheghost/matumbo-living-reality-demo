@@ -3,6 +3,7 @@ import { projectObjectInformation, projectOriginalSealRegions, projectObjectInfo
 import { buildCanonicalObjectInterior } from "../domains/object-interior-content-contract.js";
 import { classifyInteriorContent } from "../domains/interior-content-status.js";
 import { createObjectInteriorHierarchy } from "./object-interior-hierarchy.js";
+import { assertUnprotectedObjectSpaceProjection } from "./protected-objectspace-inspection.js";
 
 /** Scale-aware transition duration; the movement runtime remains the only camera owner. */
 export function scaleAwareDiveDuration({baseMs=850,fromScale=1,toScale=1,reducedMotion=false}={}) {
@@ -212,6 +213,7 @@ export function createObjectSpaceRuntime({
   return record;
  }
  async function manifestFor(record,{signal,sessionId,objectRevision}={}) {
+  assertUnprotectedObjectSpaceProjection(record);
   const key=[worldId,worldVersion,objectIdOf(record),objectRevision,sessionId].join("|");
   const seal=record.originalSeal===true||record.originalSeal?.enabled===true||record.seal?.enabled===true||record.type==="original-seal";
   const cached=seal?null:cacheGet(key);if(cached)return cached;

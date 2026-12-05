@@ -1,6 +1,6 @@
 # MATUMBO-QUANTUM-IMPLEMENT-2026-12-05 — Elias integration gate
 
-**DRAFT — do not merge or deploy.** The local Music implementation is recovered from `03459af97f0fc1aec3e5d988ab5645af39ecc3ff` (original base `553163f62f09c1750b24da94bb35526958cf4712`). The current main inspected was `f52b64b9ee295498da175681c7dc35d067731fec`. The recovered Music modules are deliberately staged without replacing the current renderer or connecting the protected routes to Pages. The missing four crew deliverables must be received and verified before integration is called complete.
+**DRAFT — do not merge or deploy.** The local Music implementation is recovered from `03459af97f0fc1aec3e5d988ab5645af39ecc3ff` (original base `553163f62f09c1750b24da94bb35526958cf4712`). The current main inspected was `f52b64b9ee295498da175681c7dc35d067731fec`. The recovered Music modules are deliberately staged without replacing the current renderer or connecting the protected routes to Pages. Elia's draft ObjectSpace slice (PR #228, commit `2679381586c7508a56ba023915b09730d7496445`) is imported by exact file blob IDs, not merged into main. Eli, Elisa and Eliana's remaining production contracts and integration acceptance must be supplied before integration is called complete. Elia's protected routes remain unmounted.
 
 ## Resolutions
 
