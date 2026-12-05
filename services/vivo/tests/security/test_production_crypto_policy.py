@@ -136,6 +136,31 @@ class ProductionCryptoPolicyTests(unittest.TestCase):
                 True, True, **{**kwargs, "classical_statement_digest": "sha256:" + "c" * 64}
             )
 
+
+    def test_classical_hybrid_operation_requires_review_and_protocol_reference(self):
+        with self.assertRaisesRegex(ProductionCryptoPolicyError, "REVIEWED_PROTOCOL"):
+            assert_production_operation("classical-hybrid", "X25519")
+        with self.assertRaisesRegex(ProductionCryptoPolicyError, "PROTOCOL_REFERENCE"):
+            assert_production_operation(
+                "classical-hybrid", "X25519", hybrid_protocol_reviewed=True
+            )
+        self.assertTrue(assert_production_operation(
+            "classical-hybrid", "X25519",
+            hybrid_protocol_reviewed=True,
+            hybrid_protocol_id="reviewed-hybrid-protocol-v1",
+        ))
+
+    def test_authenticated_suite_is_immutable_after_verification(self):
+        selection = self.suite()
+        def verify(exact):
+            with self.assertRaises(TypeError):
+                exact["suite_id"] = "changed-after-auth"
+            with self.assertRaises(TypeError):
+                exact["algorithms"]["key-encapsulation"] = "RSA-2048"
+            return True
+        result = assert_authenticated_production_suite(selection, verify_selection=verify)
+        self.assertEqual(result["algorithms"]["key-encapsulation"], "ML-KEM-768")
+
     def test_signing_encryption_and_key_encapsulation_operations_are_bound_to_allowlist(self):
         self.assertTrue(assert_production_operation("sign", "ML-DSA-65"))
         self.assertTrue(assert_production_operation("sign-additional", "SLH-DSA"))

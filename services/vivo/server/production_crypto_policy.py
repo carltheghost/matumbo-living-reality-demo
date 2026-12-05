@@ -8,6 +8,8 @@ selection. Every production operation must pass these checks before execution.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from types import MappingProxyType
+import copy
 import re
 from typing import Any
 
@@ -72,23 +74,22 @@ def assert_authenticated_production_suite(selection: Mapping[str, Any], *,
     """
     if not isinstance(selection, Mapping):
         raise ProductionCryptoPolicyError("PRODUCTION_SUITE_SELECTION_REQUIRED")
+    selection_snapshot = copy.deepcopy(dict(selection))
     required_fields = {
         "schema", "suite_id", "algorithms", "hybrid_protocol_id",
         "hybrid_protocol_reviewed", "selection_signature",
     }
-    if set(selection) != required_fields:
+    if set(selection_snapshot) != required_fields:
         raise ProductionCryptoPolicyError("PRODUCTION_SUITE_SELECTION_SHAPE_INVALID")
-    if selection.get("schema") != PRODUCTION_SUITE_SCHEMA:
+    if selection_snapshot.get("schema") != PRODUCTION_SUITE_SCHEMA:
         raise ProductionCryptoPolicyError("PRODUCTION_SUITE_SCHEMA_UNSUPPORTED")
-    suite_id = selection.get("suite_id")
+    suite_id = selection_snapshot.get("suite_id")
     if not isinstance(suite_id, str) or not suite_id.strip() or _contains_experimental(suite_id):
         raise ProductionCryptoPolicyError("PRODUCTION_SUITE_ID_INVALID")
-    if not isinstance(selection.get("selection_signature"), (str, bytes)) or not selection["selection_signature"]:
+    if not isinstance(selection_snapshot.get("selection_signature"), (str, bytes)) or not selection_snapshot["selection_signature"]:
         raise ProductionCryptoPolicyError("PRODUCTION_SUITE_AUTHENTICATION_REQUIRED")
-    if not callable(verify_selection) or verify_selection(selection) is not True:
-        raise ProductionCryptoPolicyError("PRODUCTION_SUITE_AUTHENTICATION_FAILED")
 
-    algorithms = selection.get("algorithms")
+    algorithms = selection_snapshot.get("algorithms")
     if not isinstance(algorithms, Mapping):
         raise ProductionCryptoPolicyError("PRODUCTION_SUITE_ALGORITHMS_INVALID")
     allowed_roles = set(ALGORITHMS_BY_PURPOSE)
@@ -108,23 +109,31 @@ def assert_authenticated_production_suite(selection: Mapping[str, Any], *,
         raise ProductionCryptoPolicyError("PRODUCTION_ML_DSA_REQUIRED")
     if algorithms.get("classical-signature") != "ECDSA-P256":
         raise ProductionCryptoPolicyError("PRODUCTION_CLASSICAL_SIGNATURE_REQUIRED")
-    if selection.get("hybrid_protocol_reviewed") is not True:
+    if selection_snapshot.get("hybrid_protocol_reviewed") is not True:
         raise ProductionCryptoPolicyError("CLASSICAL_HYBRID_REQUIRES_REVIEWED_PROTOCOL")
-    protocol_id = selection.get("hybrid_protocol_id")
+    protocol_id = selection_snapshot.get("hybrid_protocol_id")
     if not isinstance(protocol_id, str) or not protocol_id.strip():
         raise ProductionCryptoPolicyError("HYBRID_PROTOCOL_REFERENCE_REQUIRED")
 
     for purpose, algorithm in algorithms.items():
         assert_production_algorithm(
             purpose, algorithm,
-            hybrid_protocol_reviewed=selection.get("hybrid_protocol_reviewed") is True,
+            hybrid_protocol_reviewed=selection_snapshot.get("hybrid_protocol_reviewed") is True,
         )
-    return dict(selection)
+    immutable_selection = MappingProxyType({
+        **selection_snapshot,
+        "algorithms": MappingProxyType(dict(algorithms)),
+    })
+    if not callable(verify_selection) or verify_selection(immutable_selection) is not True:
+        raise ProductionCryptoPolicyError("PRODUCTION_SUITE_AUTHENTICATION_FAILED")
+    return immutable_selection
 
 
 def assert_production_operation(operation: str, algorithm: str | None = None, *,
                                 authority: str | None = None,
-                                research_only: bool = False) -> bool:
+                                research_only: bool = False,
+                                hybrid_protocol_reviewed: bool = False,
+                                hybrid_protocol_id: str | None = None) -> bool:
     """Guard sign/seal/authorize paths as well as individual primitive calls."""
     if not isinstance(operation, str):
         raise ProductionCryptoPolicyError("PRODUCTION_OPERATION_NOT_ALLOWLISTED")
@@ -154,7 +163,14 @@ def assert_production_operation(operation: str, algorithm: str | None = None, *,
     purpose = purpose_by_operation.get(operation)
     if purpose is None or algorithm is None:
         raise ProductionCryptoPolicyError("PRODUCTION_OPERATION_NOT_ALLOWLISTED")
-    assert_production_algorithm(purpose, algorithm, hybrid_protocol_reviewed=purpose == "classical-hybrid")
+    if purpose == "classical-hybrid":
+        if hybrid_protocol_reviewed is not True:
+            raise ProductionCryptoPolicyError("CLASSICAL_HYBRID_REQUIRES_REVIEWED_PROTOCOL")
+        if not isinstance(hybrid_protocol_id, str) or not hybrid_protocol_id.strip():
+            raise ProductionCryptoPolicyError("HYBRID_PROTOCOL_REFERENCE_REQUIRED")
+    assert_production_algorithm(
+        purpose, algorithm, hybrid_protocol_reviewed=hybrid_protocol_reviewed,
+    )
     return True
 
 

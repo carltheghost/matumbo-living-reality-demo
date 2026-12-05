@@ -99,6 +99,7 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
             "active": True,
             "deleted": False,
             "delegation_allowed": False,
+            "delegation_authorized_by": None,
         }
         self.grant = {
             "schema": COMPARTMENT_GRANT_SCHEMA,
@@ -206,6 +207,7 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(denied.authorized)
 
         self.canonical["delegation_allowed"] = True
+        self.canonical["delegation_authorized_by"] = "owner-1"
         allowed = await self.authority.authorize(self.request, session_id="session-1")
         self.assertTrue(allowed.authorized)
 
@@ -262,6 +264,18 @@ class CompartmentPermissionTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(PendingBindingPersistenceError):
             await self.authority.authorize(self.request, session_id="session-1")
 
+
+
+    async def test_release_permit_secret_is_not_exposed_and_expires(self):
+        decision = await self.authority.authorize(self.request, session_id="session-1")
+        self.assertTrue(decision.authorized)
+        permit = decision.permit
+        self.assertNotEqual(permit.permit_id, permit._token)
+        self.assertNotIn(permit._token, repr(permit))
+        self.clock[0] += 31.0
+        expired = await self.authority.confirm_release(permit)
+        self.assertFalse(expired.authorized)
+        self.assertEqual(expired.status, "pending-binding")
 
     def make_gateway_authority(self, canonical):
         return PermissionEnforcingCanonicalAuthority(

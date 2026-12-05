@@ -32,6 +32,8 @@ RESOURCE_CLASSES = frozenset({
 ACTIONS = frozenset({"view", "edit", "run", "share", "transfer-control", "seal"})
 MAX_IDENTIFIER_LENGTH = 256
 MAX_REVISION = 2**53 - 1
+RELEASE_PERMIT_TTL_SECONDS = 30.0
+MAX_ACTIVE_PERMITS = 4096
 
 
 class PendingBindingPersistenceError(RuntimeError):
@@ -121,6 +123,7 @@ class _PermitState:
     principal_id: str
     device_id: str
     grant_id: str
+    expires_at: float
 
 
 def _identifier(value: Any, label: str) -> str:
@@ -211,6 +214,11 @@ class CompartmentPermissionAuthority:
             raise ValueError("COMPARTMENT_NOT_ACTIVE")
         if type(canonical.get("delegation_allowed")) is not bool:
             raise ValueError("COMPARTMENT_DELEGATION_POLICY_INVALID")
+        canonical_delegator = canonical.get("delegation_authorized_by")
+        if canonical_delegator is not None:
+            _identifier(canonical_delegator, "canonical_delegation_authorized_by")
+        if canonical.get("delegation_allowed") is not True and canonical_delegator is not None:
+            raise ValueError("COMPARTMENT_DELEGATION_POLICY_INVALID")
 
     def _validate_grant(self, grant: Any, session: Mapping[str, Any],
                         request: CompartmentRequest, canonical: Mapping[str, Any]) -> str:
@@ -244,7 +252,9 @@ class CompartmentPermissionAuthority:
             raise ValueError("GRANT_DELEGATION_INVALID")
         if grant["delegation"]:
             delegated_by = grant.get("delegation_authorized_by")
-            if canonical.get("delegation_allowed") is not True or not isinstance(delegated_by, str) or not delegated_by.strip():
+            if (canonical.get("delegation_allowed") is not True
+                    or not isinstance(delegated_by, str) or not delegated_by.strip()
+                    or delegated_by != canonical.get("delegation_authorized_by")):
                 raise ValueError("GRANT_DELEGATION_NOT_EXPLICITLY_AUTHORIZED")
         elif grant.get("delegation_authorized_by") is not None:
             raise ValueError("GRANT_DELEGATION_METADATA_INVALID")
@@ -266,8 +276,10 @@ class CompartmentPermissionAuthority:
             session.get("world_id"), session.get("world_version"), session.get("expires_at"),
             canonical.get("object_id"), canonical.get("compartment_id"), canonical.get("policy_epoch"),
             canonical.get("object_revision"), canonical.get("source_revision"),
+            canonical.get("delegation_authorized_by"),
             grant_id, grant.get("valid_from"), grant.get("expires_at"),
             grant.get("active"), grant.get("revoked"), grant.get("delegation"),
+            grant.get("delegation_authorized_by"),
         )
 
     @staticmethod
@@ -327,9 +339,18 @@ class CompartmentPermissionAuthority:
             second = self._security_snapshot(session2, canonical2, grant2, grant_id2)
             if first != second or principal_id != principal2 or device_id != device2:
                 raise ValueError("AUTHORITY_CHANGED_DURING_CHECK")
+            issued_at = _timestamp(self._now(), "permit_issued_at")
+            for old_token, old_state in tuple(self._permits.items()):
+                if old_state.expires_at <= issued_at:
+                    self._permits.pop(old_token, None)
+            if len(self._permits) >= MAX_ACTIVE_PERMITS:
+                raise ValueError("RELEASE_PERMIT_CAPACITY_EXCEEDED")
             token = secrets.token_urlsafe(32)
-            permit = ReleasePermit(PERMIT_SCHEMA, token, token)
-            self._permits[token] = _PermitState(permit, normalized, session_id, principal_id, device_id, grant_id)
+            permit = ReleasePermit(PERMIT_SCHEMA, secrets.token_urlsafe(12), token)
+            self._permits[token] = _PermitState(
+                permit, normalized, session_id, principal_id, device_id, grant_id,
+                issued_at + RELEASE_PERMIT_TTL_SECONDS,
+            )
             return AuthorizationDecision(True, "authorized", permit=permit)
         except PendingBindingPersistenceError:
             raise
@@ -345,6 +366,11 @@ class CompartmentPermissionAuthority:
             state = self._permits.get(permit._token)
         if state is None or state.permit is not permit:
             pending = await self._record_pending({})
+            return AuthorizationDecision(False, "pending-binding", pending_binding=pending,
+                                          reason_code="AUTHORIZATION_NOT_CONFIRMED")
+        if state.expires_at <= self._now():
+            self._permits.pop(permit._token, None)
+            pending = await self._record_pending(state.request.as_dict())
             return AuthorizationDecision(False, "pending-binding", pending_binding=pending,
                                           reason_code="AUTHORIZATION_NOT_CONFIRMED")
         try:
