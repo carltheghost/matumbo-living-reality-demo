@@ -721,6 +721,17 @@ class KeyLifecycleManager:
         if trusted_key_epoch != self.registry.key_epoch:
             raise EpochMismatch("local key registry differs from trusted key epoch")
 
+    @staticmethod
+    def _quarantine_unregistered_key(
+        custody: PrivateKeyCustody, key_ref: str, purpose: str, label: str
+    ) -> None:
+        try:
+            custody.set_private_key_status(key_ref, purpose, KEY_STATUS_REVOKED)
+        except Exception:
+            raise CustodyError(
+                label + " created an unregistered key that could not be revoked; manual quarantine is required"
+            ) from None
+
     def initialize(self, actor: str) -> tuple[KeyRecord, ...]:
         created: list[KeyRecord] = []
         try:
@@ -749,31 +760,44 @@ class KeyLifecycleManager:
             public = self.signing_custody.generate_signing_keypair(key_ref, purpose)
         except Exception:
             raise CustodyError("signing KMS/HSM failed to generate and retain the key") from None
-        if (
-            not isinstance(public, HybridSigningPublicKeys)
-            or not callable(getattr(public.mldsa, "verify", None))
-            or not callable(getattr(public.classical, "verify", None))
-            or getattr(getattr(public.classical, "curve", None), "name", None) != "secp256r1"
-        ):
-            raise CustodyError("signing KMS/HSM returned invalid ML-DSA-65/P-256 public keys")
-        material = {
-            "mldsa_spki": _b64(_public_der(public.mldsa)),
-            "classical_spki": _b64(_public_der(public.classical)),
-        }
-        record, before, after = self.registry.register_rotated_key(
-            key_id=key_id,
-            purpose=purpose,
-            algorithm="ML-DSA-65+ECDSA-P256-SHA256",
-            custody_id=self.signing_custody.custody_id,
-            custodian_id=None,
-            key_ref=key_ref,
-            public_material=material,
-            actor=actor,
-        )
-        if previous is not None:
-            self.signing_custody.set_private_key_status(
-                previous.key_ref, previous.purpose, KEY_STATUS_RETIRED
+        try:
+            if (
+                not isinstance(public, HybridSigningPublicKeys)
+                or not callable(getattr(public.mldsa, "verify", None))
+                or not callable(getattr(public.classical, "verify", None))
+                or getattr(getattr(public.classical, "curve", None), "name", None) != "secp256r1"
+            ):
+                raise CustodyError("signing KMS/HSM returned invalid ML-DSA-65/P-256 public keys")
+            material = {
+                "mldsa_spki": _b64(_public_der(public.mldsa)),
+                "classical_spki": _b64(_public_der(public.classical)),
+            }
+            record, before, after = self.registry.register_rotated_key(
+                key_id=key_id,
+                purpose=purpose,
+                algorithm="ML-DSA-65+ECDSA-P256-SHA256",
+                custody_id=self.signing_custody.custody_id,
+                custodian_id=None,
+                key_ref=key_ref,
+                public_material=material,
+                actor=actor,
             )
+        except Exception:
+            self._quarantine_unregistered_key(
+                self.signing_custody, key_ref, purpose, "signing KMS/HSM"
+            )
+            raise CustodyError(
+                "signing KMS/HSM key could not be registered; generated key was revoked"
+            ) from None
+        if previous is not None:
+            try:
+                self.signing_custody.set_private_key_status(
+                    previous.key_ref, previous.purpose, KEY_STATUS_RETIRED
+                )
+            except Exception:
+                raise EpochMismatch(
+                    "new signing key is registered but prior-key retirement is unconfirmed; key operations are frozen"
+                ) from None
         self._sync_epoch(before, after, actor)
         return record
 
@@ -795,33 +819,41 @@ class KeyLifecycleManager:
             public = custodian.generate_mlkem768_keypair(key_ref, purpose)
         except Exception:
             raise CustodyError("share custodian failed to generate and retain its ML-KEM-768 key") from None
-        if (
-            not callable(getattr(public, "public_bytes_raw", None))
-            or not callable(getattr(public, "encapsulate", None))
-        ):
-            raise CustodyError("share custodian returned an invalid ML-KEM-768 public key")
         try:
+            if (
+                not callable(getattr(public, "public_bytes_raw", None))
+                or not callable(getattr(public, "encapsulate", None))
+            ):
+                raise CustodyError("share custodian returned an invalid ML-KEM-768 public key")
             if len(public.public_bytes_raw()) != MLKEM768_PUBLIC_BYTES:
                 raise CustodyError("share custodian returned an invalid ML-KEM-768 public-key size")
-        except CustodyError:
-            raise
-        except Exception:
-            raise CustodyError("share custodian could not validate its ML-KEM-768 public key") from None
-        material = {"public_spki": _b64(_public_der(public))}
-        record, before, after = self.registry.register_rotated_key(
-            key_id=key_id,
-            purpose=purpose,
-            algorithm="ML-KEM-768",
-            custody_id=custodian.provider_id,
-            custodian_id=custodian_id,
-            key_ref=key_ref,
-            public_material=material,
-            actor=actor,
-        )
-        if previous is not None:
-            custodian.set_private_key_status(
-                previous.key_ref, previous.purpose, KEY_STATUS_RETIRED
+            material = {"public_spki": _b64(_public_der(public))}
+            record, before, after = self.registry.register_rotated_key(
+                key_id=key_id,
+                purpose=purpose,
+                algorithm="ML-KEM-768",
+                custody_id=custodian.provider_id,
+                custodian_id=custodian_id,
+                key_ref=key_ref,
+                public_material=material,
+                actor=actor,
             )
+        except Exception:
+            self._quarantine_unregistered_key(
+                custodian, key_ref, purpose, "share custodian"
+            )
+            raise CustodyError(
+                "share custodian key could not be registered; generated key was revoked"
+            ) from None
+        if previous is not None:
+            try:
+                custodian.set_private_key_status(
+                    previous.key_ref, previous.purpose, KEY_STATUS_RETIRED
+                )
+            except Exception:
+                raise EpochMismatch(
+                    "new custodian key is registered but prior-key retirement is unconfirmed; key operations are frozen"
+                ) from None
         self._sync_epoch(before, after, actor)
         return record
 
@@ -834,7 +866,12 @@ class KeyLifecycleManager:
         updated, before, after = self.registry.transition_key(
             key_id, KEY_STATUS_RETIRED, actor, reason
         )
-        custodian.set_private_key_status(record.key_ref, record.purpose, KEY_STATUS_RETIRED)
+        try:
+            custodian.set_private_key_status(record.key_ref, record.purpose, KEY_STATUS_RETIRED)
+        except Exception:
+            raise EpochMismatch(
+                "local key retirement is recorded but custody did not confirm it; key operations are frozen"
+            ) from None
         self._sync_epoch(before, after, actor)
         return updated
 
@@ -844,7 +881,12 @@ class KeyLifecycleManager:
         updated, before, after = self.registry.transition_key(
             key_id, KEY_STATUS_REVOKED, actor, reason
         )
-        custodian.set_private_key_status(record.key_ref, record.purpose, KEY_STATUS_REVOKED)
+        try:
+            custodian.set_private_key_status(record.key_ref, record.purpose, KEY_STATUS_REVOKED)
+        except Exception:
+            raise EpochMismatch(
+                "local key revocation is recorded but custody did not confirm it; key operations are frozen"
+            ) from None
         self._sync_epoch(before, after, actor)
         return updated
 
