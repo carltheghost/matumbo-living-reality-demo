@@ -2,7 +2,9 @@
  * Gesture Lens console — academy-pattern renderer for the Gesture Lens
  * rehearsal surface.
  *
- * The camera is OFF by default. An explicit toggle requests a local preview;
+ * The camera is OFF by default. A configured host opens its shared tracking
+ * controls; starting that camera remains a separate explicit action. Without
+ * that host, an explicit toggle requests a standalone local preview;
  * the preview is shown in a small on-device <video> element and is NEVER
  * analyzed, recorded, uploaded, or sent anywhere. Closing the preview (or
  * the panel) stops every camera track. When the camera is denied or missing,
@@ -90,7 +92,11 @@ export function createGestureLensConsole({
   onSelect = null,
   onReplay = null,
   onReset = null,
+  onOpenTracking = null,
 } = {}) {
+  if (onOpenTracking !== null && typeof onOpenTracking !== "function") {
+    throw new TypeError("onOpenTracking must be a function");
+  }
   const get = (id) => documentRoot?.getElementById?.(id) ?? null;
   const panel = get("gesture-lens-console");
   const closeButton = get("gesture-lens-close");
@@ -120,9 +126,15 @@ export function createGestureLensConsole({
   }
 
   const studio = lens ?? createGestureLens();
+  const boundary = onOpenTracking
+    ? "This pad is pointer/touch rehearsal. Open Hands & eyes to choose local camera tracking; opening its controls does not start capture. Camera frames stay on the device, and gestures change only the local presentation."
+    : GESTURE_LENS_BOUNDARY;
   let opened = panel.hidden !== true;
   let cameraState = "off";
   let cameraStream = null;
+  let cameraPending = false;
+  let cameraEpoch = 0;
+  let trackingUnavailable = false;
   const pointers = new Map();
   let grabbed = false;
   let pinchTimer = null;
@@ -153,7 +165,7 @@ export function createGestureLensConsole({
       externalNetwork: false,
       executable: false,
       wallet: false,
-      boundary: GESTURE_LENS_BOUNDARY,
+      boundary,
     });
   }
 
@@ -167,7 +179,11 @@ export function createGestureLensConsole({
 
   function render() {
     const state = studio.getSnapshot();
-    statusEl.textContent = cameraCopy(cameraState);
+    statusEl.textContent = onOpenTracking
+      ? trackingUnavailable
+        ? "HANDS & EYES CONTROLS UNAVAILABLE · POINTER / TOUCH REHEARSAL FULLY WORKING"
+        : "GESTURE LENS READY · POINTER / TOUCH REHEARSAL ACTIVE · OPEN HANDS & EYES FOR LOCAL TRACKING"
+      : cameraCopy(cameraState);
     gestureEl.textContent = `GESTURE · ${String(state.gesture).toUpperCase()} · ${state.intents} INTENT${state.intents === 1 ? "" : "S"}`;
     if (proxyEl && proxyEl.style) {
       proxyEl.style.left = `${Math.round(state.pose.x * 100)}%`;
@@ -184,11 +200,14 @@ export function createGestureLensConsole({
         element(documentRoot, "div", "gesture-lens-trace-row", `${entry.at} · ${String(entry.gesture).toUpperCase()}`)
       );
     });
-    boundaryEl.textContent = GESTURE_LENS_BOUNDARY;
+    boundaryEl.textContent = boundary;
     if (previewNote) {
-      previewNote.textContent = "LOCAL PREVIEW · NOT ANALYZED · NO HAND TRACKING IN THIS BUILD · CLOSING STOPS THE CAMERA";
+      previewNote.textContent = onOpenTracking
+        ? "HAND AND EYE TRACKING USES THE SHARED LOCAL CAMERA CONTROLS · EXPLICIT START REQUIRED"
+        : "LOCAL PREVIEW · NOT ANALYZED · CLOSING STOPS THIS PREVIEW";
     }
-    toggleButton.textContent = cameraState === "preview" ? "Stop camera preview" : "Enable camera preview";
+    toggleButton.textContent = onOpenTracking ? "Open Hands & eyes"
+      : cameraState === "preview" ? "Stop camera preview" : "Enable camera preview";
   }
 
   function emitIntent(result, method) {
@@ -224,12 +243,16 @@ export function createGestureLensConsole({
   }
 
   // ---- camera lifecycle: explicit toggle only, preview is local-only ----
-  function stopCamera() {
-    try {
-      cameraStream?.getTracks?.().forEach((track) => track?.stop?.());
-    } catch {
-      // Track cleanup is best effort.
+  function stopTracks(stream) {
+    for (const track of stream?.getTracks?.() ?? []) {
+      try { track?.stop?.(); } catch { /* One failed track must not retain another. */ }
     }
+  }
+
+  function stopCamera() {
+    cameraEpoch += 1;
+    cameraPending = false;
+    stopTracks(cameraStream);
     cameraStream = null;
     if (previewVideo) {
       try {
@@ -245,24 +268,38 @@ export function createGestureLensConsole({
 
   async function setCameraEnabled(next, method = "api") {
     const want = next === true;
-    if (want === (cameraState === "preview")) return snapshot("camera", method);
     if (!want) {
       stopCamera();
       cameraState = "off";
       render();
       return publish("camera-off", method);
     }
+    if (onOpenTracking) {
+      stopCamera();
+      cameraState = "off";
+      try { trackingUnavailable = onOpenTracking(method) === false; }
+      catch { trackingUnavailable = true; }
+      render();
+      return publish(trackingUnavailable ? "tracking-unavailable" : "tracking-controls", method);
+    }
+    if (cameraState === "preview" || cameraPending) return snapshot("camera", method);
     const devices = mediaDevices();
     if (!devices || typeof devices.getUserMedia !== "function") {
       cameraState = "unavailable";
       render();
       return publish("camera-unavailable", method);
     }
+    const epoch = ++cameraEpoch;
+    cameraPending = true;
     try {
       const stream = await devices.getUserMedia({
         video: { facingMode: "user", width: { ideal: 320 }, height: { ideal: 240 } },
         audio: false,
       });
+      if (epoch !== cameraEpoch) {
+        stopTracks(stream);
+        return snapshot("camera-cancelled", method);
+      }
       cameraStream = stream;
       if (previewVideo) {
         previewVideo.srcObject = stream;
@@ -272,11 +309,15 @@ export function createGestureLensConsole({
           // Autoplay policies may block play(); the preview element still shows the stream.
         }
       }
+      if (epoch !== cameraEpoch) return snapshot("camera-cancelled", method);
       if (previewWrap) previewWrap.hidden = false;
       cameraState = "preview";
     } catch (error) {
+      if (epoch !== cameraEpoch) return snapshot("camera-cancelled", method);
       stopCamera();
       cameraState = error?.name === "NotAllowedError" ? "denied" : "error";
+    } finally {
+      if (epoch === cameraEpoch) cameraPending = false;
     }
     render();
     return publish(`camera-${cameraState}`, method);
@@ -286,12 +327,13 @@ export function createGestureLensConsole({
     opened = Boolean(next);
     panel.hidden = !opened;
     panel.setAttribute("aria-hidden", String(!opened));
-    if (!opened && cameraState === "preview") {
-      // Closing the panel kills the camera stream.
+    if (!opened) {
+      // Closing also invalidates a permission request or video.play() that
+      // resolves later, so it cannot restart capture behind the closed panel.
       stopCamera();
       cameraState = "off";
     }
-    if (opened) render();
+    render();
     return publish(opened ? "open" : "close", method);
   }
 
@@ -509,7 +551,7 @@ export function createGestureLensConsole({
     getCameraState: () => cameraState,
     simulateFrame: (frame, method = "simulate") => noteDirectFrame(frame, method),
     getSnapshot: () => snapshot("read", "api"),
-    boundary: GESTURE_LENS_BOUNDARY,
+    boundary,
     source: GESTURE_LENS_CONSOLE_SOURCE,
   });
 }

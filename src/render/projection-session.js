@@ -633,7 +633,7 @@ function socialExplorerSlice(snapshot) {
 // coordinates, draft payload, trace, or apply control is duplicated here.
 function blockMigrationSlice(snapshot) {
   const manifest = isRecord(snapshot?.manifest) ? snapshot.manifest : {};
-  const preview = isRecord(snapshot?.preview) ? snapshot.preview : null;
+  const preview = isRecord(snapshot?.preview) ? snapshot.preview : {};
   const draft = isRecord(snapshot?.draft?.draft) ? snapshot.draft.draft : {};
   const counts = isRecord(manifest?.counts) ? manifest.counts : isRecord(manifest?.statusCounts) ? manifest.statusCounts : {};
   const previewCounts = isRecord(preview?.counts) ? preview.counts : {};
@@ -818,11 +818,12 @@ function agentBlockSlice(snapshot) {
   return {
     source: snapshot?.source ?? null, opened: snapshot?.opened === true,
     selectedSection: typeof snapshot?.selectedSection === "string" ? snapshot.selectedSection : null,
+    selectedBotId: typeof snapshot?.selectedBotId === "string" ? snapshot.selectedBotId : null,
     sections,
-    botCount: Number.isInteger(snapshot?.botCount) ? snapshot.botCount : 0,
+    botCount: Number.isInteger(snapshot?.botCount) ? snapshot.botCount : asArray(snapshot?.bots).length,
     localOnly: snapshot?.localOnly === true, simulation: snapshot?.simulation === true,
     advisoryOnly: true, identityAuthority: "none", biometric: false, rawTrace: false,
-    externalExecution: false, noFabrication: typeof snapshot?.selectedSection !== "string",
+    externalExecution: false, noFabrication: typeof snapshot?.selectedSection !== "string" && typeof snapshot?.selectedBotId !== "string",
   };
 }
 
@@ -985,6 +986,25 @@ function intentTimelineSlice(snapshot) {
 // the owners of their interaction details. Keeping the index compact also
 // means a host can inspect every route without accidentally treating this
 // session as a second domain store.
+const PERSONAL_CHAT_PROVIDERS = new Set(["chatgpt", "openai"]);
+const PERSONAL_CHAT_STATES = new Set([
+  "unavailable", "signed_out", "signed_in", "verified", "configured",
+  "key_needed", "plan_disabled", "reauth_required",
+]);
+
+function personalChatReadiness(value) {
+  if (!isRecord(value)) return null;
+  // Account identifiers, messages, imported workspaces and assistant notes
+  // stay with My GPT. This facet only describes the existing connection.
+  return {
+    provider: PERSONAL_CHAT_PROVIDERS.has(value.provider) ? value.provider : null,
+    connected: value.connected === true,
+    pending: value.pending === true,
+    state: PERSONAL_CHAT_STATES.has(value.state) ? value.state : null,
+    persistence: value.persistence === "local-browser" ? "local-browser" : false,
+  };
+}
+
 function mountedSurfaceSlice(surfaceSnapshots) {
   const input = isRecord(surfaceSnapshots) ? surfaceSnapshots : {};
   const surfaces = {};
@@ -1016,6 +1036,8 @@ function mountedSurfaceSlice(surfaceSnapshots) {
         : typeof value?.summary?.reason === "string" ? value.summary.reason : null,
       localOnly: value?.localOnly === true || value?.externalNetwork === false,
       simulation: value?.simulation === true,
+      persistence: typeof value?.persistence === "string" ? value.persistence : value?.persistence === true,
+      personalChat: personalChatReadiness(value?.personalChat),
     };
   });
   return surfaces;
@@ -1246,11 +1268,16 @@ export function createProjectionSession({
       pictureMatter,
       ledgerProof,
       multiSportEvents,
-      blockWorldSnapshotConsoleSlice,
       activeFeature.open,
     );
     const canonicalProjection = projectionIdentity(projection, envelope, blockWorldSnapshot);
     const surfaces = mountedSurfaceSlice(surfaceSnapshots);
+    // A mounted route's own visibility wins over a navigator that may have
+    // closed after handing control to that route. Missing optional owners
+    // retain the dedicated-facet/navigator fallback above.
+    if (surfaces[activeFeature.id]?.mounted === true) {
+      activeFeature.surfaceOpen = surfaces[activeFeature.id].opened;
+    }
     const snapshot = {
       schemaVersion: PROJECTION_SESSION_SCHEMA_VERSION,
       source: PROJECTION_SESSION_SOURCE,

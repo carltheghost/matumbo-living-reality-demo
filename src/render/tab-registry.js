@@ -29,6 +29,8 @@
 import { TabEngine } from './tab-engine.js?v=20261204-window53';
 import { initTabAR } from './tab-ar-tabs.js?v=20260922-cache2';
 
+import { isControllerOwnedPanel } from './panel-controller-ownership.js';
+
 const NARROW_QUERY = '(max-width:700px)';
 
 // Panels that never become dock tabs: the portal return affordance is
@@ -73,7 +75,7 @@ function collectPanels(documentRoot) {
     ? Array.from(documentRoot.querySelectorAll('aside'))
     : [];
   for (const el of asides) {
-    if (!el || EXCLUDED_IDS.has(el.id)) continue;
+    if (!el || EXCLUDED_IDS.has(el.id) || isControllerOwnedPanel(el)) continue;
     // The TabEngine's own layer/dock are divs, never asides — no self-hit.
     // asset-launch is class-driven (portal-destination-visible /
     // asset-route-hidden / cube-first-hidden + body mode classes), NOT the
@@ -89,7 +91,7 @@ function collectPanels(documentRoot) {
     });
   }
   for(const el of documentRoot.querySelectorAll?.('[data-floating-panel="true"][id]')||[]){
-    if(!el.id||EXCLUDED_IDS.has(el.id)||panels.some(panel=>panel.el===el))continue;
+    if(!el.id||EXCLUDED_IDS.has(el.id)||isControllerOwnedPanel(el)||panels.some(panel=>panel.el===el))continue;
     panels.push({id:el.id,kind:'hidden',el});
   }
   const gesture = documentRoot.getElementById
@@ -106,7 +108,7 @@ function collectPanels(documentRoot) {
   if (readout && !EXCLUDED_IDS.has(readout.id) && !panels.some((p) => p.el === readout)) {
     panels.push({ id: readout.id || 'readout', kind: 'class-visible', el: readout });
   }
-  return panels;
+  return panels.filter(panel => !isControllerOwnedPanel(panel.el));
 }
 
 function classSaysVisible(el, names) {

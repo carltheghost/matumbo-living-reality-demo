@@ -49,6 +49,8 @@ class StaticBundleTests(unittest.TestCase):
         self.pages(source, '<script type="module">import("./mobile-chrome.js?v=phone");</script>')
         public = {"mobile-chrome.js": "export const phone = true;", "favicon.svg": "<svg/>",
                   "vivo-phone-sw.js": "// phone worker", "src/render/reality-25-bridge.js": "// optional",
+                  "assets/avatar/fluffy-body-template.webp": "authored avatar fixture",
+                  "public/voice/manifest.json": '{"fixture":true}',
                   "services/vivo/web/phone/fixture.js": "export const phone = true;"}
         for path, content in public.items():
             self.write(source, path, content)
@@ -69,6 +71,25 @@ class StaticBundleTests(unittest.TestCase):
         self.assertEqual((output / "index.html").read_text().count(OPTIONAL_REALITY_MARKER), 1)
         with self.assertRaisesRegex(ValueError, "overlaps tracked source"):
             build_static_site(source, source / "src")
+
+    def test_existing_optional_bridge_keeps_one_module_identity_across_cache_versions(self):
+        for index, specifier in enumerate(("./src/render/reality-25-bridge.js",
+                                          "./src/render/reality-25-bridge.js?v=20261204-reviewed#native")):
+            with self.subTest(specifier=specifier):
+                source, output = self.root / f"source-{index}", self.root / f"dist-{index}"
+                marker = f'<script type="module">import("{specifier}");</script>'
+                self.pages(source, marker)
+                for path in ("mobile-chrome.js", "favicon.svg", "vivo-phone-sw.js",
+                             "src/render/reality-25-bridge.js"):
+                    self.write(source, path, "// fixture")
+                subprocess.run(["git", "init", "--quiet", str(source)], check=True)
+                subprocess.run(["git", "add", "."], cwd=source, check=True)
+                subprocess.run(["git", "-c", "user.name=Bundle Test", "-c", "user.email=bundle@example.invalid",
+                                "commit", "--quiet", "-m", "fixture"], cwd=source, check=True)
+                build_static_site(source, output)
+                html = (output / "index.html").read_text()
+                self.assertIn(marker, html)
+                self.assertEqual(html.count("reality-25-bridge.js"), 1)
 
 
 if __name__ == "__main__":

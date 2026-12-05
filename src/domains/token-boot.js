@@ -97,6 +97,19 @@ export function bootToken({ persist = true, engine = null, seed = true, install 
   fundDemoGenesis(owner);
   if (!owner.ledger.verifyChain().ok) throw new Error("token boot rejected an invalid chain");
 
+  // Compute credits can change without a token receipt. Save the initial
+  // canonical owner before any paired economic checkpoint can reference it.
+  // Existing and legacy documents remain evidence for validated restoration.
+  if (persist) {
+    try {
+      const ls = storage();
+      if (ls && ls.getItem(TOKEN_STORAGE_KEY) === null && ls.getItem(LEGACY_STORAGE_KEY) === null) {
+        LedgerStore.save(owner);
+        storageStatus = "saved-initial-local-snapshot";
+      }
+    } catch { /* Unavailable storage leaves the existing in-memory owner usable. */ }
+  }
+
   const facade = createTokenFacade(owner);
   let queued = false;
   const queuePersist = () => {

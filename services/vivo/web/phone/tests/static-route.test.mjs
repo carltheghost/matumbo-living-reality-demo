@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -113,7 +113,7 @@ test('Pages build copies the route and exposes its local-only boundary check', a
     readFile(new URL('../../../../../.github/workflows/vivo-phone.yml', import.meta.url), 'utf8'),
     readFile(new URL('./verify_static_route.py', import.meta.url), 'utf8'),
   ]);
-  assert.match(workflow, /cp -R services\/vivo\/web\/\. dist\/services\/vivo\/web\//);
+  assert.match(workflow, /python3 scripts\/build_static_site\.py --output dist/);
   assert.match(workflow, /Verify the static Vivo phone route and local-only boundary/);
   assert.match(verifier, /PAGES STATIC\/OFFLINE/);
   assert.match(workflow, /services\/vivo\/web\/phone\/index\.html/);
@@ -127,14 +127,21 @@ test('Pages build copies the route and exposes its local-only boundary check', a
   assert.match(phoneWorkflow, /python3 scripts\/vivo\/verify_economy_asset_coverage\.py/);
 });
 
-test('Pages build verifier executes against a staged web tree without positional paths', async () => {
+test('Pages builder preserves phone bytes and its verifier checks the actual staged tree', async () => {
   const [workflow, stagedRoot] = await Promise.all([
     readFile(new URL('../../../../../.github/workflows/deploy-pages.yml', import.meta.url), 'utf8'),
     mkdtemp(join(tmpdir(), 'vivo-static-route-')),
   ]);
   try {
     const stagedWebRoot = join(stagedRoot, 'services', 'vivo', 'web');
-    await cp(fileURLToPath(root), stagedWebRoot, { recursive: true });
+    const sourceRoot = fileURLToPath(new URL('../../../../../', import.meta.url));
+    const builder = join(sourceRoot, 'scripts', 'build_static_site.py');
+    await execFileAsync('python3', [builder, '--source', sourceRoot, '--output', stagedRoot], { encoding: 'utf8' });
+    for (const relative of ['phone/index.html', 'phone/bootstrap.mjs', 'phone/static-shared.js',
+      'application/conversation-transport.mjs', 'application/remote-transport.mjs']) {
+      assert.deepEqual(await readFile(join(stagedWebRoot, relative)), await readFile(new URL(relative, root)),
+        `the deployable bundle must preserve ${relative}`);
+    }
     const verifier = fileURLToPath(new URL('./verify_static_route.py', import.meta.url));
     const { stdout } = await execFileAsync('python3', [verifier, stagedWebRoot], { encoding: 'utf8' });
     assert.match(stdout, /Verified static Vivo phone route with local-only authority controls/);

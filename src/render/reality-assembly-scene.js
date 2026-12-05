@@ -1,7 +1,8 @@
-import {REALITY_TAB_FORMS,waveTabContour} from '../domains/reality-tab-layout.js?v=20260923-spatial-tabs16';
-import {REALITY_LENS_GROUPS,realityLensEngine,resolveRealityLensGroup} from '../domains/reality-lens-engine.js?v=20260923-lens-engine9';
-import {createLivingSurfaceMap,surfaceLayout} from '../domains/living-surface-layout-engine.js';
+import {REALITY_TAB_FORMS,REALITY_NATIVE_READING_FACETS,waveTabContour} from '../domains/reality-tab-layout.js?v=20261204-reviewed-backlog1';
+import {REALITY_LENS_GROUPS,realityLensEngine,resolveRealityLensGroup} from '../domains/reality-lens-engine.js?v=20261204-reviewed-backlog1';
+import {createLivingSurfaceMap,surfaceLayout} from '../domains/living-surface-layout-engine.js?v=20261204-reviewed-backlog1';
 import {createTumboCoinVisual,readTumboCoinState} from './tumbo-coin.js';
+import {createRealityNativeFormGeometry} from './reality-native-form-geometry.js';
 
 /** Shape-changing, image-bearing feature tabs only; the former central cube is
  * now the same status and geometry as every other Reality Lens object. */
@@ -61,6 +62,7 @@ function polygonPanelShape(THREE,width,height,outline){
 }
 function tabSurfaceDepth(node,x,y,extra=.012){
   if(node.coinVisual?.surfaceDepth)return node.coinVisual.surfaceDepth(x,y,extra);
+  if(!node.profileLayout&&REALITY_NATIVE_READING_FACETS[node.shape])return REALITY_NATIVE_READING_FACETS[node.shape].z+extra;
   const form=node.profileLayout?.bodyBounds??REALITY_TAB_FORMS[node.shape]??REALITY_TAB_FORMS.rectangle;
   if(node.shape==='sphere'||node.profileLayout?.wrapper.contour==='circle'){
     const radius=Math.min(form.width,form.height,form.depth)/2;
@@ -73,15 +75,17 @@ function tabSurfaceDepth(node,x,y,extra=.012){
   return (node.profileLayout?node.profileLayout.wrapper.frontDepth:(node.shape==='cube'?form.depth/2:form.depth))+extra;
 }
 function positionEmbeddedData(node){
-  const form=node.profileLayout?.bodyBounds??REALITY_TAB_FORMS[node.shape]??REALITY_TAB_FORMS.rectangle;
+  const facet=!node.profileLayout&&REALITY_NATIVE_READING_FACETS[node.shape];
+  const form=facet??node.profileLayout?.bodyBounds??REALITY_TAB_FORMS[node.shape]??REALITY_TAB_FORMS.rectangle;
+  const originY=facet?.y??0;
   const sourceSlots=[[-.25*form.width,-.06*form.height],[.25*form.width,-.06*form.height],[-.25*form.width,-.18*form.height],[.25*form.width,-.18*form.height]];
   node.sourceObjects?.forEach((object,index)=>{
-    const [x,y]=sourceSlots[index]??[0,-.18*form.height];
+    const [x,localY]=sourceSlots[index]??[0,-.18*form.height],y=localY+originY;
     object.position.set(x,y,tabSurfaceDepth(node,x,y,.028));object.scale.setScalar(.44);
   });
   const detailSlots=[[-.17*form.width,-.34*form.height],[0,-.34*form.height],[.17*form.width,-.34*form.height]];
   node.nestedObjects?.forEach((object,index)=>{
-    const [x,y]=detailSlots[index]??[0,-.34*form.height];
+    const [x,localY]=detailSlots[index]??[0,-.34*form.height],y=localY+originY;
     object.position.set(x,y,tabSurfaceDepth(node,x,y,.05));object.scale.setScalar(.62);
   });
 }
@@ -347,7 +351,8 @@ export function buildRealityAssemblyScene({THREE,parent,features,targets=[],rela
     });
     const width=form.width,height=form.height,depth=form.depth;
     const isTumboCoin=!profile&&node.feature.id==='asset-token'&&shapeName==='cylinder';
-    const curved=contour==='circle'||contour==='cylinder',art=isTumboCoin?null:drawFeatureArtwork(THREE,node.feature,node.accent.color,shapeName);if(art)textures.add(art);
+    const nativeFacet=!profile&&REALITY_NATIVE_READING_FACETS[shapeName];
+    const curved=contour==='circle'||contour==='cylinder'||Boolean(nativeFacet&&shapeName==='torus'),art=isTumboCoin?null:drawFeatureArtwork(THREE,node.feature,node.accent.color,shapeName);if(art)textures.add(art);
     const sphereForm=contour==='circle';
     let shell=isTumboCoin?null:makeMaterial(sphereForm?'#a8874c':'#0c1c2c',{metalness:sphereForm?.72:.45,roughness:sphereForm?.24:.3,transparent:true,opacity:sphereForm?.64:curved?.42:.76,emissive:sphereForm?'#715625':'#000000',emissiveIntensity:sphereForm?.38:0,depthWrite:false,side:THREE.DoubleSide});
     const artMaterial=art?makeMaterial('#b99154',{map:art,metalness:.03,roughness:.52,transparent:true,opacity:.78,depthWrite:false,side:THREE.DoubleSide}):null;
@@ -376,7 +381,8 @@ export function buildRealityAssemblyScene({THREE,parent,features,targets=[],rela
       body.renderOrder=20;body.castShadow=false;body.receiveShadow=false;
       node.root.add(coinVisual.root);
       parts.push(...coinVisual.parts);
-    }else if(contour==='circle')bodyGeometry=new THREE.SphereGeometry(Math.min(width,height,depth)/2,24,18);
+    }else if(nativeFacet)bodyGeometry=createRealityNativeFormGeometry(THREE,shapeName);
+    else if(contour==='circle')bodyGeometry=new THREE.SphereGeometry(Math.min(width,height,depth)/2,24,18);
     else if(contour==='cylinder')bodyGeometry=new THREE.CylinderGeometry(Math.min(width,depth)/2,Math.min(width,depth)/2,height,24,1,false);
     else if(shapeName==='cube'&&contour==='rounded-rectangle'&&centered)bodyGeometry=new THREE.BoxGeometry(width,height,depth);
     else{
@@ -384,7 +390,7 @@ export function buildRealityAssemblyScene({THREE,parent,features,targets=[],rela
       bodyGeometry=new THREE.ExtrudeGeometry(outline,{depth,bevelEnabled:true,bevelSegments:3,bevelSize:.035,bevelThickness:.035,curveSegments:10});
       if(centered)bodyGeometry.translate(0,0,-depth/2);
     }
-    if(curved&&!isTumboCoin){
+    if(curved&&!isTumboCoin&&!nativeFacet){
       // A machined reading facet is part of this body. Clipping its front
       // vertices creates a flush cap instead of floating a browser plaque
       // beyond the sphere/cylinder's tangent. The rear silhouette remains.
@@ -409,7 +415,7 @@ export function buildRealityAssemblyScene({THREE,parent,features,targets=[],rela
     targets.push(body);selectable.add(body);tabSelectable.add(body);
     const indicatorGeometry=new THREE.SphereGeometry(.09,12,10);geometry.add(indicatorGeometry);
     const indicatorMaterial=makeMaterial(node.locked?'#d1ae70':'#659b91',{emissive:node.locked?'#9e7134':'#316e68',emissiveIntensity:.72,metalness:.1,roughness:.4});
-    const indicator=mesh(indicatorGeometry,indicatorMaterial,[width*.36,height*.36,depth*.52+.08],[1,1,1],node.root);indicator.name=`${node.feature.id}/tab-lock-state`;
+    const indicator=mesh(indicatorGeometry,indicatorMaterial,nativeFacet?[nativeFacet.width*.28,nativeFacet.y+nativeFacet.height*.28,nativeFacet.z+.05]:[width*.36,height*.36,depth*.52+.08],nativeFacet?[.45,.45,.45]:[1,1,1],node.root);indicator.name=`${node.feature.id}/tab-lock-state`;
     node.profileLayout=profileLayout;node.surfaceProfile=profile;node.profileKey=JSON.stringify(profile??null);
     node.formParts=[...parts,indicator];node.tabMesh=body;node.artMaterial=artMaterial;node.artTexture=art;node.shellMaterial=shell;node.edgeMaterial=edgeMaterial;node.indicator=indicator;node.shape=shapeName;node.coinVisual=coinVisual;positionEmbeddedData(node);
     applyTabDepthMode(node);
@@ -622,7 +628,7 @@ function applyTabDepthMode(node){
     const core=new THREE.Mesh(groupCoreGeometry,coreMaterial),ring=new THREE.Mesh(groupRingGeometry,ringMaterial),innerRing=new THREE.Mesh(groupInnerRingGeometry,innerMaterial);
     root.add(core,ring,innerRing);root.visible=false;root.frustumCulled=false;
     const center=new THREE.Vector3();members.forEach(node=>center.add(node.position));center.multiplyScalar(1/members.length);root.position.copy(center);
-    groupParents.set(domain.id,{id:domain.id,root,core,ring,innerRing,members});
+    groupParents.set(domain.id,{id:domain.id,root,core,ring,innerRing,members,basePosition:center.clone(),transform:{offset:[0,0,0],size:1,rotation:[0,0,0]}});
   }
   // Render authored feature relationships, never guessed proximity edges.
   // Block World is a fixed spatial anchor, not a transport hub in the graph.
@@ -637,9 +643,40 @@ function applyTabDepthMode(node){
   const connectionMaterial=new THREE.LineBasicMaterial({color:'#36a6d3',transparent:true,opacity:.34});materials.add(connectionMaterial);
   const connections=new THREE.LineSegments(connectionGeometry,connectionMaterial);connections.frustumCulled=false;layer.add(connections);
   let selected=null,hovered=null,mode='3d',viewState=null,focusId=null,activeFocusStrength=0,activeFocusDistance=Infinity,activeFocusIsolated=false,activeGroupId='*';
+  let creatorAppearance=null;
+  const creatorColors=new WeakMap();
+  function setCreatorAppearance(descriptor=null){
+    creatorAppearance=descriptor;
+    const current=new Map((viewState?.objects??[]).map(object=>[object.id,object]));
+    for(const [id,node] of nodes){
+      const object=current.get(id);
+      if(object?.locked||object?.pinned||object?.anchor)continue;
+      const material=node.edgeMaterial;if(!material?.color)continue;
+      const explicit=descriptor?.objects?.find(item=>item.id===id)?.color;
+      // The authored TUMBO-SIM coin keeps its identity palette unless the
+      // user explicitly targets this object in a local Creator descriptor.
+      const next=explicit??(id==='asset-token'?null:descriptor?.palette?.accent??null);
+      let saved=creatorColors.get(material);
+      if(saved&&material.color.getHex()!==saved.applied)saved.base=material.color.getHex();
+      if(next){
+        saved??={base:material.color.getHex(),applied:null};
+        material.color.set(next);saved.applied=material.color.getHex();creatorColors.set(material,saved);
+      }else if(saved){
+        if(material.color.getHex()===saved.applied)material.color.setHex(saved.base);
+        creatorColors.delete(material);
+      }
+    }
+  }
   function setActiveGroup(groupId=null){
     if(groupId!==null&&groupId!=='*'&&!groupParents.has(groupId))throw Error(`Unknown Reality Lens domain: ${groupId}`);
     activeGroupId=groupId;
+  }
+  function setGroupTransform(id,{offset,size,rotation}={}){
+    const marker=groupParents.get(id);if(!marker)throw Error('Unknown Reality Lens domain');
+    if(!Array.isArray(offset)||offset.length!==3||offset.some(value=>!Number.isFinite(value)||Math.abs(value)>120)
+      ||!Array.isArray(rotation)||rotation.length!==3||rotation.some(value=>!Number.isFinite(value)||Math.abs(value)>Math.PI)
+      ||!Number.isFinite(size)||size<.5||size>2.5)throw Error('Domain marker transform must be bounded');
+    marker.transform={offset:[...offset],size,rotation:[...rotation]};
   }
   const projectedPosition=new THREE.Vector3(),scatterDirection=new THREE.Vector3();
   function apply(snapshot,{viewMode='3d',hoveredId=null}={}){
@@ -654,6 +691,7 @@ function applyTabDepthMode(node){
         const profile=profileFor(node,object.shape);
         const nextShape=REALITY_TAB_FORMS[object.shape]||profile?object.shape:'rectangle';
         node.size=Number.isFinite(object.size)?object.size:1;
+        node.orientation=Array.isArray(object.rotation)&&object.rotation.length===3&&object.rotation.every(Number.isFinite)?[...object.rotation]:[0,0,0];
         node.locked=object.locked===true;
         if(node.shape!==nextShape||node.profileKey!==JSON.stringify(profile??null))makeTabForm(node,nextShape);
         if(node.indicator){
@@ -718,8 +756,9 @@ function applyTabDepthMode(node){
         const perspectiveScale=lensMode&&cameraPosition?Math.max(.9,Math.min(1.22,cameraPosition.distanceTo(node.position)/78)):1;
         const targetScale=node.scale*node.size*perspectiveScale*(focusId&&id!==focusId?.72:1);
         node.root.scale.lerp(new THREE.Vector3(targetScale,targetScale,targetScale),blend);
-        node.root.rotation.y=reducedMotion?0:Math.sin(time*.18+node.traits.phase)*.025;
-        node.root.rotation.x=reducedMotion?0:Math.sin(time*.13+node.traits.phase)*.012;
+        node.root.rotation.y=(node.orientation?.[1]??0)+(reducedMotion?0:Math.sin(time*.18+node.traits.phase)*.025);
+        node.root.rotation.x=(node.orientation?.[0]??0)+(reducedMotion?0:Math.sin(time*.13+node.traits.phase)*.012);
+        node.root.rotation.z=node.orientation?.[2]??0;
         node.liveContent.visible=node.open>.05;
         node.liveContent.scale.setScalar(node.open*.9);
         continue;
@@ -837,8 +876,9 @@ function applyTabDepthMode(node){
           node.artMaterial.opacity=base*(reading?1:(1-cover*.22))*response.contextOpacity;
         }
         tuneSurface(node.indicator?.material,.35);
-        node.root.rotation.y=reducedMotion?0:Math.sin(time*.18+node.traits.phase)*.025;
-        node.root.rotation.x=reducedMotion?0:Math.sin(time*.13+node.traits.phase)*.012;
+        node.root.rotation.y=(node.orientation?.[1]??0)+(reducedMotion?0:Math.sin(time*.18+node.traits.phase)*.025);
+        node.root.rotation.x=(node.orientation?.[0]??0)+(reducedMotion?0:Math.sin(time*.13+node.traits.phase)*.012);
+        node.root.rotation.z=node.orientation?.[2]??0;
         if(node.indicator){node.indicator.visible=!node.surfaceReading;const pulse=reducedMotion?1:.9+.1*Math.sin(time*.92+node.traits.phase);node.indicator.scale.setScalar(pulse);if(node.indicator.material?.emissiveIntensity!==undefined)node.indicator.material.emissiveIntensity=node.surfaceReading||reducedMotion?.28:.28+.18*(.5+.5*Math.sin(time*1.3+node.traits.phase));}
         if(node.coinVisual){
           if(time-(node.coinStateAt??-Infinity)>.5){node.coinState=readTumboCoinState();node.coinStateAt=time;}
@@ -897,7 +937,9 @@ function applyTabDepthMode(node){
     for(const [groupIndex,domain] of REALITY_LENS_GROUPS.entries()){
       const marker=groupParents.get(domain.id);if(!marker)continue;
       const center=new THREE.Vector3();marker.members.forEach(node=>center.add(node.root.position));center.multiplyScalar(1/marker.members.length);
-      marker.root.position.lerp(center,blend);
+      marker.basePosition.copy(center);
+      marker.root.position.lerp(center.add(new THREE.Vector3(...marker.transform.offset)),blend);
+      marker.root.scale.setScalar(marker.transform.size);marker.root.rotation.set(...marker.transform.rotation);
       const expanded=activeGroupId===domain.id;
       marker.root.visible=activeGroupId!=='*'&&!expanded&&approachBlend>.08&&!focusIsolated;
       const focusAlpha=activeGroupId===null?.9:.58;
@@ -924,6 +966,6 @@ function applyTabDepthMode(node){
     const formerCenter=nodes.get('block-world');
     return {geometryOnly:true,referenceImagesUsedAsTextures:false,funnelGuideVisible:funnelGuide.visible,nodeIds:[...nodes.keys()],nodeCount:nodes.size,tabCount:[...nodes.values()].filter(node=>node.isTab).length,visibleFeatureIds:[...nodes.values()].filter(node=>node.isTab&&node.root.visible).map(node=>node.feature.id),visibleTabCount:[...nodes.values()].filter(node=>node.isTab&&node.root.visible&&node.tabReveal>.35&&node.contextOpacity>.05).length,groupIds,visibleGroupCount:[...groupParents.values()].filter(marker=>marker.root.visible).length,activeGroupId,focusedId:focusId,focusStrength:Number(activeFocusStrength.toFixed(3)),focusIsolated:activeFocusIsolated,focusDistance:Number.isFinite(activeFocusDistance)?Number(activeFocusDistance.toFixed(2)):null,selectedStage:nodes.get(focusId)?.revealStage??0,approachProgress:Number(approachBlend.toFixed(3)),anchorOpen:formerCenter?.isTab?0:Number((formerCenter?.open??0).toFixed(3)),edgeCount:edges.length,relationshipSource:'authored feature navigation graph',connectionsVisible:connections.visible,connectionPairs:edges.map(pair=>[...pair]),viewMode:mode,selectedId:selected,historyMode:viewState?.mode??'present',designedArchitecture:true,equalAxisCubes:false,singleFixedAnchorCube:[...nodes.values()].some(node=>!node.isTab&&node.feature.id==='block-world'),formerCenterIsMovableTab:formerCenter?.isTab===true,lensMode,lod,coinState:nodes.get('asset-token')?.coinState??null};
   }
-  return {layer,nodes,groupParents,worldBlock,backdrop,apply,update,getSnapshot,setLensMode,setActiveGroup,getGroupPosition:id=>groupParents.get(id)?.root.position??null,focus:id=>{focusId=nodes.has(id)?id:null;},resolve:object=>object?.userData?.assemblyId??null,
+  return {layer,nodes,groupParents,worldBlock,backdrop,apply,update,getSnapshot,setCreatorAppearance,setLensMode,setActiveGroup,setGroupTransform,getGroupPosition:id=>groupParents.get(id)?.root.position??null,focus:id=>{focusId=nodes.has(id)?id:null;},resolve:object=>object?.userData?.assemblyId??null,
     destroy(){selectable.forEach(object=>{const i=targets.indexOf(object);if(i>=0)targets.splice(i,1);});geometry.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());layer.removeFromParent();}};
 }

@@ -1,6 +1,6 @@
 /** Local canonical-engine snapshots. Hashes detect corruption; registries are
  * cross-checked against journal evidence before a snapshot becomes live. */
-import { createTokenEngine, CONFIG, MARKET_ACTIONS, mulDivFloor, quoteHash, receiptChainHash } from "./token.js";
+import { createTokenEngine, CONFIG, MARKET_ACTIONS, mulDivFloor, quoteHash, receiptChainHash, MARKET_MAKER, VOID_ACCOUNT, REVERSE_WINDOW_TICKS } from "./token.js";
 
 export const TOKEN_STORAGE_KEY = "tumbo.token.engine.v2";
 
@@ -70,12 +70,12 @@ function derivedRequest(row) {
   });
 }
 
-function sealJournal(engine, row, index, request) {
+function sealJournal(engine, row, index, request, economicCustody) {
   if (!row || !Array.isArray(row.postings) || typeof row.idempotencyKey !== "string" || typeof row.id !== "string") {
     throw new Error("malformed token journal");
   }
   if (row.hash !== receiptChainHash(row)) throw new Error("token journal hash mismatch");
-  const generated = engine.ledger.post(row.postings, { ...JSON.parse(request), idempotencyKey: row.idempotencyKey });
+  const generated = engine.ledger.post(row.postings, { ...JSON.parse(request), idempotencyKey: row.idempotencyKey, economicCustody });
   if (generated.action !== row.action || generated.idempotencyKey !== row.idempotencyKey) throw new Error("token journal request mismatch");
   const sealed = Object.freeze({
     ...row,
@@ -233,6 +233,23 @@ export function loadTokenEngine(raw, { config = CONFIG } = {}) {
     if (!row || typeof row.id !== "string" || ids.has(row.id) || journals.has(row.idempotencyKey) || row.tick !== index + 1 || row.prevHash !== previousHash) {
       throw new Error("invalid token journal order or identity");
     }
+    if (row.action === "reverse") {
+      const original = journals.get(row.links?.reversesKey);
+      if (!original || original.id !== row.links?.reverses || row.idempotencyKey !== `reverse:${original.idempotencyKey}`) {
+        throw new Error("reversal target differs from its canonical original journal");
+      }
+      if (original.links?.economicKernel === true || original.action.startsWith("economic:")) {
+        throw new Error("economic reversal bypasses the owning domain compensation");
+      }
+      if (["genesis", "reverse", "cancel"].includes(original.action) || row.tick - 1 - original.tick > REVERSE_WINDOW_TICKS) {
+        throw new Error("reversal violates its canonical lifecycle or tick window");
+      }
+      const expected = original.postings.map(leg => ({
+        account: leg.account === VOID_ACCOUNT && leg.amount > 0 ? MARKET_MAKER : leg.account,
+        asset: leg.asset, amount: -leg.amount,
+      }));
+      if (!sameJson(row.postings, expected)) throw new Error("reversal postings differ from the canonical compensation");
+    }
     ids.add(row.id); journals.set(row.idempotencyKey, row);
     if (index < baseline.length) {
       const expected = baseline[index];
@@ -246,6 +263,8 @@ export function loadTokenEngine(raw, { config = CONFIG } = {}) {
     previousHash = row.hash;
   }
 
+  const economicCustody = engine.ledger.claimEconomicCustody();
+  try {
   for (let index = 0; index < data.journals.length; index += 1) {
     const row = data.journals[index];
     const request = requests.get(row.idempotencyKey) ?? derivedRequest(row);
@@ -253,8 +272,9 @@ export function loadTokenEngine(raw, { config = CONFIG } = {}) {
     if (!sameJson(parsed.postings, row.postings) || parsed.action !== row.action || parsed.memo !== (row.memo ?? "") || !sameJson(parsed.links ?? null, row.links ?? null)) {
       throw new Error("journal request does not match receipt");
     }
-    sealJournal(engine, row, index, request);
+    sealJournal(engine, row, index, request, economicCustody);
   }
+  } finally { engine.ledger.releaseEconomicCustody(economicCustody); }
   if (!engine.ledger.verifyChain().ok) throw new Error("token receipt chain is corrupt");
 
   const { issued, quotes } = validateIssuedQuotes(data, engine);
@@ -271,6 +291,10 @@ export function loadTokenEngine(raw, { config = CONFIG } = {}) {
   for (const key of reversed) {
     const reversal = journals.get(`reverse:${key}`);
     if (!reversal || reversal.links?.reversesKey !== key) throw new Error("reversal registry differs from journals");
+    const original = journals.get(key);
+    if (original?.links?.economicKernel === true || original?.action?.startsWith("economic:")) {
+      throw new Error("Economic compensation must use the owning domain, not a generic reversal");
+    }
   }
 
   const pricing = data.botPricing ?? {};
@@ -291,6 +315,10 @@ export function loadTokenEngine(raw, { config = CONFIG } = {}) {
 export function adoptTokenEngine(target, source) {
   if (!target || !source || target === source) return target ?? source;
   assertCanonicalEngine(source);
+  // A paired domain may reload the exact same canonical checkpoint. Preserve
+  // the live ledger, observers and purpose capabilities when nothing changed.
+  if (target?.ledger?.verifyChain?.().ok && target._issuedQuoteIds &&
+      serializeTokenEngine(target) === serializeTokenEngine(source)) return target;
   target.config = source.config;
   target.ledger = source.ledger;
   target._issuedQuoteIds = source._issuedQuoteIds;

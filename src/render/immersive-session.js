@@ -396,6 +396,7 @@ export function createImmersiveSession({
       catch(error){emitStatus("presentation-sync-pending", `${modeLabel(mode)} active · presentation sync pending`);}
       return true;
     } catch (error) {
+      if (destroyed || attempt !== startGeneration) return false;
       try {
         await session?.end?.();
       } catch {
@@ -447,6 +448,16 @@ export function createImmersiveSession({
     });
   }
 
+  async function suspend() {
+    if (destroyed) return;
+    // Invalidate permission/startup work without destroying the reusable XR UI.
+    startGeneration += 1;
+    const endingSession = session;
+    starting = false;
+    try { await endingSession?.end?.(); } catch { /* best effort browser cleanup */ }
+    if (session === endingSession) reset();
+  }
+
   async function destroy() {
     if (destroyed) return;
     destroyed = true;
@@ -473,6 +484,7 @@ export function createImmersiveSession({
     start,
     supports,
     reset,
+    suspend,
     destroy,
     get active() {
       return Boolean(session);

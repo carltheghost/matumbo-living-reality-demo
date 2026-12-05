@@ -1,3 +1,5 @@
+import { mountApiConnections } from "./api-connections.js";
+import { mountMyGpt } from "./my-gpt.js";
 import { createCouncilMemory } from "../domains/council-memory.js";
 import { prepareCouncilDownload, requestCouncilDownload } from "./council-download.js";
 import { createJevUsageJournal } from "../domains/jev-advice-receipt.js";
@@ -14,7 +16,8 @@ import { parseCouncilReport, summarizeCouncilMission, COUNCIL_MISSION_SCHEMA, CO
  *  - standalone mode keeps a compact, scrollable glass console
  *  - Reality Lens reparents this same live DOM into the selected object's
  *    Three.js CSS3D face; no second Web + AI cube or floating panel is made
- *  - three tabs (WEB / AI HELP / COMPUTE); task notes and economic rehearsal state stay local
+ *  - WEB / AI HELP / COMPUTE retain their owners; MY GPT adds local profiles
+ *    and an explicit loopback provider bridge inside this same console
  *  - minimize and drag apply only while the console is outside Reality Lens
  *  - mobile: full-width sheet at <=700px (390x844)
  *
@@ -36,7 +39,7 @@ import {
   buildAiPrompt,
   classifyWebTarget,
   getWebAiAssistant,
-} from "../domains/web-ai.js?v=20260923-lens-return2";
+} from "../domains/web-ai.js?v=20261204-domain-bindings1";
 import {
   COMPUTE_EXCHANGE_BOUNDARY,
   COMPUTE_PROVIDERS,
@@ -44,18 +47,18 @@ import {
   createComputeExchangeLedger,
   normalizeUsageReceipt,
   selectProviderRoute,
-} from "../domains/compute-exchange.js?v=20260925-compute2";
+} from "../domains/compute-exchange.js?v=20261204-reviewed-backlog1";
 import {
   COMPUTE_ACCOUNT_BOUNDARY,
   createComputeAccount,
-} from "../domains/compute-account.js?v=20260925-compute1";
+} from "../domains/compute-account.js?v=20261204-reviewed-backlog1";
 import {
   CONTRIBUTION_VAULT_BOUNDARY,
   CONTRIBUTION_SCOPES,
   createContributionVault,
-} from "../domains/contribution-vault.js?v=20260925-compute1";
-import { createEconomicTimeline } from "../domains/economic-timeline.js?v=20260925-compute1";
-import { evaluateComputeEconomics } from "../domains/compute-economics-policy.js?v=20260925-compute1";
+} from "../domains/contribution-vault.js?v=20261204-reviewed-backlog1";
+import { createEconomicTimeline } from "../domains/economic-timeline.js?v=20261204-reviewed-backlog1";
+import { evaluateComputeEconomics } from "../domains/compute-economics-policy.js?v=20261204-reviewed-backlog1";
 
 export { WEB_AI_CONSOLE_SOURCE };
 
@@ -75,7 +78,7 @@ const STYLE_TEXT = `
 .web-ai-iconbtn{appearance:none;border:1px solid rgba(157,219,240,.25);border-radius:8px;background:rgba(70,139,163,.12);color:#b9eaf5;padding:5px 9px;font-size:14px;line-height:1;cursor:pointer}
 .web-ai-iconbtn:hover,.web-ai-iconbtn:focus-visible{border-color:rgba(204,247,255,.72);color:#fff;outline:none}
 .web-ai-tabs{display:flex;gap:6px;padding:0 15px 10px}
-.web-ai-tab{appearance:none;flex:1;border:1px solid rgba(125,212,255,.22);border-radius:9px;padding:8px 10px;background:rgba(42,137,167,.1);color:#a9d6e4;font-size:9px;font-weight:750;letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
+.web-ai-tab{min-height:44px;appearance:none;flex:1;border:1px solid rgba(125,212,255,.22);border-radius:9px;padding:8px 10px;background:rgba(42,137,167,.1);color:#a9d6e4;font-size:9px;font-weight:750;letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
 .web-ai-tab[aria-selected="true"]{border-color:rgba(199,246,255,.75);background:rgba(52,153,182,.32);color:#f2fdff}
 .web-ai-tab:hover,.web-ai-tab:focus-visible{border-color:rgba(199,246,255,.6);outline:none}
 .web-ai-body{overflow-y:auto;overflow-x:hidden;padding:2px 15px 12px;display:flex;flex-direction:column;gap:10px;min-height:0;scrollbar-width:thin}
@@ -224,10 +227,13 @@ function copyText(documentRoot, windowRoot, text) {
  * open/close/toggle/minimize, frozen snapshots, and an onEvent intent sink.
  */
 export function createWebAiConsole({
+  economicRuntime = null,
   documentRoot = globalThis.document,
   windowRoot = globalThis.window,
   storage = null,
   onEvent = null,
+  onOpenFeature = null,
+  getLocalTools = null,
 } = {}) {
   const doc = documentRoot;
   if (!doc || typeof doc.createElement !== "function") {
@@ -242,11 +248,12 @@ export function createWebAiConsole({
   styleEl.textContent = STYLE_TEXT;
   (doc.head || doc).appendChild(styleEl);
 
+  let destroyed = false;
   const state = { opened: false, minimized: false, tab: "web", url: "", note: "", pendingExternalReturn: null };
-  const computeLedger = createComputeExchangeLedger();
-  const computeAccount = createComputeAccount({ monthlyBudgetUsd: 100, perTaskBudgetUsd: 25 });
-  const contributionVault = createContributionVault();
-  const economicTimeline = createEconomicTimeline();
+  const computeLedger = economicRuntime?.exchange ?? createComputeExchangeLedger();
+  const computeAccount = economicRuntime?.account ?? createComputeAccount({ monthlyBudgetUsd: 100, perTaskBudgetUsd: 25 });
+  const contributionVault = economicRuntime?.vault ?? createContributionVault();
+  const economicTimeline = economicRuntime?.timeline ?? createEconomicTimeline();
   try{
     const receipt=JSON.parse(readStorage(sessionStore,WEB_AI_STORAGE_KEYS.lensReturn)||"null");
     if(receipt&&typeof receipt.assistantId==="string"&&Number.isFinite(receipt.openedAt)&&Date.now()-receipt.openedAt<12*60*60*1000)state.pendingExternalReturn=receipt;
@@ -297,9 +304,22 @@ export function createWebAiConsole({
   tabs.appendChild(webTab);
   tabs.appendChild(aiTab);
   tabs.appendChild(economyTab);
+  const gptTab = el(doc, "button", "web-ai-tab", "MY GPT");
+  gptTab.type = "button";
+  gptTab.setAttribute("role", "tab");
+  gptTab.dataset.tab = "gpt";
+  tabs.appendChild(gptTab);
   panel.appendChild(tabs);
 
   const body = el(doc, "div", "web-ai-body");
+
+  // The existing renderer reparents this same DOM owner into its object face.
+  // Mounting does not request an account, microphone, model or provider reply.
+  const gptSection = el(doc, "section");
+  gptSection.dataset.panel = "gpt";
+  gptSection.setAttribute("role", "tabpanel");
+  const myGpt = mountMyGpt({ documentRoot: doc, windowRoot, storage: store, host: gptSection });
+  myGpt.setActive(false);
 
   // --- WEB tab ---
   const webSection = el(doc, "section");
@@ -397,6 +417,26 @@ export function createWebAiConsole({
 
   const assistants = el(doc, "div", "web-ai-assistants");
   aiSection.appendChild(assistants);
+  const connectionsHost = el(doc, 'div', 'web-ai-connections');
+  aiSection.appendChild(connectionsHost);
+  const connections = mountApiConnections({
+    documentRoot: doc, windowRoot, host: connectionsHost,
+    fetchImpl: windowRoot?.fetch?.bind(windowRoot),
+    discoverOnMount: false, autoCheck: false, getLocalTools,
+    onOpenFeature: (id, options = {}) => {
+      if (id === 'web-ai') {
+        if (options.provider) myGpt.selectProvider(options.provider);
+        setTab('gpt', 'connections');
+        setOpen(true, 'connections');
+      } else if (typeof onOpenFeature === 'function') {
+        onOpenFeature(id, options);
+      } else if (windowRoot?.location) {
+        const target = new URL(windowRoot.location.href);
+        target.searchParams.set('feature', id);
+        windowRoot.location.href = target.href;
+      }
+    },
+  });
 
   // --- COMPUTE tab ---
   const economySection = el(doc, "section");
@@ -588,9 +628,13 @@ export function createWebAiConsole({
       }
       const row = imported.row;
       try {
-        appendEconomicEvent("provider.usage-observed", "typesafe", {
+        const observation = appendEconomicEvent("provider.usage-observed", "typesafe", {
           model: row.model, usage: row.usage, receiptSha256: row.receiptSha256,
         });
+        if (!observation) {
+          receiptStatus.textContent = "Receipt saved; the page-session timeline could not be updated.";
+          return;
+        }
       } catch {
         receiptStatus.textContent = "Receipt saved; the page-session timeline could not be updated.";
         return;
@@ -840,6 +884,7 @@ export function createWebAiConsole({
   body.appendChild(webSection);
   body.appendChild(aiSection);
   body.appendChild(economySection);
+  body.appendChild(gptSection);
   panel.appendChild(body);
 
   const boundary = el(doc, "div", "web-ai-boundary");
@@ -870,6 +915,7 @@ export function createWebAiConsole({
       tab: state.tab,
       url: state.url,
       noteLength: state.note.length,
+      personalChat: myGpt.readiness(),
       pendingExternalReturn: Boolean(state.pendingExternalReturn),
       localOnly: true,
       simulation: true,
@@ -920,7 +966,7 @@ export function createWebAiConsole({
 
   function observeExternalReturn(){
     try{if(doc.visibilityState==="hidden")return;}catch{}
-    showLensReturn("external-return");
+    if (!destroyed) showLensReturn("external-return");
   }
 
   function updatePromptPreview() {
@@ -941,13 +987,23 @@ export function createWebAiConsole({
   }
 
   function setTab(next, method, silent) {
-    state.tab = ["web", "ai", "economy"].includes(next) ? next : "web";
+    if (destroyed) return;
+    state.tab = ["web", "ai", "economy", "gpt"].includes(next) ? next : "web";
+    panel.dataset.webAiTab = state.tab;
+    const isGpt = state.tab === "gpt";
     const isWeb = state.tab === "web";
     const isAi = state.tab === "ai";
     const isEconomy = state.tab === "economy";
     webTab.setAttribute("aria-selected", String(isWeb));
     aiTab.setAttribute("aria-selected", String(isAi));
     economyTab.setAttribute("aria-selected", String(isEconomy));
+    gptTab.setAttribute("aria-selected", String(isGpt));
+    for (const tab of [webTab, aiTab, economyTab, gptTab]) tab.tabIndex = tab.dataset.tab === state.tab ? 0 : -1;
+    gptSection.hidden = !isGpt;
+    myGpt.setActive(state.opened && isGpt);
+    if (!isAi) connections?.close();
+    if (state.opened && isGpt) myGpt.activate();
+    boundary.hidden = isGpt;
     webSection.hidden = !isWeb;
     aiSection.hidden = !isAi;
     economySection.hidden = !isEconomy;
@@ -956,14 +1012,18 @@ export function createWebAiConsole({
   }
 
   function setOpen(next, method) {
+    if (destroyed) return;
     state.opened = Boolean(next);
+    myGpt.setActive(state.opened && state.tab === "gpt");
     if (state.opened) {
       state.minimized = false;
       panel.hidden = false;
       chip.hidden = true;
       applyStoredPosition();
       writeStorage(store, WEB_AI_STORAGE_KEYS.minimized, "0");
+      if (state.tab === "gpt") myGpt.activate();
     } else {
+      connections?.close();
       panel.hidden = true;
       chip.hidden = true;
     }
@@ -971,6 +1031,9 @@ export function createWebAiConsole({
   }
 
   function minimize(method) {
+    if (destroyed) return;
+    myGpt.setActive(false);
+    connections?.close();
     state.minimized = true;
     state.opened = false;
     panel.hidden = true;
@@ -1107,6 +1170,26 @@ export function createWebAiConsole({
     writeStorage(store, WEB_AI_STORAGE_KEYS.taskNote, state.note);
     updatePromptPreview();
   });
+  const tabControls = [webTab, aiTab, economyTab, gptTab];
+  for (const tab of tabControls) {
+    const id = `web-ai-tab-${tab.dataset.tab}`;
+    tab.id = id;
+    tab.setAttribute('aria-controls', `web-ai-panel-${tab.dataset.tab}`);
+    const section = { web: webSection, ai: aiSection, economy: economySection, gpt: gptSection }[tab.dataset.tab];
+    section.id = `web-ai-panel-${tab.dataset.tab}`;
+    section.setAttribute('aria-labelledby', id);
+    tab.addEventListener('keydown', event => {
+      const index = tabControls.indexOf(tab);
+      const next = event.key === 'ArrowRight' ? (index + 1) % tabControls.length
+        : event.key === 'ArrowLeft' ? (index + tabControls.length - 1) % tabControls.length
+        : event.key === 'Home' ? 0 : event.key === 'End' ? tabControls.length - 1 : null;
+      if (next === null) return;
+      event.preventDefault();
+      setTab(tabControls[next].dataset.tab, 'keyboard');
+      tabControls[next].focus();
+    });
+  }
+  gptTab.addEventListener("click", () => setTab("gpt", "button"));
   webTab.addEventListener("click", () => setTab("web", "button"));
   aiTab.addEventListener("click", () => setTab("ai", "button"));
   economyTab.addEventListener("click", () => setTab("economy", "button"));
@@ -1116,15 +1199,27 @@ export function createWebAiConsole({
   windowRoot?.addEventListener?.("focus",observeExternalReturn);
   doc.addEventListener?.("visibilitychange",observeExternalReturn);
 
+  let economicTimelineIssue = null;
   function appendEconomicEvent(type, source, payload = {}) {
-    const event = economicTimeline.append({ type, source, payload });
+    let event = null;
+    try {
+      // Unknown quote bounds/latency are absence, never zero or a non-finite
+      // financial observation. The optional timeline is not the receipt owner.
+      const boundedPayload = JSON.parse(JSON.stringify(payload, (_key, value) =>
+        typeof value === 'number' && !Number.isFinite(value) ? null : value));
+      event = economicTimeline.append({ type, source, payload: boundedPayload });
+    } catch (error) {
+      economicTimelineIssue = `Timeline observation was not saved: ${error.message}. Inspect the account and receipt history for committed state.`;
+    }
     renderEconomicTimeline();
+    economicRuntime?.changed();
     return event;
   }
 
   function renderEconomicTimeline() {
     if (!timelineList) return;
     timelineList.replaceChildren();
+    if (economicTimelineIssue) timelineList.appendChild(el(doc, "div", "web-ai-economy-statusline", economicTimelineIssue));
     const snapshot = economicTimeline.snapshot();
     if (!snapshot.events.length) {
       timelineList.appendChild(el(doc, "div", "web-ai-economy-statusline", "No economic events yet. The first demo credit, route decision, usage receipt or contribution will appear here."));
@@ -1266,6 +1361,8 @@ export function createWebAiConsole({
     let normalizedReceipt;
     try {
       normalizedReceipt = normalizeUsageReceipt(draftReceipt);
+      const preflight = computeLedger.preflightReceipt(normalizedReceipt);
+      if (!preflight.accepted) throw new Error(preflight.reason);
     } catch (error) {
       economyStatus.textContent = `Receipt rejected before debit: ${error?.message ?? "invalid input"}.`;
       economyStatus.dataset.kind = "error";
@@ -1325,8 +1422,8 @@ export function createWebAiConsole({
 
     const snapshot = refreshEconomyMetrics();
     economyStatus.textContent = result.reward.eligible
-      ? `Recorded ${result.receipt.totalTokens.toLocaleString()} tokens · $${result.receipt.reportedCostUsd.toFixed(4)} verified spend · +${result.reward.tumboSim} TUMBO-SIM.`
-      : `Recorded ${result.receipt.totalTokens.toLocaleString()} tokens, but no reward accrued because the receipt is ${result.reward.reason}.`;
+      ? `Recorded ${result.receipt.totalTokens.toLocaleString()} tokens · $${result.receipt.reportedCostUsd.toFixed(4)} declared local spend · ${result.reward.tumboSim} TUMBO-SIM eligible entitlement; no payout yet.`
+      : `Recorded ${result.receipt.totalTokens.toLocaleString()} tokens, but no reward is eligible because the receipt is ${result.reward.reason}.`;
     economyStatus.dataset.kind = result.reward.eligible ? "info" : "warn";
     publish("compute-usage-recorded", "button", {
       receiptId: result.receipt.receiptId,
@@ -1411,7 +1508,7 @@ export function createWebAiConsole({
         rewardTumboSim: accepted.record.rewardTumboSim,
         rawContentStored: false,
       });
-      vaultStatus.textContent = `Accepted metadata-only contribution · +${accepted.record.rewardTumboSim} TUMBO-SIM demo reward · raw content stored: NO.`;
+      vaultStatus.textContent = `Accepted metadata-only contribution · ${accepted.record.rewardTumboSim} TUMBO-SIM eligible entitlement; no payout yet · raw content stored: NO.`;
       refreshEconomyMetrics();
       publish("contribution-accepted", "button", {
         contributionId,
@@ -1523,7 +1620,28 @@ export function createWebAiConsole({
   updatePromptPreview();
   {
     const savedTab = readStorage(store, WEB_AI_STORAGE_KEYS.lastTab);
-    setTab(["web", "ai", "economy"].includes(savedTab) ? savedTab : "web", "init", true);
+    let completedSignIn = false;
+    let failedSignIn = false;
+    let requestedGptProvider = null;
+    try {
+      const currentUrl = new URL(windowRoot.location.href);
+      completedSignIn = currentUrl.searchParams.get("gpt_connected") === "1";
+      failedSignIn = currentUrl.searchParams.has("gpt_error");
+      const provider = currentUrl.searchParams.get('gpt-provider');
+      if (['chatgpt', 'openai'].includes(provider)) requestedGptProvider = provider;
+      if (completedSignIn || failedSignIn) {
+        currentUrl.searchParams.delete("gpt_connected");
+        currentUrl.searchParams.delete("gpt_error");
+        windowRoot.history?.replaceState?.(windowRoot.history.state, "", currentUrl.href);
+      }
+    } catch {}
+    if (completedSignIn || failedSignIn) myGpt.selectProvider('chatgpt');
+    else if (requestedGptProvider) myGpt.selectProvider(requestedGptProvider);
+    setTab(completedSignIn || failedSignIn || requestedGptProvider ? "gpt" : ["gpt", "web", "ai", "economy"].includes(savedTab) ? savedTab : "web", "init", true);
+    // These are status/model reads after the user's explicit sign-in redirect.
+    // A callback URL cannot send a message or approve plan usage.
+    if (completedSignIn) myGpt.completeSignIn();
+    else if (failedSignIn) myGpt.refresh();
   }
   if (readStorage(store, WEB_AI_STORAGE_KEYS.minimized) === "1") {
     state.minimized = true;
@@ -1542,6 +1660,7 @@ export function createWebAiConsole({
       url: state.url,
       noteLength: state.note.length,
       computeEconomy: computeLedger.snapshot(),
+      personalChat: myGpt.readiness(),
       computeAccount: computeAccount.snapshot(),
       contributionVault: contributionVault.snapshot(),
       economicTimeline: economicTimeline.snapshot(),
@@ -1562,6 +1681,17 @@ export function createWebAiConsole({
     toggle: (method = "api") => setOpen(!state.opened, method),
     minimize: (method = "api") => minimize(method),
     setTab: (tab, method = "api") => setTab(tab, method, false),
+    refreshComputeEconomy: refreshEconomyMetrics,
+    connections,
+    getGptSnapshot: () => myGpt.snapshot(),
+    getVoiceContext: () => JSON.stringify([state.tab, state.opened, state.minimized, myGpt.voiceContext()]),
+    openGptProvider: (provider, method = 'connections') => {
+      if (destroyed) return false;
+      myGpt.selectProvider(provider);
+      setTab('gpt', method, false);
+      setOpen(true, method);
+      return true;
+    },
     getComputeEconomySnapshot: () => Object.freeze({
       exchange: computeLedger.snapshot(),
       account: computeAccount.snapshot(),
@@ -1578,6 +1708,8 @@ export function createWebAiConsole({
     },
     recordComputeUsage: (receipt, method = "api") => {
       const normalized = normalizeUsageReceipt(receipt);
+      const preflight = computeLedger.preflightReceipt(normalized);
+      if (!preflight.accepted) return Object.freeze({ accepted: false, reason: preflight.reason, duplicate: preflight.duplicate });
       if (normalized.verified === true) {
         const debit = computeAccount.spendVerified({
           spendId: normalized.receiptId,
@@ -1612,6 +1744,7 @@ export function createWebAiConsole({
     },
     navigate: (url, method = "api") => {
       setOpen(true, method);
+      setTab("web", method);
       openWebUrl(url, method);
     },
     setNote: (note, method = "api") => {
@@ -1623,6 +1756,21 @@ export function createWebAiConsole({
     },
     getSnapshot,
     getState: () => ({ ...state }),
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      state.opened = false;
+      state.minimized = false;
+      if (embedTimer) clearTimeout(embedTimer);
+      embedTimer = null;
+      frame.onload = null;
+      frame.src = 'about:blank';
+      myGpt.destroy();
+      connections?.destroy();
+      windowRoot?.removeEventListener?.('focus', observeExternalReturn);
+      doc.removeEventListener?.('visibilitychange', observeExternalReturn);
+      panel.remove(); chip.remove(); styleEl.remove();
+    },
   });
 }
 

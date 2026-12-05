@@ -58,7 +58,8 @@ export function reversalWindowInfo(receiptTick, currentTick, windowTicks = FALLB
   const elapsed = ct - rt;
   if (elapsed < 0) return { eligible: false, ticksLeft: 0 };
   const ticksLeft = wt - elapsed;
-  return { eligible: ticksLeft > 0, ticksLeft: Math.max(0, Math.floor(ticksLeft)) };
+  // The canonical engine includes the exact window boundary.
+  return { eligible: ticksLeft >= 0, ticksLeft: Math.max(0, Math.floor(ticksLeft)) };
 }
 
 /** Shorten a chain hash for display (first 10 hex chars). Pure. */
@@ -116,7 +117,7 @@ export function journalSummary(row, currentTick, windowTicks) {
     tick: Number(r.tick) || 0,
     hash: shortHash(r.hash),
     prevHash: shortHash(r.prevHash),
-    reversible: info.eligible,
+    reversible: info.eligible && r.links?.economicKernel !== true && !String(r.action ?? "").startsWith("economic:") && !["genesis", "reverse", "cancel"].includes(r.action),
     ticksLeft: info.ticksLeft,
   };
 }
@@ -386,13 +387,15 @@ export function mountTokenTicker({ documentRoot = (typeof document !== 'undefine
 
   // If the unified core boots after the ticker and installs window.TumboToken,
   // its first 'tumbo:token' event re-arms the link without a reload.
+  const onCoreReady = () => { if (!facade && !disposed) boot(1); };
   try {
-    documentRoot.addEventListener('tumbo:token', () => { if (!facade) boot(1); }, { once: true });
+    documentRoot.addEventListener('tumbo:token', onCoreReady, { once: true });
   } catch { /* ignore */ }
   boot(1);
 
   return () => {
     disposed = true;
+    documentRoot.removeEventListener?.('tumbo:token', onCoreReady);
     mounted = false;
     if (timer) clearTimeout(timer);
     for (const off of unsubscribers) { try { off(); } catch { /* ignore */ } }

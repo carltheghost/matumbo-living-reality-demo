@@ -182,6 +182,11 @@ export function receiptChainHash(r) {
   return fnv1a64Hex(body);
 }
 
+// Local rehearsal purpose accounts use an owner-issued, non-serializable debit
+// capability. This leaves the canonical supply, system accounts and quote owner
+// unchanged; a wallet transfer cannot spend another domain's held funds.
+const economicCustodians = new WeakMap();
+const isEconomicCustodyAccount = (account) => /^b:econ(?:omic)?-/.test(account);
 export class TokenLedger {
   constructor() {
     this._balances = new Map();
@@ -190,6 +195,7 @@ export class TokenLedger {
     this._receipts = new Map(); // idempotencyKey -> receipt
     this._requestKeys = new Map(); // idempotency key binds the entire request
     this._journals = [];
+    this._commitListeners = new Set();
     // Part C — lifecycle: one tick per committed journal; receipts are
     // hash-chained (EchoProof-style) from the "genesis" anchor.
     this.tick = 0;
@@ -227,6 +233,24 @@ export class TokenLedger {
     return this._journals.length;
   }
 
+  claimEconomicCustody() {
+    if (economicCustodians.has(this)) throw new Error("Economic custody already has an owner");
+    const handle = Object.freeze({});
+    economicCustodians.set(this, handle);
+    return handle;
+  }
+
+  releaseEconomicCustody(handle) {
+    if (!handle || economicCustodians.get(this) !== handle) throw new Error("Owner-issued economic custody handle required");
+    economicCustodians.delete(this);
+  }
+
+  onCommit(callback) {
+    if (typeof callback !== "function") throw new TypeError("commit listener must be a function");
+    this._commitListeners.add(callback);
+    return () => this._commitListeners.delete(callback);
+  }
+
   /**
    * Post a double-entry journal. Each posting is { account, asset, amount }
    * with a SIGNED safe integer amount (negative = debit).
@@ -238,7 +262,7 @@ export class TokenLedger {
    * - sys:void is never debited, and is credited only when
    *   voidCreditReason is "tithe" or "burn".
    */
-  post(postings, { idempotencyKey, action = "post", memo = "", voidCreditReason = null, links = null, authority = null } = {}) {
+  post(postings, { idempotencyKey, action = "post", memo = "", voidCreditReason = null, links = null, authority = null, economicCustody = null } = {}) {
     if (typeof idempotencyKey !== "string" || idempotencyKey.length === 0) {
       throw new TypeError("post() requires a client idempotencyKey");
     }
@@ -261,6 +285,9 @@ export class TokenLedger {
       assertAccount(p.account);
       assertAsset(p.asset);
       assertSignedFluff(p.amount, "posting.amount");
+      if (p.amount < 0 && isEconomicCustodyAccount(p.account) && (!economicCustody || economicCustodians.get(this) !== economicCustody)) {
+        throw new Error(`purpose escrow ${p.account} requires its owner-issued economic custody handle`);
+      }
       if (p.account === "sys:void" && p.amount < 0) {
         throw new Error("sys:void is never debited");
       }
@@ -321,6 +348,9 @@ export class TokenLedger {
     this._receipts.set(idempotencyKey, receipt);
     this._requestKeys.set(idempotencyKey, request);
     this._journals.push(receipt);
+    for (const callback of [...this._commitListeners]) {
+      try { callback(receipt); } catch { /* Observers cannot unwind a committed journal. */ }
+    }
     return receipt;
   }
 
@@ -798,6 +828,9 @@ export class QuoteEngine {
       throw new JournalNotFoundError(
         `unknown journal (idempotencyKey=${String(idempotencyKey)} journalId=${String(journalId)})`
       );
+    }
+    if (original.links?.economicKernel === true || original.action.startsWith("economic:")) {
+      throw new QuoteError("Economic journals require the owning domain refund or cancellation transition");
     }
     if (original.action === "genesis") {
       throw new QuoteError(`genesis journal ${original.id} cannot be reversed`);
@@ -1430,35 +1463,14 @@ export function seedDemoWallet(userLedger, { creditFluff = 120500, lockFluff = 2
 
 let facadeSingleton = null;
 
-function currentSharedWindowFacade() {
-  if (typeof window === "undefined" || window.TumboToken == null) return null;
-  const current = window.TumboToken;
-  if (current.engine !== engine) {
-    throw new TypeError("existing TumboToken facade belongs to a different token engine");
-  }
-  const ledgerOwner = current.ledger?._engine ?? (current.ledger === engine.ledger ? engine : null);
-  if (ledgerOwner !== engine || ![
-    "balance", "fmt", "on", "quote", "execute", "faucet", "reverse", "cancel",
-    "verifyReceipt", "verifyChain", "journalHistory", "tick",
-  ].every((name) => typeof current[name] === "function")) {
-    throw new TypeError("existing TumboToken facade must expose the complete shared owner API");
-  }
-  return current;
-}
-
 /**
  * Create (or reuse) the shared window.TumboToken facade:
  * { ledger, balance(acct, asset), fmt(fluff), on(evt, cb),
  *   quote, execute, faucet, reverse, cancel, verifyReceipt, verifyChain,
  *   journalHistory, tick, engine }.
  */
-export function ensureTumboTokenFacade({ seed = true } = {}) {
+function createSharedFacade({ seed }) {
   if (facadeSingleton) return facadeSingleton;
-  const current = currentSharedWindowFacade();
-  if (current) {
-    facadeSingleton = current;
-    return current;
-  }
   const userLedger = new TumboUserLedger(engine);
   if (seed) seedDemoWallet(userLedger);
   const facade = Object.freeze({
@@ -1479,6 +1491,31 @@ export function ensureTumboTokenFacade({ seed = true } = {}) {
     engine,
   });
   facadeSingleton = facade;
+  return facade;
+}
+
+function currentSharedWindowFacade() {
+  if (typeof window === "undefined" || window.TumboToken == null) return null;
+  const current = window.TumboToken;
+  if (current.engine !== engine) {
+    throw new TypeError("existing TumboToken facade belongs to a different token engine");
+  }
+  const ledgerOwner = current.ledger?._engine ?? (current.ledger === engine.ledger ? engine : null);
+  if (ledgerOwner !== engine || ![
+    "balance", "fmt", "on", "quote", "execute", "faucet", "reverse", "cancel",
+    "verifyReceipt", "verifyChain", "journalHistory", "tick",
+  ].every(name => typeof current[name] === "function")) {
+    throw new TypeError("existing TumboToken facade must expose the complete shared owner API");
+  }
+  return current;
+}
+
+export function ensureTumboTokenFacade({ seed = true } = {}) {
+  // A matching adapter layer is the current facade. Reuse it before creating
+  // or seeding a base, so opening activity cannot strip vault/transfer APIs.
+  const current = currentSharedWindowFacade();
+  if (current) return current;
+  const facade = createSharedFacade({ seed });
   try {
     if (typeof window !== "undefined") window.TumboToken = facade;
   } catch {}
@@ -1487,11 +1524,7 @@ export function ensureTumboTokenFacade({ seed = true } = {}) {
 
 /** Return the existing facade (window.TumboToken) without creating one. */
 export function getTumboTokenFacade() {
-  if (facadeSingleton) return facadeSingleton;
-  try {
-    return currentSharedWindowFacade();
-  } catch {}
-  return null;
+  return currentSharedWindowFacade() ?? facadeSingleton;
 }
 
 /** Back-compat: install the unified facade on a target (default globalThis). */
@@ -1499,7 +1532,9 @@ export function installFacade(target, { force = false } = {}) {
   const t = target ?? (typeof globalThis !== "undefined" ? globalThis : undefined);
   if (!t) return undefined;
   if (t.TumboToken !== undefined && !force) return t.TumboToken;
-  const facade = ensureTumboTokenFacade({ seed: true });
+  // Force is an explicit replacement of this target, including a conflicting
+  // window owner. Base construction itself never overwrites another target.
+  const facade = force ? createSharedFacade({ seed: true }) : ensureTumboTokenFacade({ seed: true });
   t.TumboToken = facade;
   return facade;
 }

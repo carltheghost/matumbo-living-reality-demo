@@ -217,7 +217,7 @@ export function attachTokenVault(existing = null, options = {}) {
     throw new TypeError('vault engine must match the existing facade owner');
   }
   const engine = suppliedEngine ?? existingEngine;
-  if (engine && (typeof engine.balance !== 'function' || typeof engine.on !== 'function')) {
+  if (engine && (typeof engine.balance !== 'function' || typeof engine.on !== 'function' || typeof engine.ledger?.onCommit !== 'function')) {
     throw new TypeError('vault requires the canonical QuoteEngine API');
   }
   if (existing?.tokenVault && existing.tokenVault.engine !== engine) {

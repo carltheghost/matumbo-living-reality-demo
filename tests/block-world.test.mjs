@@ -429,3 +429,16 @@ test("renderer carry controls expose grab, hold, and place without changing cano
   assert.equal(layer.getSnapshot().draft.blocks.some((block) =>
     block.x === expectedCoordinate[0] && block.y === expectedCoordinate[1] && block.z === expectedCoordinate[2]), true);
 });
+
+
+test("a newly registered feature remains actionable before a curated rail group is assigned", () => {
+  const documentRoot = makeDocument(), navigated = [];
+  const layer = createBlockWorldLayer({documentRoot, projection:createBlockWorldContribution(), onFeatureNavigate:(id,method)=>navigated.push({id,method})});
+  layer.setFeatureInventory([...FEATURE_DEFINITIONS, {id:"local-new-owner",label:"Local new owner",description:"A real new local owner"}]);
+  const rail=documentRoot.getElementById("block-world-console").children.find(child=>child.id==="block-world-feature-rail");
+  const blocks=rail.children.slice(1).flatMap(cluster=>cluster.children[1].children);
+  const added=blocks.filter(block=>block.dataset.featureId==="local-new-owner");
+  assert.equal(added.length,1);added[0].listeners.get("click")();
+  assert.deepEqual(navigated,[{id:"local-new-owner",method:"feature-block"}]);
+  assert.ok(blocks.some(block=>block.dataset.featureId==="original-seal"));
+});

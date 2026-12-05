@@ -63,6 +63,7 @@ test("spatial inspector routes describe the feature they actually open", async (
     "DATA GRADE",
   ]);
   assert.deepEqual(FEATURE_SURFACE_ROUTES["web-ai"].map(([title]) => title), [
+    "MY GPT",
     "WEB TAB",
     "AI TAB",
     "COMPUTE WALLET",
@@ -86,7 +87,7 @@ test("spatial inspector routes describe the feature they actually open", async (
   assert.match(mainSource, /feature\.id === 'web-ai'[\s\S]{0,180}webAiConsole\?\.open/);
   assert.match(mainSource, /const enteredFromRealityAssembly = Boolean\(feature\?\.id && realityAssembly\?\.active\)/);
   assert.match(mainSource, /focusFeature\?\.\(feature\.id\)/);
-  assert.match(mainSource, /genericNoAutoRefresh = \[[^\]]*'reality-assembly'\]/);
+  assert.match(mainSource, /genericNoAutoRefresh = !featureSelectionMayRefreshProvider\(method\)/);
   assert.match(mainSource, /REALITY_ASSEMBLY_FEATURE_PANEL_IDS = Object\.freeze/);
   assert.match(mainSource, /onNavigate:\(id\)=>\{featureNavigator\.select\(id,'reality-assembly',\{updateLocation:false\}\);featureNavigator\.close\(\);if\(id==='original-seal'\)attachOriginalSealViewer\(\);\}/);
   const assemblyCss = await readFile(new URL("../src/render/reality-assembly.css", import.meta.url), "utf8");
@@ -170,7 +171,7 @@ test("Block World feature cards use the generic provider-free navigation policy"
   );
   assert.match(
     mainSource,
-    /genericNoAutoRefresh\s*=\s*\[[^\]]*['"]feature-block['"][^\]]*\]\.includes\(String\(method\)\)/,
+    /genericNoAutoRefresh\s*=\s*!featureSelectionMayRefreshProvider\(method\)/,
     "feature-card navigation must not trigger provider reads",
   );
 });

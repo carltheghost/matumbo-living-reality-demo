@@ -2,7 +2,6 @@ import {
   CONTRACT_ATELIER_BOUNDARY,
   CONTRACT_ATELIER_CONSOLE_SOURCE,
   CONTRACT_ATELIER_STAKE_UNIT,
-  createContractAtelier,
   describeContractLogic,
 } from "../domains/contract-atelier.js?v=20260922-cache2";
 import {
@@ -18,6 +17,9 @@ import {
 // is untouched. Import is additive; bot-plaza.js has no renderer imports,
 // so there is no cycle.
 import { rankProposalsForReview } from "../domains/bot-plaza.js?v=20260922-cache2";
+
+import { createPersistentContractAtelier } from "../domains/contract-atelier-persistence.js";
+import { mountManualContractTools } from "./manual-contract-tools.js";
 
 export { CONTRACT_ATELIER_CONSOLE_SOURCE };
 export const CONTRACT_ATELIER_RENDER_SOURCE = CONTRACT_ATELIER_CONSOLE_SOURCE;
@@ -75,11 +77,14 @@ function buildLogic(kind, propA, propB, propC) {
 
 export function createContractAtelierConsole({
   documentRoot = globalThis.document,
+  windowRoot = documentRoot?.defaultView ?? globalThis,
+  storage = undefined,
   atelier = null,
   relicVault = null,
   onSelect = null,
   onReplay = null,
   onReset = null,
+  onChange = null,
   proposalQueue = null,
   outcomeDesk = null,
   // Integration seam (Reality Lens Ω contract flow): called with
@@ -119,9 +124,17 @@ export function createContractAtelierConsole({
     throw new Error("Contract Atelier console mount points are missing");
   }
 
-  const studio = atelier ?? createContractAtelier();
+  const studio = atelier ?? createPersistentContractAtelier({ storage });
   let opened = panel.hidden !== true;
   let selectedId = null;
+  const manualTools = mountManualContractTools({
+    documentRoot, windowRoot, panel, createHost: createButton.parentElement, studio,
+    onChange(action, message) {
+      if (["import", "reload"].includes(action)) selectedId = null;
+      statusEl.textContent = message; render(); publish(action, "button");
+    },
+    onError(message) { statusEl.textContent = `Manual action blocked: ${message}`; render(); },
+  });
 
   function snapshot(action = "read", method = "api") {
     const review = proposalQueue ? readReviewQueue() : null;
@@ -136,7 +149,7 @@ export function createContractAtelierConsole({
       reviewQueue: review ? { wired: true, pending: review.pending.length, decided: review.decided.length } : null,
       localOnly: true,
       simulation: true,
-      persistence: false,
+      persistence: ["saved", "restored"].includes(studio.getSnapshot().persistence?.status) || deskSnapshot().persistence?.mode === "durable",
       wallet: false,
       chain: false,
       settlement: false,
@@ -155,9 +168,11 @@ export function createContractAtelierConsole({
     if (action === "select" || action === "create" || action === "stake" || action === "resolve"
       || action === "outcome-select" || action === "outcome-create" || action === "outcome-join"
       || action === "outcome-grade" || action === "outcome-claim" || action === "outcome-transfer"
+      || action === "house" || action === "import" || action === "reload"
       || action === "review-approve" || action === "review-edit" || action === "review-dismiss") onSelect?.(next);
     if (action === "replay") onReplay?.(next);
     if (action === "reset") onReset?.(next);
+    if (["create", "stake", "resolve", "house", "reset", "import", "reload"].includes(action)) onChange?.(studio.createContribution(), next);
     return next;
   }
 
@@ -177,6 +192,8 @@ export function createContractAtelierConsole({
     card.append(kvRow(documentRoot, "OUTCOMES", contract.outcomes.join(" · ")));
     const total = contract.stakes.reduce((sum, stake) => sum + stake.amount, 0);
     card.append(kvRow(documentRoot, "STAKED", `${Math.round(total * 100) / 100} ${CONTRACT_ATELIER_STAKE_UNIT}`));
+
+    manualTools.renderHouseAccounting(card, contract);
 
     if (contract.stakes.length) {
       const stakes = element(documentRoot, "div", "contract-atelier-stakes");
@@ -213,6 +230,7 @@ export function createContractAtelierConsole({
           amountInput.value = "";
         } catch (error) {
           statusEl.textContent = `STAKE BLOCKED · ${String(error?.message ?? error).toUpperCase().slice(0, 80)}`;
+          render(); return;
         }
         render();
         publish("stake", "button");
@@ -250,6 +268,7 @@ export function createContractAtelierConsole({
           statusEl.textContent = `RESOLVED · WINNER: ${resolved.resolution.winningSide} · REHEARSAL ONLY`;
         } catch (error) {
           statusEl.textContent = `RESOLVE BLOCKED · ${String(error?.message ?? error).toUpperCase().slice(0, 80)}`;
+          render(); return;
         }
         render();
         publish("resolve", "button");
@@ -274,7 +293,8 @@ export function createContractAtelierConsole({
 
   function render() {
     const state = studio.getSnapshot();
-    statusEl.textContent = `${state.open} OPEN · ${state.resolved} RESOLVED · ${CONTRACT_ATELIER_STAKE_UNIT.toUpperCase()} ONLY`;
+    manualTools.renderStorageStatus(state);
+    if (!statusEl.textContent || statusEl.textContent === "READY · LOCAL SESSION ONLY") statusEl.textContent = `${state.open} OPEN · ${state.resolved} RESOLVED · ${CONTRACT_ATELIER_STAKE_UNIT.toUpperCase()} ONLY`;
     listEl.replaceChildren();
     studio.list().forEach((contract) => {
       const button = element(documentRoot, "button", "contract-atelier-item");
@@ -324,6 +344,7 @@ export function createContractAtelierConsole({
         title: titleInput.value,
         logic: buildLogic(logicKindInput.value, propAInput.value, propBInput.value, propCInput.value),
         outcomes: parsedOutcomes.length ? parsedOutcomes : null,
+        ...manualTools.readCreateOptions(),
       });
       selectedId = contract.id;
       titleInput.value = "";
@@ -334,6 +355,7 @@ export function createContractAtelierConsole({
       statusEl.textContent = `OPENED · ${contract.title.toUpperCase()} · FICTIONAL ONLY`;
     } catch (error) {
       statusEl.textContent = `CREATE BLOCKED · ${String(error?.message ?? error).toUpperCase().slice(0, 80)}`;
+      render(); return;
     }
     render();
     publish("create", "button");
@@ -372,7 +394,7 @@ export function createContractAtelierConsole({
     }
     return outcomesStudio.transferAward({ nftId, toHolder });
   };
-  const deskReset = () => { if (typeof outcomesStudio.reset === "function") outcomesStudio.reset(); };
+  const deskReset = () => { if (!outcomeDesk && typeof outcomesStudio.reset === "function") outcomesStudio.reset(); };
   let selectedOutcomeId = null;
 
   const outcomeSection = element(documentRoot, "div", "contract-atelier-box");
@@ -859,26 +881,23 @@ export function createContractAtelierConsole({
   }
   void unsubscribeReviewQueue;
 
-  resetButton.addEventListener("click", () => {
-    deskReset();
-    selectedOutcomeId = null;
-    renderOutcomes();
-  });
   renderOutcomes();
   renderReview();
+  function resetManual(method = "api") {
+    studio.reset(); selectedId = null; deskReset(); selectedOutcomeId = null; editingProposalId = null;
+    statusEl.textContent = "MANUAL ATELIER RESET · STARTER SET RESTORED";
+    render(); renderOutcomes(); renderReview(); return publish("reset", method);
+  }
   resetButton.addEventListener("click", () => {
-    studio.reset();
-    selectedId = null;
-    statusEl.textContent = "ATELIER RESET · STARTER SET RESTORED · LOCAL SESSION";
-    render();
-    publish("reset", "button");
+    try { resetManual("button"); }
+    catch (error) { statusEl.textContent = `Reset blocked: ${error?.message ?? error}`; render(); }
   });
   render();
 
   return Object.freeze({
     open: (method = "api") => setOpen(true, method),
     close: (method = "api") => setOpen(false, method),
-    reset: (method = "api") => { studio.reset(); selectedId = null; deskReset(); selectedOutcomeId = null; editingProposalId = null; render(); renderOutcomes(); renderReview(); return publish("reset", method); },
+    reset: resetManual,
     select: (contractId, method = "api") => { selectedId = contractId; render(); return publish("select", method); },
     create: (input, method = "api") => {
       const contract = studio.createContract(input);
@@ -896,6 +915,13 @@ export function createContractAtelierConsole({
       render();
       return publish("resolve", method);
     },
+    registerHouse: (input, method = "api") => { studio.registerHouse(input); render(); return publish("house", method); },
+    joinHousePool: (input, method = "api") => { studio.joinHousePool(input); render(); return publish("house", method); },
+    getHousePool: id => studio.getHousePool(id),
+    exportState: () => studio.exportState?.(),
+    importState: (raw, method = "api") => { studio.importState(raw); selectedId = null; render(); return publish("import", method); },
+    reloadFromStorage: (method = "api") => { studio.reloadFromStorage(); selectedId = null; render(); return publish("reload", method); },
+    createContribution: () => studio.createContribution(),
     replay: (method = "api") => publish("replay", method),
     refresh: () => { renderOutcomes(); renderReview(); return snapshot(); },
     getSnapshot: () => snapshot(),

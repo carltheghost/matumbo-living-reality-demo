@@ -1,4 +1,4 @@
-import { createOurplaceStudio, OURPLACE_STUDIO_STORAGE_KEY, OURPLACE_STUDIO_LIMITS } from '../domains/ourplace-studio.js?v=20261003-studio1';
+import { createOurplaceStudio, OURPLACE_STUDIO_STORAGE_KEY, OURPLACE_STUDIO_LIMITS } from '../domains/ourplace-studio.js?v=20261204-reviewed-backlog1';
 
 const STORAGE_KEY = OURPLACE_STUDIO_STORAGE_KEY;
 const MAX_UPLOAD_BYTES = 256 * 1024;

@@ -19,8 +19,10 @@ export const WEB_AI_SCHEMA_VERSION = 1;
 
 export const WEB_AI_BOUNDARY =
   "External sites open only by your explicit tap — inside a sandboxed frame or a separate tab that leaves the Reality Lens open. " +
-  "Return to the Lens tab to continue; provider sign-in does not authorize this demo or return through an OAuth callback. " +
-  "This demo never collects, stores, or sends credentials, API keys, tokens, or logins. AI handoffs are links plus a prompt you copy yourself.";
+  "Return to the Lens tab to continue; sign-in in a separate provider tab does not authorize this demo. " +
+  "My GPT offers a separate local ChatGPT or OpenAI API connection that you explicitly authorize; provider credentials stay on the local server, and browser controls never ask for API keys. " +
+  "My GPT sends the selected conversation and assistant context when you press Send or start a voice conversation. Imported chats and assistant notes remain local until you send them. " +
+  "Other AI handoffs are links plus a prompt you copy yourself; compute credits are a local simulation.";
 
 export const WEB_AI_STORAGE_KEYS = Object.freeze({
   position: "tumbo.web-ai.pos.v1",
@@ -226,7 +228,7 @@ export function buildAiPrompt({ taskNote = "", pageUrl = "", pageTitle = "" } = 
   const title = String(pageTitle ?? "").trim().slice(0, 120);
   const lines = [
     "I'm using maTumbo Living Reality, a browser-based Reality Lens. Feature tools are live interfaces attached to mutable 3D objects; the selected object's real controls stay in the Lens.",
-    "External assistants may open in a separate tab. This demo has no provider OAuth or sign-in bridge: returning to the Lens resumes its object and locally saved note, but does not connect the provider account.",
+    "External assistant tabs do not connect a provider account to the Lens. My GPT has a separate, explicitly authorized local provider connection; returning from a link-out resumes the same object and locally saved note.",
     "",
     `Task note: ${note}`,
   ];

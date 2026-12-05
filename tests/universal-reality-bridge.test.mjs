@@ -241,3 +241,86 @@ test('Reality Lens bridge fails closed when durable browser storage is unavailab
   },addEventListener(){},removeEventListener(){},setInterval(){return 0;},clearInterval(){}};
   assert.throws(()=>createUniversalRealityBridge({scope,artifactStore:null}),/IndexedDB is unavailable/);
 });
+
+function nativeBridgeFixture({listed=true}={}){
+  const artifactStore=new GeometryArtifactStore({backend:new MemoryGeometryArtifactBackend()});
+  const root=new THREE.Group();root.position.set(2,3,4);root.rotation.set(.1,.2,.3);
+  const geometry=new THREE.BoxGeometry(1.42,1.42,1.42);
+  const materials=[
+    new THREE.MeshPhysicalMaterial({color:0x167c99,opacity:.81,transparent:true,depthWrite:false}),
+    new THREE.MeshStandardMaterial({color:0x423688,opacity:.94,transparent:false,depthWrite:true}),
+  ];
+  const body=new THREE.Mesh(geometry,materials);body.name='academy/spatial-tab/cube';root.add(body);
+  // A native neighbor may share these materials; the bridge owns neither mesh.
+  const neighbor=new THREE.Mesh(geometry,materials[0]);neighbor.position.set(9,0,0);
+  const feature={id:'academy',label:'Academy',description:'Knowledge object'};
+  const featureObject={root,feature,shape:'cube'};
+  const state={listed};
+  const owner={getSnapshot:()=>({selectedId:'academy',objects:state.listed?[{id:'academy'}]:[]}),
+    getFeatureObject:id=>id==='academy'?featureObject:null};
+  const scope={location:{search:'?feature=reality-lens'},__TUMBO_REALITY_ASSEMBLY__:owner,
+    addEventListener(){},removeEventListener(){},setInterval(){return 0;},clearInterval(){}};
+  const renderer=createUniversalObjectRenderer({atlasSize:64,enableDisplacement:false});
+  const bridge=createUniversalRealityBridge({scope,renderer,artifactStore,pollMs:100000});
+  return {artifactStore,root,geometry,materials,body,neighbor,feature,featureObject,state,scope,renderer,bridge};
+}
+
+const materialState=material=>({opacity:material.opacity,transparent:material.transparent,
+  depthWrite:material.depthWrite,color:material.color.getHex(),version:material.version});
+
+for(const method of ['sync','setFeatureEntities'])test(`canonical bridge ${method} adds its artifacts without changing native bodies or shared materials`,async()=>{
+  const f=nativeBridgeFixture({listed:method==='sync'});
+  const before=f.materials.map(materialState),position=f.root.position.clone(),rotation=f.root.quaternion.toArray();
+  let nativeDisposals=0;
+  for(const resource of [f.geometry,...f.materials])resource.addEventListener('dispose',()=>nativeDisposals++);
+  try{
+    await f.bridge.sync();
+    if(method==='setFeatureEntities'){
+      const entities=await entitiesForFeature({feature:f.feature,featureId:'academy',projection:{entities:[]},
+        selected:true,scope:f.scope,artifactStore:f.artifactStore});
+      await f.bridge.setFeatureEntities('academy',entities);
+    }
+    assert.deepEqual(f.materials.map(materialState),before,'the existing spatial-tab material belongs to its native owner');
+    assert.equal(f.body.parent,f.root);assert.equal(f.body.geometry,f.geometry);assert.equal(f.body.material,f.materials);
+    assert.equal(f.neighbor.geometry,f.geometry);assert.equal(f.neighbor.material,f.materials[0]);
+    assert.deepEqual(f.root.position,position);assert.deepEqual(f.root.quaternion.toArray(),rotation);
+    const snapshot=f.bridge.getSnapshot();assert.equal(snapshot.featureCount,1);assert.equal(snapshot.universalObjectCount,3);
+    assert.equal(snapshot.geometryPreparationError,null);
+    assert.equal(f.root.getObjectByName('academy/universal-organism').children.length,3);
+  }finally{f.bridge.destroy();}
+  assert.deepEqual(f.materials.map(materialState),before);assert.equal(nativeDisposals,0);
+  assert.deepEqual(f.root.children,[f.body]);assert.equal(f.renderer.objects.size,0);
+  f.geometry.dispose();f.materials.forEach(material=>material.dispose());
+});
+
+for(const cleanup of ['destroy','remove from assembly'])test(`native material edits and replacement bodies survive bridge refresh and ${cleanup}`,async()=>{
+  const f=nativeBridgeFixture();
+  const replacementGeometry=new THREE.SphereGeometry(.725,12,8);
+  const replacementMaterial=new THREE.MeshPhysicalMaterial({opacity:.73,transparent:true,depthWrite:true});
+  const replacement=new THREE.Mesh(replacementGeometry,replacementMaterial);replacement.name='academy/spatial-tab/sphere';
+  const replacementRoot=new THREE.Group();replacementRoot.position.set(-3,2,1);
+  let nativeDisposals=0;
+  for(const resource of [f.geometry,...f.materials,replacementGeometry,replacementMaterial])resource.addEventListener('dispose',()=>nativeDisposals++);
+  try{
+    await f.bridge.sync();
+    f.materials[0].opacity=.46;f.materials[0].transparent=false;f.materials[0].depthWrite=true;
+    f.materials[0].color.setHex(0xe78b27);f.materials[0].needsUpdate=true;
+    const originalEdited=f.materials.map(materialState);
+    f.root.remove(f.body);f.root.add(replacement);f.featureObject.shape='sphere';
+    await f.bridge.sync();
+    replacementRoot.add(replacement);f.featureObject.root=replacementRoot;
+    await f.bridge.sync();
+    replacementMaterial.opacity=.67;replacementMaterial.transparent=false;replacementMaterial.depthWrite=false;
+    replacementMaterial.color.setHex(0x44cc88);replacementMaterial.needsUpdate=true;
+    const replacementEdited=materialState(replacementMaterial);
+    if(cleanup==='destroy')f.bridge.destroy();
+    else{f.state.listed=false;await f.bridge.sync();}
+    assert.deepEqual(f.materials.map(materialState),originalEdited,'closing must not restore stale pre-edit material values');
+    assert.deepEqual(materialState(replacementMaterial),replacementEdited);
+    assert.equal(replacement.geometry,replacementGeometry);assert.equal(replacement.material,replacementMaterial);
+    assert.equal(replacement.parent,replacementRoot);assert.deepEqual(replacementRoot.children,[replacement]);
+    assert.deepEqual(replacementRoot.position.toArray(),[-3,2,1]);assert.deepEqual(f.root.children,[]);
+    assert.equal(f.body.geometry,f.geometry);assert.equal(f.neighbor.material,f.materials[0]);
+    assert.equal(nativeDisposals,0);assert.equal(f.renderer.objects.size,0);
+  }finally{f.bridge.destroy();f.geometry.dispose();f.materials.forEach(material=>material.dispose());replacementGeometry.dispose();replacementMaterial.dispose();}
+});

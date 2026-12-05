@@ -1,0 +1,84 @@
+name: Conversation owner proof
+on:
+  pull_request:
+    paths:
+      - 'src/main.js'
+      - 'src/domains/my-gpt.js'
+      - 'src/domains/room-workspace.js'
+      - 'src/domains/network-tools.js'
+      - 'src/domains/lens-bot-plugins.js'
+      - 'src/domains/provider-navigation.js'
+      - 'src/render/my-gpt.js'
+      - 'src/render/web-ai.js'
+      - 'src/render/room-spaces.js'
+      - 'src/render/room-conversations.js'
+      - 'src/render/api-connections.*'
+      - 'scripts/gpt_bridge.py'
+      - 'scripts/provider_bridge.py'
+      - 'requirements-gpt.txt'
+      - 'tests/*gpt*'
+      - 'tests/*provider*'
+      - 'tests/*room-conversations*'
+      - 'tests/*api-connections*'
+      - 'tests/*network-tools*'
+      - 'tests/browser-conversation-owners.mjs'
+      - '.github/workflows/conversation-owner-proof.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  local-contracts-and-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: |
+          python -m pip install -r requirements-gpt.txt
+          npm install --no-save --package-lock=false playwright@1.57.0 fake-indexeddb@6.2.4
+          npx playwright install --with-deps chromium
+      - name: Verify isolated owners and loopback backend contracts
+        env:
+          OPENAI_API_KEY: ''
+          NVIDIA_API_KEY: ''
+        run: |
+          set -euo pipefail
+          mkdir -p browser-evidence/conversation-owners
+          node --test tests/my-gpt*.test.mjs tests/room-conversations.test.mjs tests/room-workspace.test.mjs tests/room-spaces.test.mjs tests/api-connections.test.mjs tests/network-tools.test.mjs tests/provider-navigation.test.mjs | tee browser-evidence/conversation-owners/node.log
+          python -m unittest discover -s tests -p 'test_*bridge.py' -v 2>&1 | tee browser-evidence/conversation-owners/python.log
+      - name: Verify desktop and touch owners in the existing app
+        env:
+          OPENAI_API_KEY: ''
+          NVIDIA_API_KEY: ''
+          MATUMBO_BROWSER_EVIDENCE_DIR: browser-evidence/conversation-owners
+        run: |
+          set -euo pipefail
+          repo_dir="$(basename "$GITHUB_WORKSPACE")"
+          python -m http.server 8123 --bind 127.0.0.1 --directory "$GITHUB_WORKSPACE/.." >browser-evidence/conversation-owners/server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          export MATUMBO_PREVIEW_URL="http://127.0.0.1:8123/${repo_dir}/index.html"
+          python - <<'PY'
+          import os,time,urllib.request
+          for _ in range(100):
+              try:
+                  with urllib.request.urlopen(os.environ['MATUMBO_PREVIEW_URL'], timeout=2) as response:
+                      if response.status == 200: break
+              except OSError: time.sleep(.25)
+          else: raise SystemExit('static preview failed readiness')
+          PY
+          node tests/browser-conversation-owners.mjs | tee browser-evidence/conversation-owners/console.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: conversation-owner-proof-${{ github.sha }}
+          path: browser-evidence/conversation-owners/
+          retention-days: 7

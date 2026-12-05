@@ -2,8 +2,8 @@ import * as THREE from '../../vendor/three-r179.1/build/three.module.js';
 import { createUniversalObjectRenderer, prepareUniversalEntityGeometry, ensureUniversalFamilyGenerators } from '../universal/universal-object-renderer.js';
 import { GeometryArtifactStore } from '../domains/geometry-artifact-store.js';
 import { IndexedDBGeometryArtifactBackend } from '../domains/geometry-artifact-indexeddb.js';
-import { FEATURE_REAL_FEEDS, resolveRealFeatureFeed, realFeatureFeedSeeds } from './universal-feature-feeds.js';
-export { FEATURE_REAL_FEEDS, resolveRealFeatureFeed } from './universal-feature-feeds.js';
+import { FEATURE_REAL_FEEDS, resolveRealFeatureFeed, realFeatureFeedSeeds } from './universal-feature-feeds.js?v=20261204-reviewed-backlog1';
+export { FEATURE_REAL_FEEDS, resolveRealFeatureFeed } from './universal-feature-feeds.js?v=20261204-reviewed-backlog1';
 import {
   assertCanonicalUniversalEntity,
   createCanonicalUniversalEntity,
@@ -321,40 +321,6 @@ function preserveFeature(featureId){
   return SPECIAL_PRESERVE.has(featureId);
 }
 
-function softenLegacySurface(root,featureId,restore){
-  if(!root||preserveFeature(featureId))return;
-  root.traverse(child=>{
-    if(!child?.material)return;
-    const named=String(child.name??'');
-    const isLegacy=named.startsWith(`${featureId}/spatial-tab/`);
-    if(!isLegacy)return;
-    const materials=Array.isArray(child.material)?child.material:[child.material];
-    for(const material of materials){
-      if(!material||restore.has(material))continue;
-      restore.set(material,{
-        transparent:material.transparent,
-        opacity:material.opacity,
-        depthWrite:material.depthWrite,
-      });
-      material.transparent=true;
-      material.opacity=Math.min(.12,Number.isFinite(material.opacity)?material.opacity:1);
-      material.depthWrite=false;
-      material.needsUpdate=true;
-    }
-  });
-}
-
-function restoreLegacyMaterials(restore){
-  for(const [material,state] of restore){
-    if(!material)continue;
-    material.transparent=state.transparent;
-    material.opacity=state.opacity;
-    material.depthWrite=state.depthWrite;
-    material.needsUpdate=true;
-  }
-  restore.clear();
-}
-
 function layoutRendered(record){
   const items=record.rendered;
   const primaryScale=ROOT_SCALE_BY_SHAPE[record.featureObject?.shape]??.54;
@@ -401,6 +367,8 @@ async function syncRecord(record,entities,artifactStore){
 }
 
 function createRecord(featureObject,featureId,renderer){
+  // Native bodies and their materials remain owned by the feature. The bridge
+  // adds and disposes only this group and the canonical children it renders.
   const group=new THREE.Group();
   group.name=`${featureId}/universal-organism`;
   group.userData={source:BRIDGE_SOURCE,featureId,universal:true};
@@ -411,7 +379,6 @@ function createRecord(featureObject,featureId,renderer){
     group,
     renderer,
     rendered:[],
-    restore:new Map(),
   };
 }
 
@@ -445,7 +412,6 @@ export function createUniversalRealityBridge({
     const record=records.get(featureId);
     if(!record)return;
     record.disposed=true;
-    restoreLegacyMaterials(record.restore);
     for(const rendered of record.rendered){
       rendered.mesh.removeFromParent();
       renderer.remove(rendered.entity.identity.objectId);
@@ -486,7 +452,6 @@ export function createUniversalRealityBridge({
         if(record.group.parent!==featureObject.root)featureObject.root.add(record.group);
       }
 
-      softenLegacySurface(featureObject.root,featureId,record.restore);
       if(preserveFeature(featureId)){
         record.group.visible=false;
         continue;
@@ -525,7 +490,6 @@ export function createUniversalRealityBridge({
       record=createRecord(featureObject,featureId,renderer);
       records.set(featureId,record);
     }
-    softenLegacySurface(featureObject.root,featureId,record.restore);
     record.group.visible=!preserveFeature(featureId);
     await syncRecord(record,entities,durableArtifactStore);
     return true;

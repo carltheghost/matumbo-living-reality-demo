@@ -118,6 +118,23 @@ function createMaterialSet(THREE) {
   };
 }
 
+/** Raycasters intersect a Sprite's full rectangle. Let transparent glyph
+ * margins pass through to the visible piece or square behind them. */
+export function isVisibleChessIntersection(hit) {
+  if(!hit?.object?.isSprite || !hit.uv)return true;
+  const material=hit.object.material,map=material?.map,image=map?.image;
+  if(!image?.getContext || !image.width || !image.height)return true;
+  try{
+    const uv=hit.uv.clone();
+    if(map.matrixAutoUpdate)map.updateMatrix();
+    map.transformUv(uv);
+    const x=Math.min(image.width-1,Math.max(0,Math.floor(uv.x*image.width)));
+    const y=Math.min(image.height-1,Math.max(0,Math.floor(uv.y*image.height)));
+    const alpha=image.getContext('2d').getImageData(x,y,1,1).data[3]/255;
+    return alpha*(material.opacity??1)>Math.max(.02,material.alphaTest??0);
+  }catch{return true;}
+}
+
 function buildStandardGlyph(THREE, color, type, glyphRegistry = null) {
   const glyph = color === 'w' ? CHESS_ROLE_GLYPHS_WHITE[type] : CHESS_ROLE_GLYPHS_BLACK[type];
   const material = new THREE.SpriteMaterial({

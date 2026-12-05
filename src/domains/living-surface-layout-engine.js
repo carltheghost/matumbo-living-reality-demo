@@ -1,4 +1,4 @@
-import {REALITY_TAB_FORMS, REALITY_TAB_GAP, realityTabRadius, resolveRealityTabPosition, waveTabContour, waveTabEnvelopeHeight} from './reality-tab-layout.js';
+import {REALITY_TAB_FORMS, REALITY_TAB_GAP, REALITY_NATIVE_READING_FACETS, realityTabRadius, resolveRealityTabPosition, waveTabContour, waveTabEnvelopeHeight} from './reality-tab-layout.js?v=20261204-reviewed-backlog1';
 
 /**
  * Geometry and layout rules for Reality Lens living objects.
@@ -75,6 +75,10 @@ export function livingSurfaceClipPath(shape='rectangle',profile){
     return `inset(0 round ${percent(wrapper.cornerRadius/wrapper.width*100)})`;
   }
   const resolved=REALITY_TAB_FORMS[shape]?shape:'rectangle';
+  // Native volume silhouettes come from the mesh. These already-inscribed
+  // rectangular control areas must not be clipped a second time into a hole
+  // or a triangle that would cut off an action button.
+  if(REALITY_NATIVE_READING_FACETS[resolved])return 'inset(0 round 2%)';
   if(resolved==='wave')return waveSurfaceClipPath();
   if(resolved==='sphere')return 'ellipse(50% 50% at 50% 50%)';
   if(resolved==='cylinder')return 'inset(0 round 48% / 15%)';
@@ -150,6 +154,18 @@ function cubeSurfaceLayout({clearance=.018,depthRatio=.42}={}){
   ];
 }
 
+function nativeFacetSurfaceLayout(shape,{clearance=.018}={}){
+  const form=formFor(shape),facet=REALITY_NATIVE_READING_FACETS[shape];
+  return [
+    makeFace('front',facet.width,facet.height,[facet.x,facet.y,facet.z+clearance],[0,0,0],{kind:'native-facet'}),
+    makeFace('back',facet.width,facet.height,[0,0,-form.depth/2-clearance],[0,Math.PI,0],{kind:'context',readable:false}),
+    makeFace('left',form.depth*.5,form.height*.4,[-form.width/2-clearance,0,0],[0,-Math.PI/2,0],{kind:'context',readable:false}),
+    makeFace('right',form.depth*.5,form.height*.4,[form.width/2+clearance,0,0],[0,Math.PI/2,0],{kind:'context',readable:false}),
+    makeFace('top',form.width*.4,form.depth*.5,[0,form.height/2+clearance,0],[-Math.PI/2,0,0],{kind:'context',readable:false}),
+    makeFace('bottom',form.width*.4,form.depth*.5,[0,-form.height/2-clearance,0],[Math.PI/2,0,0],{kind:'context',readable:false}),
+  ];
+}
+
 /** Return six bounded, outward-facing content anchors for one shape. */
 export function createLivingSurfaceMap(shape='rectangle',options={}){
   const {depthRatio=.42,clearance=.018,profile}=options;
@@ -165,7 +181,9 @@ export function createLivingSurfaceMap(shape='rectangle',options={}){
     return freeze({shape,body:form,primary:faces[0],faces,profileLayout:layout});
   }
   const resolved=REALITY_TAB_FORMS[shape]?shape:'rectangle';
-  const faces=resolved==='cylinder'
+  const faces=REALITY_NATIVE_READING_FACETS[resolved]
+    ?nativeFacetSurfaceLayout(resolved,{clearance})
+    :resolved==='cylinder'
     ?cylinderSurfaceLayout({depthRatio,clearance})
     :resolved==='sphere'
       ?sphereSurfaceLayout({depthRatio,clearance})
@@ -191,7 +209,7 @@ export function composeLivingSurface({shape='rectangle',profile,worldScale=1,ver
   const densityY=Math.max(8,Math.round(pixelsPerUnit*verticalScale/worldScale/8)*8);
   const width=Math.max(1,Math.round(face.width*density)),height=Math.max(1,Math.round(face.height*densityY));
   const actualWidth=face.width*pixelsPerUnit*Math.max(0,faceCosine),actualHeight=face.height*pixelsPerUnit*verticalScale/worldScale;
-  const inset=shape==='sphere'?Math.round(width*.15):shape==='cylinder'?Math.round(width*.07):16;
+  const inset=!profile&&REALITY_NATIVE_READING_FACETS[shape]?6:shape==='sphere'?Math.round(width*.15):shape==='cylinder'?Math.round(width*.07):16;
   return freeze({shape:map.shape,width,height,pixelsPerUnit:density,pixelsPerUnitY:densityY,cssScale:1/density,cssScaleY:1/densityY,
     actualWidth,actualHeight,columns:width-inset*2>=620?2:1,inset,
     textPx:16,touchPx:44,readable:actualWidth>=160&&actualHeight>=160&&faceCosine>=.72,
@@ -209,7 +227,10 @@ export function livingReadingProjection({shape='rectangle',profile,viewportWidth
   const landscape=viewportHeight<=600&&viewportWidth>viewportHeight;
   const portrait=!landscape&&viewportWidth<=700;
   const aspect=face.width/face.height;
-  const targetAspect=landscape?Math.max(aspect,1.7):portrait?Math.min(aspect,.78):aspect;
+  // A narrow reading facet does not turn its entire ring or polyhedron into
+  // a stretched card on phones. The same bounded skin scrolls at normal text
+  // and touch sizes while the native volume retains its proportions.
+  const targetAspect=!profile&&REALITY_NATIVE_READING_FACETS[shape]?aspect:landscape?Math.max(aspect,1.7):portrait?Math.min(aspect,.78):aspect;
   const stretch=targetAspect>aspect?[targetAspect/aspect,1,1]:[1,aspect/targetAspect,1];
   return freeze({shape:createLivingSurfaceMap(shape,{profile}).shape,stretch,
     mode:landscape?'landscape':portrait?'portrait':'desktop',
@@ -217,23 +238,29 @@ export function livingReadingProjection({shape='rectangle',profile,viewportWidth
     targetAspect,canonicalShapeUnchanged:true,authority:'projection-only'});
 }
 
-/** Fit an entire body and its reading skin inside usable chrome-free space. */
+/** Fit the body and its reading skin. Small native facets use an intentional
+ * close reading view of their own body, so phone controls never shrink to
+ * the annulus thickness or a triangle tip. Overview still frames the body. */
 export function readingFrameForLivingObject({shape='rectangle',profile,size=1,approachScale=1,stretch=[1,1,1],viewportWidth=1280,viewportHeight=900,fov=60,safeTop=110,safeBottom=150,safeSide=20,maxDistance=190}={}){
   for(const [value,name] of [[size,'Object size'],[approachScale,'Approach scale'],[viewportWidth,'Viewport width'],[viewportHeight,'Viewport height'],[fov,'Camera field of view']])finitePositive(value,name);
   if([safeTop,safeBottom,safeSide].some(value=>!Number.isFinite(value)||value<0)||fov>=179)throw Error('Invalid reading frame');
   if(!Array.isArray(stretch)||stretch.length!==3||stretch.some(value=>!Number.isFinite(value)||value<=0))throw Error('Invalid reading stretch');
   const {body,primary}=createLivingSurfaceMap(shape,{profile}),scale=size*approachScale;
+  const nativeFacet=!profile&&Boolean(REALITY_NATIVE_READING_FACETS[shape]);
+  if(nativeFacet)safeTop=safeBottom=Math.max(safeTop,safeBottom);
   const availableWidth=Math.max(80,viewportWidth-safeSide*2),availableHeight=Math.max(100,viewportHeight-safeTop-safeBottom);
   const tangent=Math.tan(fov*Math.PI/360),unit=viewportHeight/(2*tangent);
   // Account for the skin being forward of the center. Looking at just the
   // center-distance allowed sphere surfaces to leap over the header.
   const skinDistance=Math.max(primary.width*stretch[0]*unit/availableWidth,primary.height*stretch[1]*unit/availableHeight)*scale;
   const bodyDistance=Math.max(body.width*stretch[0]*unit/availableWidth,body.height*stretch[1]*unit/availableHeight)*scale;
-  const wanted=Math.max(skinDistance+primary.position[2]*stretch[2]*scale,bodyDistance)*1.025;
+  const wanted=(nativeFacet?skinDistance+primary.position[2]*stretch[2]*scale:
+    Math.max(skinDistance+primary.position[2]*stretch[2]*scale,bodyDistance))*1.025;
   const distance=clamp(wanted,.7,maxDistance);
   return freeze({distance,unclampedDistance:wanted,capped:distance!==wanted,
     targetYOffset:(safeBottom-safeTop)/2/viewportHeight*2*distance*tangent,
     availableWidth,availableHeight,occupancy:availableHeight/viewportHeight,
+    framing:nativeFacet?'native-reading-facet':'whole-body',
     bodyRadius:(profile?surfaceLayout({id:'radius',shape,size,profile}).radius:realityTabRadius({shape,size}))*approachScale});
 }
 
@@ -440,7 +467,7 @@ function builtinWrapperProfile(shape){
     contour:shape==='sphere'?'circle':shape==='cylinder'?'cylinder':shape==='wave'?'wave':'rounded-rectangle',
     coverage:.9,cornerRadius:shape==='cube'?.07:form.radius,
     radius:curved?Math.min(form.width,form.depth)/2:undefined,
-    centered:curved||shape==='cube'};
+    centered:curved||shape==='cube'||Boolean(REALITY_NATIVE_READING_FACETS[shape])};
 }
 /** Profiles specify local physical dimensions, so one more object form can be
  * introduced without changing the renderer's placement algorithm. */
@@ -470,7 +497,7 @@ function wrapperProfile(shape,override){
     Math.abs(body.width-body.depth)>body.width*.001||
     Math.abs(radius-body.width/2)>body.width*.001))
     throw new RangeError('cylinder profile needs equal width and depth and radius equal to half its diameter');
-  const centered=input.centered??(contour==='circle'||contour==='cylinder'||shape==='cube');
+  const centered=input.centered??(contour==='circle'||contour==='cylinder'||shape==='cube'||Boolean(REALITY_NATIVE_READING_FACETS[shape]));
   const clearance=centered?OFFSET:.04;
   const defaultFront=(contour==='circle'||contour==='cylinder'?radius:
     centered?body.depth/2:body.depth)+clearance;
@@ -491,6 +518,8 @@ function positionOf(position){
 function boundingRadius(shape,form,contour=shape){
   if(contour==='circle'||contour==='sphere')return Math.min(form.width,form.height,form.depth)/2;
   if(contour==='cylinder')return Math.hypot(Math.min(form.width,form.depth)/2,form.height/2);
+  if(shape==='torus')return Math.min(form.width,form.height)/2;
+  if(shape==='octahedron')return Math.max(form.width,form.height,form.depth)/2;
   return Math.hypot(form.width/2,form.height/2,form.depth/2);
 }
 function surface(id,width,height,position,rotation,normal,arcDegrees,curvatureRadius){
@@ -515,7 +544,7 @@ export function surfaceLayout({id,shape='rectangle',size=1,contentDensity=0,posi
   const selected=wrapperProfile(name,profile),form=selected.body;
   const {contour,coverage,frontDepth,centered}=selected;
   const bodyBounds={width:form.width,height:form.height,depth:form.depth};
-  const radius=ROUND(boundingRadius(name,form,contour)*size);
+  const radius=ROUND(boundingRadius(profile?null:name,form,contour)*size);
   // The face is the outer presentation area. A rectangular control viewport
   // inside a circular skin must fit its diagonal inside the circle; otherwise
   // its corners protrude past the object even when both are centered.
@@ -594,7 +623,7 @@ export function focusDistance({shape='rectangle',profile,size=1,baseScale=1,appr
   if(!Number.isFinite(occupancy)||occupancy<=0||occupancy>1)
     throw new RangeError('occupancy must be between 0 and 1');
   const name=profile?String(shape):shapeOf(shape),selected=wrapperProfile(name,profile),form=selected.body;
-  const radius=boundingRadius(name,form,selected.contour)*scale;
+  const radius=boundingRadius(profile?null:name,form,selected.contour)*scale;
   const tanVertical=Math.tan(fov*Math.PI/360),tanHorizontal=tanVertical*width/height;
   // The cube may present a diagonal when viewed from its side; the cylinder
   // and sphere retain their silhouettes as the observer moves around them.
@@ -665,7 +694,7 @@ export function solveLivingLayout(items,{gap=.3,iterations=128,profiles={}}={}){
     const shape=profile?String(item.shape??'rectangle'):shapeOf(item.shape),size=positive(item.size??1,'size');
     const selected=profile?wrapperProfile(shape,profile):null;
     return {...item,id,position:positionOf(item.position??[0,0,0]),
-      radius:ROUND(selected?boundingRadius(shape,selected.body,selected.contour)*size:
+      radius:ROUND(selected?boundingRadius(null,selected.body,selected.contour)*size:
         realityTabRadius({...item,shape,size}))};
   });
   const fixed=object=>object.locked===true||object.pinned===true||object.pin===true||object.anchor===true;

@@ -1,4 +1,12 @@
 @echo off
+if /I "%~1"=="provider" (
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\launch-provider-demo.ps1" -OpenBrowser
+  exit /b
+)
+if /I "%~1"=="stop-provider" (
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\stop-provider-demo.ps1"
+  exit /b
+)
 cd /d "%~dp0"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\launch-demo.ps1" -OpenBrowser
 if errorlevel 1 (

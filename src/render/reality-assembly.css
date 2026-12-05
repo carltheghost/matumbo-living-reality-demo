@@ -249,10 +249,11 @@ body.assembly-mode #reality-assembly #web-ai-console[data-lens-surface-attached=
 body.assembly-mode #reality-assembly #web-ai-console[data-lens-surface-attached=true] .web-ai-body>section:not([hidden]){
   flex:none;min-height:0
 }
-/* Three short face labels fit in one row; generic surface action wrapping
-   must not turn them into three full-width, 48px-high toolbar rows. */
+/* Each native face gets one equal column, including the local MY GPT owner.
+   Generic action wrapping must not create extra toolbar rows. */
 body.assembly-mode #reality-assembly #web-ai-console[data-lens-surface-attached=true] .web-ai-tabs{
-  display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;
+  display:grid!important;grid-template-columns:none!important;
+  grid-auto-flow:column!important;grid-auto-columns:minmax(0,1fr);
   gap:6px!important;padding:0 0 6px
 }
 body.assembly-mode #reality-assembly #web-ai-console[data-lens-surface-attached=true] .web-ai-tabs>button{
@@ -376,6 +377,19 @@ body.assembly-mode #reality-assembly .reality-lens-feature-panel[data-lens-surfa
   content:none!important;
   display:none!important;
 }
+/* A ring or polyhedron keeps its own physical contour. Its inscribed reading
+   facet scrolls one normal-size control at a time; it never covers the hole
+   or clips an action into a triangular corner. */
+body.assembly-mode #reality-assembly .reality-lens-feature-panel[data-native-reading-facet=true],
+#reality-assembly .assembly-wrap-fallback[data-native-reading-facet=true]{
+  padding:6px!important;
+  clip-path:inset(0 round 2%)!important;
+  border-radius:0!important;
+  overflow:auto!important;
+  overscroll-behavior:contain;
+}
+body.assembly-mode #reality-assembly .reality-lens-feature-panel[data-native-reading-facet=true] :is(button,input,select,summary),
+#reality-assembly .assembly-wrap-fallback[data-native-reading-facet=true] :is(button,input,select,summary){min-height:44px!important;min-width:44px;scroll-margin:6px}
 
 /* Acceptance pass: keep the same spatial field, but make its control status
    explicit and usable when the viewport collapses to a phone. */
@@ -527,3 +541,22 @@ body.assembly-mode #reality-assembly .assembly-css3d-host[data-surface-fallback=
   clip-path:none!important;padding:20px!important;background:#0b1720!important;
   border:1px solid #c6a867!important;overflow:auto!important;
 }
+
+/* Optional controls stay inside the existing movable View toolbar. */
+#reality-assembly .assembly-orbit-options{max-width:100%;min-width:0;flex-basis:100%}
+#reality-assembly .assembly-orbit-options>summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+#reality-assembly .assembly-orbit-navigation{display:flex;align-items:center;gap:12px;min-width:0;padding:8px;flex-wrap:wrap}
+#reality-assembly .assembly-orbit-navigation>div:last-child{display:grid;gap:5px;min-width:0}
+#reality-assembly .assembly-orbit-navigation strong{font-size:14px;color:#def4fc}
+#reality-assembly .assembly-orbit-navigation small{font-size:12px;color:#b8d1dc;white-space:normal}
+#reality-assembly .assembly-orbit-dial{display:grid;place-items:center;flex:0 0 60px;width:60px;height:60px;border-radius:50%;border:1px solid #83d5de88;background:#102b38;touch-action:none;cursor:grab}
+#reality-assembly .assembly-orbit-dial:focus-visible{outline:2px solid #a7efff;outline-offset:3px}
+#reality-assembly .assembly-orbit-dial span{font-size:32px;line-height:1;color:#a7e6ee;user-select:none}
+#reality-assembly .assembly-orbit-actions{display:flex;gap:5px;flex-wrap:wrap}
+#reality-assembly .assembly-orbit-actions button{min-width:44px;min-height:44px;padding:5px 9px;font-size:16px!important}
+#reality-assembly[data-creator-design=true] .assembly-brand{color:var(--creator-accent)}
+#reality-assembly[data-creator-design=true] .assembly-catalog{gap:8px}
+#reality-assembly[data-creator-density=compact] .assembly-catalog{gap:4px}
+#reality-assembly[data-creator-density=spacious] .assembly-catalog{gap:16px}
+#reality-assembly[data-creator-navigation=minimal] .assembly-header nav{display:none}
+#reality-assembly[data-creator-navigation=search] .assembly-quick-find{flex-grow:1}

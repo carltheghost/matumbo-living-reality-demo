@@ -4112,7 +4112,7 @@
           });
           document.documentElement.dataset.objectSpaceReceiver = "true";
         }
-        await import("./src/main.js?v=20261204-reviewed-integration");
+        await import("./src/main.js?v=20261204-reviewed-backlog1");
         if (receiverMode) {
           window.dispatchEvent(new CustomEvent("matumbo:object-space-runtime-ready", {
             detail: {
@@ -4121,9 +4121,9 @@
             },
           }));
         }
-        await import("./src/render/universal-reality-bridge.js?v=20261204-native-contract-source");
-        await import("./src/render/reality-command-deck.js?v=20260922-commanddeck1");
-        await import("./mobile-chrome.js?v=20260924-mobile1");
+        await import("./src/render/universal-reality-bridge.js?v=20261204-reviewed-backlog1");
+        await import("./src/render/reality-command-deck.js?v=20261204-reviewed-backlog1");
+        await import("./mobile-chrome.js?v=20261204-reviewed-backlog1");
       })().catch(error => {
         const session = window.__MATUMBO_RECEIVER_SESSION__;
         if (session) {

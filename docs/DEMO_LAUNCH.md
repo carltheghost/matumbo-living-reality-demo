@@ -1,5 +1,7 @@
 # maTumbo demo launch and TUMBO asset-token boundary
 
+> Historical launch and feature notes. For the current retained memory launcher, verified provider launcher, exact ports, and portable package, use [Current local workflows](CURRENT_LOCAL_WORKFLOWS.md). Commit-specific acceptance evidence is in `docs/reviews/`.
+
 This checkout launches a local social-experiment / space-explorer demo. The
 browser renders a deterministic **TUMBO Asset Token** projection (`TUMBO-SIM`);
 it does not create a chain asset, account, wallet, claim, payment, or transfer.

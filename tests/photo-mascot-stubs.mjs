@@ -122,6 +122,7 @@ function presenceStubSource() {
     "    toggle() { calls.push(['toggle']); return api.__open ? api.close() : api.open(); },",
     "    update(t, dt) { calls.push(['update', t, dt]); },",
     "    setTilt(x, y) { calls.push(['setTilt', x, y]); },",
+    "    setLook(look) { calls.push(['setLook', look]); },",
     "    dispose() { calls.push(['dispose']); api.__disposed = true; },",
     "  };",
     "  const registry = globalThis.__createdPresences || (globalThis.__createdPresences = []);",

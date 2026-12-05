@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {tmpdir} from 'node:os';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
+import {createCdpTransport} from './helpers/cdp-transport.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
 const root=resolve(here,'../../../../..');
@@ -86,7 +87,7 @@ test('assembler rejects drift, duplicate assembly and invalid source before moun
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,label,timeout=25000){
   const end=Date.now()+timeout;let last;
-  while(Date.now()<end){try{const result=await fn();if(result)return result;}catch(e){last=e;}await pause(100);}
+  while(Date.now()<end){try{const result=await fn();if(result)return result;}catch(e){if(String(e.code??'').startsWith('CDP_'))throw e;last=e;}await pause(100);}
   throw new Error(`Timed out: ${label}${last?': '+last.message:''}`);
 }
 
@@ -95,7 +96,8 @@ test('real Chromium integrated route: 11D edit, save/reload, tools, source priva
   const executable=[process.env.CHROME_PATH,'/usr/bin/chromium','/usr/bin/chromium-browser','/usr/bin/google-chrome','/opt/google/chrome/chrome'].find(p=>p&&existsSync(p));
   if(!executable)return t.skip('Chromium/Chrome executable unavailable; browser acceptance not claimed');
   const profile=await mkdtemp(resolve(tmpdir(),'vivo-field-lab-'));
-  let browser,ws;const pending=new Map();let serial=0,session;const errors=[],requests=[];
+  let browser,ws,transport,session,targetId,stderr='',stage='launch',browserFailure=null;
+  const errors=[],requests=[],startup={executable,targets:[],targetEvents:[]};
   const mime={'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.css':'text/css','.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml'};
   const server=createServer(async(req,res)=>{
     try{
@@ -108,10 +110,7 @@ test('real Chromium integrated route: 11D edit, save/reload, tools, source priva
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   const base=`http://127.0.0.1:${server.address().port}`;
   function send(method,params={},sessionId=session){
-    return new Promise((resolve,reject)=>{
-      const id=++serial;const timer=setTimeout(()=>{pending.delete(id);reject(new Error(`CDP timeout ${method}${method==='Runtime.evaluate'?' · '+String(params.expression||'').slice(0,140):''}`));},30000);
-      pending.set(id,{resolve,reject,timer});ws.send(JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})}));
-    });
+    return transport.send(method,params,sessionId);
   }
   async function evaluate(expression){
     const out=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});
@@ -122,26 +121,51 @@ test('real Chromium integrated route: 11D edit, save/reload, tools, source priva
     browser=spawn(executable,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking',
       '--disable-component-update','--no-first-run','--no-default-browser-check','--use-gl=angle','--use-angle=swiftshader',
       '--enable-unsafe-swiftshader','--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'],{stdio:['ignore','ignore','pipe']});
-    let stderr='';browser.stderr.on('data',chunk=>{stderr+=chunk.toString();if(stderr.length>50000)stderr=stderr.slice(-50000);});
-    const endpoint=await Promise.race([
-      until(()=>stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/)?.[1],'Chromium debugging endpoint'),
-      new Promise((_,reject)=>{
-        browser.once('error',reject);
-        browser.once('exit',(code,signal)=>reject(new Error(`Chromium exited before acceptance (${code??signal}): ${stderr.slice(-6000)}`)));
-      }),
-    ]);
-    ws=new WebSocket(endpoint);await new Promise((res,rej)=>{ws.addEventListener('open',res,{once:true});ws.addEventListener('error',rej,{once:true});});
-    ws.addEventListener('message',event=>{
-      const m=JSON.parse(event.data);if(m.id){const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}
-      else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);
-      else if(m.method==='Network.requestWillBeSent')requests.push(m.params.request.url);
+    const endpoint=await new Promise((resolve,reject)=>{
+      let settled=false;
+      const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);error?reject(error):resolve(value);};
+      const timer=setTimeout(()=>finish(new Error('Timed out: Chromium debugging endpoint')),25000);
+      browser.stderr.on('data',chunk=>{
+        stderr+=chunk.toString();if(stderr.length>50000)stderr=stderr.slice(-50000);
+        const found=stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/)?.[1];if(found)finish(null,found);
+      });
+      // These listeners also protect commands after endpoint discovery. The
+      // old polling Promise.race kept running for 25s after an early exit.
+      const failed=error=>{browserFailure=error;transport?.fail(error);finish(error);};
+      browser.once('error',failed);
+      browser.once('exit',(code,signal)=>{startup.exit={code,signal};failed(new Error(`Chromium exited before acceptance (${code??signal})`));});
     });
-    const target=await send('Target.createTarget',{url:'about:blank'},null);
-    session=(await send('Target.attachToTarget',{targetId:target.targetId,flatten:true},null)).sessionId;
-    await send('Page.enable');await send('Runtime.enable');await send('Network.enable');
+    stage='connect';ws=new WebSocket(endpoint);
+    transport=createCdpTransport({socket:ws,onEvent:m=>{
+      if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);
+      else if(m.method==='Network.requestWillBeSent')requests.push(m.params.request.url);
+      else if(['Target.targetCrashed','Target.detachedFromTarget'].includes(m.method)){
+        startup.targetEvents.push(m);
+        if((targetId&&m.params?.targetId===targetId)||(session&&m.params?.sessionId===session))transport.fail(new Error(`Chromium page lost: ${m.method}`));
+      }
+    }});
+    if(browserFailure)transport.fail(browserFailure);
+    await new Promise((resolve,reject)=>{
+      const finish=(error)=>{clearTimeout(timer);ws.removeEventListener('open',opened);ws.removeEventListener('error',failed);ws.removeEventListener('close',closed);error?reject(error):resolve();};
+      const opened=()=>finish(),failed=()=>finish(new Error('CDP socket failed to open')),closed=()=>finish(new Error('CDP socket closed before opening'));
+      const timer=setTimeout(()=>finish(new Error('CDP connection timed out')),30000);
+      ws.addEventListener('open',opened,{once:true});ws.addEventListener('error',failed,{once:true});ws.addEventListener('close',closed,{once:true});
+    });
+    startup.version=await send('Browser.getVersion',{},null);
+    stage='attach-initial-page';
+    // Chrome already opened one blank page. Reuse it instead of allocating a
+    // second renderer while the rest of the phone suite is running.
+    const target=await until(async()=>{
+      const {targetInfos}=await send('Target.getTargets',{},null);startup.targets=targetInfos;
+      return targetInfos.find(target=>target.type==='page'&&target.url==='about:blank');
+    },'initial Chromium page');
+    targetId=target.targetId;
+    session=(await send('Target.attachToTarget',{targetId,flatten:true},null)).sessionId;
+    stage='enable-page';await send('Page.enable');await send('Runtime.enable');await send('Network.enable');
     await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`window.__cameraRequests=0;if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=async()=>{window.__cameraRequests++;throw new DOMException('Test camera denied','NotAllowedError');};`});
     const route=base+'/services/vivo/web/phone/field-lab.html';
+    stage='application-navigation';
     await send('Page.navigate',{url:route});
     await until(()=>evaluate("Boolean(document.querySelector('#enterPhoneLocal') && document.querySelector('#createD option[value=\"11\"]'))"),'native phone startup');
     await evaluate("document.querySelector('#fieldLabExplore').click()");
@@ -236,9 +260,24 @@ test('real Chromium integrated route: 11D edit, save/reload, tools, source priva
     assert.deepEqual(requests.filter(url=>/\/(api|ws)(\/|\?|$)/.test(new URL(url).pathname)),[]);
     assert.deepEqual(errors,[]);
     t.diagnostic('Real Chromium, native worker/runtime: 11D edit and persistent world/Eye reload passed; navigation grants no camera/agent permission and sends no backend requests. No physical-device claim.');
+  } catch(error) {
+    // TAP is already uploaded by every phone-suite workflow. Capture facts
+    // before teardown, including failures that happen before app navigation.
+    t.diagnostic(JSON.stringify({fieldLabBrowserFailure:{stage,message:error.message,startup,
+      process:{exitCode:browser?.exitCode??null,signalCode:browser?.signalCode??null},
+      cdp:transport?.snapshot()??null,stderr:stderr.slice(-12000),pageErrors:errors,requests}}));
+    throw error;
   } finally {
-    for(const p of pending.values()){clearTimeout(p.timer);p.reject(new Error('Browser cleanup'));}pending.clear();
-    ws?.close();browser?.kill('SIGKILL');server.closeAllConnections();await new Promise(r=>server.close(r));
+    transport?.close();ws?.close();
+    if(browser&&browser.exitCode===null&&browser.signalCode===null){
+      const stop=signal=>new Promise(resolve=>{
+        const done=()=>{clearTimeout(timer);browser.removeListener('close',done);resolve();};
+        const timer=setTimeout(done,2000);browser.once('close',done);browser.kill(signal);
+      });
+      await stop('SIGTERM');
+      if(browser.exitCode===null&&browser.signalCode===null)await stop('SIGKILL');
+    }
+    server.closeAllConnections();await new Promise(r=>server.close(r));
     await pause(100);await rm(profile,{recursive:true,force:true,maxRetries:3,retryDelay:100});
   }
 });

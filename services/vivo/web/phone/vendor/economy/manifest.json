@@ -19,9 +19,9 @@
     {
       "source": "src/domains/token.js",
       "staged": "services/vivo/web/phone/vendor/economy/src/domains/token.js",
-      "bytes": 59286,
-      "sha256": "4269111fabecb50ab847b0b2f0ebd892e24550de0d0f32c5e930c8f7c1e6cc6d",
-      "gitBlob": "e4ea889ae7b930806096a5dec4657785aaa449b4"
+      "bytes": 61335,
+      "sha256": "93893dedb1143e73f455a2b03c5c8441916ef3a740ff00f37b168941054cea3d",
+      "gitBlob": "b9965a68d4bcad8beaf7afe89cb479b4ddcc2fba"
     },
     {
       "source": "src/domains/token-config.js",
@@ -47,9 +47,9 @@
     {
       "source": "src/domains/token-store.js",
       "staged": "services/vivo/web/phone/vendor/economy/src/domains/token-store.js",
-      "bytes": 15802,
-      "sha256": "a0d1b611d1aaaceb245a681c87ba1d99c5ec5bde5f11a944f83120ba9e437de2",
-      "gitBlob": "facf408067c1f1196925b89c2cc8cda547080fad"
+      "bytes": 17662,
+      "sha256": "0b86e97f8ebcfd89e7c66dbe17e20dfd18957f961cbf4f80b3fa875dcbbf3c73",
+      "gitBlob": "eb301c6a76ffeed96f35991f81eb78c70607a1f1"
     },
     {
       "source": "src/render/simulated-economy-panel.js",

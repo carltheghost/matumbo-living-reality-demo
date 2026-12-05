@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {REALITY_TAB_FORMS,realityTabRadius} from '../src/domains/reality-tab-layout.js';
+import {REALITY_TAB_FORMS,REALITY_NATIVE_READING_FACETS,realityTabRadius} from '../src/domains/reality-tab-layout.js';
 import {
   createLivingSurfaceMap,
   fitLivingSurface,
@@ -67,7 +67,9 @@ test('phone orientation adapts the whole reading body without changing canonical
     const composition=composeLivingSurface({shape,worldScale:2.6*projection.stretch[0],verticalScale:2.6*projection.stretch[1],distance:frame.distance-face.position[2]*2.6,viewportWidth,viewportHeight});
     assert.equal(projection.shape,shape);assert.equal(projection.canonicalShapeUnchanged,true);
     assert.equal(projection.authority,'projection-only');
-    assert.ok(composition.actualHeight>=(viewportHeight>600?340:190),`${shape} has a usable ${projection.mode} reader`);
+    const nativeFacet=Boolean(REALITY_NATIVE_READING_FACETS[shape]);
+    assert.ok(composition.actualHeight>=(nativeFacet?44*2+12:viewportHeight>600?340:190),`${shape} has a usable ${projection.mode} reader`);
+    if(nativeFacet){assert.equal(frame.framing,'native-reading-facet');assert.deepEqual(projection.stretch,[1,1,1]);}
     assert.ok(composition.actualWidth<=frame.availableWidth+.5);
     assert.ok(composition.actualHeight<=frame.availableHeight+.5);
     assert.ok(Math.abs(composition.width-composition.actualWidth)<10);
@@ -75,7 +77,7 @@ test('phone orientation adapts the whole reading body without changing canonical
     // Portrait adapts the actual front envelope, not its nominal body
     // rectangle. Wave crests already supply extra height before stretching.
     const nativeAspect=face.width/face.height;
-    const expectedAspect=viewportWidth<700?Math.min(nativeAspect,.78):Math.max(nativeAspect,1.7);
+    const expectedAspect=nativeFacet?nativeAspect:viewportWidth<700?Math.min(nativeAspect,.78):Math.max(nativeAspect,1.7);
     assert.ok(Math.abs(composition.actualWidth/composition.actualHeight-expectedAspect)<1e-9,`${shape} projects its full silhouette into the intended reading aspect`);
     assert.ok(Math.abs(projection.targetAspect-expectedAspect)<1e-9);
     if(viewportWidth<700&&['wave','rectangle'].includes(shape)){

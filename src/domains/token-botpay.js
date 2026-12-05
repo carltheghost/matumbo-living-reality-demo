@@ -69,7 +69,7 @@ function isCanonicalEngine(engine) {
   const ledger = engine?.ledger;
   return Boolean(engine && ledger &&
     ['quote', 'execute', 'faucet', 'balance', 'on', '_emit', 'journalHistory'].every(name => typeof engine[name] === 'function') &&
-    ['post', 'openAccount', 'verifyChain', 'verifyReceipt', 'accounts', 'journalCount'].every(name => typeof ledger[name] === 'function') &&
+    ['post', 'openAccount', 'verifyChain', 'verifyReceipt', 'accounts', 'journalCount', 'onCommit'].every(name => typeof ledger[name] === 'function') &&
     Array.isArray(ledger._journals) && typeof ledger._receipts?.get === 'function' &&
     typeof engine._reversedJournalKeys?.has === 'function' && Number.isSafeInteger(ledger.tick) && ledger.tick >= 0 &&
     ['TUMBO', 'sMIMAS'].every(asset => Number.isSafeInteger(engine.config?.supply?.[asset]) && engine.config.supply[asset] > 0));

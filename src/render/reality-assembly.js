@@ -1,11 +1,15 @@
 import {readingAnchorTarget,readingControlHit} from './reading-anchor.js';
-import {createRealityWorkspace} from '../domains/reality-workspace.js?v=20260923-spatial-tabs16';
-import {REALITY_TAB_FORMS,REALITY_TAB_SIZE_MIN,REALITY_TAB_SIZE_MAX} from '../domains/reality-tab-layout.js?v=20260923-spatial-tabs16';
-import {REALITY_LENS_GROUPS,realityLensEngine,resolveRealityLensGroup} from '../domains/reality-lens-engine.js?v=20260923-lens-engine9';
-import {realityLensCopy,realityLensLabel,realityObjectSurfaceEngine} from '../domains/reality-object-engine.js?v=20260923-object-surface6';
-import {buildRealityAssemblyScene,LOD_FAR} from './reality-assembly-scene.js?v=20261204-finite-funnel';
+import {createRealityWorkspace} from '../domains/reality-workspace.js?v=20261204-reviewed-backlog1';
+import {REALITY_TAB_FORMS,REALITY_NATIVE_READING_FACETS,REALITY_TAB_SIZE_MIN,REALITY_TAB_SIZE_MAX} from '../domains/reality-tab-layout.js?v=20261204-reviewed-backlog1';
+import {REALITY_LENS_GROUPS,realityLensEngine,resolveRealityLensGroup} from '../domains/reality-lens-engine.js?v=20261204-reviewed-backlog1';
+import {realityLensCopy,realityLensLabel,realityObjectSurfaceEngine} from '../domains/reality-object-engine.js?v=20261204-reviewed-backlog1';
+import {buildRealityAssemblyScene,LOD_FAR} from './reality-assembly-scene.js?v=20261204-reviewed-backlog1';
 import {createInsideNavigation} from './inside-navigation.js';
-import {resolveLivingTabPosition,surfaceLayout} from '../domains/living-surface-layout-engine.js';
+import {resolveLivingTabPosition,surfaceLayout} from '../domains/living-surface-layout-engine.js?v=20261204-reviewed-backlog1';
+import {createCreatorSceneAdapter} from './creator-scene-adapter.js';
+import {mountOrbitNavigation} from './orbit-navigation.js';
+import {createAssemblyTrackingBridge} from './assembly-tracking-bridge.js';
+import {frameNativeRealityGroup} from './reality-lens-navigation.js';
 
 // The lens contains only equal-status feature tabs; no center cube or anchor.
 export const CLEAN_LANDING_CAMERA={position:[36,25,110],target:[0,2,0],fov:60,mergeThreshold:LOD_FAR};
@@ -24,9 +28,32 @@ export function assemblyInputGuidance(pointerType = "mouse") {
 }
 
 /** Reading orientation belongs to the whole entity rig, never a loose panel. */
-export function turnLivingSurfaceTowardCamera(objectRoot,cameraPosition){
+export function turnLivingSurfaceTowardCamera(objectRoot,cameraPosition,readingAnchor=[0,0,0]){
   if(!objectRoot?.isObject3D||!cameraPosition||![cameraPosition.x,cameraPosition.y,cameraPosition.z].every(Number.isFinite))throw Error('Reading orientation needs an object and finite camera position');
+  if(!Array.isArray(readingAnchor)||readingAnchor.length!==3||readingAnchor.some(value=>!Number.isFinite(value)))throw Error('Reading orientation needs a finite local anchor');
   objectRoot.lookAt(cameraPosition);objectRoot.updateMatrixWorld(true);
+  // A facet can be off-center (the top of a torus). Turn the complete volume
+  // about its canonical origin until the camera is on that facet's normal;
+  // never move or billboard its DOM independently of the body.
+  const scale=objectRoot.getWorldScale(cameraPosition.clone()),x=readingAnchor[0]*scale.x,y=readingAnchor[1]*scale.y;
+  const lateral=Math.hypot(x,y);
+  if(lateral>1e-9){
+    const distance=cameraPosition.distanceTo(objectRoot.getWorldPosition(cameraPosition.clone()));
+    const axis=cameraPosition.clone().set(y/lateral,-x/lateral,0);
+    objectRoot.rotateOnAxis(axis,Math.asin(Math.min(.999999,lateral/Math.max(distance,1e-6))));
+    objectRoot.updateMatrixWorld(true);
+  }
+}
+
+/** Camera/target pair for one native body's off-center reading facet. */
+export function nativeReadingFocusPose({position,direction,up,face,worldScale=1,distance}={}){
+  if(!position?.isVector3||!direction?.isVector3||!up?.isVector3||![...position.toArray(),...direction.toArray(),...up.toArray()].every(Number.isFinite)||direction.lengthSq()<1e-8||up.lengthSq()<1e-8||![worldScale,distance].every(value=>Number.isFinite(value)&&value>0)||!Array.isArray(face?.position)||face.position.length!==3||!face.position.every(Number.isFinite))throw Error('Native reading focus needs finite geometry');
+  const normal=direction.clone().normalize(),right=up.clone().cross(normal);
+  if(right.lengthSq()<1e-8)right.set(1,0,0).cross(normal);
+  right.normalize();const vertical=normal.clone().cross(right).normalize();
+  const lateral=right.multiplyScalar(face.position[0]*worldScale).add(vertical.multiplyScalar(face.position[1]*worldScale));
+  return {position:position.clone().add(lateral).addScaledVector(normal,distance),
+    target:position.clone().add(lateral).addScaledVector(normal,face.position[2]*worldScale)};
 }
 
 /** Disclose only an outer static overview, never contract terms/evidence. */
@@ -115,7 +142,7 @@ export function livingReadingInsets({chromeRects=[],viewportHeight,projection}={
   };
 }
 
-export function createRealityAssembly({THREE,renderer,scene,camera,controls,world,targets,features,relationships={},onNavigate,onFrame,onPanelFrame=()=>{},onActiveChange=()=>{},readFeature=()=>null,environmentTexture=null,reducedMotion=false}){
+export function createRealityAssembly({THREE,renderer,scene,camera,controls,world,targets,features,relationships={},onNavigate,onSpaceNavigate=()=>{},onFrame,onPanelFrame=()=>{},onActiveChange=()=>{},readFeature=()=>null,environmentTexture=null,reducedMotion=false}){
   // Initial density only; the optical composer sizes a reading skin from
   // its actual projection. Geometry owns the surface; text never gets scaled
   // down to fit an arbitrary desktop raster.
@@ -124,7 +151,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   // face. Offset it on the same CSS3D surface so the T emblem remains legible
   // in the default desktop and narrow compositions.
   const ASSET_TOKEN_FRONT_SURFACE_OFFSET=Object.freeze({x:0,y:-.38,z:.04});
-  const latinShapes={phone:'Telephonum',square:'Quadratum',rectangle:'Rectangulum',sphere:'Sphaera',cylinder:'Cylindrus',cube:'Cubus',wave:'Unda'};
+  const latinShapes={phone:'Telephonum',square:'Quadratum',rectangle:'Rectangulum',sphere:'Sphaera',cylinder:'Cylindrus',cube:'Cubus',wave:'Unda','triangular-prism':'Prisma triangulare',torus:'Torus',octahedron:'Octahedron'};
   const shapeOptions=Object.entries(REALITY_TAB_FORMS).map(([id])=>`<option value="${id}">${latinShapes[id]??id}</option>`).join('');
   const primary=['block-world','contracts','person','rooms','academy','world-events','multi-sport-events','asset-market'];
   const ordered=[...features].sort((a,b)=>{const aIndex=primary.indexOf(a.id),bIndex=primary.indexOf(b.id);return (aIndex<0?100:aIndex)-(bIndex<0?100:bIndex);});
@@ -169,7 +196,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   const spatial=buildRealityAssemblyScene({THREE,parent:scene,features:ordered.map((feature,i)=>({...feature,label:labelFor(feature),description:copyFor(feature.description),boundary:copyFor(feature.boundary),sources:(feature.sources??[]).map(copyFor),assemblyTier:'tab',surfaceProfiles:shapeProfiles[feature.id],lensGroup:positions[i]?.lensGroup??'worlds',initialTabShape:initialShapes.get(feature.id),initialPosition:positions[i]?.position})),targets,relationships});
   spatial.setActiveGroup(null);
   const featureMap=new Map(features.map(feature=>[feature.id,feature]));
-  const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=`${new URL('./reality-assembly.css',import.meta.url).href}?v=20261011-assembly-acceptance1`;document.head.append(stylesheet);
+  const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=`${new URL('./reality-assembly.css',import.meta.url).href}?v=20261204-reviewed-backlog1`;document.head.append(stylesheet);
   const root=document.createElement('section');root.id='reality-assembly';root.hidden=true;root.setAttribute('aria-label','Reality Lens spatial assembly');
   root.innerHTML=`<header class="assembly-header"><a class="assembly-brand" href="?feature=reality-lens"><span aria-hidden="true">◇</span><div>maTumbo<small>People × planet × possibility</small></div></a><nav aria-label="Assembly navigation"><button data-home>Explore</button><button data-enter-person>Your space</button><button data-enter-contracts>Contracts</button><button data-grid>Block World</button></nav><form class="assembly-quick-find" data-quick-find role="search"><label><span>Find object</span><input data-quick-search type="search" autocomplete="off" placeholder="Search YouTube, agents…" aria-label="Find a Reality Lens object"></label><button type="submit">Locate</button></form><button data-clean>Hide panels</button></header>
   <aside class="assembly-directory"><p class="assembly-eyebrow">Reality Lens Ω</p><h1>Many worlds.<br><em>One reality.</em></h1><p class="assembly-intro">Explore the same universe across space and depth.<br>Every window is a real, rearrangeable tab.</p><label class="assembly-search-label">Find a connected feature<input data-search placeholder="Search worlds, contracts…" type="search"></label><nav class="assembly-catalog" aria-label="Feature objects"></nav><p class="assembly-note">Designed 3D feature previews.<br>Only the selected feature opens its connected controls.</p></aside>
@@ -250,6 +277,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   const directoryToggle=document.createElement('button');directoryToggle.type='button';directoryToggle.dataset.directoryToggle='';directoryToggle.textContent='Invenire';directoryToggle.setAttribute('aria-label','Find an object');directoryToggle.setAttribute('aria-controls',directory.id);directoryToggle.setAttribute('aria-expanded','false');find('.assembly-header').append(directoryToggle);
   const directoryClose=document.createElement('button');directoryClose.type='button';directoryClose.dataset.directoryClose='';directoryClose.textContent='Claude';directory.prepend(directoryClose);
   const selectedSurface=find('.assembly-inspector');selectedSurface.hidden=true;
+  selectedSurface.setAttribute('data-controller-owned','reality-inspector');
   find('.assembly-brand small').textContent='Homines · natura · possibilitas';
   find('.assembly-directory .assembly-eyebrow').textContent='Oculus Realitatis Ω';
   find('.assembly-directory h1').innerHTML='Plura loca.<br><em>Una realitas.</em>';
@@ -324,16 +352,36 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     const record={section,header,children,label:domain.label,open:false};catalogSections.set(domain.id,record);
     header.onclick=()=>{
       record.open=!record.open;children.hidden=!record.open;header.setAttribute('aria-expanded',String(record.open));
-      if(record.open){activeLensGroup=domain.id;spatial.setActiveGroup(domain.id);}
-      else if(activeLensGroup===domain.id){activeLensGroup=null;spatial.setActiveGroup(null);}
+      if(record.open)exploreGroup(domain.id,{closeDirectory:false});
+      else if(activeLensGroup===domain.id)overview({updateLocation:true});
       render();
     };
   }
   const ray=new THREE.Raycaster(),point=new THREE.Vector2(),screenPoint=new THREE.Vector3(),labelRight=new THREE.Vector3(),dragPlane=new THREE.Plane(),dragPoint=new THREE.Vector3(),dragNormal=new THREE.Vector3();
   const say=message=>{find('[data-status]').textContent=copyFor(message);};
   const guard=fn=>(...args)=>{try{return fn(...args);}catch(error){say(error.message);return null;}};
+  const creatorScene=createCreatorSceneAdapter({getTimeline:()=>owner,shapeProfiles});
+  let creatorBackground=null,creatorAppearance=null;
+  const orbitOptions=document.createElement('details'),orbitSummary=document.createElement('summary');
+  orbitOptions.className='assembly-orbit-options';orbitSummary.textContent='Viewpoint controls';orbitOptions.append(orbitSummary);find('.assembly-toolbar').append(orbitOptions);
+  const orbitNavigation=mountOrbitNavigation({host:orbitOptions,
+    readCamera:()=>({position:camera.position.toArray(),target:controls.target.toArray(),
+      minDistance:Math.max(.45,Number.isFinite(controls.minDistance)?controls.minDistance:3),
+      maxDistance:Number.isFinite(controls.maxDistance)?controls.maxDistance:220}),
+    onChange:next=>{if(!active||pointer?.move||renderer.xr?.isPresenting)return;focusTarget=null;focusPosition=null;camera.position.fromArray(next.position);controls.target.fromArray(next.target);controls.update();onFrame?.();},
+  });
+  function syncCreatorAppearance(){
+    const descriptor=creatorScene.getDesign();spatial.setCreatorAppearance(descriptor);
+    if(creatorAppearance!==descriptor){
+      creatorAppearance=descriptor;creatorBackground=descriptor?new THREE.Color(descriptor.palette.background):null;
+      root.dataset.creatorDesign=String(Boolean(descriptor));root.dataset.creatorDensity=descriptor?.density??'comfortable';
+      root.dataset.creatorNavigation=descriptor?.navigation??'guided';
+      root.style.setProperty('--creator-accent',descriptor?.palette.accent??'#39b9ff');
+    }
+    if(active&&activeLensMode)scene.background=creatorBackground??spatial.backdrop;
+  }
   const currentObject=()=>owner.getSnapshot().objects.find(object=>object.id===owner.getSnapshot().selectedId);
-  function snapshot(){return {...owner.getSnapshot(),active,viewMode,interaction,camera:{position:camera.position.toArray(),target:controls.target.toArray()},spatial:spatial.getSnapshot(),layoutDiagnostics:initialLayout.diagnostics,reality:workspace.getSnapshot()};}
+  function snapshot(){return {...owner.getSnapshot(),active,viewMode,interaction,spaceId:activeLensGroup,spaceView:activeLensGroup&&activeLensGroup!=='*'?'space':spatial.getSnapshot().focusedId?'feature':'gateway',camera:{position:camera.position.toArray(),target:controls.target.toArray()},spatial:spatial.getSnapshot(),layoutDiagnostics:initialLayout.diagnostics,reality:workspace.getSnapshot()};}
   function faceText(face,feature,surface,detail){
     if(face==='back')return {eyebrow:'CONTINUATIO · IDEM INSTRUMENTUM',title:surface.label,body:surface.description||surface.summary,detail:surface.boundary};
     if(face==='left')return {eyebrow:'STATUS · LOCALIS',title:surface.state,body:detail?.summary||'Status ex instrumento locali, non ex titulo decorativo.',detail:`Forma ${latinShapes[surface.shape]??surface.shape} · ${surface.size.toFixed(1)}×`};
@@ -384,7 +432,9 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     const cameraWorld=camera.getWorldPosition(new THREE.Vector3()),lensState=spatial.getSnapshot();
     // Turn the entire object, including its volume, seams and interaction
     // skin. A disconnected camera-facing panel would violate ownership.
-    turnLivingSurfaceTowardCamera(node.root,cameraWorld);camera.updateMatrixWorld();
+    turnLivingSurfaceTowardCamera(node.root,cameraWorld,layout[0].position);
+    if(node.orientation){node.root.rotateX(node.orientation[0]);node.root.rotateY(node.orientation[1]);node.root.rotateZ(node.orientation[2]);node.root.updateMatrixWorld(true);}
+    camera.updateMatrixWorld();
     const primary=layout[0],facePoint=node.root.localToWorld(new THREE.Vector3(...primary.position));
     const projection=realityObjectSurfaceEngine.readingProjection({shape,profile,viewportWidth:innerWidth,viewportHeight:innerHeight});
     node.surfaceStretch=projection.stretch;
@@ -405,6 +455,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
         item.element.style.setProperty('--lens-surface-clip',realityObjectSurfaceEngine.clipPath(shape,profile));
         item.element.style.setProperty('--surface-inset',`${composition.inset}px`);
         item.element.dataset.profiledSurface=String(Boolean(profile));
+        item.element.dataset.nativeReadingFacet=String(!profile&&Boolean(REALITY_NATIVE_READING_FACETS[shape]));
         if(profile){
           const bounds=surfaceLayout({id:data.id,shape,profile}).wrapper.contentBounds;
           item.element.style.setProperty('--surface-profile-inline',`${Math.max(12,(face.width-bounds.width)*density/2)}px`);
@@ -456,7 +507,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       const panel=record.livePanel,restore=record.restore;
       if(!restore.hadLensClass)panel.classList.remove('reality-lens-feature-panel');
       if(restore.shape===null)panel.removeAttribute('data-object-shape');else panel.setAttribute('data-object-shape',restore.shape);
-      for(const [key,attribute] of [['profiledSurface','data-profiled-surface'],['surfaceMode','data-surface-mode']]){if(restore[key]===null)panel.removeAttribute(attribute);else panel.setAttribute(attribute,restore[key]);}
+      for(const [key,attribute] of [['profiledSurface','data-profiled-surface'],['surfaceMode','data-surface-mode'],['nativeReadingFacet','data-native-reading-facet']]){if(restore[key]===null)panel.removeAttribute(attribute);else panel.setAttribute(attribute,restore[key]);}
       if(restore.lensAttached===null)panel.removeAttribute('data-lens-surface-attached');else panel.setAttribute('data-lens-surface-attached',restore.lensAttached);
       if(restore.style===null)panel.removeAttribute('style');else panel.setAttribute('style',restore.style);
       if(restore.panelSpace===null)panel.removeAttribute('data-panel-space');else panel.setAttribute('data-panel-space',restore.panelSpace);
@@ -476,9 +527,10 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     clearFeatureSurface();
     const livePanel=panel&&!panel.hidden?panel:null,fallback=!livePanel,front=livePanel??makeFallbackFront(feature,object),detail=readFeature(featureId),surface=realityObjectSurfaceEngine.describe({feature,object,stage:node.revealStage??0,summary:detail?.summary,readOnly:owner.getSnapshot().mode==='past'});
     const initialFace=realityObjectSurfaceEngine.wrapLayout(surface.shape,{profile:profileFor(featureId,surface.shape)})[0];
-    const restore=livePanel?{parent:livePanel.parentNode,next:livePanel.nextSibling,style:livePanel.getAttribute('style'),shape:livePanel.getAttribute('data-object-shape'),profiledSurface:livePanel.getAttribute('data-profiled-surface'),surfaceMode:livePanel.getAttribute('data-surface-mode'),lensAttached:livePanel.getAttribute('data-lens-surface-attached'),panelSpace:livePanel.getAttribute('data-panel-space'),compact:livePanel.getAttribute('data-compact'),noPanelDrag:livePanel.getAttribute('data-no-panel-drag'),hadLensClass:livePanel.classList.contains('reality-lens-feature-panel')} : null;
+    const restore=livePanel?{parent:livePanel.parentNode,next:livePanel.nextSibling,style:livePanel.getAttribute('style'),shape:livePanel.getAttribute('data-object-shape'),profiledSurface:livePanel.getAttribute('data-profiled-surface'),nativeReadingFacet:livePanel.getAttribute('data-native-reading-facet'),surfaceMode:livePanel.getAttribute('data-surface-mode'),lensAttached:livePanel.getAttribute('data-lens-surface-attached'),panelSpace:livePanel.getAttribute('data-panel-space'),compact:livePanel.getAttribute('data-compact'),noPanelDrag:livePanel.getAttribute('data-no-panel-drag'),hadLensClass:livePanel.classList.contains('reality-lens-feature-panel')} : null;
     if(livePanel){
       livePanel.classList.add('reality-lens-feature-panel');livePanel.dataset.lensSurfaceAttached='true';livePanel.dataset.objectShape=surface.shape;
+      livePanel.dataset.nativeReadingFacet=String(!profileFor(featureId,surface.shape)&&Boolean(REALITY_NATIVE_READING_FACETS[surface.shape]));
       // The world rig owns movement. Legacy floating-panel capture must not
       // steal native disclosure taps or scrolling from its attached skin.
       livePanel.dataset.noPanelDrag='true';
@@ -560,11 +612,12 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   function render(){
     const state=owner.getSnapshot(),feature=featureMap.get(state.selectedId),object=state.objects.find(item=>item.id===state.selectedId);
     spatial.apply(state,{viewMode,hoveredId:hovered});
+    syncCreatorAppearance();
     const spatialSnapshot=spatial.getSnapshot(),coinState=feature.id==='asset-token'?spatialSnapshot.coinState:null;
     const detail=readFeature(feature.id),surface=realityObjectSurfaceEngine.describe({feature,object,stage:spatial.getSnapshot().selectedStage,summary:detail?.summary,readOnly:state.mode==='past'});
     find('[data-title]').textContent=labelFor(feature);find('[data-description]').textContent=copyFor(surface.description);
     find('[data-stage-badge]').textContent=`${surface.stageLabel} · ${latinShapes[surface.shape]??surface.shape}`;
-    objectSymbol.textContent=feature.id==='asset-token'?'T':({phone:'▯',square:'▦',rectangle:'▭',sphere:'◉',cylinder:'◍',cube:'⬡',wave:'∿'})[surface.shape]??'◇';
+    objectSymbol.textContent=feature.id==='asset-token'?'T':({phone:'▯',square:'▦',rectangle:'▭',sphere:'◉',cylinder:'◍',cube:'⬡',wave:'∿','triangular-prism':'△',torus:'◎',octahedron:'◇'})[surface.shape]??'◇';
     find('[data-object-id]').textContent=visibleId(feature.id);find('[data-coordinate]').textContent=surface.positionLabel;
     find('[data-open-state]').textContent=surface.state;
     const anchor=object.anchor===true,immutable=object.locked===true,editingDisabled=anchor||immutable||state.mode==='past';
@@ -616,11 +669,19 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     find('[data-clean]').textContent=revealInspector?'Celare':'Objectum';find('[data-clean]').setAttribute('aria-pressed',String(revealInspector));
     render();say(`${labelFor(featureMap.get(id))} · superficiem vivam aperire.`);
   }
-  function exploreGroup(groupId){
-    const record=catalogSections.get(groupId);if(!record)return;
-    activeLensGroup=groupId;spatial.setActiveGroup(groupId);
+  function exploreGroup(groupId,{closeDirectory=true,updateLocation=true}={}){
+    const record=catalogSections.get(groupId);if(!record)return false;
+    if(!active)open({lensMode:true});
+    if(updateLocation)onSpaceNavigate(groupId);
+    tracking.cancel('space-changed');clearFeatureSurface();
+    activeLensGroup=groupId;spatial.focus(null);spatial.setActiveGroup(groupId);
+    if(closeDirectory)setDirectory(false);
     if(root.classList.contains('assembly-directory-open')){record.open=true;record.children.hidden=false;record.header.setAttribute('aria-expanded','true');record.section.scrollIntoView?.({block:'nearest'});}
-    render();say(`${record.label} · tabulam spatialem elige.`);
+    const chrome=[...all('.assembly-header,.assembly-toolbar')].filter(element=>!element.hidden&&getComputedStyle(element).display!=='none').map(element=>element.getBoundingClientRect());
+    const insets=livingReadingInsets({chromeRects:chrome,viewportHeight:innerHeight,projection:{safeTop:80,safeBottom:80,safeSide:20}});
+    const frame=frameNativeRealityGroup({THREE,spatial,groupId,camera,controls,viewportWidth:innerWidth,viewportHeight:innerHeight,...insets});
+    if(frame){focusTarget=frame.target;focusPosition=frame.position;onFrame?.();}
+    render();say(`${record.label} · tabulam spatialem elige.`);return true;
   }
   function toggle(){const object=currentObject(),nextOpen=!object.open;
     if(nextOpen){
@@ -653,16 +714,23 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       stretch:projection.stretch,...insets,maxDistance:Math.max(12,Math.min(190,(controls.maxDistance??220)-4)),
     });
     const outward=camera.position.clone().sub(controls.target);if(outward.length()<1)outward.set(54,36,164);outward.normalize().multiplyScalar(frame.distance);
+    if(frame.framing==='native-reading-facet'){
+      const pose=nativeReadingFocusPose({position,direction:outward,up:camera.up,
+        face:realityObjectSurfaceEngine.wrapLayout(object.shape)[0],
+        worldScale:(object.size??1)*(node?.scale??1)*realityLensEngine.profile.focus.maxScale,distance:frame.distance});
+      focusTarget=pose.target;focusPosition=pose.position;spatial.focus(object.id);onFrame?.();return;
+    }
     const opticalOffset=camera.up.clone().multiplyScalar(-frame.targetYOffset);
     focusTarget=position.clone().add(opticalOffset);focusPosition=position.clone().add(outward).add(opticalOffset);spatial.focus(object.id);onFrame?.();
   }
-  function overview(){
-    activeLensGroup=null;
+  function overview({updateLocation=false}={}){
+    clearFeatureSurface();activeLensGroup=null;
     spatial.setActiveGroup(null);
     focusTarget=new THREE.Vector3(...CLEAN_LANDING_CAMERA.target);
     focusPosition=new THREE.Vector3(...CLEAN_LANDING_CAMERA.position);
     spatial.focus(null);
     onFrame?.();
+    if(updateLocation)onSpaceNavigate(null);
   }
   function setMode(mode){viewMode=mode;all('[data-view]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.view===mode)));render();}
   function setInteraction(next){interaction=next;all('[data-interaction]').forEach(button=>{button.setAttribute('aria-pressed',String(button.dataset.interaction===next));button.textContent=next==='move'?'Fini disponere':'Disponde';});say(next==='move'?assemblyInputGuidance(activeInputMode).moveText:assemblyInputGuidance(activeInputMode).text);}
@@ -698,7 +766,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     if(catalogSearch.value!==queryValue)catalogSearch.value=queryValue;
     if(quickSearch.value!==queryValue)quickSearch.value=queryValue;
     for(const [id,button] of catalog){
-      const groupId=resolveRealityLensGroup(id),record=catalogSections.get(groupId),featureMatch=`${featureMap.get(id).label} ${labelFor(featureMap.get(id))} ${id}`.toLowerCase().includes(query),groupMatch=Boolean(query&&record?.label.toLowerCase().includes(query));
+      const groupId=resolveRealityLensGroup(id),record=catalogSections.get(groupId),featureMatch=`${featureMap.get(id).label} ${labelFor(featureMap.get(id))} ${id} ${featureMap.get(id).kicker??''} ${featureMap.get(id).description??''}`.toLowerCase().includes(query),groupMatch=Boolean(query&&record?.label.toLowerCase().includes(query));
       button.hidden=Boolean(query&&!featureMatch&&!groupMatch);
       if(query&&groupMatch&&record)record.children.hidden=false;
     }
@@ -719,7 +787,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   quickSearch.onfocus=()=>setDirectory(true);
   quickSearch.oninput=event=>{setDirectory(true);applySearch(event.target.value);};
   find('[data-quick-find]').onsubmit=event=>{event.preventDefault();selectSearchResult();};
-  all('[data-home]').forEach(button=>button.onclick=overview);find('[data-focus]').onclick=focus;
+  all('[data-home]').forEach(button=>button.onclick=()=>{overview({updateLocation:true});render();});find('[data-focus]').onclick=focus;
   all('[data-open],[data-open-secondary]').forEach(button=>button.onclick=guard(toggle));
   find('[data-tab-shape]').onchange=guard(event=>{const object=currentObject();owner.configure(object.id,{shape:event.target.value});syncActiveReality();render();if(mountedSurface)focus();say('Tab reshaped. Its identity and feature connection stayed the same.');});
   find('[data-lock-toggle]').onclick=guard(()=>{const object=currentObject();owner.setLocked(object.id,!object.locked);syncActiveReality();render();say(object.locked?'Mutabile · obiectum apertum ad motum.':'Immutabile · positio et forma fixa.');});
@@ -799,7 +867,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     if(active&&event.key==='Escape'&&root.classList.contains('assembly-directory-open')){setDirectory(false,{restoreFocus:true});event.preventDefault();return;}
     if(!active||/input|textarea|select/i.test(event.target?.tagName))return;
     if(event.target?.closest?.('button,a,summary,[contenteditable="true"]')&&event.key==='Enter')return;
-    if(event.key==='Escape'){if(insideNavigation.getSnapshot().inside){insideNavigation.exit();event.preventDefault();return;}overview();return;}
+    if(event.key==='Escape'){if(insideNavigation.getSnapshot().inside){insideNavigation.exit();event.preventDefault();return;}overview({updateLocation:true});render();return;}
     if(event.key==='Enter'){enter();event.preventDefault();return;}
     if(interaction!=='move')return;
     const nudges={ArrowLeft:['x',-.5],ArrowRight:['x',.5],ArrowUp:['y',.5],ArrowDown:['y',-.5],PageUp:['z',.5],PageDown:['z',-.5]},nudge=nudges[event.key];
@@ -807,6 +875,26 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   });
   cssSurfaceHost.addEventListener('pointermove',move);cssSurfaceHost.addEventListener('pointerup',release);cssSurfaceHost.addEventListener('pointercancel',release);
   const canvas=renderer.domElement;canvas.addEventListener('pointerdown',down,true);canvas.addEventListener('pointermove',move);canvas.addEventListener('pointerup',release);canvas.addEventListener('pointercancel',release);canvas.addEventListener('wheel',resizeOnScroll,{capture:true,passive:false});root.addEventListener('wheel',resizeOnScroll,{capture:true,passive:false});document.addEventListener('keydown',keys);
+  let trackingStorage=null;try{trackingStorage=globalThis.localStorage;}catch{}
+  const tracking=createAssemblyTrackingBridge({THREE,canvas,camera,controls,spatial,documentRoot:document,storage:trackingStorage,
+    isActive:()=>active&&!renderer.xr?.isPresenting,getOwner:()=>owner,getArrange:()=>interaction==='move',setArrange:value=>setInteraction(value?'move':'orbit'),
+    getPanel:()=>mountedSurface?.front,getFeatureId:()=>mountedSurface?.featureId,
+    navigationEntries:[
+      ...all('[data-home]').map((element,index)=>({id:`nav-home-${index}`,element,dwellAllowed:true})),
+      {id:'nav-directory-open',element:directoryToggle,dwellAllowed:true},{id:'nav-directory-close',element:directoryClose,dwellAllowed:true},
+      ...[...catalog].map(([id,element])=>({id:`nav-feature-${id}`,element,dwellAllowed:true})),
+      ...[...labels].map(([id,element])=>({id:`nav-label-${id}`,element,dwellAllowed:true})),
+      ...[...spatialGroupLabels].map(([id,element])=>({id:`nav-group-${id}`,element,dwellAllowed:true})),
+      ...[...catalogSections].map(([id,record])=>({id:`nav-domain-${id}`,element:record.header,dwellAllowed:true})),
+    ],
+    select:(id,kind)=>{if(kind!=='space')select(id,{approach:false});},
+    previewFeature:(id,patch)=>{const state=owner.getSnapshot();spatial.apply({...state,objects:state.objects.map(object=>object.id===id?{...object,...patch}:object)},{viewMode,hoveredId:id});},
+    commitFeature:(id,patch)=>{owner.transform(id,patch);syncActiveReality();},restore:render,
+    activateSpace:exploreGroup,activateFeature:activateObjectTab,
+    resolvePosition:(id,position,objects)=>resolveLivingTabPosition(id,position,objects,{shapeProfiles}),
+    onBusy:busy=>{if(busy){focusTarget=null;focusPosition=null;cancelReadingAnchor();}},
+    onHover:target=>{const next=target?.kind==='feature'?target.id:null;if(next!==hovered){hovered=next;render();}},
+  });
   let activeLensMode=false;
   const insideNavigation=createInsideNavigation({
     camera, controls,
@@ -833,15 +921,23 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     camera.position.copy(focusPosition);controls.target.copy(focusTarget);focusPosition=null;focusTarget=null;controls.update();render();
   }
   function close(){
+    orbitNavigation.cancel();
     if(!active)return;if(insideNavigation.getSnapshot().inside)insideNavigation.exit();setDirectory(false);active=false;onActiveChange(false);pointer=null;controls.enabled=true;root.hidden=true;spatial.layer.visible=false;document.body.classList.remove('assembly-mode');
-    clearFeatureSurface();
+    tracking.cancel('assembly-closed');clearFeatureSurface();
     spatial.setLensMode(false);activeLensMode=false;
     if(saved){camera.position.copy(saved.position);controls.target.copy(saved.target);camera.fov=saved.fov;camera.updateProjectionMatrix();controls.minDistance=saved.min;controls.maxDistance=saved.max;world.visible=saved.worldVisible;scene.fog=saved.fog;scene.environment=saved.environment;scene.background=saved.background;saved=null;}
   }
   render();
   const selectionObserver=new MutationObserver(()=>{compactSelection.textContent=find('[data-title]').textContent;});selectionObserver.observe(find('[data-title]'),{childList:true});
-  return {open,close,get active(){return active;},getSnapshot:snapshot,resolve:spatial.resolve,enterInside(id,options={}){if(!active)throw new Error('Open Reality Assembly before entering an object.');return insideNavigation.enter(id,options);},exitInside(){return insideNavigation.exit();},getInsideSnapshot(){return insideNavigation.getSnapshot();},focusFeature(id){if(!featureMap.has(id))return false;if(!active)open({lensMode:true,featureId:id});else select(id);return true;},mountFeatureSurface,clearFeatureSurface,setInspectorVisible(visible){selectedSurface.hidden=!visible;root.classList.toggle('assembly-object-focused',Boolean(visible));root.classList.toggle('assembly-clean',!visible);find('[data-clean]').textContent=visible?'Celare':'Objectum';find('[data-clean]').setAttribute('aria-pressed',String(Boolean(visible)));if(visible)render();},
+  return {open,close,openSpace:exploreGroup,overview,get active(){return active;},getSnapshot:snapshot,handleTrackingInput:input=>tracking.handle(input),setTrackingArrange:value=>tracking.setArrange(value),getTrackingSnapshot:()=>tracking.snapshot(),resetTrackingHomeLayout:()=>tracking.resetHome(),resolve:spatial.resolve,enterInside(id,options={}){if(!active)throw new Error('Open Reality Assembly before entering an object.');return insideNavigation.enter(id,options);},exitInside(){return insideNavigation.exit();},getInsideSnapshot(){return insideNavigation.getSnapshot();},focusFeature(id){if(!featureMap.has(id))return false;if(!active)open({lensMode:true,featureId:id});else select(id);return true;},mountFeatureSurface,clearFeatureSurface,setInspectorVisible(visible){selectedSurface.hidden=!visible;root.classList.toggle('assembly-object-focused',Boolean(visible));root.classList.toggle('assembly-clean',!visible);find('[data-clean]').textContent=visible?'Celare':'Objectum';find('[data-clean]').setAttribute('aria-pressed',String(Boolean(visible)));if(visible)render();},
     getFeatureObject(id){const node=spatial.nodes.get(id);return node?{root:node.root,feature:featureMap.get(id),get shape(){return node.shape;}}:null;},
+    applyCreatorDesign(input){
+      const receipt=creatorScene.apply(input);syncActiveReality();render();
+      if(active&&mountedSurface)focus();
+      if(active&&receipt.descriptor?.navigation==='search'){setDirectory(true);find('[data-search]').focus({preventScroll:true});}
+      return receipt;
+    },
+    getCreatorDesign:()=>creatorScene.getDesign(),
     getPanelAnchor(featureId){
       const node=spatial.nodes.get(featureId),object=owner.getSnapshot().objects.find(item=>item.id===featureId);if(!node||!object)return null;
       const distance=Math.max(.45,camera.position.distanceTo(node.root.position));
@@ -864,7 +960,9 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
         const node=spatial.nodes.get(mountedSurface.featureId);
         if(node){node.surfaceReading=Boolean(css3dRenderer&&!css3dFailed&&!cssSurfaceHost.hidden);if(cssSurfaceHost.hidden)node.surfaceStretch=[1,1,1];}
       }
-      spatial.update(dt,time,{reducedMotion,cameraDistance,cameraPosition:camera.position});spatial.layer.updateMatrixWorld(true);camera.updateMatrixWorld();
+      const design=creatorScene.getDesign();
+      spatial.update(dt,design?.motion==='off'?0:time,{reducedMotion:reducedMotion||Boolean(design&&design.motion!=='full'),cameraDistance,cameraPosition:camera.position});spatial.layer.updateMatrixWorld(true);camera.updateMatrixWorld();
+      if(orbitOptions.open)orbitNavigation.update();
       if(mountedSurface&&!cssSurfaceHost.hidden){
         materializeSurfaceObjects(mountedSurface);sizeAndPlaceSurface(mountedSurface);
         try{css3dRenderer?.render(scene,camera);}catch{recoverCss3dFailure();say('Accessible reading mode: the 3D surface renderer is unavailable. Your feature controls still work.');}
@@ -948,5 +1046,5 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       }
       }
     },
-    destroy(){close();destroyed=true;clearFeatureSurface();globalThis.removeEventListener?.('pointerdown',inputPointer,true);window.removeEventListener('resize',resizeCss3d);window.removeEventListener('resize',resizeFocus);selectionObserver.disconnect();spatial.destroy();root.remove();stylesheet.remove();cssSurfaceHost.removeEventListener('pointerdown',downOnObjectSurface,true);cssSurfaceHost.removeEventListener('pointermove',move);cssSurfaceHost.removeEventListener('pointerup',release);cssSurfaceHost.removeEventListener('pointercancel',release);canvas.removeEventListener('pointerdown',down,true);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',release);canvas.removeEventListener('pointercancel',release);canvas.removeEventListener('wheel',resizeOnScroll,true);root.removeEventListener('wheel',resizeOnScroll,true);document.removeEventListener('keydown',keys);}};
+    destroy(){close();orbitNavigation.destroy();tracking.destroy();destroyed=true;clearFeatureSurface();globalThis.removeEventListener?.('pointerdown',inputPointer,true);window.removeEventListener('resize',resizeCss3d);window.removeEventListener('resize',resizeFocus);selectionObserver.disconnect();spatial.destroy();root.remove();stylesheet.remove();cssSurfaceHost.removeEventListener('pointerdown',downOnObjectSurface,true);cssSurfaceHost.removeEventListener('pointermove',move);cssSurfaceHost.removeEventListener('pointerup',release);cssSurfaceHost.removeEventListener('pointercancel',release);canvas.removeEventListener('pointerdown',down,true);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',release);canvas.removeEventListener('pointercancel',release);canvas.removeEventListener('wheel',resizeOnScroll,true);root.removeEventListener('wheel',resizeOnScroll,true);document.removeEventListener('keydown',keys);}};
 }

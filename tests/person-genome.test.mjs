@@ -61,7 +61,7 @@ test("Reality Lens Ω exposes semantic scales through local projection intents",
   assert.match(renderer, /projection\.reality-lens/);
   assert.match(renderer, /getPersonSnapshot/);
   assert.match(renderer, /source: 'person-organisms'/);
-  assert.match(renderer, /"reality-lens": \{/);
+  assert.match(renderer, /"reality-lens": realityAssembly \? \{/);
   assert.match(personRenderer, /simulation envelope/);
   assert.doesNotMatch(combined, /world eye/i);
 });

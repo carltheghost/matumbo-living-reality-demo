@@ -3,7 +3,7 @@
  * rehearsal, not authentication, an AI agent, Blender execution or a payment API.
  * Documents are inert text. Projects retain source IDs, never cached quotations.
  */
-import { normalizeDesignDescriptor, normalizeDesignProvenance } from './creator-design.js';
+import { normalizeDesignDescriptor, normalizeDesignProvenance } from './creator-design.js?v=20261204-reviewed-backlog1';
 
 export const OURPLACE_STUDIO_STORAGE_KEY = 'matumbo.ourplace-studio.v1';
 export const OURPLACE_STUDIO_LIMITS = Object.freeze({ documents: 60, documentCharacters: 100000, totalCharacters: 1000000, projects: 30, projectSources: 8, searchResults: 40 });

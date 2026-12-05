@@ -70,6 +70,23 @@ test('panel titles prefer aria-label, then heading, then id', () => {
   assert.equal(panelTitle(null), 'Panel');
 });
 
+test('tracking controller retains its own source panel instead of receiving floating grips',()=>{
+  const owned={id:'hand-lens-panel',getAttribute:key=>key==='data-controller-owned'?'tracking':null};
+  const ordinary={id:'ordinary-panel',getAttribute:()=>null};
+  const doc={querySelectorAll:selector=>selector==='aside'?[owned,ordinary]:[],getElementById:()=>null};
+  assert.deepEqual(collectPanelDescriptors(doc).map(row=>row.id),['ordinary-panel']);
+});
+
+test('voice and tracking descendants remain under their controller while View stays discoverable',()=>{
+  for(const kind of ['voice','tracking']){
+    const owned={id:`${kind}-panel`,getAttribute:key=>key==='data-controller-owned'?kind:null};
+    const child={id:`${kind}-child`,parentNode:owned,getAttribute:()=>null};
+    const toolbar={id:'assembly-view-controls',getAttribute:key=>key==='data-floating-panel'?'true':null};
+    const doc={querySelectorAll:selector=>selector==='aside'?[owned,child]:[toolbar,child],getElementById:()=>null};
+    assert.deepEqual(collectPanelDescriptors(doc).map(row=>row.id),['assembly-view-controls']);
+  }
+});
+
 test('panel visibility honors hidden, shell class, details open, and display', () => {
   const view = { getComputedStyle: () => ({ display: 'block', visibility: 'visible' }) };
   assert.equal(isPanelVisible({ hidden: true, id: 'a', tagName: 'ASIDE' }, view), false);
@@ -241,6 +258,31 @@ test('desktop mount adds grips, places visible panels small, and leaves hidden p
   assert.match(h.aside1.style.transform, /translate3d\(900\.0px, 145\.0px/);
   assert.equal(h.aside1.getAttribute('data-compact'), 'true', 'opens small by default');
   assert.equal(h.aside2.style.position, undefined, 'hidden panel is not placed until opened');
+  destroy();
+});
+
+test('the native assembly inspector keeps its own shape disclosure when ordinary panels are discovered', () => {
+  const h = makeHarness();
+  const inspector = new FakeElement('aside');
+  inspector.classList.add('assembly-inspector');
+  inspector.setAttribute('data-controller-owned', 'reality-inspector');
+  inspector.hidden = true;
+  const shapeControl = new FakeElement('select');
+  inspector.appendChild(shapeControl);
+  h.addPanel(inspector);
+  const destroy = mountCenteredSurfaces(h.doc, h.view);
+  h.flushRaf();
+  assert.equal(inspector.getAttribute('data-panel-space'), null, 'managed overlays are hidden by assembly-mode CSS, so this native owner must not be claimed');
+  assert.equal(h.gripOf(inspector), null);
+  inspector.hidden = false;
+  h.mutate(inspector);
+  h.flushRaf();
+  assert.equal(inspector.hidden, false);
+  assert.equal(inspector.getAttribute('data-panel-space'), null);
+  assert.equal(inspector.getAttribute('data-compact'), null);
+  assert.equal(shapeControl.parentNode, inspector);
+  assert.equal(inspector.style.position, undefined, 'the inspector keeps the assembly projection');
+  assert.equal(h.aside1.getAttribute('data-panel-space'), 'managed', 'ordinary overlays retain their existing behavior');
   destroy();
 });
 
@@ -489,4 +531,28 @@ test('explicit floating View controls can close and reopen through the same in-p
   const dock=initTabDock({documentRoot:h.doc,windowRoot:h.view});assert.ok(dock?.engine);
   const tab=dock.engine.getTab(toolbar.id);assert.ok(tab);assert.equal(tab.title,'View controls');assert.equal(tab.adopted,false);assert.equal(toolbar.parentNode,h.doc.body);
   dock.engine.deactivate(toolbar.id);assert.equal(toolbar.hidden,true);dock.engine.activate(toolbar.id);assert.equal(toolbar.hidden,false);assert.equal(toolbar.id,'assembly-view-controls');dock.destroy();
+});
+
+for(const controller of ['voice','reality-inspector']) test(`desktop grips and dock never take over ${controller} panels or their nested controls`,()=>{
+  const h=makeHarness();
+  h.aside1.setAttribute('data-controller-owned',controller);
+  h.aside1.setAttribute('data-floating-panel','true');
+  h.aside1.appendChild(h.aside2);
+  h.aside2.hidden=false;
+  const destroy=mountCenteredSurfaces(h.doc,h.view);h.flushRaf();
+  for(const panel of [h.aside1,h.aside2]){
+    assert.equal(h.gripOf(panel),null);
+    assert.equal(panel.getAttribute('data-panel-space'),null);
+    assert.equal(panel.getAttribute('data-compact'),null);
+  }
+  assert.ok(h.gripOf(h.shell),'ordinary floating panels retain their existing manager');
+  destroy();
+  const query=h.doc.querySelectorAll;
+  h.doc.querySelectorAll=selector=>selector==='[data-floating-panel="true"][id]'?[h.aside1,h.aside2]:query(selector);
+  const dock=initTabDock({documentRoot:h.doc,windowRoot:h.view});
+  assert.ok(dock?.engine);
+  assert.equal(dock.engine.getTab(h.aside1.id),null);
+  assert.equal(dock.engine.getTab(h.aside2.id),null);
+  assert.ok(dock.engine.getTab(h.shell.id));
+  dock.destroy();
 });

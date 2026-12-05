@@ -375,3 +375,30 @@ test("mounted multi contract shows a resolve hint about logic-satisfying facts",
     && /logic/i.test(String(el.textContent || "")));
   assert.ok(hints.length >= 1, "resolve hint element is present in the mounted console");
 });
+
+
+test("mounted manual backups preserve current exact accounting and never reset an injected shared outcome owner", async () => {
+  const { createPersistentContractAtelier } = await import('../src/domains/contract-atelier-persistence.js');
+  const { createOutcomeContracts } = await import('../src/domains/outcome-contracts.js');
+  const values = new Map(), storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  const studio = createPersistentContractAtelier({ storage, now: () => FIXED_NOW });
+  const outcome = createOutcomeContracts(), before = outcome.list(); let resets = 0;
+  const shared = { ...outcome, reset() { resets++; return outcome.reset(); } };
+  const documentRoot = interactiveDocument(), changed = [];
+  const console = createContractAtelierConsole({ documentRoot, atelier: studio, outcomeDesk: shared, onChange: contribution => changed.push(contribution) });
+  const created = console.create({ type:'pool', role:'house', topic:'custom', title:'Saved mounted pool', logic:'accepted', outcomes:['YES','NO'], housePool:{mode:'pool',capacity:'100'} });
+  const id = created.selectedId;
+  console.registerHouse({ contractId:id, house:'Tumbo', capitalUnits:5001, operationId:'ui-register' });
+  console.joinHousePool({ contractId:id, house:'Tumbo', amountUnits:1001, operationId:'ui-contribution' });
+  assert.equal(console.getHousePool(id).committedCapitalUnits,1001);
+  const backup = console.exportState();
+  assert.equal(createPersistentContractAtelier({ storage, now: () => FIXED_NOW }).getHousePool(id).committedCapitalUnits,1001);
+  documentRoot.byId('contract-atelier-reset').click();
+  assert.equal(resets,0); assert.deepEqual(outcome.list(),before);
+  assert.equal(studio.get(id),null); assert.equal(changed.at(-1).source,'contract-atelier');
+  console.importState(backup);
+  assert.equal(console.getHousePool(id).availableCapitalUnits,4000);
+  const raw = console.exportState();
+  assert.throws(() => console.importState('{bad JSON'),/valid JSON/);
+  assert.equal(console.exportState(),raw); assert.equal(resets,0);
+});

@@ -1,12 +1,12 @@
-/** Miniature articulated Tumbo chibi rig — the chess piece body.
+/** Optional articulated Tumbo chibi rig — an explicit local projection.
  *
  * Pure builders: takes the THREE namespace plus the shared geometry cache
  * and material set from the piece foundry, so all 32 pieces share draw
  * state. Never imports 'three' itself; testable in node against the
  * vendored build.
  *
- * The rig mirrors the Person Studio avatar's reference look (Packet 230)
- * simplified for board scale: big chibi head, fluffy earmuffs, black hoodie
+ * This builder is not mounted by the current Person Studio or Chess Arena.
+ * It retains the optional chibi look: big head, fluffy earmuffs, black hoodie
  * with drawstrings, brown furry paws, fluffy tail, locs, eyeliner, beauty
  * mark, goatee. Joints are named Groups; updateTumboChibiRig() drives the
  * shared avatar motion language (src/domains/avatar-motion.js).
@@ -345,25 +345,29 @@ export function buildTumboChibiRig(THREE, G, M, { seed = 0, faceDecalUrl = null,
  *  Frozen under reducedMotion: idle only, overlays become no-ops. */
 export function updateTumboChibiRig(THREE, rig, { time, seed = rig.seed, reducedMotion = false, mode = 'idle', modeT = 0 } = {}) {
   if (!Number.isFinite(time)) throw Error('updateTumboChibiRig needs a finite time');
+  if (!Number.isFinite(modeT)) throw Error('updateTumboChibiRig needs a finite modeT');
+  const phaseSeed = Number.isFinite(Number(seed)) ? Number(seed) : 0;
   const { joints, rest, blinkBalls, tail } = rig;
   for (const [name, j] of Object.entries(joints)) j.quaternion.copy(rest[name]);
   const q = (x, y, z) => qFromEuler(THREE, x, y, z);
   const mul = (j, e) => j.quaternion.multiply(e);
 
-  const idle = avatarIdlePose({ time, seed, reducedMotion });
+  const idle = avatarIdlePose({ time, seed: phaseSeed, reducedMotion });
   let lift = 0;
   let turn = 0;
 
   if (!reducedMotion) {
     // Breathing torso.
-    const breath = Math.sin(time * 1.4 + seed);
+    const breath = Math.sin(time * 1.4 + phaseSeed);
     joints.spine.scale.set(1 - 0.006 * breath, 1 + 0.012 * breath, 1 - 0.006 * breath);
     // Idle head drift.
-    mul(joints.head, q(Math.sin(time * 0.7 + 1 + seed) * 0.04, Math.sin(time * 0.5 + seed) * 0.06, 0));
+    mul(joints.head, q(Math.sin(time * 0.7 + 1 + phaseSeed) * 0.04, Math.sin(time * 0.5 + phaseSeed) * 0.06, 0));
     // Tail wag.
-    tail.rotation.y = Math.sin(time * 2.2 + seed) * 0.16;
-    tail.rotation.x = Math.sin(time * 1.7 + 1 + seed) * 0.08;
+    tail.rotation.y = Math.sin(time * 2.2 + phaseSeed) * 0.16;
+    tail.rotation.x = Math.sin(time * 1.7 + 1 + phaseSeed) * 0.08;
 
+    const duration = CHIBI_RIG_MODES[mode];
+    if (duration > 0 && (modeT <= 0 || modeT >= duration)) mode = 'idle';
     if (mode === 'wave') {
       const w = avatarWavePose({ t: modeT / AVATAR_GREET.durations.wave });
       mul(joints.armRight, q(0, 0, w.armRaise));
@@ -405,7 +409,7 @@ export function updateTumboChibiRig(THREE, rig, { time, seed = rig.seed, reduced
   }
 
   // Blink: scale the eye whites' Y.
-  const openness = avatarBlink({ time, seed, reducedMotion });
+  const openness = avatarBlink({ time, seed: phaseSeed, reducedMotion });
   for (const eye of blinkBalls) eye.scale.y = eye.userData.baseScaleY * openness;
 
   return Object.freeze({ bobY: idle.bobY, swayY: idle.swayY, glow: idle.glow, lift, turn });

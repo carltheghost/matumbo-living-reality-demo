@@ -2614,6 +2614,9 @@ export function createBlockWorldLayer({
       ["EVIDENCE", ["gateway", "world-events", "sports-events", "multi-sport-events", "picture-matter", "nft-atelier", "white-paper"]],
       ["NETWORK + AGENTS + PLAY", ["agent", "neural-mesh", "muse-agent", "bot-plaza", "luna-companion", "arena", "academy", "gesture-lens", "web-ai", "social-mirror", "chess", "youtube", "shared-session", "provider-adapters", "xr-host"]],
     ];
+    // Registered features stay reachable before a curated group is assigned.
+    const groupedIds = new Set(groups.flatMap(([, ids]) => ids));
+    groups.at(-1)[1].push(...featureInventory.filter(feature => !groupedIds.has(feature.id)).map(feature => feature.id));
     groups.forEach(([groupName, ids]) => {
       const members = featureInventory.filter((feature) => ids.includes(feature.id));
       if (!members.length) return;

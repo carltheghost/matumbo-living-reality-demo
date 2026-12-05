@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { installObjectSpaceWorldReceiver } from "../src/presentation/object-space-world-receiver.js";
 import { validateObjectSpaceReceiverSession } from "../src/presentation/object-space-receiver-frame.js";
 import { createWorldMovement } from "../src/render/world-movement.js";
+import { createRealityLensNavigation } from "../src/render/reality-lens-navigation.js";
 import * as THREE from "../vendor/three-r179.1/build/three.module.js";
 
 // Execute the production startup handoff with bounded renderer/owner fixtures.
@@ -12,6 +13,9 @@ import * as THREE from "../vendor/three-r179.1/build/three.module.js";
 const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
 const startup = main.slice(main.indexOf("// The clean landing is owned by Reality Assembly itself."),
   main.indexOf("renderer.setAnimationLoop(animate)"));
+const historyStart = main.indexOf("globalThis.addEventListener?.('popstate', () => {");
+const historyRestore = main.slice(historyStart,
+  main.indexOf("if (new URLSearchParams(globalThis.location?.search ?? '').get('panel') === 'asset-market')", historyStart));
 
 function session(transport = "cast") {
   return { authenticated: true, readOnly: true, transport, presenterId: "presenter",
@@ -20,22 +24,31 @@ function session(transport = "cast") {
 }
 
 function start({ search = "?feature=reality-lens", receiverSession = null, receiverMarker = false, installed = true } = {}) {
-  const opens = [], closed = [], camera = { position: { set() {} } };
+  const opens = [], closed = [], spaces = [], selections = [], listeners = new Map(), camera = { position: { set() {} } };
   const controls = { target: { set() {} }, update() {} };
   const context = {
     location: { search, hash: "" }, URLSearchParams, validateObjectSpaceReceiverSession,
+    addEventListener: (name, handler) => listeners.set(name, handler),
     document: { documentElement: { dataset: receiverMarker ? { objectSpaceReceiver: "true" } : {} } },
     window: { __MATUMBO_RECEIVER_SESSION__: receiverSession,
       __MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__: installed ? { getSnapshot() {} } : null },
-    featureNavigator: { close: () => closed.push("navigator"), getSnapshot: () => ({ activeId: "reality-lens" }) },
-    realityAssembly: { open: options => opens.push(options ?? null), update() {} },
+    featureNavigator: { close: () => closed.push("navigator"), getSnapshot: () => ({ activeId: "reality-lens" }),
+      select: (...args) => selections.push(args) },
+    realityAssembly: { open: options => opens.push(options ?? null), update() {},
+      openSpace: id => spaces.push(id), overview: () => spaces.push(null) },
     setBlockWorldPresentation() {}, exposeRealityAssemblyFeaturePanel: () => false,
     camera, controls, desiredCameraPosition: { copy() {} }, desiredTarget: { copy() {} },
     cameraPositionTween: 1, cameraTween: 1,
     CLEAN_LANDING_CAMERA: { position: [0, 10, 190], target: [0, 0, 0] },
   };
+  context.window.location = context.location;
+  context.realityLensNavigation = createRealityLensNavigation({
+    getAssembly: () => context.realityAssembly, getNavigator: () => context.featureNavigator, windowRoot: context.window,
+  });
   runInNewContext(startup, context, { timeout: 1000 });
-  return { opens, closed, context };
+  runInNewContext(historyRestore, context, { timeout: 1000 });
+  return { opens, closed, context, spaces, selections,
+    restoreHistory(search) { context.location.search = search; listeners.get('popstate')(); } };
 }
 
 for (const transport of ["cast", "presentation"]) {
@@ -57,8 +70,31 @@ test("ordinary clean root still opens the canonical Reality Assembly", () => {
 test("ordinary explicit feature still opens its existing Assembly surface", () => {
   const result = start();
   assert.equal(result.opens.length, 1);
-  assert.equal(result.opens[0].featureId, "reality-lens");
+  assert.equal(result.opens[0].featureId, null, "the existing Reality Lens owner opens its overview without selecting itself as a child");
   assert.equal(result.opens[0].lensMode, true);
+});
+
+for (const transport of ["cast", "presentation"]) {
+  test(transport + " keeps ordinary space routes from taking over its authenticated world on startup or history", () => {
+    const routes = ['worlds', 'people', 'network', 'value', 'agents', 'experiences', 'unknown', 'agents&space=worlds']
+      .map(space => '?feature=reality-lens&space=' + space);
+    for (const search of routes) {
+      const result = start({ search, receiverSession: session(transport), receiverMarker: true });
+      for (const route of routes) result.restoreHistory(route);
+      assert.deepEqual(result.opens, [], 'ordinary navigation must not mount an Assembly card over a receiver');
+      assert.deepEqual(result.spaces, []);
+      assert.deepEqual(result.selections, [], 'ordinary navigation cannot change the receiver selection');
+    }
+  });
+}
+
+test("ordinary space URLs and Back retain the real navigation adapter", () => {
+  const result = start({ search: '?feature=reality-lens&space=agents' });
+  assert.deepEqual(result.spaces, ['agents']);
+  result.restoreHistory('?feature=reality-lens&space=worlds');
+  assert.deepEqual(result.spaces, ['agents', 'worlds']);
+  result.restoreHistory('?feature=reality-lens&space=unknown');
+  assert.deepEqual(result.spaces, ['agents', 'worlds', null]);
 });
 
 test("a URL flag or incomplete session cannot claim the receiver startup branch", () => {

@@ -1,4 +1,4 @@
-import { FEATURE_DEFINITIONS } from './feature-navigator.js?v=20260922-commanddeck1';
+import { FEATURE_DEFINITIONS } from './feature-navigator.js?v=20261204-reviewed-backlog1';
 
 const STYLE = `
 #matumbo-command-deck{
@@ -33,10 +33,11 @@ const STYLE = `
 #matumbo-command-deck .mcd-kicker{font-size:9px;letter-spacing:.16em;opacity:.46;text-transform:uppercase}
 #matumbo-command-deck .mcd-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-height:calc(100vh - 275px);overflow:auto;padding-right:3px}
 #matumbo-command-deck button{
-  border:1px solid rgba(145,220,255,.12);background:rgba(12,27,43,.52);color:#dff6ff;
+  min-height:44px;border:1px solid rgba(145,220,255,.12);background:rgba(12,27,43,.52);color:#dff6ff;
   border-radius:10px;padding:9px 8px;text-align:left;cursor:pointer;transition:.16s ease;
 }
 #matumbo-command-deck button:hover{border-color:rgba(145,220,255,.48);transform:translateY(-1px);background:rgba(20,43,65,.7)}
+#matumbo-command-deck button:focus-visible{outline:2px solid #d7bc7d;outline-offset:3px}
 #matumbo-command-deck .mcd-feature strong{display:block;font-size:10px;line-height:1.2}
 #matumbo-command-deck .mcd-feature span{display:block;margin-top:3px;font-size:8px;opacity:.48}
 #matumbo-command-deck .mcd-selected{border-color:rgba(243,207,115,.7)!important;box-shadow:0 0 20px rgba(243,207,115,.08)}
@@ -62,8 +63,9 @@ const STYLE = `
 }
 `;
 
-function mount(){
-  if(document.getElementById('matumbo-command-deck')) return;
+export function mountRealityCommandDeck({documentRoot=globalThis.document}={}){
+  const document=documentRoot;
+  if(!document?.body||document.getElementById('matumbo-command-deck')) return null;
   const style=document.createElement('style');style.textContent=STYLE;document.head.appendChild(style);
   const root=document.createElement('div');root.id='matumbo-command-deck';
   root.innerHTML=`
@@ -110,6 +112,11 @@ function mount(){
   const inspector=root.querySelector('[data-inspector]');
   const status=root.querySelector('[data-status]');
   const count=root.querySelector('[data-count]');
+  const runtime=document.getElementById('runtime-status');
+  const registry=document.getElementById('feature-nav');
+  const view=document.defaultView??globalThis;
+  let destroyed=false;
+  status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   count.textContent=`${FEATURE_DEFINITIONS.length} registered realities / local feature surfaces`;
 
   const category=(f)=>{
@@ -123,6 +130,7 @@ function mount(){
   };
 
   function select(id){
+    if(destroyed||runtime?.dataset.runtimeState==='error')return false;
     const button=document.getElementById('feature-button-'+id);
     if(button){button.click();return true;}
     const fallback=document.querySelector(`[data-feature-id="${id}"]`);
@@ -134,10 +142,10 @@ function mount(){
     const b=document.createElement('button');b.className='mcd-feature';b.dataset.id=feature.id;
     b.innerHTML=`<strong>${feature.label}</strong><span>${category(feature)} · ${feature.kicker}</span>`;
     b.onclick=()=>{
-      select(feature.id);
-      inspector.innerHTML=`<div class="mcd-kicker">${category(feature)} / ACTIVE</div><b>${feature.label}</b><div>${feature.description}</div><div class="mcd-section mcd-note">${feature.boundary}</div>`;
-      root.querySelectorAll('.mcd-feature').forEach(x=>x.classList.toggle('mcd-selected',x===b));
-      status.textContent=`REALITY · ${feature.label.toUpperCase()}`;
+      const opened=select(feature.id);
+      inspector.innerHTML=`<div class="mcd-kicker">${category(feature)} / ${opened?'ACTIVE':'DESCRIPTION'}</div><b>${feature.label}</b><div>${feature.description}</div><div class="mcd-section mcd-note">${feature.boundary}</div>`;
+      root.querySelectorAll('.mcd-feature').forEach(x=>x.classList.toggle('mcd-selected',opened&&x===b));
+      status.textContent=opened?`REALITY · ${feature.label.toUpperCase()}`:`FEATURE UNAVAILABLE · ${feature.label.toUpperCase()}`;
     };
     features.appendChild(b);
   });
@@ -149,28 +157,41 @@ function mount(){
 
   root.querySelector('[data-feature]')?.addEventListener('click',()=>document.getElementById('feature-toggle')?.click());
   root.querySelector('[data-reality25]')?.addEventListener('click',()=>document.getElementById('matumbo-reality25-launcher')?.click());
-  root.querySelector('[data-branch]')?.addEventListener('click',()=>{
-    inspector.innerHTML='<div class="mcd-kicker">SIDE REALITY</div><b>NEW BRANCH READY</b><div>Branching is presented as a local architectural operation. The existing branch/timeline surfaces remain authoritative for stored state.</div>';
-    status.textContent='SIDE REALITY · READY';
-  });
-  root.querySelector('[data-timeline]')?.addEventListener('click',()=>{
-    inspector.innerHTML='<div class="mcd-kicker">4D / TIMELINE</div><b>SPACE + HISTORY</b><div>Use the existing Reality Assembly timeline surface to inspect local layout history and proposed branches.</div>';
-    status.textContent='4D TIMELINE · READY';
-  });
+  // Route these actions to the existing Assembly controls; the deck never
+  // manufactures branches or declares a timeline operation complete itself.
+  function openWorldControl(selector,label){
+    if(!select('reality-lens')){status.textContent=label+' · UNAVAILABLE';return false;}
+    const control=document.querySelector('#reality-assembly '+selector);
+    if(!control||control.disabled){status.textContent=label+' · UNAVAILABLE';return false;}
+    control.click();status.textContent=label+' · OPENED';return true;
+  }
+  root.querySelector('[data-branch]')?.addEventListener('click',()=>openWorldControl('[data-side-reality]','SIDE REALITY'));
+  root.querySelector('[data-timeline]')?.addEventListener('click',()=>openWorldControl('[data-view="4d"]','OBSERVED VIEW HISTORY'));
 
   const legacy=document.getElementById('feature-shell');
+  const previousLegacyState=legacy?.getAttribute('data-command-deck-hidden');
   if(legacy)legacy.setAttribute('data-command-deck-hidden','true');
 
   const refresh=()=>{
+    if(destroyed)return;
+    const runtimeState=runtime?.dataset.runtimeState;
     const active=document.querySelector('.feature-button[aria-pressed="true"]')?.dataset.featureId;
     root.querySelectorAll('.mcd-feature').forEach(b=>b.classList.toggle('mcd-selected',b.dataset.id===active));
+    if(runtimeState!=='ready'){status.textContent=runtimeState==='error'?'3D UNAVAILABLE · FEATURE DIRECTORY':runtimeState==='loading'?'ASSEMBLING REALITY':'RUNTIME STATUS UNAVAILABLE';return;}
+    status.textContent='REALITY LENS Ω · READY';
     if(active){const f=FEATURE_DEFINITIONS.find(x=>x.id===active);if(f){status.textContent=`REALITY · ${f.label.toUpperCase()}`;inspector.innerHTML=`<div class="mcd-kicker">${category(f)} / ACTIVE</div><b>${f.label}</b><div>${f.description}</div>`;}}
   };
-  setInterval(refresh,500);
+  const Observer=view.MutationObserver??globalThis.MutationObserver;
+  const observer=typeof Observer==='function'?new Observer(refresh):null;
+  if(runtime)observer?.observe(runtime,{attributes:true,attributeFilter:['data-runtime-state']});
+  if(registry)observer?.observe(registry,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-pressed']});
+  const destroy=()=>{if(destroyed)return;destroyed=true;observer?.disconnect();view.removeEventListener?.('pagehide',onPageHide);root.remove();style.remove();if(legacy){if(previousLegacyState===null)legacy.removeAttribute('data-command-deck-hidden');else legacy.setAttribute('data-command-deck-hidden',previousLegacyState);}};
+  const onPageHide=event=>{if(!event.persisted)destroy();};
+  view.addEventListener?.('pagehide',onPageHide);
   refresh();
-  status.textContent='REALITY LENS Ω · READY';
+  return Object.freeze({refresh,destroy});
 }
 
 let tries=0;
-function boot(){if(document.body&&document.getElementById('feature-shell')){mount();return;}if(++tries<120)setTimeout(boot,250);}
+function boot(){if(typeof document==='undefined')return;if(document.body&&document.getElementById('feature-shell')){mountRealityCommandDeck();return;}if(++tries<120)setTimeout(boot,250);}
 boot();

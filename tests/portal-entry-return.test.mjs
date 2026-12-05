@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createHandle } from '../src/domains/portal-sessions/opaque-handle.js';
+import { createHandle, revoke } from '../src/domains/portal-sessions/opaque-handle.js';
 import { enterPortal, returnToLens } from '../src/domains/portal-sessions/entry-return.js';
 
 function handle(serviceId = 'youtube', issuedAt = 100, ttlMs = 100) {
@@ -82,4 +82,30 @@ test('outputs expose only the opaque handle identifier, not internal identifiers
   assert.equal(returned.sessionId, portalHandle.handleId);
   assert.equal('serviceId' in entered, false);
   assert.equal('serviceId' in returned, false);
+});
+
+test('exact frozen copies and handles from a foreign issuer cannot enter or return', async () => {
+  const original = handle('canonical');
+  const otherIssuer = await import('../src/domains/portal-sessions/opaque-handle.js?issuer=foreign-entry');
+  const foreign = otherIssuer.createHandle({ serviceId: 'foreign', capabilities: ['resolve-session'], issuedAt: 100, ttlMs: 100 });
+  enterPortal(original, 'https://example.com', 110);
+  for (const candidate of [Object.freeze({ ...original }), foreign]) {
+    assert.throws(() => enterPortal(candidate, 'https://example.com', 111), /invalid opaque portal handle/);
+    assert.throws(() => returnToLens(candidate, 112), /invalid opaque portal handle/);
+  }
+  assert.equal(returnToLens(original, 113).sessionId, original.handleId);
+});
+
+test('revocation prevents entry using either view and prevents return of an existing portal session', () => {
+  const original = handle('revoked-before-entry');
+  const revoked = revoke(original);
+  for (const candidate of [original, revoked]) {
+    assert.throws(() => enterPortal(candidate, 'https://example.com', 110), /invalid opaque portal handle/);
+  }
+  const entered = handle('revoked-after-entry');
+  enterPortal(entered, 'https://example.com', 110);
+  const revokedAfterEntry = revoke(entered);
+  for (const candidate of [entered, revokedAfterEntry]) {
+    assert.throws(() => returnToLens(candidate, 120), /invalid opaque portal handle/);
+  }
 });

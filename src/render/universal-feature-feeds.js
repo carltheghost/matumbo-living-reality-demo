@@ -95,6 +95,54 @@ function metricsOf(snapshot){
   return metrics;
 }
 
+function feedBoundary(snapshot,parent=null){
+  const values=[snapshot,parent].filter(value=>value&&typeof value==='object');
+  const metrics=metricsOf(snapshot),provenance=[];
+  // A selected record cannot remove its owner's simulation/local boundary.
+  // Omitted flags stay unknown; the presence of a read API is not live data.
+  for(const key of ['simulation','localOnly']){
+    if(values.some(value=>value[key]===true))metrics[key]=true;
+    else if(values.some(value=>value[key]===false))metrics[key]=false;
+  }
+  for(const key of ['truthClaim','executable']){
+    if(values.some(value=>value[key]===false))metrics[key]=false;
+  }
+  const sourceStatus=text(snapshot?.status??snapshot?.state,text(parent?.status??parent?.state));
+  const status=metrics.simulation===true?'simulation':metrics.localOnly===true?'local-only':sourceStatus||'observed';
+  if(sourceStatus&&sourceStatus!==status)metrics.sourceStatus=sourceStatus;
+  if(metrics.simulation===true)provenance.push('simulation');
+  if(metrics.localOnly===true)provenance.push('local-only');
+  for(const value of values){
+    const source=text(value.source);if(source&&!provenance.includes(source))provenance.push(source);
+  }
+  // Only the record that explicitly attributes an external observation gets
+  // these fields. A local owner may contain such a quote without becoming a
+  // provider, verified outcome, or model confidence score itself.
+  const provider=text(snapshot?.providerId,text(snapshot?.provider));
+  if(snapshot?.externalSource===true&&provider){
+    provenance.push('provider-observation','provider:'+provider);
+    metrics.providerId=provider;
+    if(typeof snapshot.currentPrice==='number'&&Number.isFinite(snapshot.currentPrice)&&snapshot.currentPrice>=0){
+      metrics.currentPrice=snapshot.currentPrice;
+      const currency=text(snapshot.currency);if(currency)metrics.currency=currency;
+    }
+    const observed=text(snapshot.sourceObservedAt??snapshot.observedAt);
+    const observedStatus=text(snapshot.observedAtStatus);
+    if(observedStatus)metrics.observedAtStatus=observedStatus;
+    if(observed&&observedStatus!=='unavailable'&&Number.isFinite(Date.parse(observed)))metrics.observedAt=observed;
+    const retrieved=text(snapshot.retrievedAt);
+    if(retrieved&&Number.isFinite(Date.parse(retrieved)))metrics.retrievedAt=retrieved;
+    try{
+      const url=new URL(snapshot.sourceUrl);
+      if(url.protocol==='https:'&&!url.username&&!url.password){
+        // Endpoint attribution is enough here. Never project query tokens.
+        url.search='';url.hash='';provenance.push('provider-source:'+url.href);
+      }
+    }catch{/* Missing public attribution stays missing. */}
+  }
+  return {status,metrics,provenance};
+}
+
 function summaryOf(snapshot,fallback){
   if(typeof snapshot==='string')return text(snapshot,fallback);
   for(const key of ['summary','description','message','boundary','status','state']){
@@ -124,18 +172,21 @@ export function realFeatureFeedSeeds({feature,featureId=feature?.id,feed,selecte
   if(!featureId||!feed?.available)return [];
   const title=text(feature?.label??feature?.title,featureId);
   const kind=inferKind({id:featureId,kind:feature?.kind,type:feature?.type,group:feature?.group});
+  const boundary=feedBoundary(feed.snapshot);
+  const ownerProvenance=['matumbo-universal-reality-bridge','owner-snapshot',feed.sourceName];
   const primary={entityKey:'assembly:'+featureId+':live',kind:kind==='generic'?'artifact':kind,
     title,summary:summaryOf(feed.snapshot,text(feature?.summary??feature?.description,'Local feature state')),
-    status:text(feed.snapshot?.status??feed.snapshot?.state,'live'),metrics:metricsOf(feed.snapshot),
-    relations:['assembly:'+featureId],provenance:['matumbo-universal-reality-bridge','real-data',feed.sourceName],content:[]};
+    status:boundary.status,metrics:boundary.metrics,
+    relations:['assembly:'+featureId],provenance:[...ownerProvenance,...boundary.provenance],content:[]};
   const result=[primary];
   if(selected)for(const record of recordsOf(feed.snapshot,Math.max(0,limit-1))){
     const recordId=text(record.id??record.key??record.title??record.label);
     const inferred=inferKind(record);
+    const recordBoundary=feedBoundary(record,feed.snapshot);
     result.push({entityKey:'assembly:'+featureId+':live:'+recordId,kind:inferred==='generic'?primary.kind:inferred,
       title:text(record.title??record.label??record.name,recordId),summary:summaryOf(record,'Local record from '+feed.sourceName),
-      status:text(record.status??record.state,'live'),metrics:metricsOf(record),relations:[primary.entityKey],
-      provenance:[...primary.provenance,recordId],content:[]});
+      status:recordBoundary.status,metrics:recordBoundary.metrics,relations:[primary.entityKey],
+      provenance:[...new Set([...ownerProvenance,...recordBoundary.provenance,recordId])],content:[]});
   }
   // Only allowlisted presentation fields cross into canonical materialization.
   // Raw provider objects, credentials and complete private records stay owned

@@ -6,7 +6,7 @@ Voice extends the current Reality Assembly and its ordinary editable controls. O
 
 The **Voice** button lives in the existing Assembly header. You can also press **Alt + Shift + V**. Focus a text field, open Voice, confirm the destination and language, then start dictation. Stop, review or edit the transcript, and choose **Insert into field**. Search and Send stay separate actions. Passwords and fields marked `data-voice-exclude` are excluded. When the selected object or destination changes, choose the destination again; reviewed words remain available.
 
-**Search app** explicitly fills and submits the existing visible object search form. When that search is hidden by the mobile layout or another view, Voice retains the words and explains that the object search must be opened first. No recognition callback searches automatically. **AI tools** opens the existing Web + AI feature; this port does not install the historical My GPT provider bridge or a hands-free conversation UI.
+**Search app** explicitly fills and submits the existing visible object search form. When that search is hidden by the mobile layout or another view, Voice retains the words and explains that the object search must be opened first. No recognition callback searches automatically. **AI tools** opens the existing Web + AI feature. Its **MY GPT** tab supports reviewed dictation and an optional separately consented voice dialogue; [My GPT](MY_GPT.md) explains provider setup and its destination/lifecycle controls.
 
 Number fields replace the whole value and retain minimum, maximum, step and validation constraints. Use digits such as `12.5`; ambiguous number words stay available for review. Date and time fields accept the exact ISO-shaped format shown in Voice. Invalid dates or values leave the destination unchanged. File inputs retain their native controls.
 
@@ -58,3 +58,8 @@ python -m unittest discover -s tests -p test_voice_kit.py
 The default output is `work/voice-kit/`. The builder refuses to replace an existing archive or manifest; use a new `--output` directory for another snapshot. It copies an explicit allowlist of browser modules, tests, documentation and an adoption example, preserving relative imports. It adds no credentials, provider bridge, server, delivery service or external dependency. Every payload file has a size and SHA-256 in the manifest; a separate checksum covers the complete ZIP. The source revision identifies the base while source hashes identify actual working-copy bytes.
 
 After extracting, run `python -m http.server 8090 --bind 127.0.0.1` in that directory and visit `http://127.0.0.1:8090/examples/`. Run `npm test` in the extracted package to verify its independent imports and local encryption round trips. Its Node tests use browser doubles and do not establish physical microphone quality or device rendering. A separate application still needs its own integration and verification.
+
+
+## Rooms
+
+The existing Rooms object now also owns a bounded local conversation workspace. Create a local room or enter one where the canonical projection permits writing; an observer projection stays read-only. Text/captions remain readable browser data. Voice defaults to the same audio-only encryption with a separately retained code. Leaving keeps saved history. Closing the object, changing rooms, losing projected membership, or hiding the page stops recording/unlocked playback. No local room action delivers a message to another person or grants canonical membership.

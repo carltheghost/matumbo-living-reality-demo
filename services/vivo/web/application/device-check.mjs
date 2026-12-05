@@ -56,9 +56,19 @@ function staticChecks(){
 }
 staticChecks();
 
-function fetchWithTimeout(url,options={},timeoutMs=4000){
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
-  return fetch(url,{...options,signal:controller.signal}).finally(()=>clearTimeout(timer));
+async function fetchWithTimeout(url,options={},timeoutMs=4000,consume=response=>response){
+  const controller=new AbortController();
+  let timer;
+  try{
+    const timeout=new Promise((_,reject)=>{
+      timer=setTimeout(()=>{controller.abort();reject(Error('Device check request timed out'));},timeoutMs);
+    });
+    const request=Promise.resolve().then(()=>fetch(url,{...options,signal:controller.signal})).then(response=>{
+      if(controller.signal.aborted)throw Error('Device check request timed out');
+      return consume(response);
+    });
+    return await Promise.race([request,timeout]);
+  }finally{clearTimeout(timer);}
 }
 async function readReleaseIdentity(){
   try{
@@ -80,9 +90,10 @@ async function measureNetwork(){
   const samples=[];
   for(let i=0;i<5;i++){
     const t=performance.now();
-    const response=await fetchWithTimeout('/healthz',{cache:'no-store'});
-    const body=await response.json();
-    if(!response.ok||!body.ok)throw Error('Remote authority is not ready');
+    await fetchWithTimeout('/healthz',{cache:'no-store'},4000,async response=>{
+      const body=await response.json();
+      if(!response.ok||!body.ok)throw Error('Remote authority is not ready');
+    });
     samples.push(performance.now()-t);
     await new Promise(resolve=>setTimeout(resolve,50));
   }

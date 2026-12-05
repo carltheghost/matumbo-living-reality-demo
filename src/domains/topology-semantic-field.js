@@ -61,23 +61,25 @@ function normalizeUvRect(rect) {
 function uvBoundsForFaces(faces, uvs) {
   if (!uvs) return null;
   let minU=Infinity,minV=Infinity,maxU=-Infinity,maxV=-Infinity;
-  const triangles=[];
+  const triangles=[],triangleFaceIndices=[];
   for (const face of faces) {
     const tri=[];
     for (const original of face.original) {
       const u=Number(uvs[original*2]), v=Number(uvs[original*2+1]);
       if (!Number.isFinite(u)||!Number.isFinite(v)) continue;
-      const point=[u-Math.floor(u),v-Math.floor(v)];
+      // CanvasTexture uses ClampToEdgeWrapping: an endpoint of 1 stays 1.
+      const point=[clamp(u),clamp(v)];
       tri.push(point);
       minU=Math.min(minU,point[0]);maxU=Math.max(maxU,point[0]);
       minV=Math.min(minV,point[1]);maxV=Math.max(maxV,point[1]);
     }
-    if (tri.length===3) triangles.push(tri);
+    if (tri.length===3) { triangles.push(tri);triangleFaceIndices.push(face.sourceIndex); }
   }
   if (!Number.isFinite(minU)) return null;
   return {
     rect:normalizeUvRect({x:minU,y:minV,w:Math.max(.001,maxU-minU),h:Math.max(.001,maxV-minV)}),
     trianglesUv:triangles,
+    triangleFaceIndices,
   };
 }
 
@@ -182,6 +184,7 @@ export function analyzeTopology({
     if(doubleArea<EPS)continue;
     faces.push({
       id:faces.length,
+      sourceIndex:i/3,
       vertices,
       original,
       normal:norm3(raw),
@@ -200,8 +203,9 @@ export function analyzeTopology({
       const a=face.vertices[i],b=face.vertices[(i+1)%3];
       adjacency[a].add(b);adjacency[b].add(a);
       const key=edgeKey(a,b);
-      if(!edges.has(key))edges.set(key,{key,vertices:a<b?[a,b]:[b,a],faces:[]});
+      if(!edges.has(key))edges.set(key,{key,vertices:a<b?[a,b]:[b,a],faces:[],directions:[]});
       edges.get(key).faces.push(face.id);
+      edges.get(key).directions.push(a<b?1:-1);
     }
   }
 
@@ -230,7 +234,9 @@ export function analyzeTopology({
       const nA=faces[edge.faces[0]].normal,nB=faces[edge.faces[1]].normal;
       angle=Math.acos(clamp(dot3(nA,nB),-1,1));
       const e=norm3(sub3(welded[edge.vertices[1]],welded[edge.vertices[0]]));
-      sign=dot3(cross3(nA,nB),e);
+      // Use the first face's oriented half-edge. Swapping face enumeration
+      // reverses both the cross product and this direction, preserving sign.
+      sign=dot3(cross3(nA,nB),e)*edge.directions[0];
       type=angle>=seamAngle?(sign>=0?'ridge':'valley'):'smooth';
     }else if(edge.faces.length>2)type='nonmanifold';
     const seam=type!=='smooth';
@@ -242,19 +248,21 @@ export function analyzeTopology({
     });
   }
 
-  const components=connectedComponents(adjacency);
+  const components=connectedComponents(adjacency).filter(vertices=>vertices.some(v=>vertexFaces[v].length));
   const componentOf=componentForVertex(components);
   const componentFaces=components.map(()=>new Set());
   faces.forEach(face=>face.vertices.forEach(v=>componentFaces[componentOf[v]].add(face.id)));
   const shells=components.map((vertices,id)=>{
     const vertexSet=new Set(vertices);
     const boundaryEdges=edgeRecords.filter(e=>e.type==='boundary'&&vertexSet.has(e.vertices[0])&&vertexSet.has(e.vertices[1]));
+    const nonmanifoldEdges=edgeRecords.filter(e=>e.type==='nonmanifold'&&vertexSet.has(e.vertices[0])&&vertexSet.has(e.vertices[1]));
     return {
       id,
       vertices:[...vertices],
       faces:[...componentFaces[id]].sort((a,b)=>a-b),
-      closed:boundaryEdges.length===0,
+      closed:boundaryEdges.length===0&&nonmanifoldEdges.length===0,
       boundaryEdgeCount:boundaryEdges.length,
+      nonmanifoldEdgeCount:nonmanifoldEdges.length,
     };
   });
 
@@ -288,6 +296,7 @@ export function analyzeTopology({
       boundaryEdgeCount:boundaryCount,
       rect:uv?.rect??fallbackRect(id,cellFaceIds.length),
       trianglesUv:uv?.trianglesUv??[],
+      triangleFaceIndices:uv?.triangleFaceIndices??[],
     };
   });
 
@@ -303,7 +312,7 @@ export function analyzeTopology({
     originalVertexCount:originalCount,
     faceCount:faces.length,
     positions:welded.map(p=>p.map(round6)),
-    faces:faces.map(f=>({id:f.id,vertices:[...f.vertices],original:[...f.original],normal:f.normal.map(round6),area:round6(f.area),centroid:f.centroid.map(round6)})),
+    faces:faces.map(f=>({id:f.id,sourceIndex:f.sourceIndex,vertices:[...f.vertices],original:[...f.original],normal:f.normal.map(round6),area:round6(f.area),centroid:f.centroid.map(round6)})),
     adjacency:adjacency.map(set=>[...set].sort((a,b)=>a-b)),
     vertexFaces:vertexFaces.map(list=>[...list].sort((a,b)=>a-b)),
     vertexNormals:vertexNormals.map(n=>n.map(round6)),
@@ -336,52 +345,138 @@ function roleForCell(cell) {
   return 'surface-cell';
 }
 
-export function semanticPatchesFromTopology({topology,content=[]}={}) {
+const triangleArea = ([a,b,c]) => Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))*.5;
+
+function uvEntries(topology, materialGroups, surfaceSlots) {
+  const entries=[];
+  for(const cell of topology.cells) {
+    const faces=cell.faces.map(id=>topology.faces[id].sourceIndex??id);
+    const r=cell.rect;
+    const triangles=cell.trianglesUv.length?cell.trianglesUv:[
+      [[r.x,r.y],[r.x+r.w,r.y],[r.x+r.w,r.y+r.h]],
+      [[r.x,r.y],[r.x+r.w,r.y+r.h],[r.x,r.y+r.h]],
+    ];
+    triangles.forEach((points,index)=>{
+      if(triangleArea(points)<=EPS)return;
+      const faceIndex=cell.triangleFaceIndices?.[index]??faces[index%faces.length];
+      const group=materialGroups.find(group=>faceIndex*3>=group.start&&faceIndex*3<group.start+group.count);
+      const slot=clamp(Number(group?.materialIndex??0),0,surfaceSlots-1);
+      entries.push({points,faceIndex,cell,slot});
+    });
+  }
+  return entries;
+}
+
+function boundsForEntries(entries) {
+  let minU=Infinity,minV=Infinity,maxU=-Infinity,maxV=-Infinity;
+  for(const {points} of entries)for(const [u,v] of points){
+    minU=Math.min(minU,u);minV=Math.min(minV,v);maxU=Math.max(maxU,u);maxV=Math.max(maxV,v);
+  }
+  return {x:minU,y:minV,w:maxU-minU,h:maxV-minV};
+}
+
+// Clip original UV triangles, retaining their actual raycaster face ownership.
+// Each split uses complementary half-planes, so distinct meanings cannot paint
+// over one another, even when several mesh walls share the same UV chart.
+function clipEntries(entries,axis,cut,lower) {
+  const result=[];
+  for(const entry of entries) {
+    const polygon=[];
+    for(let i=0;i<entry.points.length;i++) {
+      const a=entry.points[i],b=entry.points[(i+1)%entry.points.length];
+      const aInside=lower?a[axis]<=cut:a[axis]>=cut;
+      const bInside=lower?b[axis]<=cut:b[axis]>=cut;
+      if(aInside)polygon.push(a);
+      if(aInside!==bInside) {
+        const t=(cut-a[axis])/(b[axis]-a[axis]);
+        polygon.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]);
+      }
+    }
+    for(let i=1;i+1<polygon.length;i++) {
+      const points=[polygon[0],polygon[i],polygon[i+1]];
+      if(triangleArea(points)>EPS)result.push({...entry,points});
+    }
+  }
+  return result;
+}
+
+function partitionEntries(entries,count) {
+  if(count===1)return [entries];
+  const bounds=boundsForEntries(entries),axis=bounds.w>=bounds.h?0:1;
+  const leftCount=Math.floor(count/2);
+  const cut=(axis===0?bounds.x:bounds.y)+(axis===0?bounds.w:bounds.h)*leftCount/count;
+  const left=clipEntries(entries,axis,cut,true),right=clipEntries(entries,axis,cut,false);
+  if(!left.length||!right.length)throw Error('semantic chart has insufficient UV area');
+  return [...partitionEntries(left,leftCount),...partitionEntries(right,count-leftCount)];
+}
+
+export function semanticPatchesFromTopology({topology,content=[],materialGroups=[],surfaceSlots=1}={}) {
   if(!topology?.cells?.length)throw Error('topology cells are required');
   const items=content.length?content:[
     {id:'identity',label:'IDENTITY',value:'topology-native',priority:1},
     {id:'state',label:'STATE',value:'live',priority:.9},
     {id:'signal',label:'SIGNAL',value:'object-born',priority:.8},
   ];
-  const rankedCells=topology.cells.map(cell=>({...cell,score:cellScore(cell)}))
-    .sort((a,b)=>b.score-a.score||b.area-a.area||a.id-b.id);
   const sortedItems=items.map((item,index)=>({...item,__index:index}))
     .sort((a,b)=>(Number(b.priority??.5)-Number(a.priority??.5))||a.__index-b.__index);
-
+  const entries=uvEntries(topology,materialGroups,Math.max(1,surfaceSlots));
+  if(!entries.length)throw Error('topology has no non-degenerate UV chart');
+  const slots=[...new Set(entries.map(entry=>entry.slot))].sort((a,b)=>a-b);
   const assigned=new Array(items.length);
-  sortedItems.forEach((item,rank)=>{
-    const cell=rankedCells[rank%rankedCells.length];
-    const rect=normalizeUvRect(cell.rect);
-    assigned[item.__index]=readonly({
-      id:String(item.id??`patch-${item.__index+1}`),
-      label:String(item.label??item.title??`Patch ${item.__index+1}`),
-      value:item.value??item.text??'',
-      action:item.action??'inspect',
-      priority:clamp(Number(item.priority??.5)),
-      kind:item.kind??'data',
-      state:item.state??'idle',
-      interactive:item.interactive!==false,
-      provenance:[...(item.provenance??[]),'topology-native',`cell:${cell.id}`],
-      topologyCellId:cell.id,
-      topologyRole:roleForCell(cell),
-      topologyKind:cell.kind,
-      topologyScore:cell.score,
-      faceIndices:[...cell.faces],
-      vertexIds:[...cell.vertices],
-      rect,
-      trianglesUv:cell.trianglesUv.map(tri=>tri.map(p=>[round6(p[0]),round6(p[1])])),
-      surfaceSlot:0,
+  slots.forEach((slot,slotIndex)=>{
+    const slotItems=sortedItems.filter((_,index)=>index%slots.length===slotIndex);
+    if(!slotItems.length)return;
+    const partitions=partitionEntries(entries.filter(entry=>entry.slot===slot),slotItems.length);
+    slotItems.forEach((item,index)=>{
+      const owned=partitions[index];
+      const cells=[...new Set(owned.map(entry=>entry.cell))].sort((a,b)=>cellScore(b)-cellScore(a)||b.area-a.area||a.id-b.id);
+      const cell=cells[0];
+      assigned[item.__index]=readonly({
+        id:String(item.id??`patch-${item.__index+1}`),
+        label:String(item.label??item.title??`Patch ${item.__index+1}`),
+        value:item.value??item.text??'',
+        action:item.action??'inspect',
+        priority:clamp(Number(item.priority??.5)),
+        kind:item.kind??'data',
+        state:item.state??'idle',
+        interactive:item.interactive!==false,
+        provenance:[...(item.provenance??[]),'topology-native',...cells.map(cell=>`cell:${cell.id}`)],
+        topologyCellId:cell.id,
+        topologyCellIds:cells.map(cell=>cell.id),
+        topologyRole:roleForCell(cell),
+        topologyKind:cell.kind,
+        topologyScore:cellScore(cell),
+        faceIndices:[...new Set(owned.map(entry=>entry.faceIndex))].sort((a,b)=>a-b),
+        triangleFaceIndices:owned.map(entry=>entry.faceIndex),
+        vertexIds:[...new Set(cells.flatMap(cell=>cell.vertices))].sort((a,b)=>a-b),
+        rect:boundsForEntries(owned),
+        trianglesUv:owned.map(entry=>entry.points.map(point=>[...point])),
+        surfaceSlot:slot,
+      });
     });
   });
   return readonly(assigned);
 }
 
-export function resolvePatchByFace(patches,faceIndex) {
+function triangleContainsUv(triangle,uv) {
+  const u=clamp(uv.x),v=clamp(uv.y);
+  const signs=triangle.map((a,i)=>{
+    const b=triangle[(i+1)%3];
+    return (b[0]-a[0])*(v-a[1])-(b[1]-a[1])*(u-a[0]);
+  });
+  return !signs.some(sign=>sign>EPS)||!signs.some(sign=>sign<-EPS);
+}
+
+export function resolvePatchByFace(patches,faceIndex,uv=null,surfaceSlot=null) {
   const id=Number(faceIndex);
   if(!Number.isInteger(id)||id<0)return null;
+  if(uv&&(!Number.isFinite(uv.x)||!Number.isFinite(uv.y)))return null;
   let best=null;
   for(const patch of patches??[]){
     if(!(patch.faceIndices??[]).includes(id))continue;
+    if(surfaceSlot!==null&&(patch.surfaceSlot??0)!==surfaceSlot)continue;
+    if(uv&&!patch.trianglesUv.some((triangle,index)=>
+      (patch.triangleFaceIndices?.[index]??id)===id&&triangleContainsUv(triangle,uv)))continue;
     if(!best||(patch.priority??0)>(best.priority??0))best=patch;
   }
   return best;

@@ -419,3 +419,43 @@ test("XR observer queues a bound presentation snapshot, applies it after gesture
  assert.equal(session.getPresentationSnapshot().applied,false);
  await session.destroy();
 });
+
+test('cached suspension ends XR while retaining its owner for a new explicit start', async () => {
+  const harness = createHarness(); let requests = 0;
+  const requestSession = harness.navigatorRoot.xr.requestSession;
+  harness.navigatorRoot.xr.requestSession = (...args) => { requests++; return requestSession(...args); };
+  const session = createImmersiveSession({ THREE: FakeThree, ...harness });
+  assert.equal(await session.start('immersive-ar'), true);
+  const controllerCount = session.getSnapshot().controllerCount;
+  await session.suspend();
+  assert.equal(harness.ended, true); assert.equal(session.active, false); assert.equal(harness.controls.enabled, true);
+  assert.equal(session.getSnapshot().controllerCount, controllerCount); assert.equal(requests, 1);
+  assert.equal(await session.start('immersive-ar'), true, 'the cached owner is reusable, not destroyed');
+  assert.equal(requests, 2); await session.destroy();
+});
+
+test('cached suspension cancels a late XR grant before renderer binding without destroying the toolbar owner', async () => {
+  const harness = createHarness(); let resolveRequest, ended = 0, bindings = 0;
+  const requestSession = harness.navigatorRoot.xr.requestSession;
+  harness.navigatorRoot.xr.requestSession = () => new Promise(resolve => { resolveRequest = resolve; });
+  harness.renderer.xr.setSession = async () => { bindings++; };
+  const session = createImmersiveSession({ THREE: FakeThree, ...harness });
+  const pending = session.start('immersive-ar');
+  await session.suspend(); resolveRequest({ async end() { ended++; } });
+  assert.equal(await pending, false); assert.equal(ended, 1); assert.equal(bindings, 0); assert.equal(session.active, false);
+  harness.navigatorRoot.xr.requestSession = requestSession;
+  assert.equal(await session.start('immersive-ar'), true); assert.equal(bindings, 1); await session.destroy();
+});
+
+test('a canceled old XR request rejection cannot end a later explicit session', async () => {
+  const harness = createHarness(); let rejectRequest;
+  const requestSession = harness.navigatorRoot.xr.requestSession;
+  harness.navigatorRoot.xr.requestSession = () => new Promise((_resolve, reject) => { rejectRequest = reject; });
+  const session = createImmersiveSession({ THREE: FakeThree, ...harness });
+  const pending = session.start('immersive-ar'); await session.suspend();
+  harness.navigatorRoot.xr.requestSession = requestSession;
+  assert.equal(await session.start('immersive-ar'), true);
+  rejectRequest(new Error('old browser permission dismissed'));
+  assert.equal(await pending, false); assert.equal(session.active, true); assert.equal(harness.ended, false);
+  await session.destroy();
+});

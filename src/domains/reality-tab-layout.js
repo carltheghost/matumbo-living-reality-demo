@@ -8,6 +8,17 @@ export const REALITY_TAB_FORMS=Object.freeze({
   cylinder:Object.freeze({label:'Cylinder',width:1.36,height:1.64,depth:1.36,radius:.68}),
   cube:Object.freeze({label:'Cube',width:1.42,height:1.42,depth:1.42,radius:.71}),
   wave:Object.freeze({label:'Wave',width:1.92,height:1.12,depth:.18,radius:.98}),
+  'triangular-prism':Object.freeze({label:'Triangular prism',width:1.6,height:1.5,depth:1.24,radius:.8}),
+  torus:Object.freeze({label:'Torus',width:1.84,height:1.84,depth:.56,radius:.92}),
+  octahedron:Object.freeze({label:'Octahedron',width:1.86,height:1.86,depth:1.36,radius:.93}),
+});
+/** Rectangular reading areas cut into these native volumes. The torus area
+ * sits on its upper annulus, never over the hole. The dimensions describe
+ * control viewports, not replacement bodies or another renderer. */
+export const REALITY_NATIVE_READING_FACETS=Object.freeze({
+  'triangular-prism':Object.freeze({width:.9,height:.54,x:0,y:-.39,z:.62}),
+  torus:Object.freeze({width:.84,height:.36,x:0,y:.59,z:.12}),
+  octahedron:Object.freeze({width:.9,height:.54,x:0,y:0,z:.13}),
 });
 // The nominal wave height is the midline-to-midline panel height. Its
 // two crest/trough edges add 7.5% on each side to the front envelope.
@@ -55,6 +66,10 @@ export function realityTabRadius(object){
   // reserve empty corners around a sphere, especially at a large user size.
   const radius=object.shape==='sphere'
     ?Math.min(form.width,form.height,form.depth)/2
+    :object.shape==='torus'
+      ?Math.min(form.width,form.height)/2
+    :object.shape==='octahedron'
+      ?Math.max(form.width,form.height,form.depth)/2
     :object.shape==='cylinder'
       ?Math.hypot(Math.min(form.width,form.depth)/2,form.height/2)
       :Math.hypot(form.width/2,form.height/2,form.depth/2);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createHandle, isExpired, revoke } from '../src/domains/portal-sessions/opaque-handle.js';
+import { createHandle, isExpired, revoke, isAuthenticHandle, isHandleRevoked } from '../src/domains/portal-sessions/opaque-handle.js';
 import { createSession } from '../src/domains/portal-sessions/session.js';
 import { registerAdapter, resolve } from '../src/domains/portal-sessions/adapter-registry.js';
 import { checkSession } from '../src/domains/portal-sessions/health.js';
@@ -151,16 +151,61 @@ test('health statuses cover healthy, stale, expired, revoked, dead, and offline'
     issuedAt: 100,
     ttlMs: 100
   });
-  const offline = createSession(offlineHandle);
+  let preCloseHealth;
+  const offline = createSession(offlineHandle, {
+    onEvent(event) {
+      if (event.to === 'closing') preCloseHealth = checkSession(offline, event.at);
+    }
+  });
   offline.activate(101);
   offline.markIdle(102);
   assert.throws(() => offline.close('', 103), /reason/);
   offline.close('disconnecting', 103);
   // A closed session is dead; offline is represented by the closing transition
   // and is observable through the same health contract before closure.
-  const preCloseHealth = {
-    ...checkSession(offline, 104),
-    status: 'offline'
-  };
   assert.equal(preCloseHealth.status, 'offline');
+  assert.equal(checkSession(offline, 104).status, 'dead');
+});
+
+test('revoking an immutable handle invalidates existing sessions and every issued view', () => {
+  const original = createHandle({ serviceId: 'live-revoke', capabilities: ['read'], issuedAt: 100, ttlMs: 100 });
+  const session = createSession(original).activate(101);
+  assert.equal(checkSession(session, 102).status, 'healthy');
+  const revoked = revoke(original);
+  assert.equal(original.status, 'active', 'the original view remains immutable');
+  assert.equal(Object.isFrozen(original), true);
+  assert.equal(Object.isFrozen(revoked), true);
+  assert.equal(isAuthenticHandle(original), true);
+  assert.equal(isAuthenticHandle(revoked), true);
+  assert.equal(isHandleRevoked(original), true);
+  assert.equal(isHandleRevoked(revoked), true);
+  assert.equal(isHandleRevoked(revoke(revoked)), true);
+  assert.equal(checkSession(session, 103).status, 'revoked');
+  assert.equal(checkSession(createSession(revoked), 103).status, 'revoked');
+});
+
+test('session creation and revocation reject exact copies and handles from a different issuer', async () => {
+  const params = { serviceId: 'issuer', capabilities: ['read'], issuedAt: 0, ttlMs: 100 };
+  const issued = createHandle(params);
+  const copy = Object.freeze({ ...issued });
+  const otherIssuer = await import('../src/domains/portal-sessions/opaque-handle.js?issuer=foreign');
+  const foreign = otherIssuer.createHandle(params);
+  for (const candidate of [copy, foreign]) {
+    assert.equal(isAuthenticHandle(candidate), false);
+    assert.equal(isHandleRevoked(candidate), false);
+    assert.throws(() => createSession(candidate), /invalid session handle/);
+    assert.throws(() => revoke(candidate), /invalid handle/);
+  }
+  // A separate session module can consume the canonical issuer, but cannot
+  // impersonate the canonical module's private health-view interface.
+  const otherSession = await import('../src/domains/portal-sessions/session.js?session=foreign');
+  assert.throws(() => checkSession(otherSession.createSession(issued), 1), /must be a portal session/);
+  assert.equal(checkSession(createSession(issued).activate(1), 2).status, 'healthy');
+});
+
+test('expiry arithmetic rejects overflow and invalid diagnostic expiry values', () => {
+  assert.throws(() => createHandle({ serviceId: 'overflow', capabilities: [], issuedAt: Number.MAX_VALUE, ttlMs: Number.MAX_VALUE }), /expiresAt must be a finite number/);
+  for (const expiresAt of [undefined, NaN, Infinity, -Infinity, '100']) {
+    assert.throws(() => isExpired({ expiresAt }, 10), /expiresAt must be a finite number/);
+  }
 });

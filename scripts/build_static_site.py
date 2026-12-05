@@ -3,13 +3,14 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
 from verify_static_entrypoints import verify_entrypoints
 
 ROOT_FILES = {"index.html", "favicon.svg", "vivo-phone-sw.js", "mobile-chrome.js"}
-PUBLIC_PREFIXES = ("src/", "vendor/", "services/vivo/web/")
+PUBLIC_PREFIXES = ("src/", "vendor/", "assets/", "public/", "services/vivo/web/")
 OPTIONAL_REALITY_MARKER = '<script type="module">import("./src/render/reality-25-bridge.js?v=20260922-directional3").catch((error)=>{try{console.warn("[reality25] optional surface degraded:",error);}catch{}});</script>'
 
 
@@ -37,7 +38,9 @@ def build_static_site(source, output):
         shutil.copy2(original, target)
     index = output / "index.html"
     html = index.read_text(encoding="utf-8")
-    if OPTIONAL_REALITY_MARKER not in html:
+    # Cache versions identify distinct browser modules. Preserve the existing
+    # owner's import so bundling cannot install the same surface a second time.
+    if not re.search(r'''import\(["']\./src/render/reality-25-bridge\.js(?:[?#][^"']*)?["']\)''', html):
         if "</body>" not in html:
             raise ValueError("Canonical index has no body closing tag")
         html = html.replace("</body>", OPTIONAL_REALITY_MARKER + "</body>")

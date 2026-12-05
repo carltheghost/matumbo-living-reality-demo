@@ -138,3 +138,10 @@ research/vivo-phase-fabric/training-data/validation-2602.npz -text
 research/vivo-phase-fabric/viva_phase/__init__.py -text
 research/vivo-phase-fabric/viva_phase/solver.py -text
 research/vivo-phase-fabric/web/target-mailbox.mjs -text
+
+# Preserve pinned local vision assets across Windows and Linux checkouts.
+vendor/mediapipe-tasks-vision-1.0.1/** -text -whitespace
+assets/models/vision/*.task -text
+
+# Keep pinned Reality .25 Git blobs byte-identical in Windows checkouts.
+vendor/matumbo-living-reality-25/** text eol=lf

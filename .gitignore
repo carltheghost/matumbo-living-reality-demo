@@ -20,3 +20,8 @@ runtime/merge4/node_modules/
 *.p12
 *.pfx
 *.jks
+
+# Local dependencies, portable packages, and launcher state.
+node_modules/
+dist/
+work/

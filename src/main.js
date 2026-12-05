@@ -1,7 +1,15 @@
+import tokenApi from './domains/token-boot.js';
+import { createEconomicRuntime } from './domains/economic-runtime.js';
+import { createEconomicWorldContribution, ECONOMIC_WORLD_SOURCE } from './domains/economic-world-projection.js';
+import { mountCreatorEconomyTools } from './render/creator-economy-tools.js';
+import { mountEconomicOwnerLinks } from './render/economic-owner-links.js';
+import { LENS_BOT_FACTORIES } from './domains/lens-bot-plugins.js';
 import * as THREE from 'three';
-import {mountCityJourney,resolveCityRoute} from './render/city-journey.js?v=20260922-cache2';
-// Reject mixed/unknown City URLs before legacy route bootstrap can act on them.
-if(resolveCityRoute(location.search).status==='rejected'){
+import {mountCityJourney,resolveCityRoute} from './render/city-journey.js?v=20261204-reviewed-backlog1';
+import { createRealityLensNavigation, featureNavigationUrl, resolveRealityLensSpaceRoute } from './render/reality-lens-navigation.js';
+import { createAssemblyEnvironmentVisibility } from './render/assembly-environment-visibility.js';
+// Reject mixed or unknown local group routes before specialized bootstrap can act.
+if(resolveCityRoute(location.search).status==='rejected'||resolveRealityLensSpaceRoute(location.search).status==='rejected'){
   const safeUrl=new URL(location.href);safeUrl.search='?feature=reality-lens';history.replaceState(null,'',safeUrl);
 }
 import { mountCenteredSurfaces } from './render/centered-surfaces.js?v=20260923-reality-lens-controls4';
@@ -17,23 +25,16 @@ import { createViewContextSnapshot } from './domains/view-context.js?v=20261204-
 import { installObjectSpacePresentationBootstrap } from './presentation/object-space-presentation-bootstrap.js';
 import { validateObjectSpaceReceiverSession } from './presentation/object-space-receiver-frame.js';
 import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
-import { mountTokenTicker } from './render/token-ticker.js?v=20260920-ticker1';
+import { mountTokenOwnerTools } from './render/token-owner-tools.js';
+import { mountTokenActivityTools } from './render/token-activity-tools.js';
 import { createTumboCoinVisual, readTumboCoinState } from './render/tumbo-coin.js';
-// Hibernation vault console — mounts the vault glass-cube chip.
-// Guarded dynamic import: token-vault-ui.js is mid-flight (its imports don't
-// match token.js yet); a static import would fail the whole module graph and
-// red-banner the boot. Mounts automatically once the lane lands a consistent graph.
-import('./domains/token-vault-ui.js?v=20260922-cache2').catch(() => {});
-// Token transfers console — side-effect import; mounts the transfers glass-cube chip.
-// Optional token-transfer presentation lane: a broken transfer UI must never red-banner the main world boot.
-import('./domains/token-transfers-ui.js?v=20260922-token-transfers-cube3').catch((error) => {
-  console.warn('[token-transfers] presentation lane degraded:', error);
-});
-import { initMobilePanelManager } from './render/mobile-panel-manager.js?v=20260922-cache2';
+// Token tools load within their existing Asset Token owner on explicit open.
+// The canonical startup engine is already owned by token-boot.
+import { initMobilePanelManager } from './render/mobile-panel-manager.js?v=20261204-reviewed-backlog1';
 import { installMobileFreezeGuard } from './render/mobile-freeze-guard.js?v=20260922-mfg1';
-import { mountPhotoMascot } from './render/photo-mascot-mount.js?v=20261204-window53';
-import { createPersonStudio } from './render/person-studio.js?v=20260918-avatar-chess';
-import { createRealityAssembly, CLEAN_LANDING_CAMERA } from './render/reality-assembly.js?v=20261204-finite-native-geometry';
+import { mountPhotoMascot } from './render/photo-mascot-mount.js?v=20261204-reviewed-backlog1';
+import { createPersonStudio } from './render/person-studio.js?v=20261204-reviewed-backlog1';
+import { createRealityAssembly, CLEAN_LANDING_CAMERA } from './render/reality-assembly.js?v=20261204-reviewed-backlog1';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { MANIPULATE_MODES } from './render/manipulate-controls.js?v=20260922-cache2';
@@ -46,7 +47,7 @@ import { createDeviceProjection, readBrowserProjectionPreferences } from './proj
 import { createDistributionExplorer } from './render/distribution-explorer.js?v=20260922-cache2';
 import { createLaunchDistributionRehearsal } from './domains/distribution-registry.js?v=20260828-distribution163';
 import { createPersonOrganisms } from './render/person-organisms.js?v=20260922-cache2';
-import { FEATURE_DEFINITIONS, FEATURE_HANDOFF_LINKS, createFeatureNavigator } from './render/feature-navigator.js?v=20260923-spatial-tabs18';
+import { FEATURE_DEFINITIONS, FEATURE_HANDOFF_LINKS, createFeatureNavigator } from './render/feature-navigator.js?v=20261204-reviewed-backlog1';
 import { createCubeDive } from './render/cube-dive.js?v=20260919-dive';
 import { resolveHandoffHop, resolveHopVessel, resolveNestedDiveTargets } from './domains/cube-dive.js?v=20260919-dive';
 import { createLaunchConsole, validateLaunchCohortRoute, validateLaunchCohortCompareRoute } from './render/launch-console.js?v=20260922-cache2';
@@ -54,7 +55,7 @@ import { LAUNCH_RECEIPT_CONSOLE_SOURCE, createLaunchReceiptConsole } from './ren
 import { createSocialExplorerConsole } from './render/social-explorer.js?v=20260828-social-pulse1';
 import { SOCIAL_PULSE_SOURCE, createUnavailableSocialPulse, fetchSocialPulse } from './domains/social-pulse.js?v=20260828-social-pulse1';
 import { LAUNCH_KIT_CONSOLE_SOURCE, createLaunchKitConsole } from './render/launch-kit.js?v=20260827-kit2';
-import { createRoomSpaces } from './render/room-spaces.js?v=20260922-cache2';
+import { createRoomSpaces } from './render/room-spaces.js?v=20261204-reviewed-backlog1';
 import { CAMERA_INPUT_SOURCE, createCameraInput } from './render/camera-input.js?v=20260922-cache2';
 import { GESTURE_INPUT_SOURCE, createGestureInput } from './render/gesture-input.js?v=20260922-cache2';
 import {
@@ -70,8 +71,8 @@ import {
 } from './render/gaze-hand-coupling.js?v=20260829-gaze-hand185';
 import { createProjectionBridge } from './render/projection-bridge.js?v=20260922-cache2';
 import { createIntentTimeline } from './render/intent-timeline.js?v=20260922-cache2';
-import { createBlockWorldLayer } from './render/block-world.js?v=20260918-glass-open';
-import { createProjectionSession } from './render/projection-session.js?v=20260830-session218';
+import { createBlockWorldLayer } from './render/block-world.js?v=20261204-reviewed-backlog1';
+import { createProjectionSession } from './render/projection-session.js?v=20261204-domain-bindings1';
 import { applyBlockWorldFocusMode } from './render/block-world-focus.js?v=20260827-block-focus1';
 import { createBlockWorldQuickActions } from './render/cube-quick-actions.js?v=20260828-cube-actions155';
 import { PORTAL_RETURN_SOURCE, createPortalReturnHandoff } from './render/portal-return.js?v=20260827-portal-return1';
@@ -82,7 +83,7 @@ import { BLOCK_WORLD_SNAPSHOT_CONSOLE_SOURCE, createBlockWorldSnapshotConsole } 
 import { BLOCK_WORLD_RUNTIME_SYNC_SOURCE, createBlockWorldRuntimeSync } from './render/block-world-runtime-sync.js?v=20260828-runtime-sync171';
 import { ARENA_GAMES_SOURCE, ARENA_GAMES_CONSOLE_SOURCE } from './domains/arena-games.js?v=20260826-arena1';
 import { createArenaGamesConsole } from './render/arena-games.js?v=20260826-arena1';
-import { mountChessArena } from './render/chess-arena.js?v=20261204-4d1';
+import { mountChessArena } from './render/chess-arena.js?v=20261204-reviewed-backlog1';
 import { ACADEMY_CONSOLE_SOURCE, createAcademyConsole } from './render/academy.js?v=20260904-academy1';
 import {
   CONTRACTS_MARKETS_SOURCE,
@@ -108,7 +109,7 @@ import { MATTER_FORGE_SOURCE } from './domains/matter-forge.js?v=20260827-pictur
 import { PICTURE_MATTER_METADATA_SOURCE, createUnavailablePictureMatterMetadata, fetchPictureMatterMetadata } from './domains/picture-matter-metadata.js?v=20260828-picture-metadata1';
 import { PICTURE_MATTER_CONSOLE_SOURCE, createPictureMatterConsole } from './render/picture-matter.js?v=20260828-picture-metadata1';
 import { NFT_ATELIER_CONSOLE_SOURCE, createNftAtelierConsole } from './render/nft-atelier.js?v=20260918-nft1';
-import { mountCreatorStudioTools } from './render/creator-studio-tools.js';
+import { mountCreatorStudioTools } from './render/creator-studio-tools.js?v=20261204-reviewed-backlog1';
 import { mountRealityVoiceTools } from './render/reality-voice-tools.js';
 import { FROZEN_RELICS_CONSOLE_SOURCE, createFrozenRelicsConsole } from './render/frozen-relics.js?v=20260918-fr1';
 import { MUSE_AGENT_CONSOLE_SOURCE, createMuseAgentConsole } from './render/muse-agent.js?v=20260918-muse1';
@@ -122,14 +123,15 @@ import { createContractWorldContribution } from './domains/contract-world-projec
 import { COMPUTE_WORLD_SOURCE, createComputeWorldContribution } from './domains/compute-world-projection.js?v=20260925-compute1';
 import { createProjectionEnvelope } from './core/view-state.js';
 import { mountContractWorkbench } from './render/contract-workbench.js';
-import { createContractOrganism } from './render/contract-organism.js';
+import { createContractOrganism } from './render/contract-organism.js?v=20261204-reviewed-backlog1';
 import { mountBotPresence } from './render/bot-presence.js?v=20260923-lens-focus1';
 import { CONTRACT_ATELIER_CONSOLE_SOURCE, createContractAtelierConsole } from './render/contract-atelier.js?v=20260918-ctr1';
 import { LUNA_CONSOLE_SOURCE, createLunaCompanionConsole } from './render/luna-companion.js?v=20260918-luna1';
 import { WARDROBE_ATELIER_CONSOLE_SOURCE, createWardrobeAtelierConsole } from './render/wardrobe-atelier.js?v=20260918-wdr1';
 import { WHITE_PAPER_CONSOLE_SOURCE, createWhitePaperConsole } from './render/white-paper.js?v=20260918-wp1';
-import { GESTURE_LENS_CONSOLE_SOURCE, createGestureLensConsole } from './render/gesture-lens.js?v=20260918-gl1';
-import { createHandLensSession } from './render/hand-session.js?v=20260922-hand-lens-relocated';
+import { GESTURE_LENS_CONSOLE_SOURCE, createGestureLensConsole } from './render/gesture-lens.js?v=20261204-domain-bindings1';
+import { createHandLensSession } from './render/hand-session.js?v=20261204-shared-tracking';
+import { mountHandsEyesControls } from './render/hands-eyes-controls.js';
 import { createStoryModeConsole } from './render/story-mode.js?v=20260920-story1';
 import { LEDGER_PROOF_SOURCE } from './domains/ledger-proof.js?v=20260827-ledger1';
 import { LEDGER_PROOF_CONSOLE_SOURCE, createLedgerProofConsole } from './render/ledger-proof.js?v=20260827-ledger1';
@@ -146,10 +148,11 @@ import { DEVICE_PROJECTION_CONSOLE_SOURCE, createDeviceProjectionConsole } from 
 import { ASSET_MARKET_CONSOLE_SOURCE, createAssetMarketConsole } from './render/asset-market.js?v=20260828-asset-market1';
 import { createUnavailableAssetMarketEvidence, fetchAssetMarketEvidence } from './domains/asset-market.js?v=20260828-asset-market1';
 import { POPULATION_CONTEXT_SOURCE, createUnavailablePopulationContext, fetchPopulationContext } from './domains/population-context.js?v=20260828-population-context1';
-import { WEB_AI_CONSOLE_SOURCE, createWebAiConsole } from './render/web-ai.js?v=20260923-lens-return2';
+import { featureSelectionMayRefreshProvider } from './domains/provider-navigation.js';
+import { WEB_AI_CONSOLE_SOURCE, createWebAiConsole } from './render/web-ai.js?v=20261204-reviewed-backlog1';
 import { SOCIAL_MIRROR_CONSOLE_SOURCE } from './domains/social-mirror.js?v=20260922-cache2';
 import { createSocialMirrorConsole } from './render/social-mirror.js?v=20260923-reality-lens1';
-import { createYoutubeSurface } from './render/youtube-surface.js?v=20260926-search-play1';
+import { createYoutubeSurface } from './render/youtube-surface.js?v=20261204-reviewed-backlog1';
 import { openStaticFeatureRouteOnWebglFailure } from './render/static-feature-fallback.js';
 
 const runtimeStatus = globalThis.__MATUMBO_RUNTIME__;
@@ -170,6 +173,8 @@ const projectionBridge = createProjectionBridge();
 let featureNavigator = null;
 let personStudio = null;
 let realityAssembly = null;
+let realityLensNavigation = null;
+let assemblyEnvironmentVisibility = null;
 let originalSealRuntime = null;
 let originalSealViewer = null;
 let originalSealViewerModule = null;
@@ -277,6 +282,7 @@ let wardrobeAtelierConsole = null;
 let whitePaperConsole = null;
 let gestureLensConsole = null;
 let ledgerProofConsole = null;
+let economicOwnerLinks = null;
 let liveGatewayConsole = null;
 let worldEventsConsole = null;
 let sportsEventsConsole = null;
@@ -3163,6 +3169,7 @@ catch(error) { contractWorkspace=createUnavailableContractWorkspace(error); }
 frozenRelicsVault = contractWorkspace.vault;
 window.__TUMBO_CONTRACT_WORKSPACE__=contractWorkspace;
 nftAtelierConsole = createNftAtelierConsole({
+  onChange: publishAuthoringProjection,
   documentRoot: document,
   onSelect: (snapshot) => {
     const organ = organs.find((candidate) => candidate.id === 'proof');
@@ -3201,7 +3208,26 @@ nftAtelierConsole = createNftAtelierConsole({
   })),
 });
 window.__TUMBO_NFT_ATELIER__ = nftAtelierConsole;
+queueMicrotask(() => publishAuthoringProjection(nftAtelierConsole.createContribution()));
+let economicRuntime = null, economicRuntimeError = null;
+try {
+  economicRuntime = createEconomicRuntime({ engine: tokenApi.engine, onChange: snapshot => {
+    publishEconomicRuntimeWorld(snapshot);
+    economicOwnerLinks?.refresh(snapshot);
+    creatorEconomyTools?.refresh();
+    webAiConsole?.refreshComputeEconomy?.();
+  } });
+} catch (error) { economicRuntimeError = error; }
+window.__TUMBO_ECONOMIC_RUNTIME__ = economicRuntime;
+queueMicrotask(() => economicRuntime && publishEconomicRuntimeWorld(economicRuntime.snapshot()));
+const creatorEconomyTools = mountCreatorEconomyTools({
+  host: document.getElementById('nft-atelier-console'),
+  runtime: economicRuntime, error: economicRuntimeError, documentRoot: document, windowRoot: window,
+  applyDesign: descriptor => realityAssembly?.applyCreatorDesign?.(descriptor) ?? { applied: false, reason: 'Creator scene adapter is not ready' },
+  onNavigate: id => { featureNavigator.select(id, 'creator-design-step'); featureNavigator.close(); },
+});
 const creatorStudioTools = mountCreatorStudioTools({
+  getDesign: () => economicRuntime?.designSession.snapshot() ?? null,
   host: document.getElementById('nft-atelier-console'),
   documentRoot: document,
   windowRoot: window,
@@ -3327,7 +3353,7 @@ window.__TUMBO_MUSE_AGENT__ = museAgentConsole;
 // inside per-bot approved capabilities. 100% browser-local: no network, no
 // tokens, no OAuth, no external bot APIs. The Muse Agent plugin ships as the
 // built-in default bot.
-botPlazaRegistry = createBotRegistry();
+botPlazaRegistry = createBotRegistry({ pluginFactories: LENS_BOT_FACTORIES });
 // Contract mission part 3b: one shared bot-proposal queue and one shared
 // outcome desk. Bots bring outcome contracts to the queue; the Contract
 // Atelier console reviews them, and APPROVE opens the book on this desk.
@@ -3535,6 +3561,7 @@ catch(error) {
 window.__TUMBO_CONTRACT_LEDGER__ = contractLifecycleLedger;
 window.__TUMBO_CONTRACT_FLOW__ = contractFlow;
 contractAtelierConsole = createContractAtelierConsole({
+  onChange: publishAuthoringProjection,
   documentRoot: document,
   // Award NFTs from outcome contracts are minted as Frozen Relics from the
   // shared vault: the claim freezes in the relic core, its life keeps growing.
@@ -3547,7 +3574,7 @@ contractAtelierConsole = createContractAtelierConsole({
   // into the same review queue Tumbo already approves from.
   onContractApproved: ({ contract, proposal }) => contractFlow.handleContractApproved({ contract, proposal }),
   approveContractProposal: proposal=>contractFlow.approveProposal(proposal),
-  onScanRequested: () => contractFlow.scanAndQueue(),
+  onScanRequested: () => runUserRequestedContractScan(),
   onSelect: (snapshot) => {
     const organ = organs.find((candidate) => candidate.id === 'contract');
     if (organ) focusOrgan(organ, `contract-atelier-select:${snapshot.selectedId}`);
@@ -3585,6 +3612,7 @@ contractAtelierConsole = createContractAtelierConsole({
   })),
 });
 window.__TUMBO_CONTRACT_ATELIER__ = contractAtelierConsole;
+queueMicrotask(() => publishAuthoringProjection(contractAtelierConsole.createContribution()));
 
 // All new workflows share one persisted domain, not a parallel renderer store.
 // Local names are approval assertions only; no verified signing/payment exists.
@@ -3643,7 +3671,7 @@ try {
     root:contractWorkbenchHost,engine:contractAutomation,onSelect:updateContractOrganism,
     getPublicEvents:()=>lastContractPublicRecords.map(record=>({id:record.id,label:record.title,status:record.status,participants:(record.participants??record.teams??[]).map(team=>({name:team.name}))})),
     onRefreshEvidence:async({contractId})=>{
-      await runAutomaticContractScan({force:true});
+      await runUserRequestedContractScan();
       return lastContractEvidenceReport.byContract?.[contractId]??{observed:0,pending:0,errors:lastContractEvidenceReport.byContract?[]:lastContractEvidenceReport.errors};
     },
   });
@@ -3683,29 +3711,18 @@ window.addEventListener('pageshow',()=>{if(contractAutomationTimer===null)contra
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')runContractAutomation();});
 window.addEventListener('pagehide',()=>{window.clearInterval(contractAutomationTimer);contractAutomationTimer=null;});
 
-// Automatic prediction-contract generation.
-// The Prediction Place should populate itself without requiring a button press:
-// scan once after boot, then refresh every five minutes. The shared proposal
-// queue and contract-flow idempotency guard prevent duplicate game proposals,
-// including across page reloads. Failures are contained inside scanAndQueue()
-// and never affect the manual Contract Atelier.
-const AUTO_CONTRACT_SCAN_INTERVAL_MS = 5 * 60 * 1000;
-const AUTO_CONTRACT_SCAN_MIN_GAP_MS = 60 * 1000;
-let automaticContractScanInFlight = null;
-let automaticContractScanLastResult = null;
-let automaticContractScanLastStartedAt = 0;
+// Public contract evidence is fetched only after the visible Scan or Refresh
+// evidence action. Local contract ticks, persisted queues, grading and settlement
+// retain their current owners; mounting or returning to the page sends no feed request.
+let requestedContractScanInFlight = null;
+let requestedContractScanLastResult = null;
 
-function runAutomaticContractScan({ force = false } = {}) {
-  if (automaticContractScanInFlight) return automaticContractScanInFlight;
-  const now = Date.now();
-  if (!force && automaticContractScanLastStartedAt && now - automaticContractScanLastStartedAt < AUTO_CONTRACT_SCAN_MIN_GAP_MS) {
-    return Promise.resolve(automaticContractScanLastResult);
-  }
-  automaticContractScanLastStartedAt = now;
-  automaticContractScanInFlight = Promise.resolve()
+function runUserRequestedContractScan() {
+  if (requestedContractScanInFlight) return requestedContractScanInFlight;
+  requestedContractScanInFlight = Promise.resolve()
     .then(() => contractFlow.scanAndQueue())
     .then((result) => {
-      automaticContractScanLastResult = result;
+      requestedContractScanLastResult = result;
       if(result?.automation?.graded?.length){
         contractAtelierConsole?.refresh();
         projectionBridge.emitIntent('projection.contract-public-graded','contract-flow',{results:result.automation.graded,simulation:true,localOnly:true,executable:false});
@@ -3719,46 +3736,18 @@ function runAutomaticContractScan({ force = false } = {}) {
         drafts: Object.freeze([]),
         errors: Object.freeze([String(error?.message ?? error)]),
       });
-      automaticContractScanLastResult = fallback;
+      requestedContractScanLastResult = fallback;
       return fallback;
     })
     .finally(() => {
-      automaticContractScanInFlight = null;
+      requestedContractScanInFlight = null;
     });
-  return automaticContractScanInFlight;
+  return requestedContractScanInFlight;
 }
 
-let automaticContractScanTimer = window.setInterval(() => {
-  void runAutomaticContractScan();
-}, AUTO_CONTRACT_SCAN_INTERVAL_MS);
-
-window.__TUMBO_AUTO_CONTRACTS__ = Object.freeze({
-  intervalMs: AUTO_CONTRACT_SCAN_INTERVAL_MS,
-  minGapMs: AUTO_CONTRACT_SCAN_MIN_GAP_MS,
-  scanNow: () => runAutomaticContractScan({ force: true }),
-  getLastScan: () => automaticContractScanLastResult,
-});
-
-void runAutomaticContractScan({ force: true });
-
-// Background tabs can throttle timers. Re-check as soon as the Prediction
-// Place becomes visible again, while retaining a short guard against duplicate
-// scans from rapid visibility/online events.
-window.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") {
-    void runAutomaticContractScan();
-  }
-});
-window.addEventListener("online", () => {
-  void runAutomaticContractScan();
-});
-window.addEventListener("pagehide", () => {
-  window.clearInterval(automaticContractScanTimer);
-  automaticContractScanTimer = null;
-});
-window.addEventListener('pageshow', () => {
-  if(automaticContractScanTimer===null)automaticContractScanTimer=window.setInterval(()=>void runAutomaticContractScan(),AUTO_CONTRACT_SCAN_INTERVAL_MS);
-  void runAutomaticContractScan();
+window.__TUMBO_CONTRACT_SCAN__ = Object.freeze({
+  scanNow: () => runUserRequestedContractScan(),
+  getLastScan: () => requestedContractScanLastResult,
 });
 
 // Luna Companion is a scripted local guide: plain-word navigation, feature
@@ -3799,13 +3788,15 @@ window.__TUMBO_LUNA__ = lunaCompanionConsole;
 // outfit id also dress the 3D person. No marketplace, ownership, purchase,
 // transfer, or external publication exists.
 wardrobeAtelierConsole = createWardrobeAtelierConsole({
+  onChange: publishAuthoringProjection,
   atelier: null, // The console creates its own seeded fictional wardrobe.
   onEquip: (outfit, snapshot, event) => {
     // Sync the 3D person appearance when the wardrobe outfit maps to a
     // person-studio outfit id; wardrobe-only looks stay in the atelier.
     const studioOutfitId = outfit?.studioOutfitId ?? event?.studioOutfitId ?? null;
-    if (studioOutfitId) {
-      try { personStudio?.chooseOutfit?.(studioOutfitId); } catch {}
+    let appliedToPerson = !studioOutfitId;
+    if (studioOutfitId && personStudio && !personStudio.getSnapshot().loading) {
+      try { personStudio.chooseOutfit(studioOutfitId); appliedToPerson = true; } catch {}
     }
     projectionBridge.emitIntent('projection.wardrobe-equip', WARDROBE_ATELIER_CONSOLE_SOURCE, Object.freeze({
       action: 'equip',
@@ -3818,6 +3809,7 @@ wardrobeAtelierConsole = createWardrobeAtelierConsole({
       network: false,
       executable: false,
     }));
+    return appliedToPerson;
   },
   onReplay: (snapshot) => projectionBridge.emitIntent('projection.replay-wardrobe-atelier', WARDROBE_ATELIER_CONSOLE_SOURCE, Object.freeze({
     action: snapshot.action,
@@ -3839,6 +3831,7 @@ wardrobeAtelierConsole = createWardrobeAtelierConsole({
   })),
 });
 window.__TUMBO_WARDROBE__ = wardrobeAtelierConsole;
+queueMicrotask(() => publishAuthoringProjection(wardrobeAtelierConsole.createContribution()));
 // White Paper is the living document console: it composes the vision,
 // live feature registry, neural mesh, contracts and ledger state from the
 // local projection at open time. Read-only, zero WebGL, zero network, zero
@@ -3882,12 +3875,20 @@ whitePaperConsole = createWhitePaperConsole({
 });
 window.__TUMBO_WHITE_PAPER__ = whitePaperConsole;
 // Gesture Lens is the local hand-proxy rehearsal console: pointer/touch
-// gestures (and an optional camera preview that is never analyzed, recorded,
-// or uploaded) steer the 3D world through the block-world manipulation host.
+// gestures steer the 3D world through the block-world manipulation host.
+// Its camera button opens the same Hands & eyes controls as the header;
+// only that existing controller can explicitly start the shared camera.
 // Gestures change no projection state directly; they drive the same
 // manipulate controls as touch input.
 gestureLensConsole = createGestureLensConsole({
   documentRoot: document,
+  onOpenTracking: () => {
+    const controls = window.__TUMBO_HANDS_EYES__;
+    if (!controls?.open) return false;
+    gestureLensConsole?.close('tracking-controls');
+    controls.open();
+    return true;
+  },
   onGesture: (event) => {
     blockWorld?.noteGestureIntent?.(event);
     projectionBridge.emitIntent('projection.gesture-lens-intent', GESTURE_LENS_CONSOLE_SOURCE, Object.freeze({
@@ -3988,6 +3989,13 @@ ledgerProofConsole = createLedgerProofConsole({
   })),
 });
 window.__TUMBO_LEDGER_PROOF__ = ledgerProofConsole;
+economicOwnerLinks=mountEconomicOwnerLinks({documentRoot:document,runtime:economicRuntime,error:economicRuntimeError,
+  onOpen:tab=>{
+    featureNavigator.select('nft-atelier',`shared-economic-${tab}`);featureNavigator.close();
+    return creatorEconomyTools.open(tab);
+  },
+});
+window.__TUMBO_ECONOMIC_OWNER_LINKS__=economicOwnerLinks;
 // Live Gateway owns the public-source status dashboard. The legacy mock
 // observation/interpretation fixture remains available to renderer tests, but
 // the canonical composition does not mount it. Public rows must come from the
@@ -4605,6 +4613,7 @@ const grid = new THREE.GridHelper(38, 38, 0x14303a, 0x081319); grid.position.y=-
 grid.material.transparent=true;grid.material.opacity=.33;
 const blockWorldHorizonRings=[];
 for(let r=5;r<=18;r+=3.2){const h=ring(r,.01,new THREE.MeshBasicMaterial({color:0x204a58,transparent:true,opacity:.12}));h.rotation.x=Math.PI/2;h.position.y=-1.15;scene.add(h);blockWorldHorizonRings.push(h)}
+assemblyEnvironmentVisibility=createAssemblyEnvironmentVisibility([grid,...blockWorldHorizonRings]);
 
 // Star/data dust
 const starsGeo=new THREE.BufferGeometry();const arr=[];for(let i=0;i<(isMobile?320:1000);i++){const r=30*Math.cbrt(Math.random());const th=Math.random()*Math.PI*2;const ph=Math.acos(2*Math.random()-1);arr.push(r*Math.sin(ph)*Math.cos(th),r*Math.cos(ph)*.7,r*Math.sin(ph)*Math.sin(th));}starsGeo.setAttribute('position',new THREE.Float32BufferAttribute(arr,3));
@@ -4633,6 +4642,13 @@ const integerFormatter=new Intl.NumberFormat('en-US');
 const assetPolicyMaxEl=document.getElementById('asset-policy-max');
 const assetSupplyNoteEl=document.getElementById('asset-supply-note');
 const assetTokenStateEl=document.getElementById('asset-token-state');
+const tokenOwnerTools=mountTokenOwnerTools({documentRoot:document,host:assetLaunchPanel});
+window.__TUMBO_TOKEN_OWNER_TOOLS__=tokenOwnerTools;
+const tokenActivityTools=mountTokenActivityTools({documentRoot:document,windowRoot:window,host:assetLaunchPanel,
+  getMountOptions:()=>({three:THREE,scene,world,camera,renderer,controls,engine:tokenApi.engine}),
+  isOwnerActive:()=>featureNavigator?.getSnapshot?.().activeId==='asset-token'&&!assetLaunchPanel.hidden,
+});
+window.__TUMBO_TOKEN_ACTIVITY_TOOLS__=tokenActivityTools;
 
 function formatAssetUnits(value){return Number.isSafeInteger(value)?integerFormatter.format(value):'—'}
 function formatExactPolicyUnits(value){return typeof value==='string'&&/^\d+$/.test(value)?value.replace(/\B(?=(\d{3})+(?!\d))/g,','):'—'}
@@ -6612,6 +6628,7 @@ function setBlockWorldPresentation(active, options = {}){
     blockWorldEnvironmentVisibility.forEach((visible,child)=>{child.visible=visible;});
     blockWorldEnvironmentVisibility=null;
   }
+  assemblyEnvironmentVisibility?.enforce();
   document.body?.classList.remove('cube-substrate-mode');
   assetLaunchPanel?.classList.remove('cube-first-hidden');
 }
@@ -6922,6 +6939,7 @@ const REALITY_ASSEMBLY_FEATURE_PANEL_IDS = Object.freeze({
 });
 
 function exposeRealityAssemblyFeaturePanel(featureId) {
+  if (featureId === 'reality-lens') return false;
   const panel = document.getElementById(REALITY_ASSEMBLY_FEATURE_PANEL_IDS[featureId] ?? '');
   return realityAssembly?.mountFeatureSurface?.(featureId, panel && !panel.hidden ? panel : null) ?? false;
 }
@@ -6941,7 +6959,7 @@ featureNavigator = createFeatureNavigator({
     if (feature?.id && realityAssembly) {
       if (!realityAssembly.active) {
         setBlockWorldPresentation(false);
-        realityAssembly.open({ lensMode: true, featureId: feature.id });
+        realityAssembly.open({ lensMode: true, featureId: feature.id === 'reality-lens' ? null : feature.id });
       }
       else if (method !== 'reality-assembly') realityAssembly.focusFeature?.(feature.id);
     }
@@ -6952,21 +6970,25 @@ featureNavigator = createFeatureNavigator({
     if (!['bot-plaza', 'agent'].includes(feature?.id)) botPlazaConsole?.close();
     if (feature?.id !== 'social-mirror') socialMirrorConsole?.close();
     if (feature?.id !== 'web-ai') webAiConsole?.close();
+    if (feature?.id !== 'asset-token') tokenActivityTools.close();
     if (['asset-token', 'agent', 'social-mirror', 'web-ai'].includes(feature?.id)) {
       closeFeatureConsolesExcept(feature.id);
     }
     const genericUserSelection = method === 'button'
       || method === 'keyboard'
       || method === 'feature-navigator'
-      || method === 'feature-block';
+      || method === 'feature-block'
+      || method === 'reality-assembly'
+      || method === 'handoff'
+      || method === 'future-option'
+      || method === 'white-paper'
+      || method === 'creator-design-step';
     // Selecting a feature is a local navigation action. Provider reads belong
     // to explicit panel/live routes or a visible refresh control, never to a
     // generic feature handoff (including URL/popstate restoration).
-    const genericNoAutoRefresh = ['button', 'keyboard', 'feature-navigator', 'feature-block', 'url', 'launch-kit-route', 'popstate', 'reality-assembly'].includes(String(method));
+    const genericNoAutoRefresh = !featureSelectionMayRefreshProvider(method);
     if (genericUserSelection && globalThis.history?.pushState && globalThis.location) {
-      const route = new URL(globalThis.location.href);
-      ['panel','draft','contract','record','graph','journey','live','city'].forEach((key) => route.searchParams.delete(key));
-      route.searchParams.set('feature', feature.id);
+      const route = featureNavigationUrl(globalThis.location.href, feature.id);
       globalThis.history.pushState({ feature: feature.id }, '', route.href);
       globalThis.dispatchEvent(new Event('city-journey:route-left'));
     }
@@ -7058,6 +7080,7 @@ featureNavigator = createFeatureNavigator({
       sportsEventsConsole?.close();
       setRealityLens('world', `feature:${method}`);
       realityAssembly?.open({lensMode:true});
+      realityAssembly?.overview();
       featureNavigator?.close();
       if (preserveCubeSubstrate) {
         restorePortalCubeReadout(method);
@@ -7088,6 +7111,7 @@ featureNavigator = createFeatureNavigator({
       sportsEventsConsole?.close();
       setRealityLens('detail', `feature:${method}`);
       if (!new URLSearchParams(location.search).has('person')) {
+        realityAssembly?.close();
         personStudio?.open();
         featureNavigator?.close();
       }
@@ -7106,9 +7130,10 @@ featureNavigator = createFeatureNavigator({
     } else if (feature.id === 'youtube') {
       youtubeSurface?.open();
     } else if (feature.id === 'asset-token') {
-      // The Asset Token already has a bounded local allocation preview. Its
-      // route reveals that existing surface without adding a wallet, network
-      // read, transfer path, or separate synthetic token object.
+      assetLaunchPanel.hidden=false;
+      assetLaunchPanel.removeAttribute('aria-hidden');
+      // Reveal this same owner after a prior mobile route hid its panel.
+      // Balances, transfers, vault and activity stay explicit local controls.
     } else if (feature.id === 'launch-distribution') {
       // Keep the right-side consoles mutually exclusive so a feature click
       // never leaves two opaque panels stacked over the world.  The feature
@@ -7619,7 +7644,8 @@ featureNavigator = createFeatureNavigator({
     } else if (feature.id === 'gesture-lens') {
       // Gesture Lens is a local hand-proxy rehearsal surface: pointer/touch
       // gestures steer the 3D world through the manipulation host. Camera is
-      // off by default, local preview only, never analyzed or recorded.
+      // off by default; the separate shared tracking controls require an
+      // explicit camera start and retain ownership of their local pipeline.
       launchConsole?.close();
       socialExplorer?.close();
       roomSpaces?.close();
@@ -7868,6 +7894,39 @@ window.__TUMBO_FEATURE_NAVIGATOR__ = featureNavigator;
 featureNavigator.setProjection(livingRealityWorld);
 blockWorld?.setFeatureInventory?.(FEATURE_DEFINITIONS);
 featureNavigator.setDeviceProjection(deviceProjection);
+// The authoring domains retain their own saved history. This publishes only
+// their existing read-only contributions and preserves every other owner.
+function publishAuthoringProjection(contribution) {
+  if (!contribution || !['nft-atelier', 'contract-atelier', 'wardrobe-atelier'].includes(contribution.source)) return false;
+  queueMicrotask(() => {
+    livingRealityEnvelope = createProjectionEnvelope({
+      contributions: [...livingRealityWorld.contributions.filter(item => item.source !== contribution.source), contribution],
+      projectedAt: contribution.updatedAt,
+    });
+    livingRealityWorld = livingRealityEnvelope.world;
+    window.__SIMFABRIC_PROJECTION__ = livingRealityWorld;
+    window.__SIMFABRIC_ENVELOPE__ = livingRealityEnvelope;
+    window.__SIMFABRIC_DEVICE_PROJECTION__ = createDeviceProjection(livingRealityEnvelope, devicePreferences);
+    window.dispatchEvent(new CustomEvent('simfabric:projection', { detail: livingRealityWorld }));
+  });
+  return true;
+}
+
+function publishEconomicRuntimeWorld(snapshot) {
+  if (!snapshot) return false;
+  const contribution = createEconomicWorldContribution(snapshot);
+  livingRealityEnvelope = createProjectionEnvelope({
+    contributions: [...livingRealityWorld.contributions.filter(item => item.source !== ECONOMIC_WORLD_SOURCE), contribution],
+    projectedAt: contribution.updatedAt,
+  });
+  livingRealityWorld = livingRealityEnvelope.world;
+  window.__SIMFABRIC_PROJECTION__ = livingRealityWorld;
+  window.__SIMFABRIC_ENVELOPE__ = livingRealityEnvelope;
+  window.__SIMFABRIC_DEVICE_PROJECTION__ = createDeviceProjection(livingRealityEnvelope, devicePreferences);
+  window.dispatchEvent(new CustomEvent('simfabric:projection', { detail: livingRealityWorld }));
+  return true;
+}
+
 function publishComputeEconomyWorld(snapshot) {
   if (!snapshot) return false;
   const contribution = createComputeWorldContribution(snapshot);
@@ -7887,8 +7946,15 @@ function publishComputeEconomyWorld(snapshot) {
 }
 
 webAiConsole = createWebAiConsole({
+  economicRuntime,
   documentRoot: document,
   windowRoot: window,
+  getLocalTools: () => botPlazaRegistry?.listBots?.() ?? [],
+  onOpenFeature: (id, options = {}) => {
+    featureNavigator.select(id, 'connections');
+    featureNavigator.close();
+    if (id === 'bot-plaza' && options.botId) botPlazaConsole?.openWithBot(options.botId);
+  },
   onEvent: (event) => {
     const action = String(event?.action ?? 'interaction');
     projectionBridge.emitIntent(
@@ -7914,6 +7980,7 @@ socialMirrorConsole = createSocialMirrorConsole({
 youtubeSurface = createYoutubeSurface({documentRoot:document});
 window.__TUMBO_YOUTUBE_SURFACE__ = youtubeSurface;
 window.__TUMBO_WEB_AI__ = webAiConsole;
+window.__TUMBO_API_CONNECTIONS__ = webAiConsole.connections;
 window.__TUMBO_SOCIAL_MIRROR__ = socialMirrorConsole;
 // The navigator reads `feature` during construction, before this assigned
 // reference exists. Replay a direct feature handoff now that route surfaces
@@ -7927,6 +7994,39 @@ if (requestedFeatureAfterNavigatorMount) {
 // describe the same projection at the same moment. The renderer-specific
 // modules remain the owners of their local interaction state; this adapter
 // only reads their snapshots on demand and never writes back into them.
+function readPersonProjectionSnapshot() {
+  const studio = personStudio?.getSnapshot();
+  if (studio?.approved || studio?.opened) return {
+    source: 'person-studio', opened: studio.opened, selectedId: studio.avatar?.identity.personId ?? null,
+    avatarId: studio.avatar?.identity.avatarId ?? null, appearanceVersion: studio.avatar?.appearance.version ?? null,
+    companionId: studio.companionId, roomId: studio.roomId, lensMode: 'embodied', profileCount: studio.approved ? 1 : 0,
+    fictional: false, localOnly: true, simulation: false,
+  };
+  const selected = realityLensPersonId
+    ? personOrganisms?.getPerson?.(realityLensPersonId) ?? null
+    : null;
+  const activeId = featureNavigator?.getSnapshot?.()?.activeId;
+  return {
+    source: 'person-organisms', opened: activeId === 'person' || activeId === 'reality-lens',
+    selectedId: selected?.id ?? null, lensMode: realityLensMode,
+    profileCount: Number.isInteger(personOrganisms?.count) ? personOrganisms.count : 0,
+    fictional: true, localOnly: true, simulation: true, externalNetwork: false,
+    externalTransfer: false, persistence: false, executable: false,
+  };
+}
+
+function readWebAiProjectionSnapshot() {
+  const snapshot = webAiConsole?.getSnapshot?.();
+  if (!snapshot) return null;
+  const connected = snapshot.personalChat?.connected === true;
+  return {
+    source: snapshot.source, opened: snapshot.opened,
+    personalChat: snapshot.personalChat, persistence: snapshot.personalChat?.persistence ?? false,
+    providerAvailable: connected, providerUnavailable: !connected,
+    externalSource: true, localOnly: !connected, simulation: snapshot.simulation,
+  };
+}
+
 projectionSession = createProjectionSession({
   getProjection: () => projectionBridge.getSnapshot?.() ?? livingRealityWorld,
   getProjectionEnvelope: () => livingRealityEnvelope,
@@ -7941,33 +8041,7 @@ projectionSession = createProjectionSession({
   // Person Ω contributes only route/lens presentation metadata to the shared
   // session. Profile attributes and visual-genome details remain in their
   // owners and are never copied into this observability seam.
-  getPersonSnapshot: () => {
-    const studio=personStudio?.getSnapshot();
-    if(studio?.approved || studio?.opened) return {
-      source:'person-studio',opened:studio.opened,selectedId:studio.avatar?.identity.personId??null,
-      avatarId:studio.avatar?.identity.avatarId??null,appearanceVersion:studio.avatar?.appearance.version??null,
-      companionId:studio.companionId,roomId:studio.roomId,lensMode:'embodied',profileCount:studio.approved?1:0,
-      fictional:false,localOnly:true,simulation:false,
-    };
-    const selected = realityLensPersonId
-      ? personOrganisms?.getPerson?.(realityLensPersonId) ?? null
-      : null;
-    const activeId = featureNavigator?.getSnapshot?.()?.activeId;
-    return {
-      source: 'person-organisms',
-      opened: activeId === 'person' || activeId === 'reality-lens',
-      selectedId: selected?.id ?? null,
-      lensMode: realityLensMode,
-      profileCount: Number.isInteger(personOrganisms?.count) ? personOrganisms.count : 0,
-      fictional: true,
-      localOnly: true,
-      simulation: true,
-      externalNetwork: false,
-      externalTransfer: false,
-      persistence: false,
-      executable: false,
-    };
-  },
+  getPersonSnapshot: readPersonProjectionSnapshot,
   // World Pulse keeps public-read ownership in its console. This getter makes
   // its selected/projection/provenance state visible beside cube and feature
   // state without issuing a request or caching provider records here.
@@ -8021,7 +8095,8 @@ projectionSession = createProjectionSession({
   // cannot inspect amounts or initiate a transfer, signing, custody, or flow.
   getAssetTokenSnapshot: () => paycoreConsole?.getSnapshot?.(),
   getT402Snapshot: () => t402Console?.getSnapshot?.(),
-  getAgentBlockSnapshot: () => neuralMeshConsole?.getSnapshot?.(),
+  getNeuralMeshSnapshot: () => neuralMeshConsole?.getSnapshot?.(),
+  getAgentBlockSnapshot: () => botPlazaConsole?.getSnapshot?.(),
   // Picture Matter retains local fixture content and metadata source details.
   // The session reads aggregate metadata-only state and cannot request, render,
   // store, publish, or identify from an image.
@@ -8038,35 +8113,24 @@ projectionSession = createProjectionSession({
   // renderer keeps ownership of its own snapshot; this map is read on demand
   // and only exposes compact surface/readiness metadata to host tooling.
   getSurfaceSnapshots: () => ({
+    "block-world": blockWorld?.getSnapshot?.(),
+    contracts: contractsMarkets?.getSnapshot?.(),
+    "asset-token": assetLaunchPanel ? {
+      source: 'asset-token-launch-preview',
+      opened: !assetLaunchPanel.hidden && !assetLaunchPanel.classList.contains('asset-route-hidden')
+        && !assetLaunchPanel.classList.contains('cube-first-hidden'),
+      selectedId: distributionExplorer?.getSnapshot?.()?.selectedAllocationId ?? null,
+      localOnly: true, simulation: true,
+    } : null,
+    agent: botPlazaConsole?.getSnapshot?.(),
+    chess: chessConsole ? { source: 'chess-arena', opened: !chessConsole.hidden, localOnly: true, simulation: true } : null,
     rooms: roomSpaces?.getSnapshot?.(),
-    person: {
-      source: 'person-organisms',
-      opened: featureNavigator?.getSnapshot?.()?.activeId === 'person',
-      selectedId: realityLensPersonId ?? null,
-      lensMode: realityLensMode,
-      profileCount: Number.isInteger(personOrganisms?.count) ? personOrganisms.count : 0,
-      fictional: true,
-      localOnly: true,
-      simulation: true,
-      externalNetwork: false,
-      externalTransfer: false,
-      persistence: false,
-      executable: false,
-    },
-    "reality-lens": {
-      source: 'person-organisms',
-      opened: featureNavigator?.getSnapshot?.()?.activeId === 'reality-lens',
-      selectedId: realityLensPersonId ?? null,
-      lensMode: realityLensMode,
-      profileCount: Number.isInteger(personOrganisms?.count) ? personOrganisms.count : 0,
-      fictional: true,
-      localOnly: true,
-      simulation: true,
-      externalNetwork: false,
-      externalTransfer: false,
-      persistence: false,
-      executable: false,
-    },
+    person: readPersonProjectionSnapshot(),
+    "reality-lens": realityAssembly ? {
+      source: 'reality-assembly', opened: realityAssembly.active === true,
+      selectedId: realityAssembly.getSnapshot?.()?.selectedId ?? null,
+      localOnly: true, simulation: true,
+    } : null,
     migration: blockMigration?.getSnapshot?.(),
     "migration-snapshot": migrationSnapshot?.getSnapshot?.(),
     "runtime-sync": blockWorldRuntimeSync?.getSnapshot?.(),
@@ -8091,6 +8155,11 @@ projectionSession = createProjectionSession({
     "multi-sport-events": multiSportEventsConsole?.getSnapshot?.(),
     "asset-market": assetMarketConsole?.getSnapshot?.(),
     "social-explorer": socialExplorer?.getSnapshot?.(),
+    "social-mirror": socialMirrorConsole?.getSnapshot?.(),
+    "web-ai": readWebAiProjectionSnapshot(),
+    youtube: youtubeSurface?.getSnapshot?.(),
+    "white-paper": whitePaperConsole?.getSnapshot?.(),
+    "gesture-lens": gestureLensConsole?.getSnapshot?.(),
     projections: deviceProjectionConsole?.getSnapshot?.(),
     // Camera and gesture controls are parallel local facets of the same
     // projection session. Their snapshots contain only bounded pose/motion
@@ -8122,9 +8191,9 @@ if (personRouteQuery.get('panel') === 'person') {
 // `createFeatureNavigator` invokes the requested feature callback during its
 // own construction, before the assigned navigator reference exists. Complete
 // the Gateway URL handoff now that Mission Control can be closed reliably,
-// issuing the single public World Pulse refresh from the final route state.
+// preserving the provider-free feature route; Refresh is an explicit action.
 if (new URLSearchParams(globalThis.location?.search ?? '').get('feature') === 'gateway') {
-  openLivePublicStatus('url', true);
+  openLivePublicStatus('url', false);
 }
 const socialLaunchQuery = new URLSearchParams(globalThis.location?.search ?? '');
 const requestedSocialMode = socialLaunchQuery.get('mode');
@@ -8386,16 +8455,20 @@ function applyContractsRoute(method = 'url') {
 applyContractsRoute('url');
 
 globalThis.addEventListener?.('popstate', () => {
+  // The authenticated transport owns the receiver's world and selection.
+  // An ordinary page-history route must not reopen the Assembly above it.
+  if (authenticatedReceiverWorld) return;
+  if (realityLensNavigation?.restoreSpace()) return;
   const query = new URLSearchParams(globalThis.location?.search ?? '');
   if (query.get('feature') === 'block-world') {
-    featureNavigator?.select?.('block-world', 'popstate');
+    featureNavigator?.select?.('block-world', 'popstate', { updateLocation: false });
     const cohortId = globalThis.__TUMBO_LAST_DISTRIBUTION_COHORT__;
     if (cohortId) setTimeout(() => blockWorld?.focusDistributionCohort?.(cohortId), 0);
   } else if (query.get('panel') === 'contracts' || query.has(CONTRACTS_MARKETS_DRAFT_ROUTE_PARAM) || query.has(CONTRACTS_MARKETS_CONTRACT_ROUTE_PARAM) || query.has(CONTRACTS_MARKETS_GRAPH_ROUTE_PARAM) || (query.get('feature') === 'contracts' && query.get('live') === 'protocols')) {
     applyContractsRoute('popstate');
   } else if (query.get('panel') === 'sports-events') {
     const sourceReturn = parseSportsSourceReturnRoute(query);
-    openSportsEvents('popstate', sourceReturn.strict ? sourceReturn.valid : true, {
+    openSportsEvents('popstate', false, {
       recordId: sourceReturn.requestedRecordId ?? query.get('record'),
       sourceReturn: sourceReturn.strict,
       reason: sourceReturn.reason,
@@ -9729,13 +9802,11 @@ try{
     try{console.warn('[photo-mascot] mount degraded:', mountError?.message || mountError);}catch{/* non-fatal */}
   });
 }catch{/* the mount degrades internally; this is belt-and-braces */}
-if(typeof window!=='undefined'){
-  window.addEventListener('beforeunload',()=>{try{mascotHandle?.unmount();}catch{/* non-fatal */}try{originalSealViewer?.destroy();}catch{/* non-fatal */}try{originalSealRuntime?.destroy?.();}catch{/* non-fatal */}});
-}
 function animate(){
   const rawDt=Math.min(clock.getDelta(),.035),dt=rawDt*(reducedMotion?.22:1),t=clock.elapsedTime;
   if(window.__TUMBO_FREEZE_GUARD__?.getPaused())return;
   window.__TUMBO_FREEZE_GUARD__?.notifyFrame(rawDt*1000);
+  assemblyEnvironmentVisibility?.enforce();
   const movementOwnsCamera = worldMovement.isInsideObject || worldMovement.mode !== "orbit";
   if (movementOwnsCamera) worldMovement.update(dt);
   auditAndRestoreHomeAnchors(dt);
@@ -9891,13 +9962,16 @@ personStudio=createPersonStudio({THREE,renderer,scene,camera,controls,world,targ
   onIntent:(type,detail)=>projectionBridge.emitIntent(type,'person-studio',detail),
 });
 window.__TUMBO_PERSON_STUDIO__=personStudio;
+personStudio.ready.then(() => wardrobeAtelierConsole?.syncEquipped?.('person-ready'));
+realityLensNavigation=createRealityLensNavigation({getAssembly:()=>realityAssembly,getNavigator:()=>featureNavigator,windowRoot:window});
 realityAssembly=createRealityAssembly({THREE,renderer,scene,camera,controls,world,targets:raycastTargets,features:FEATURE_DEFINITIONS,relationships:FEATURE_HANDOFF_LINKS,reducedMotion,environmentTexture:personStudio.getEnvironmentTexture(),
   onNavigate:(id)=>{featureNavigator.select(id,'reality-assembly',{updateLocation:false});featureNavigator.close();if(id==='original-seal')attachOriginalSealViewer();},
+  onSpaceNavigate:space=>realityLensNavigation.navigateSpace(space),
   onFrame:()=>{cameraTween=0;cameraPositionTween=0;},
   // The Lens owns the visual field while a feature is being inspected. Bot
   // presences remain registered and return on exit; they do not float over a
   // selected object's own interactive surface.
-  onActiveChange:(active)=>botPresence?.setVisible?.(!active),
+  onActiveChange:(active)=>{botPresence?.setVisible?.(!active);assemblyEnvironmentVisibility?.setActive(active);},
   onPanelFrame:(id)=>{if(id==='original-seal'){attachOriginalSealViewer();return;}if(id&&id===featureNavigator?.getSnapshot?.().activeId)exposeRealityAssemblyFeaturePanel(id);},
   readFeature:(id)=>{
     if(id==='original-seal'){const state=originalSealRuntime?.getSnapshot?.();return {summary:state?'One registered Original Seal · '+state.regions.length+' regions · '+state.geometry.generatorId+'@'+state.geometry.generatorVersion+' · local HMAC inspection only.':(originalSealBootstrapError?'Original Seal blocked: '+originalSealBootstrapError:'Original Seal is registering from the current SIMFABRIC projection snapshot.')};}
@@ -9909,6 +9983,12 @@ realityAssembly=createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   },
 });
 window.__TUMBO_REALITY_ASSEMBLY__=realityAssembly;
+creatorEconomyTools.applyRestoredDesign();
+const handsEyesControls=mountHandsEyesControls({session:window.__TUMBO_HAND_LENS__,getAssembly:()=>realityAssembly,
+  onOpen:()=>{featureNavigator?.close?.();realityAssembly?.setInspectorVisible?.(false);},documentRoot:document});
+window.__TUMBO_HANDS_EYES__=handsEyesControls;
+const trackingTrigger=document.getElementById('hands-eyes-trigger');
+if(trackingTrigger)document.querySelector('.assembly-header')?.append(trackingTrigger);
 originalSealRendererReady=true;
 attachOriginalSealViewer();
 const realityVoiceTools = mountRealityVoiceTools({
@@ -9917,7 +9997,12 @@ const realityVoiceTools = mountRealityVoiceTools({
   featureNavigator,
   triggerHost: document.querySelector('.assembly-header'),
   searchField: document.querySelector('[data-quick-search]'),
-  getOwnerContext: () => [worldMovement.getSnapshot().selectedObjectId, objectSpaceRuntime.getInsideSnapshot().objectPath],
+  getOwnerContext: () => [
+    worldMovement.getSnapshot().selectedObjectId,
+    objectSpaceRuntime.getInsideSnapshot().objectPath,
+    webAiConsole?.getVoiceContext?.(),
+    roomSpaces?.getVoiceContext?.(),
+  ],
 });
 document.addEventListener('person-studio:enter-vr',()=>immersiveSession.start('immersive-vr'));
 if(featureNavigator.getSnapshot().activeId==='person'&&!new URLSearchParams(location.search).has('person'))personStudio.open();
@@ -9965,12 +10050,15 @@ if (cleanRealityLanding) {
 } else if (!authenticatedReceiverWorld && new URLSearchParams(globalThis.location?.search ?? '').has('feature')) {
   const featureId = featureNavigator.getSnapshot().activeId;
   setBlockWorldPresentation(false);
-  realityAssembly.open({ lensMode: true, featureId });
-  if (featureId && exposeRealityAssemblyFeaturePanel(featureId)) realityAssembly.setInspectorVisible(false);
+  if (featureId !== 'person' || !personStudio.active) {
+    realityAssembly.open({ lensMode: true, featureId: featureId === 'reality-lens' ? null : featureId });
+    if (featureId && exposeRealityAssemblyFeaturePanel(featureId)) realityAssembly.setInspectorVisible(false);
+  }
 } else if(!authenticatedReceiverWorld && featureNavigator.getSnapshot().activeId==='reality-lens') {
   realityAssembly.open({lensMode:true});
 }
-renderer.setAnimationLoop(animate); /* TUMBO-SIM token gamification (Infinite Burrow, Part 7): self-contained glass cube + console, mounted lazily so a mount failure can never break the world bootstrap. */ import('./render/token-gamification.js?v=20260920-gam1').then(({ mountTokenGamification }) => { try { window.__TUMBO_TOKEN_GAMIFICATION__ = mountTokenGamification({ three: THREE, scene, world, camera, renderer, controls, documentRoot: document }); } catch (error) { console.warn('[token-gamification] mount failed:', error); } }).catch((error) => { console.warn('[token-gamification] load failed:', error); });
+if (!authenticatedReceiverWorld) realityLensNavigation.restoreSpace();
+renderer.setAnimationLoop(animate);
 // URL-derived City navigation reuses the existing feature owner and avoids provider refresh.
 const mobilePanelManager = initMobilePanelManager({ documentRoot: document, windowRoot: window });
 window.__TUMBO_MOBILE_PANEL_MANAGER__ = mobilePanelManager;
@@ -10005,7 +10093,6 @@ function openDimensionalChessRoom() {
 window.addEventListener('world-chess:open',openDimensionalChessRoom);
 window.__TUMBO_DIMENSIONAL_CHESS__={open:openDimensionalChessRoom};
 
-mountTokenTicker();
 mountCenteredSurfaces();
 
 // Persistent user-created app blocks live outside feature navigation.
@@ -10024,10 +10111,45 @@ import("./render/persistent-user-blocks.js?v=20260922-cache2")
   })
   .catch(() => {});
 
-addEventListener('pagehide',()=>{
+// Cached pages keep the mounted owners and their local state. Capture never
+// resumes automatically: each owner still requires its ordinary explicit Start.
+addEventListener('pagehide',event=>{
+  if(event.persisted){
+    const stops=[
+      ()=>handsEyesControls.stop(),
+      ()=>realityVoiceTools.dictation.close({restoreFocus:false}),
+      ()=>realityVoiceTools.localVoiceNotes.close(),
+      ()=>gestureLensConsole?.close('pagehide'),
+      ()=>youtubeSurface?.close(),
+      ()=>cameraInput?.disable('pagehide'),
+      ()=>gestureInput?.disable('pagehide'),
+      ()=>mediaPreview.stop(),
+      ()=>immersiveSession.suspend(),
+    ];
+    // A failed optional host cleanup must not prevent the other captures from
+    // stopping. Each call runs now, before the document can be frozen.
+    window.__TUMBO_PAGE_SUSPENSION__=Promise.allSettled(stops.map(stop=>{
+      try{return stop();}catch(error){return Promise.reject(error);}
+    }));
+    return;
+  }
+  if(window.__TUMBO_PAGE_TEARDOWN__)return;
   window.__TUMBO_PAGE_TEARDOWN__ = (async()=>{
+    try{mascotHandle?.unmount();}catch{/* non-fatal */}
+    try{originalSealViewer?.destroy();}catch{/* non-fatal */}
+    try{originalSealRuntime?.destroy?.();}catch{/* non-fatal */}
+    handsEyesControls.destroy();
+    window.__TUMBO_HAND_LENS__?.destroy?.();
     realityVoiceTools.destroy();
+    webAiConsole?.destroy?.();
+    roomSpaces?.destroy?.();
+    lunaCompanionConsole?.destroy();
     creatorStudioTools.dispose();
+    creatorEconomyTools.dispose();
+    tokenOwnerTools.destroy();
+    tokenActivityTools.destroy();
+    economicOwnerLinks?.dispose();
+    economicRuntime?.dispose();
     await objectSpacePresentationBootstrap.destroy({exitRuntime:false});
     objectSpaceRuntime.destroy();
     await immersiveSession.destroy();
@@ -10052,6 +10174,6 @@ addEventListener('pagehide',()=>{
     delete window.__TUMBO_REFRESH_HOME_ANCHORS__;
     delete window.__TUMBO_PLACEMENT_REPORT__;
   })();
-},{once:true});
+});
 
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(isMobile?1:Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);if(!isMobile)composer.setSize(innerWidth,innerHeight);});

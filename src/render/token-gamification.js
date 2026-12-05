@@ -1,8 +1,8 @@
 /**
  * Infinite Burrow — TUMBO-SIM token gamification surface.
  *
- * A small translucent-blue glass cube lives in the 3D field from the first
- * frame. Hover peeks at hunger/score, single click selects, double
+ * A small translucent-blue glass cube is available when this optional owner
+ * is explicitly mounted. Hover peeks at hunger/score, single click selects, double
  * click/tap enters the burrow console, and the cube drags freely in 3D with
  * its position remembered in localStorage. The scrollable console shows the
  * Hunger Meter, daily Proof of Presence check-in, Burrow Score, Supporter
@@ -174,6 +174,9 @@ export function mountTokenGamification({
   renderer = null,
   controls = null,
   documentRoot = null,
+  accountId = DEMO_ACCOUNT,
+  seedDemo = false,
+  engine = null,
 } = {}) {
   const doc =
     documentRoot ?? (typeof document !== "undefined" ? document : null);
@@ -188,6 +191,7 @@ export function mountTokenGamification({
     renderer?.domElement ?? doc.querySelector("canvas") ?? doc.body;
 
   const sharedToken = ensureTumboTokenFacade();
+  if(engine&&engine!==sharedToken.engine)throw new Error('Token activity must retain the canonical engine');
   const activityLedger = activityForEngine(sharedToken.engine);
   const token = {
     ledger: activityLedger,
@@ -198,13 +202,9 @@ export function mountTokenGamification({
     on: (...args) => activityLedger.on(...args),
   };
   const gam = createTokenGamification({ ledger: token.ledger });
+  token.ensureAccount(accountId);
   try {
-    token.ensureAccount(DEMO_ACCOUNT, "user", "Burrow guest");
-  } catch {
-    /* account helper is best-effort */
-  }
-  try {
-    seedDemoBurrow(token.ledger);
+    if(seedDemo===true)seedDemoBurrow(token.ledger);
   } catch {
     /* seeding is idempotent and best-effort */
   }
@@ -464,7 +464,7 @@ export function mountTokenGamification({
   function showPeek(event) {
     if (!visible || !objectVisible || disposed) return;
     if (event) lastPeekEvent = { clientX: event.clientX, clientY: event.clientY };
-    const snap = gam.snapshot(DEMO_ACCOUNT);
+    const snap = gam.snapshot(accountId);
     peekLine.textContent = `Hunger ${snap.hunger}/${HUNGER_MAX} · Score ${snap.score.total} pts`;
     peek.hidden = false;
     const x = Math.min(
@@ -520,7 +520,7 @@ export function mountTokenGamification({
     if (disposed) return;
     let snap;
     try {
-      snap = gam.snapshot(DEMO_ACCOUNT);
+      snap = gam.snapshot(accountId);
     } catch {
       return;
     }
@@ -549,8 +549,8 @@ export function mountTokenGamification({
       : `${snap.ribbonsClaimed.toLocaleString("en-US")}/${snap.ribbonCap.toLocaleString("en-US")} claimed · free · one per account`;
     ribbonBtn.disabled = Boolean(snap.ribbon);
     try {
-      balTumbo.textContent = `${fmtFluff(token.balance(DEMO_ACCOUNT, "TUMBO"))} TUMBO-SIM`;
-      balSmimas.textContent = `${fmtFluff(token.balance(DEMO_ACCOUNT, "sMIMAS"))} sMIMAS`;
+      balTumbo.textContent = `${fmtFluff(token.balance(accountId, "TUMBO"))} TUMBO-SIM`;
+      balSmimas.textContent = `${fmtFluff(token.balance(accountId, "sMIMAS"))} sMIMAS`;
     } catch {
       /* balances are best-effort */
     }
@@ -571,7 +571,7 @@ export function mountTokenGamification({
         makeEl(doc, "span", "tg-who", row.account),
         makeEl(doc, "span", "tg-pts", `${row.score} pts`),
       );
-      if (row.account === DEMO_ACCOUNT) item.style.borderColor = "rgba(255,217,138,.5)";
+      if (row.account === accountId) item.style.borderColor = "rgba(255,217,138,.5)";
       boardList.append(item);
     }
     activityList.replaceChildren();
@@ -611,8 +611,8 @@ export function mountTokenGamification({
   on(checkinBtn, "click", () =>
     runAction("Check-in", () => {
       const receipt = gam.checkIn(
-        DEMO_ACCOUNT,
-        presenceDayKey(DEMO_ACCOUNT, token.ledger.day),
+        accountId,
+        presenceDayKey(accountId, token.ledger.day),
       );
       setStatus(`Checked in for day ${receipt.meta.day} · receipt ${receipt.id} · simulated.`);
       return receipt;
@@ -621,7 +621,7 @@ export function mountTokenGamification({
 
   on(ribbonBtn, "click", () =>
     runAction("Ribbon", () => {
-      const receipt = gam.claimRibbon(DEMO_ACCOUNT, `tg-ribbon-${DEMO_ACCOUNT}`);
+      const receipt = gam.claimRibbon(accountId, `tg-ribbon-${accountId}`);
       setStatus(`Supporter ribbon claimed: ${receipt.meta.ribbonId} · free · simulated.`);
       return receipt;
     }),
@@ -630,9 +630,9 @@ export function mountTokenGamification({
   on(dripBtn, "click", () =>
     runAction("Drip", () => {
       const receipt = token.drip(
-        DEMO_ACCOUNT,
+        accountId,
         "TUMBO",
-        uniqueIdem(`tg-drip-${DEMO_ACCOUNT}-day${token.ledger.day}`),
+        uniqueIdem(`tg-drip-${accountId}-day${token.ledger.day}`),
       );
       setStatus(`Daily drip claimed: ${fmtFluff(receipt.refs.amount)} TUMBO-SIM · simulated.`);
       return receipt;
@@ -643,7 +643,7 @@ export function mountTokenGamification({
     runAction("Tip", () => {
       const receipt = token.act(
         "tip",
-        { from: DEMO_ACCOUNT, to: "b:bramble", asset: "TUMBO", amount: 5000 },
+        { from: accountId, to: "b:bramble", asset: "TUMBO", amount: 5000 },
         uniqueIdem("tg-tip-bramble"),
       );
       setStatus("Tipped 5 TUMBO-SIM to Bramble · simulated.");
@@ -655,7 +655,7 @@ export function mountTokenGamification({
     runAction("Day", () => {
       token.ledger.advanceTicks(SIM_DAY_TICKS);
       const day = token.ledger.advanceDay();
-      const receipt = gam.applyDecay(DEMO_ACCOUNT, uniqueIdem(`tg-decay-${DEMO_ACCOUNT}-day${day}`));
+      const receipt = gam.applyDecay(accountId, uniqueIdem(`tg-decay-${accountId}-day${day}`));
       setStatus(`A simulated day passed (day ${day}) · hunger ${receipt.meta.from} → ${receipt.meta.to}.`);
       return receipt;
     }),
@@ -788,7 +788,7 @@ export function mountTokenGamification({
   function getSnapshot() {
     let snap = null;
     try {
-      snap = gam.snapshot(DEMO_ACCOUNT);
+      snap = gam.snapshot(accountId);
     } catch {
       snap = null;
     }

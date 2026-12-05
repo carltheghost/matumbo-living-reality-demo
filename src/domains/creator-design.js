@@ -1,5 +1,5 @@
 /** Declarative Creator design data. No economic or settlement authority. */
-import { REALITY_TAB_FORM_IDS } from './reality-tab-layout.js?v=20260922-cache2';
+import { REALITY_TAB_FORM_IDS } from './reality-tab-layout.js?v=20261204-reviewed-backlog1';
 
 export const CREATOR_LICENSES = Object.freeze(['attribution', 'attribution-sharealike']);
 

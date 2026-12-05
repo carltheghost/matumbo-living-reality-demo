@@ -1,3 +1,4 @@
+import { createTokenTransferLedger as createCanonicalTransfers, attachTokenTransfers as attachCanonicalTransfers } from './token-transfer-canonical.js';
 /**
  * token-transfers.js — Part 02 · Token transfers (send / receive / deliver / tip).
  *
@@ -268,7 +269,8 @@ const TRANSFER_ACTIONS = Object.freeze(["send", "receive", "deliver", "tip", "bu
  * postJournal, so journals always sum to zero and the per-asset total always
  * equals the configured supply.
  */
-export function createTokenTransferLedger({ supplyFluff = TOKEN_TRANSFER_SUPPLY_FLUFF } = {}) {
+export function createTokenTransferLedger({ supplyFluff = TOKEN_TRANSFER_SUPPLY_FLUFF, engine = null } = {}) {
+  if (engine !== null) return createCanonicalTransfers({ engine });
   for (const asset of TOKEN_TRANSFER_ASSETS) {
     const supply = supplyFluff?.[asset];
     if (!Number.isSafeInteger(supply) || supply < 0) {
@@ -704,6 +706,7 @@ export function createTokenTransferLedger({ supplyFluff = TOKEN_TRANSFER_SUPPLY_
  * type 'receipt' or 'balance-changed', per the shared contract.
  */
 export function attachTokenTransfers(facade = null, options = {}) {
+  if (facade?.engine?.ledger || facade?._engine?.ledger || options.engine?.ledger) return attachCanonicalTransfers(facade, options);
   const engine = options.engine ?? createTokenTransferLedger(options.ledgerOptions);
   const target = facade && typeof facade === "object" ? facade : {};
 

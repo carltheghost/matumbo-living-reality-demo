@@ -1,4 +1,5 @@
 import * as THREE from '../../vendor/three-r179.1/build/three.module.js';
+import { resolvePatchByFace } from '../domains/topology-semantic-field.js';
 import {
   contactStrength,
   createSemanticSkin,
@@ -130,6 +131,10 @@ export function paintSemanticAtlas(canvas, regions, slot, { palette, focusedRegi
     if ((region.surfaceSlot ?? 0) !== slot) continue;
     const r = region.rect;
     const x = r.x * size, y = canvasY(r, size), w = r.w * size, h = r.h * size;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x,y,w,h);
+    ctx.clip();
     const focused = region.id === focusedRegionId;
     const accent = focused ? p.gold : p.cyan;
     const alpha = clamp(0.10 + region.priority * 0.11 + (focused ? 0.18 : 0) + contact * (0.08 + pulse * 0.06), 0.08, 0.46);
@@ -144,6 +149,7 @@ export function paintSemanticAtlas(canvas, regions, slot, { palette, focusedRegi
     if (lod === 0) {
       ctx.fillStyle = accent;
       ctx.beginPath(); ctx.arc(x + w * .5, y + h * .5, Math.max(2, Math.min(w, h) * .06), 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
       continue;
     }
 
@@ -171,6 +177,7 @@ export function paintSemanticAtlas(canvas, regions, slot, { palette, focusedRegi
       ctx.font = `600 ${Math.max(9, Math.round(size * .012))}px ui-monospace, monospace`;
       ctx.fillText(`→ ${String(region.action).toUpperCase()}`, x + pad, y + h - pad - size * .015, Math.max(1, w - pad * 2));
     }
+    ctx.restore();
   }
 }
 
@@ -335,10 +342,10 @@ export class SurfaceObject {
     if (!intersection || intersection.object !== this.mesh || !intersection.uv) return null;
     const surfaceSlot = clamp(Number(intersection.face?.materialIndex ?? 0), 0, this.surfaceSlots - 1);
     const faceIndex = Number(intersection.faceIndex);
-    const topologyRegion = Number.isInteger(faceIndex)
-      ? this.regions.find(region => Array.isArray(region.faceIndices) && region.faceIndices.includes(faceIndex))
-      : null;
-    const region = topologyRegion ?? resolveRegionAtUv(this.regions, intersection.uv, surfaceSlot);
+    const topologyRegions = this.regions.some(region => Array.isArray(region.faceIndices));
+    const region = topologyRegions
+      ? resolvePatchByFace(this.regions, faceIndex, intersection.uv, surfaceSlot)
+      : resolveRegionAtUv(this.regions, intersection.uv, surfaceSlot);
     if (!region || region.interactive === false) return null;
     return { object:this, region, uv:intersection.uv.clone?.() ?? {...intersection.uv}, surfaceSlot, faceIndex, intersection };
   }

@@ -1,4 +1,4 @@
-import { mountOurplaceStudio } from './ourplace-studio.js';
+import { mountOurplaceStudio } from './ourplace-studio.js?v=20261204-reviewed-backlog1';
 import { mountCreatorAssetInspector } from './creator-asset-inspector.js';
 
 /** Add source planning and asset inspection inside the existing Creator object. */

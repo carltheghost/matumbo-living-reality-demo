@@ -49,6 +49,8 @@ export function normalizePanelArrangement(value) {
   const normalized=String(value??"free").trim().toLowerCase();
   return PANEL_ARRANGEMENTS.has(normalized)?normalized:"free";
 }
+import { isControllerOwnedPanel } from './panel-controller-ownership.js';
+
 export const PANEL_DEPTH_MIN = -800;
 export const PANEL_DEPTH_MAX = 500;
 const PANEL_PERSPECTIVE = 1400;
@@ -88,7 +90,7 @@ export function collectPanelDescriptors(documentRoot) {
   const out = [];
   const seen = new Set();
   const push = (el) => {
-    if (!el || seen.has(el) || el.getAttribute?.('data-panel-space-ignore') === 'true') return;
+    if (!el || seen.has(el) || el.getAttribute?.('data-panel-space-ignore') === 'true' || isControllerOwnedPanel(el)) return;
     if (['portal-return-console','cube-dive-hud'].includes(el.id) || el.classList?.contains?.('assembly-directory') || el.classList?.contains?.('tl-panel')) return;
     seen.add(el);
     out.push({ id: el.id || el.getAttribute?.('data-panel-space-title') || '(panel)', el });

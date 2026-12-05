@@ -1,4 +1,4 @@
-import {livingSurfaceLayoutEngine} from './living-surface-layout-engine.js';
+import {livingSurfaceLayoutEngine} from './living-surface-layout-engine.js?v=20261204-reviewed-backlog1';
 
 const STAGE_NAMES=Object.freeze(['Signum','Identitas','Fontes','Interior']);
 const LATIN_LABELS=Object.freeze({
