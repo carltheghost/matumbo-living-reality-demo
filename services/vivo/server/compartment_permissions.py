@@ -56,6 +56,7 @@ class CompartmentRequest:
     world_version: str
     object_id: str
     compartment_id: str
+    region_id: str
     resource_class: str
     action: str
     audience: str
@@ -66,13 +67,13 @@ class CompartmentRequest:
     @classmethod
     def parse(cls, value: Mapping[str, Any]) -> "CompartmentRequest":
         required = {
-            "world_id", "world_version", "object_id", "compartment_id",
+            "world_id", "world_version", "object_id", "compartment_id", "region_id",
             "resource_class", "action", "audience", "object_revision",
             "source_revision", "policy_epoch",
         }
         if not isinstance(value, Mapping) or set(value) != required:
             raise ValueError("COMPARTMENT_REQUEST_SHAPE_INVALID")
-        for name in ("world_id", "world_version", "object_id", "compartment_id", "audience"):
+        for name in ("world_id", "world_version", "object_id", "compartment_id", "region_id", "audience"):
             _identifier(value[name], name)
         if value["resource_class"] not in RESOURCE_CLASSES:
             raise ValueError("COMPARTMENT_RESOURCE_CLASS_INVALID")
@@ -88,6 +89,7 @@ class CompartmentRequest:
             "world_version": self.world_version,
             "object_id": self.object_id,
             "compartment_id": self.compartment_id,
+            "region_id": self.region_id,
             "resource_class": self.resource_class,
             "action": self.action,
             "audience": self.audience,
@@ -120,6 +122,7 @@ class _PermitState:
     permit: ReleasePermit
     request: CompartmentRequest
     session_id: str
+    session_authorization_epoch: str
     principal_id: str
     device_id: str
     grant_id: str
@@ -156,7 +159,7 @@ class CompartmentPermissionAuthority:
     """Checks current grants twice and issues a one-use release permit.
 
     Required trusted ports:
-      resolve_session(session_id) -> authenticated server session mapping
+      resolve_session(session_id) -> authenticated server session mapping, including authorization_epoch
       resolve_compartment(request) -> current canonical compartment mapping
       resolve_grant(session, request) -> current grant mapping or None
       pending_store -> durable owner-visible pending-binding store
@@ -184,13 +187,18 @@ class CompartmentPermissionAuthority:
         self._now = now
         self._permits: dict[str, _PermitState] = {}
 
-    def _validate_session(self, session: Any, session_id: str, request: CompartmentRequest) -> tuple[str, str]:
+    def _validate_session(self, session: Any, session_id: str, session_authorization_epoch: str,
+                          request: CompartmentRequest) -> tuple[str, str]:
         if not isinstance(session, Mapping):
             raise ValueError("SESSION_NOT_AUTHENTICATED")
         if session.get("authenticated") is not True or session.get("revoked") is not False:
             raise ValueError("SESSION_NOT_AUTHENTICATED")
         if session.get("session_id") != session_id:
             raise ValueError("SESSION_BINDING_MISMATCH")
+        expected_epoch = _identifier(session_authorization_epoch, "expected_authorization_epoch")
+        actual_epoch = _identifier(session.get("authorization_epoch"), "authorization_epoch")
+        if actual_epoch != expected_epoch:
+            raise ValueError("SESSION_AUTHORIZATION_EPOCH_MISMATCH")
         principal_id = _identifier(session.get("principal_id"), "principal_id")
         device_id = _identifier(session.get("device_id"), "device_id")
         if session.get("world_id") != request.world_id or session.get("world_version") != request.world_version:
@@ -204,7 +212,7 @@ class CompartmentPermissionAuthority:
         if not isinstance(canonical, Mapping):
             raise ValueError("COMPARTMENT_NOT_CURRENT")
         canonical_fields = (
-            "world_id", "world_version", "object_id", "compartment_id",
+            "world_id", "world_version", "object_id", "compartment_id", "region_id",
             "resource_class", "object_revision", "source_revision", "policy_epoch",
         )
         for key in canonical_fields:
@@ -224,7 +232,7 @@ class CompartmentPermissionAuthority:
                         request: CompartmentRequest, canonical: Mapping[str, Any]) -> str:
         required = {
             "schema", "grant_id", "recipient_id", "device_id", "world_id", "world_version",
-            "object_id", "compartment_id", "resource_class", "action", "audience",
+            "object_id", "compartment_id", "region_id", "resource_class", "action", "audience",
             "object_revision", "source_revision", "policy_epoch", "valid_from", "expires_at",
             "active", "revoked", "delegation", "delegation_authorized_by",
         }
@@ -260,9 +268,12 @@ class CompartmentPermissionAuthority:
             raise ValueError("GRANT_DELEGATION_METADATA_INVALID")
         return _identifier(grant.get("grant_id"), "grant_id")
 
-    async def _current_binding(self, request: CompartmentRequest, session_id: str):
+    async def _current_binding(self, request: CompartmentRequest, session_id: str,
+                              session_authorization_epoch: str):
         session = await _call(self._resolve_session, session_id)
-        principal_id, device_id = self._validate_session(session, session_id, request)
+        principal_id, device_id = self._validate_session(
+            session, session_id, session_authorization_epoch, request
+        )
         canonical = await _call(self._resolve_compartment, request.as_dict())
         self._validate_compartment(canonical, request)
         grant = await _call(self._resolve_grant, session, request.as_dict())
@@ -272,9 +283,11 @@ class CompartmentPermissionAuthority:
     @staticmethod
     def _security_snapshot(session, canonical, grant, grant_id):
         return (
-            session.get("session_id"), session.get("principal_id"), session.get("device_id"),
+            session.get("session_id"), session.get("authorization_epoch"),
+            session.get("principal_id"), session.get("device_id"),
             session.get("world_id"), session.get("world_version"), session.get("expires_at"),
-            canonical.get("object_id"), canonical.get("compartment_id"), canonical.get("policy_epoch"),
+            canonical.get("object_id"), canonical.get("compartment_id"), canonical.get("region_id"),
+            canonical.get("policy_epoch"),
             canonical.get("object_revision"), canonical.get("source_revision"),
             canonical.get("delegation_authorized_by"),
             grant_id, grant.get("valid_from"), grant.get("expires_at"),
@@ -326,16 +339,29 @@ class CompartmentPermissionAuthority:
             "recoverable": True,
         }
 
+    async def record_pending_binding(self, raw_request: Any) -> AuthorizationDecision:
+        """Persist a fail-closed record for an adapter-level scope/session mismatch."""
+        pending = await self._record_pending(raw_request)
+        return AuthorizationDecision(
+            False, "pending-binding", pending_binding=pending,
+            reason_code="AUTHORIZATION_NOT_CONFIRMED",
+        )
+
     async def authorize(self, request: Mapping[str, Any], *, session_id: str,
+                        session_authorization_epoch: str,
                         pending_id: str | None = None) -> AuthorizationDecision:
         """Authorize scope only; no protected bytes are fetched or returned."""
         try:
             normalized = CompartmentRequest.parse(request)
-            session, canonical, grant, principal_id, device_id, grant_id = await self._current_binding(normalized, session_id)
+            session, canonical, grant, principal_id, device_id, grant_id = await self._current_binding(
+                normalized, session_id, session_authorization_epoch
+            )
             first = self._security_snapshot(session, canonical, grant, grant_id)
             # Re-read all authorities after the first grant check. A stale or
             # revoked binding cannot survive the asynchronous permission boundary.
-            session2, canonical2, grant2, principal2, device2, grant_id2 = await self._current_binding(normalized, session_id)
+            session2, canonical2, grant2, principal2, device2, grant_id2 = await self._current_binding(
+                normalized, session_id, session_authorization_epoch
+            )
             second = self._security_snapshot(session2, canonical2, grant2, grant_id2)
             if first != second or principal_id != principal2 or device_id != device2:
                 raise ValueError("AUTHORITY_CHANGED_DURING_CHECK")
@@ -348,8 +374,8 @@ class CompartmentPermissionAuthority:
             token = secrets.token_urlsafe(32)
             permit = ReleasePermit(PERMIT_SCHEMA, secrets.token_urlsafe(12), token)
             self._permits[token] = _PermitState(
-                permit, normalized, session_id, principal_id, device_id, grant_id,
-                issued_at + RELEASE_PERMIT_TTL_SECONDS,
+                permit, normalized, session_id, session_authorization_epoch,
+                principal_id, device_id, grant_id, issued_at + RELEASE_PERMIT_TTL_SECONDS,
             )
             return AuthorizationDecision(True, "authorized", permit=permit)
         except PendingBindingPersistenceError:
@@ -375,7 +401,7 @@ class CompartmentPermissionAuthority:
                                           reason_code="AUTHORIZATION_NOT_CONFIRMED")
         try:
             session, canonical, grant, principal_id, device_id, grant_id = await self._current_binding(
-                state.request, state.session_id
+                state.request, state.session_id, state.session_authorization_epoch
             )
             if principal_id != state.principal_id or device_id != state.device_id or grant_id != state.grant_id:
                 raise ValueError("AUTHORITY_CHANGED_BEFORE_RELEASE")
@@ -390,10 +416,14 @@ class CompartmentPermissionAuthority:
             return AuthorizationDecision(False, "pending-binding", pending_binding=pending,
                                           reason_code="AUTHORIZATION_NOT_CONFIRMED")
 
-    async def retry_pending(self, pending_id: str, request: Mapping[str, Any], *, session_id: str) -> AuthorizationDecision:
+    async def retry_pending(self, pending_id: str, request: Mapping[str, Any], *, session_id: str,
+                            session_authorization_epoch: str) -> AuthorizationDecision:
         """Re-evaluate a pending binding after an owner repairs its grant/binding."""
         _identifier(pending_id, "pending_id")
-        decision = await self.authorize(request, session_id=session_id, pending_id=pending_id)
+        decision = await self.authorize(
+            request, session_id=session_id,
+            session_authorization_epoch=session_authorization_epoch, pending_id=pending_id
+        )
         if not decision.authorized:
             return decision
         try:
@@ -451,25 +481,50 @@ class PermissionEnforcingCanonicalAuthority:
             return scope.get(name)
         return getattr(scope, name, None)
 
+    @classmethod
+    def _scope_hint(cls, scope) -> dict[str, Any]:
+        return {
+            "world_id": cls._scope_value(scope, "world_id"),
+            "world_version": cls._scope_value(scope, "world_version"),
+            "object_id": cls._scope_value(scope, "object_id"),
+            "region_id": cls._scope_value(scope, "region_id"),
+            "object_revision": cls._scope_value(scope, "object_revision"),
+            "source_revision": cls._scope_value(scope, "source_revision"),
+        }
+
     async def _authorize_scope(self, session, scope):
-        session_id = getattr(session, "session_id", None)
-        if session_id is None and isinstance(session, Mapping):
-            session_id = session.get("session_id")
-        if not isinstance(session_id, str) or not session_id:
+        try:
+            raw_request = await _call(self._request_for_scope, session, scope)
+        except Exception:
+            await self._permission.record_pending_binding(self._scope_hint(scope))
             raise self._denied_error()
-        raw_request = await _call(self._request_for_scope, session, scope)
-        request = CompartmentRequest.parse(raw_request)
+        try:
+            request = CompartmentRequest.parse(raw_request)
+        except Exception:
+            await self._permission.record_pending_binding(raw_request)
+            raise self._denied_error()
         expected = {
             "world_id": self._scope_value(scope, "world_id"),
             "world_version": self._scope_value(scope, "world_version"),
             "object_id": self._scope_value(scope, "object_id"),
-            "compartment_id": self._scope_value(scope, "region_id"),
+            "region_id": self._scope_value(scope, "region_id"),
             "object_revision": self._scope_value(scope, "object_revision"),
             "source_revision": self._scope_value(scope, "source_revision"),
         }
         if any(getattr(request, key) != value for key, value in expected.items()) or request.action != "view":
+            await self._permission.record_pending_binding(raw_request)
             raise self._denied_error()
-        decision = await self._permission.authorize(request.as_dict(), session_id=session_id)
+        session_id = self._scope_value(session, "session_id")
+        session_authorization_epoch = self._scope_value(session, "authorization_epoch")
+        if not isinstance(session_id, str) or not session_id or not isinstance(
+            session_authorization_epoch, str
+        ) or not session_authorization_epoch:
+            await self._permission.record_pending_binding(raw_request)
+            raise self._denied_error()
+        decision = await self._permission.authorize(
+            request.as_dict(), session_id=session_id,
+            session_authorization_epoch=session_authorization_epoch,
+        )
         if not decision.authorized or decision.permit is None:
             raise self._denied_error()
         return decision.permit
