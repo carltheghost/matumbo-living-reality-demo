@@ -556,6 +556,7 @@ blockWorld = createBlockWorldLayer({
   onDiveRequest: (request) => startCubeDive(request),
   onContentDoubleTap: (tap) => diveDeeperIntoContent(tap),
   onSelect: (block, method) => {
+    syncNativeCanonicalSelection(block.id);
     const target = blockWorld.getFocusTarget(block);
     if (target) {
       desiredTarget.copy(target);
@@ -8921,6 +8922,17 @@ window.__TUMBO_GAZE_HAND_COUPLING__ = Object.freeze({
 let directPointerActive = false;
 let directPointerId = null;
 
+function syncNativeCanonicalSelection(objectId) {
+  const movement = window.__TUMBO_WORLD_MOVEMENT__;
+  const records = window.__TUMBO_CANONICAL_OBJECT_RECORDS__;
+  if (typeof movement?.setSelectedObjectId !== 'function' || !Array.isArray(records)
+    || !records.some(record => (record.identity?.objectId ?? record.objectId ?? record.id) === objectId)) return false;
+  // Native cube input owns the gesture; movement publishes its canonical
+  // selection for presentation observers, including the receiver.
+  movement.setSelectedObjectId(objectId);
+  return true;
+}
+
 function directPointerMatches(event) {
   if (!directPointerActive) return false;
   if (directPointerId === null || !Number.isInteger(event?.pointerId)) return true;
@@ -9065,6 +9077,7 @@ renderer.domElement.addEventListener('pointerdown',event=>{
     clientY: event.clientY,
   });
   if (!started) return;
+  syncNativeCanonicalSelection(block.id);
   directPointerKind = 'block';
   directPointerActive = true;
   directPointerId = Number.isInteger(event.pointerId) ? event.pointerId : null;
@@ -9607,10 +9620,14 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
         count: node.content.length,
       })),
     };
+    const requestedContent = manifest.nodes.find(node => (node.regionId ?? node.id) === regionId)?.content ?? [];
+    const focusedContent = requestedContent.find(item => item.present !== false && item.sourcePath !== "identity" && (item.contentId ?? item.id) !== "canonical-identity")
+      ?? requestedContent.find(item => item.present !== false) ?? requestedContent[0];
     const interior = createObjectInteriorScene({
       THREE, scene, record:interiorRecord, position:worldPosition,
       accent: record.interior?.accent ?? 0xd7b46a,
       contentIndex,
+      focusContentId: focusedContent?.contentId ?? focusedContent?.id ?? null,
       autoMount: false,
       onContentTarget(target) {
         raycastTargets.push(target);
@@ -9630,7 +9647,10 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
     interior.group.updateMatrixWorld(true);
     const offset = descriptor.navigation.entryOffset ?? {x:0,y:0,z:geometry.entryRadius ?? 0.5};
     const entryWorld = interior.group.localToWorld(new THREE.Vector3(offset.x,offset.y,offset.z));
-    const insideWorld = interior.group.localToWorld(new THREE.Vector3(0,0,geometry.chamberDepth ? geometry.chamberDepth*0.28 : 0.4));
+    const insideOffset = interior.initialView?.position ?? {x:0,y:0,z:geometry.chamberDepth ? geometry.chamberDepth*0.28 : 0.4};
+    const targetOffset = interior.initialView?.target ?? {x:0,y:0,z:0};
+    const insideWorld = interior.group.localToWorld(new THREE.Vector3(insideOffset.x,insideOffset.y,insideOffset.z));
+    const targetWorld = interior.group.localToWorld(new THREE.Vector3(targetOffset.x,targetOffset.y,targetOffset.z));
     const entry = {x:entryWorld.x,y:entryWorld.y,z:entryWorld.z};
     const inside = {x:insideWorld.x,y:insideWorld.y,z:insideWorld.z};
     const scaleMagnitude = Math.max(worldScale.x,worldScale.y,worldScale.z);
@@ -9658,7 +9678,7 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
       : requestedClearance;
     if(Number.isFinite(chamberRadius)&&chamberRadius<.12)throw new Error("INTERIOR_TOO_SMALL_FOR_SAFE_TRAVERSAL");
     return {
-      entry,inside,target:worldPosition,solids,occluders:object?[object]:[],clearanceRadius,
+      entry,inside,target:targetWorld,solids,occluders:object?[object]:[],clearanceRadius,
       durationMs:descriptor.navigation.transitionMs??900,scale:scaleMagnitude,artifactCount:interior.artifactCount,
       commit:interior.commit,dispose:interior.dispose,
     };

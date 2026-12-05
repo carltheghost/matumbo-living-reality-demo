@@ -3,15 +3,15 @@
   "baselineCommit": "31b90619516ae9427ab1890a10b457bad26b7865",
   "fullNodeSuite": {
     "command": "npm test",
-    "tests": 2710,
-    "passed": 2710,
+    "tests": 2715,
+    "passed": 2715,
     "failed": 0,
     "exitCode": 0,
-    "outputSha256": "6e5ef4b40c498049ab5608239809e2bd4a27a81ac783accc56637029216e4398"
+    "outputSha256": "bd755ce1ed38b19ab4936e3e845456497a4708f1cc80d835d93c6cf77b158fa4"
   },
   "combinedFocusedSuite": {
-    "tests": 99,
-    "passed": 99,
+    "tests": 97,
+    "passed": 97,
     "failed": 0
   },
   "packagingRegression": {
@@ -70,7 +70,7 @@
     "completeProjectionEqualAcrossFreshProcesses": true,
     "publicSnapshotEqualAcrossFreshProcesses": true,
     "generalMintingRemainsRandom": true,
-    "browserIndependentContexts": "pending new head CI"
+    "browserIndependentContexts": "passed desktop Cast in independent contexts; full matrix pending final head CI"
   },
   "firstProductionReceiverCi": {
     "runId": 47487475495,
@@ -92,7 +92,15 @@
     "authenticatedStartupOnly": true,
     "nativeEditableInputPreserved": true,
     "independentReviewTests": 11,
-    "browserTrustedKeyboard": "pending next head CI"
+    "browserTrustedKeyboard": "pending next head CI",
+    "nativeSelectionBridge": {
+      "newCases": 2,
+      "failedBefore": 2,
+      "passedAfter": 2,
+      "independentReviewTests": 88,
+      "noSelectionFeedback": true,
+      "nativeCapturePreserved": true
+    }
   },
   "secondProductionReceiverCi": {
     "runId": 47488184009,
@@ -108,5 +116,38 @@
     "clear": "pass",
     "keyboard": "reproduced startup Assembly overlay and Enter ownership collision",
     "bootAndApplyMs": 9689
+  },
+  "genericInteriorFraming": {
+    "newCases": 3,
+    "framingFailedBefore": 2,
+    "passedAfter": 3,
+    "focusedSuiteTests": 127,
+    "independentReviewTests": 29,
+    "viewports": [
+      "desktop",
+      "320x844 phone"
+    ],
+    "presentSourceArtifact": "contents[0]",
+    "artifactIntersectsFrustum": true,
+    "completeLabelInside95PercentViewport": true,
+    "entryAndExitClear": true,
+    "wallCollisionPreserved": true,
+    "canonicalRecordUnchanged": true,
+    "sealUnchanged": true,
+    "allArtifactsSimultaneouslyVisible": false
+  },
+  "thirdProductionReceiverCi": {
+    "runId": 47489587289,
+    "jobId": 145579019781,
+    "head": "c3dcb968be7a35fe1fe369965babcb13796988e7",
+    "testedMergeCommit": "2664f46ff0c1c4c5161215879f96e84df0cb18a8",
+    "artifactId": 15920475389,
+    "desktopPhoneBootstrap": "pass",
+    "independentDesktopCastApplication": "pass",
+    "assemblyInactive": true,
+    "actualCanvasFocused": true,
+    "pointerObserver": "late pointerup observer suppressed by native window capture",
+    "visualEvidence": "mounted content outside actual camera frustum; reproduced with real source geometry",
+    "fixedHeadBrowserProof": "pending"
   }
 }

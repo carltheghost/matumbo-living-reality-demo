@@ -47,6 +47,21 @@ function senderFixture({ receiverId, sessionId }) {
 
 function receiverPlatformFixture({ transport, receiverId, sessionId, objectId }) {
   if (new URLSearchParams(location.search).get("object-space-receiver") === "1") {
+    window.__TV_TEST_POINTER__ = null;
+    window.__TV_TEST_KEYS__ = [];
+    // Observe trusted input before the native canvas gesture owners consume
+    // their events. This observer never prevents or redispatches input.
+    window.addEventListener("pointerdown", event => {
+      window.__TV_TEST_POINTER__ = { pointerType: event.pointerType, trusted: event.isTrusted,
+        targetTag: event.target?.tagName, targetId: event.target?.id,
+        isWorldCanvas: event.target === window.__TUMBO_WORLD_RENDERER__?.domElement };
+    }, { capture: true });
+    window.addEventListener("keydown", event => {
+      const key = { key: event.key, trusted: event.isTrusted, targetTag: event.target?.tagName,
+        targetId: event.target?.id, defaultPreventedBefore: event.defaultPrevented };
+      window.__TV_TEST_KEYS__.push(key);
+      queueMicrotask(() => { key.defaultPreventedAfter = event.defaultPrevented; });
+    }, { capture: true });
     window.addEventListener("matumbo:object-space-runtime-ready", () => {
       if (!window.__TUMBO_CANONICAL_OBJECT_RECORDS__) return;
       if (!window.__TV_TEST_RENDERER_AT_BOOT__) window.__TV_TEST_RENDERER_AT_BOOT__ = window.__TUMBO_WORLD_RENDERER__;
@@ -91,22 +106,86 @@ function receiverPlatformFixture({ transport, receiverId, sessionId, objectId })
   window.__TV_TEST_PLATFORM__ = { transport, receiverId, sessionId, fixture: true };
 }
 
+// Pass this function to child.evaluate(). It only reads existing production
+// geometry, records, camera and native resolution APIs; it changes no selection,
+// camera, world data, visibility, focus or input state.
+async function findNativeBlockPointerTarget() {
+  const THREE = await import(new URL("./vendor/three-r179.1/build/three.module.js", location.href).href);
+  const native = window.__TUMBO_BLOCK_WORLD__;
+  const camera = window.__TUMBO_WORLD_CAMERA__;
+  const canvas = window.__TUMBO_WORLD_RENDERER__?.domElement;
+  const world = window.__TUMBO_WORLD__;
+  const scene = world?.parent ?? world;
+  const records = new Map((window.__TUMBO_CANONICAL_OBJECT_RECORDS__ ?? []).map(record => [
+    record.identity?.objectId ?? record.objectId ?? record.id, record,
+  ]));
+  if (!native?.layer || !camera || !canvas || !scene) return { candidate: null, reason: "production-world-unavailable" };
+  const bounds = canvas.getBoundingClientRect();
+  if (!bounds.width || !bounds.height) return { candidate: null, reason: "canvas-has-no-viewport" };
+  const visible = object => {
+    for (let node = object; node; node = node.parent) if (node.visible === false) return false;
+    return true;
+  };
+  scene.updateMatrixWorld(true);
+  camera.updateMatrixWorld(true);
+  const meshes = [], candidates = [], visited = new Set();
+  scene.traverse(node => { if (node.isMesh && visible(node)) meshes.push(node); });
+  native.layer.traverse(node => {
+    if (!node.isMesh || !visible(node) || node.userData.blockWorldLid
+      || node.userData.blockWorldContentSelectable) return;
+    const block = native.resolveTarget(node);
+    const record = records.get(block?.id);
+    // A real authored block with own contents also exercises local ObjectSpace
+    // entry after the native pointer selection, independent of the sender ID.
+    if (!block || visited.has(block.id) || record?.kind !== "semantic-block"
+      || !Array.isArray(record.contents) || record.contents.length === 0) return;
+    visited.add(block.id);
+    candidates.push({ id: block.id, mesh: node });
+  });
+  const raycaster = new THREE.Raycaster();
+  const point = new THREE.Vector3(), pointer = new THREE.Vector2();
+  let visiblePoints = 0, unobstructedPoints = 0;
+  for (const candidate of candidates) for (const y of [-0.14, 0, 0.14]) {
+    candidate.mesh.localToWorld(point.set(0, y, 0));
+    point.project(camera);
+    if (point.z < -1 || point.z > 1 || Math.abs(point.x) > 0.92 || Math.abs(point.y) > 0.92) continue;
+    visiblePoints++;
+    const u = (point.x + 1) / 2, v = (1 - point.y) / 2;
+    const x = bounds.left + u * bounds.width, screenY = bounds.top + v * bounds.height;
+    if (document.elementFromPoint(x, screenY) !== canvas) continue;
+    unobstructedPoints++;
+    raycaster.setFromCamera(pointer.set(point.x, point.y), camera);
+    // A conservative ray through all visible geometry prevents selecting
+    // through a nearer object or decorative cover. The native resolver must
+    // identify the exact whole block, not a nested content target.
+    const hit = raycaster.intersectObjects(meshes, false)[0];
+    if (!hit || native.resolveContentTarget(hit.object) || native.resolveTarget(hit.object)?.id !== candidate.id) continue;
+    return { candidate: { id: candidate.id, u, v, hitDistance: hit.distance },
+      diagnostics: { nativeCandidates: candidates.length, visiblePoints, unobstructedPoints } };
+  }
+  return { candidate: null, reason: "no-unobstructed-canonical-block-point",
+    diagnostics: { nativeCandidates: candidates.length, visiblePoints, unobstructedPoints } };
+}
+
+
 async function receiverDiagnostics(page) {
   return page.evaluate(() => {
     const frame = document.querySelector("#full-world"), child = frame?.contentWindow;
+    const inside = child?.__TUMBO_OBJECT_SPACE__?.getInsideSnapshot?.();
     return { status: document.querySelector("#status")?.textContent ?? null,
       fallbackVisible: document.querySelector("#fallback") ? !document.querySelector("#fallback").hidden : null,
       frameUrl: frame?.src ?? null, frameVisibility: frame?.style?.visibility ?? null,
       messages: window.__TV_TEST_MESSAGES__ ?? [],
       receiver: child?.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__?.getSnapshot?.() ?? null,
-      runtime: child?.__TUMBO_OBJECT_SPACE__?.getInsideSnapshot?.() ?? null,
+      runtime: inside ? { inside: inside.inside, depth: inside.depth, objectPath: inside.objectPath,
+        regionId: inside.current?.regionId ?? inside.current?.region?.id ?? null } : null,
       runtimeState: child?.__MATUMBO_RUNTIME__?.getState?.() ?? null,
       runtimeBanner: child?.document?.querySelector("#runtime-status-message")?.textContent ?? null,
       runtimeDetails: child?.document?.querySelector("#runtime-status-details")?.textContent ?? null,
       assemblyActive: child?.__TUMBO_REALITY_ASSEMBLY__?.active ?? null,
       input: { activeTag: child?.document?.activeElement?.tagName ?? null,
         activeId: child?.document?.activeElement?.id ?? null,
-        keys: child?.__TV_TEST_KEYS__ ?? [] } };
+        keys: child?.__TV_TEST_KEYS__ ?? [], pointer: child?.__TV_TEST_POINTER__ ?? null } };
   }).catch(error => ({ diagnosticError: String(error.message) }));
 }
 
@@ -219,6 +298,7 @@ try {
       assert.equal(entry.applied.fallbackVisible, false); assert.equal(entry.applied.receiver.transformEnabled, false);
       const child = receiver.frames().find(frame => frame.url().includes("object-space-receiver=1"));
       assert.ok(child, "the full-world iframe did not load the production application");
+      await child.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       entry.production = await child.evaluate(objectId => {
         const renderer = window.__TUMBO_WORLD_RENDERER__, camera = window.__TUMBO_WORLD_CAMERA__;
         const controls = window.__TUMBO_WORLD_CONTROLS__, runtime = window.__TUMBO_OBJECT_SPACE__;
@@ -251,6 +331,48 @@ try {
           "production camera did not retain the canonical presenter " + field + "." + axis);
       }
 
+      entry.visibleInterior = await child.evaluate(async objectId => {
+        const THREE = await import(new URL("./vendor/three-r179.1/build/three.module.js", location.href).href);
+        const camera = window.__TUMBO_WORLD_CAMERA__, scene = window.__TUMBO_WORLD__.parent;
+        scene.updateMatrixWorld(true); camera.updateMatrixWorld(true);
+        const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4()
+          .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        const group = scene.getObjectByName("object-interior:" + objectId);
+        const items = [], labels = new Map();
+        const isVisible = object => {
+          for (let parent = object; parent; parent = parent.parent) if (!parent.visible) return false;
+          return object.material?.visible !== false && (object.material?.opacity ?? 1) > 0;
+        };
+        group?.traverse(object => {
+          if (object.userData?.interiorContentItem) items.push(object);
+          if (object.isSprite && object.name.startsWith("interior-artifact-label:")) labels.set(object.userData.contentId, object);
+        });
+        const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+        const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+        const proof = items.filter(item => item.userData.present && /^contents\[/.test(item.userData.sourcePath ?? "")).map(item => {
+          const label = labels.get(item.userData.contentId);
+          const position = item.getWorldPosition(new THREE.Vector3()).project(camera);
+          let labelFullyInFrame = false, labelPosition = null;
+          if (label) {
+            const center = label.getWorldPosition(new THREE.Vector3()), scale = label.getWorldScale(new THREE.Vector3());
+            labelPosition = center.clone().project(camera).toArray();
+            labelFullyInFrame = [-0.5, 0.5].every(x => [-0.5, 0.5].every(y => {
+              const corner = center.clone().addScaledVector(right, scale.x * x).addScaledVector(up, scale.y * y).project(camera);
+              return Math.abs(corner.x) <= 1 && Math.abs(corner.y) <= 1 && corner.z >= -1 && corner.z <= 1;
+            }));
+          }
+          return { contentId: item.userData.contentId, sourcePath: item.userData.sourcePath, label: item.userData.label,
+            artifactVisible: isVisible(item) && frustum.intersectsObject(item) && Math.abs(position.x) <= 1 && Math.abs(position.y) <= 1 && position.z >= -1 && position.z <= 1,
+            labelVisible: !!label && isVisible(label) && frustum.intersectsSprite(label) && labelFullyInFrame,
+            artifactNdc: position.toArray(), labelNdc: labelPosition };
+        });
+        return { mounted: !!group, artifactCount: items.length, labelCount: labels.size, presentCanonicalContent: proof };
+      }, source.objectId);
+      await save();
+      assert.equal(entry.visibleInterior.mounted, true);
+      assert.ok(entry.visibleInterior.presentCanonicalContent.some(item => item.artifactVisible && item.labelVisible),
+        "the actual camera must show present canonical content and its complete world-anchored label: " + JSON.stringify(entry.visibleInterior));
+
       entry.stage = "sender-exit-and-receiver-clear"; await save();
       await sender.evaluate(() => window.__TUMBO_OBJECT_SPACE_PRESENTATION__.exit());
       await sender.waitForFunction(revision => window.__TV_TEST_PUBLISHED__?.some(snapshot => snapshot.clearInterior &&
@@ -271,23 +393,16 @@ try {
       await child.evaluate(() => {
         window.__TV_TEST_POINTER__ = null;
         window.__TV_TEST_KEYS__ = [];
-        document.addEventListener("keydown", event => {
-          const key = { key: event.key, trusted: event.isTrusted, targetTag: event.target?.tagName,
-            targetId: event.target?.id, defaultPreventedBefore: event.defaultPrevented };
-          window.__TV_TEST_KEYS__.push(key);
-          queueMicrotask(() => { key.defaultPreventedAfter = event.defaultPrevented; });
-        }, { capture: true });
-        document.addEventListener("pointerup", event => {
-          window.__TV_TEST_POINTER__ = { pointerType: event.pointerType, trusted: event.isTrusted,
-            targetTag: event.target?.tagName, targetId: event.target?.id,
-            isWorldCanvas: event.target === window.__TUMBO_WORLD_RENDERER__?.domElement };
-        }, { once: true, capture: true });
       });
       const canvasHandle = await child.evaluateHandle(() => window.__TUMBO_WORLD_RENDERER__.domElement);
       const canvasBounds = await canvasHandle.asElement().boundingBox();
       await canvasHandle.dispose();
       assert.ok(canvasBounds, "the production canvas has no touchable viewport");
-      const focusPoint = { x: canvasBounds.x + canvasBounds.width / 2, y: canvasBounds.y + canvasBounds.height / 2 };
+      entry.nativePointerTarget = await child.evaluate(findNativeBlockPointerTarget);
+      await save();
+      assert.ok(entry.nativePointerTarget.candidate, JSON.stringify(entry.nativePointerTarget));
+      const picked = entry.nativePointerTarget.candidate;
+      const focusPoint = { x: canvasBounds.x + picked.u * canvasBounds.width, y: canvasBounds.y + picked.v * canvasBounds.height };
       if (device.hasTouch) await receiver.touchscreen.tap(focusPoint.x, focusPoint.y);
       else await receiver.mouse.click(focusPoint.x, focusPoint.y);
       entry.pointer = await child.evaluate(() => window.__TV_TEST_POINTER__); await save();
@@ -296,13 +411,17 @@ try {
       assert.equal(entry.pointer?.isWorldCanvas, true, "trusted input did not reach the production world canvas");
       assert.equal(await child.evaluate(() => document.activeElement === window.__TUMBO_WORLD_RENDERER__.domElement),
         true, "touching the world canvas did not give it keyboard focus");
-      // Select the known canonical ID through the public receiver API, then
-      // use real keyboard input. The tap above proves the viewport input path;
-      // it does not pretend that an arbitrary canvas pixel identifies an object.
-      assert.equal(await child.evaluate(id => window.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__.selectObject(id), source.objectId), true);
+      entry.nativeSelection = await child.evaluate(() => ({
+        native: window.__TUMBO_BLOCK_WORLD__.getSnapshot().selectedId,
+        movement: window.__TUMBO_WORLD_MOVEMENT__.getSnapshot().viewContext.selectedObjectId,
+        receiver: window.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__.getSnapshot().selectedObjectId,
+      }));
+      await save();
+      for (const value of Object.values(entry.nativeSelection)) assert.equal(value, picked.id,
+        "trusted native selection must reach the existing movement owner and receiver");
       await receiver.keyboard.press("Enter");
       await child.waitForFunction(id => window.__TUMBO_OBJECT_SPACE__?.getInsideSnapshot?.().objectPath?.at(-1)?.objectId === id,
-        source.objectId, { timeout: 15000 });
+        picked.id, { timeout: 15000 });
       entry.keyboardEntered = await child.evaluate(() => window.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__.getSnapshot());
       await receiver.keyboard.press("Escape");
       await child.waitForFunction(() => window.__TUMBO_OBJECT_SPACE__?.getInsideSnapshot?.().depth === 0, null, { timeout: 15000 });

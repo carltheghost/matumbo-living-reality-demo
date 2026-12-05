@@ -378,6 +378,7 @@ export function installObjectSpaceWorldReceiver({
   let dragStartTransform = null;
   let controlAuthorizationRevision = 0;
   let addedCanvasTabIndex = false;
+  let unsubscribeMovementSelection = null;
 
   function postParent(message) {
     globalRoot.parent?.postMessage({
@@ -480,21 +481,36 @@ export function installObjectSpaceWorldReceiver({
     }
   }
 
-  function selectObject(objectId) {
-    if (!worldContext.recordMap.has(objectId)) return false;
+  function adoptSelection(objectId, { authorize = true } = {}) {
+    if (!worldContext || (objectId !== null && !worldContext.recordMap.has(objectId))) return false;
     selectedObjectId = objectId;
-    globalRoot.__TUMBO_SELECTED_OBJECT_ID__ = objectId;
-    worldContext.movement.setSelectedObjectId?.(objectId);
-    const object = resolveSceneObject(objectId);
+    const object = objectId === null ? null : resolveSceneObject(objectId);
     if (object) transformControls.attach(object);
+    else transformControls.detach?.();
     transformControls.enabled = false;
     transformHelper.visible = false;
-    refreshTransformAuthorization();
+    if (authorize) refreshTransformAuthorization();
     onStatus({ state: "object-selected", objectId });
     return true;
   }
 
+  function observeMovementSelection(event) {
+    if (disposed || !worldContext) return;
+    const context = event?.detail ?? worldContext.movement.getSnapshot?.();
+    const view = context?.viewContext ?? context?.view;
+    if (!view || !Object.prototype.hasOwnProperty.call(view, "selectedObjectId")) return;
+    if (view.selectedObjectId !== selectedObjectId) adoptSelection(view.selectedObjectId);
+  }
+
+  function selectObject(objectId) {
+    if (!worldContext?.recordMap.has(objectId) || !adoptSelection(objectId)) return false;
+    globalRoot.__TUMBO_SELECTED_OBJECT_ID__ = objectId;
+    worldContext.movement.setSelectedObjectId?.(objectId);
+    return true;
+  }
+
   async function openSelectedObject() {
+    observeMovementSelection();
     if (!selectedObjectId || !worldContext) return false;
     const path = (worldContext.runtime.getInsideSnapshot()?.objectPath ?? []).map(item => item.objectId);
     const existingIndex = path.indexOf(selectedObjectId);
@@ -603,9 +619,7 @@ export function installObjectSpaceWorldReceiver({
       controls: worldContext.orbitControls,
       records: worldContext.records,
     });
-    selectedObjectId = result.objectId;
-    const object = resolveSceneObject(selectedObjectId);
-    if (object) transformControls.attach(object);
+    adoptSelection(result.objectId, { authorize: false });
     await refreshTransformAuthorization();
     appliedRevision = result.viewRevision;
     postParent({
@@ -693,6 +707,7 @@ export function installObjectSpaceWorldReceiver({
     renderer.domElement.addEventListener("pointerup", onPointerUp);
     renderer.domElement.addEventListener("dblclick", onDoubleClick);
     globalRoot.document?.addEventListener?.("keydown", onKeyDown);
+    unsubscribeMovementSelection = movement.subscribe?.("view", observeMovementSelection) ?? null;
 
     worldReady = true;
     postParent({
@@ -761,6 +776,8 @@ export function installObjectSpaceWorldReceiver({
     destroy() {
       if (disposed) return;
       disposed = true;
+      unsubscribeMovementSelection?.();
+      unsubscribeMovementSelection = null;
       globalRoot.removeEventListener("message", onParentMessage);
       globalRoot.removeEventListener("matumbo:object-space-runtime-ready", onRuntimeReady);
       globalRoot.removeEventListener("load", onWindowLoad);
