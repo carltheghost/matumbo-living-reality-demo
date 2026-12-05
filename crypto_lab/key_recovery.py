@@ -321,6 +321,17 @@ class ShareCustodian(PrivateKeyCustody, Protocol):
         authorization: Mapping[str, Any],
     ) -> CustodiedSharePacket: ...
 
+    def delete_share_packet(
+        self,
+        envelope_id: bytes,
+        share_index: int,
+        *,
+        actor: str,
+        authorization: Mapping[str, Any],
+    ) -> None:
+        """Idempotently abort one staged packet; raise if deletion is unconfirmed."""
+        ...
+
 
 class TrustedCheckpointAuthority(Protocol):
     """External monotonic authority, not the application SQLite database.
@@ -682,7 +693,7 @@ class KeyLifecycleManager:
         required_methods = (
             (signing_custody, ("generate_signing_keypair", "load_private_key", "set_private_key_status"), "signing KMS/HSM"),
             *(
-                (custodian, ("generate_mlkem768_keypair", "load_private_key", "set_private_key_status", "store_share_packet", "release_share_packet"), "share custodian")
+                (custodian, ("generate_mlkem768_keypair", "load_private_key", "set_private_key_status", "store_share_packet", "release_share_packet", "delete_share_packet"), "share custodian")
                 for custodian in custodians
             ),
             (epoch_authority, ("current_epochs", "advance_key_epoch", "read_latest", "compare_and_advance", "read_records_after"), "trusted checkpoint authority"),
@@ -948,7 +959,7 @@ class KeyLifecycleManager:
 
 
 def _gf_mul(a: int, b: int) -> int:
-    """GF(2^8) multiplication with polynomial 0x11b from Ω-Shield v0.6."""
+    """GF(2^8) multiplication using the AES irreducible polynomial 0x11b."""
     result = 0
     for _ in range(8):
         if b & 1:
@@ -1046,28 +1057,52 @@ class ThresholdRecoveryService:
         envelope_id = secrets.token_bytes(32)
         shares = split_secret(content_key, envelope_id)
         refs: list[CustodyShareRef] = []
+        attempted: list[tuple[ShareCustodian, int]] = []
         ordered_custodians = tuple(self.keys.custodians.values())
-        for share, custodian in zip(shares, ordered_custodians):
-            key_record = self.keys.active_custodian_key(custodian.custodian_id)
-            public_key = self.keys.custodian_public(key_record.key_id)
-            # Eli's production wrap_share performs ML-KEM-768 encapsulation,
-            # HKDF-SHA256 and AES-256-GCM with its fixed production suite/AAD.
-            packet = wrap_share(
-                share.data,
-                public_key,
-                binding,
-                envelope_id=envelope_id,
-                index=share.index,
-            )
-            custodian.store_share_packet(
-                envelope_id,
-                share.index,
-                key_record.key_id,
-                packet,
-                actor=actor,
-                authorization=authorization,
-            )
-            refs.append(CustodyShareRef(custodian.custodian_id, share.index, key_record.key_id))
+        try:
+            for share, custodian in zip(shares, ordered_custodians):
+                key_record = self.keys.active_custodian_key(custodian.custodian_id)
+                public_key = self.keys.custodian_public(key_record.key_id)
+                # Eli's production wrap_share performs ML-KEM-768 encapsulation,
+                # HKDF-SHA256 and AES-256-GCM with its fixed production suite/AAD.
+                packet = wrap_share(
+                    share.data,
+                    public_key,
+                    binding,
+                    envelope_id=envelope_id,
+                    index=share.index,
+                )
+                # Record the attempted write before the network call: a remote
+                # service may persist and then lose its acknowledgement.
+                attempted.append((custodian, share.index))
+                custodian.store_share_packet(
+                    envelope_id,
+                    share.index,
+                    key_record.key_id,
+                    packet,
+                    actor=actor,
+                    authorization=authorization,
+                )
+                refs.append(CustodyShareRef(custodian.custodian_id, share.index, key_record.key_id))
+        except Exception:
+            rollback_failed = False
+            for custodian, share_index in reversed(attempted):
+                try:
+                    custodian.delete_share_packet(
+                        envelope_id,
+                        share_index,
+                        actor=actor,
+                        authorization=authorization,
+                    )
+                except Exception:
+                    rollback_failed = True
+            if rollback_failed:
+                raise CustodyError(
+                    "recovery-envelope storage failed and at least one staged packet could not be deleted; manual quarantine is required"
+                ) from None
+            raise CustodyError(
+                "recovery-envelope storage failed; all attempted packet writes were rolled back"
+            ) from None
         return RecoveryEnvelope(envelope_id, binding, tuple(refs))
 
     def recover_content_key(
