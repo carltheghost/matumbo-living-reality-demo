@@ -11,7 +11,13 @@ export async function bindMusicCanonicalRecord(record, musicSnapshot) {
   // Clone before the asynchronous hash validation; don't accept a caller's
   // mutation between verification and binding. Never rewrite either input.
   const canonical = structuredClone(record);
-  const music = structuredClone(musicSnapshot);
+  // Music snapshots are deep read-only proxies, not structured-cloneable.
+  // Capture only identity and topology before awaiting canonical verification.
+  const music = {
+    schema: musicSnapshot?.schema, featureId: musicSnapshot?.featureId,
+    identity: {...musicSnapshot?.identity}, revision: musicSnapshot?.revision,
+    interior: musicSnapshot?.interior == null ? null : canonicalJson(musicSnapshot.interior),
+  };
   await assertCanonicalUniversalEntity(canonical);
   const identity = canonical.identity;
   if (identity.kind !== 'media' || music?.schema !== 'matumbo.music-object/2' ||
@@ -21,7 +27,7 @@ export async function bindMusicCanonicalRecord(record, musicSnapshot) {
     throw new Error('MUSIC_CANONICAL_IDENTITY_MISMATCH');
   }
   const interior = musicInteriorIdentity(identity.objectId);
-  if (canonicalJson(music.interior) !== canonicalJson(interior) ||
+  if (music.interior !== canonicalJson(interior) ||
       !Number.isSafeInteger(music.revision) || music.revision < 0) {
     throw new Error('MUSIC_CANONICAL_FACET_INVALID');
   }

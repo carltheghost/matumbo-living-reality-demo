@@ -31,7 +31,7 @@ test('one canonical identity, bounded doors, and independent revisions',async()=
 test('rejects unrelated identity and substituted compartment addresses',async()=>{
   const {music,canonical}=await fixture();
   await assert.rejects(bindMusicCanonicalRecord(canonical,createMusicObject({identity:{...music.getSnapshot().identity,objectId:'obj_'+'f'.repeat(32)}}).getSnapshot()),/MUSIC_CANONICAL_IDENTITY_MISMATCH/);
-  const bad=structuredClone(music.getSnapshot());bad.interior.children[0].id='wrong';
+  const bad=JSON.parse(music.exportState());bad.interior.children[0].id='wrong';
   await assert.rejects(bindMusicCanonicalRecord(canonical,bad),/MUSIC_CANONICAL_FACET_INVALID/);
 });
 test('rejects canonical record whose committed bytes were changed',async()=>{
