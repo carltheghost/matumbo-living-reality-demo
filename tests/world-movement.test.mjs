@@ -28,7 +28,7 @@ class Raycaster {
   intersectObjects(objects){return objects.length ? [{distance:0.1}] : this.hits;}
 }
 const THREE={Vector3,Spherical,Raycaster};
-function harness({collision=false,sessionId="session:test"}={}){
+function harness({collision=false,sessionId="session:test",now}={}){
   const camera={
     position:new Vector3(0,2,0),
     quaternion:{x:0,y:0,z:0,w:1},
@@ -49,7 +49,7 @@ function harness({collision=false,sessionId="session:test"}={}){
     THREE,camera,controls,documentRoot,
     getColliders:()=>collision?[{solid:true}]:[],
     getObjectIndex:()=>({worldVersion:"test-v1",objectIds:new Set(["object:verified","object:child"])}),
-    worldId:"world:test",worldVersion:"test-v1",sessionId,presenterId:"phone:test",
+    worldId:"world:test",worldVersion:"test-v1",sessionId,presenterId:"phone:test",now,
   });
   return {camera,controls,movement};
 }
@@ -232,6 +232,80 @@ test("enters and exits a canonical object interior with smooth camera transition
   assert.deepEqual([camera.position.x,camera.position.y,camera.position.z],exterior);
   assert.equal(movement.isInsideObject,false);
   assert.equal(movement.interiorObjectId,null);
+  movement.destroy();
+});
+
+test("sparse frames finish root and nested navigation on elapsed time while retaining the original camera",()=>{
+  let now=1000;
+  const {camera,controls,movement}=harness({now:()=>now});
+  const exterior=camera.position.toArray(),outsideTarget=controls.target.toArray();
+  const events=[];
+  for(const type of ["interior-entered","nested-interior-entered","nested-interior-exited","interior-exited"])
+    movement.subscribe(type,()=>events.push(type));
+  const step=milliseconds=>{now+=milliseconds;movement.update(.035);};
+  assert.equal(movement.enterInterior({objectId:"object:verified",entry:{x:0,y:2,z:1},
+    inside:{x:0,y:2,z:2},target:{x:0,y:2,z:1},durationMs:900}),true);
+  step(300);step(300);
+  assert.deepEqual(events,[],"a partial flight must not commit early");
+  step(300);
+  assert.deepEqual(events,["interior-entered"]);
+  assert.deepEqual(camera.position.toArray(),[0,2,2]);
+  assert.equal(movement.enterNestedInterior({objectId:"object:child",entry:{x:0,y:2,z:3},
+    inside:{x:0,y:2,z:4},target:{x:0,y:2,z:3},durationMs:900}),true);
+  step(900);
+  assert.equal(movement.interiorDepth,2);
+  assert.equal(movement.exitNestedInterior({durationMs:650}),true);
+  step(650);
+  assert.equal(movement.interiorDepth,1);
+  assert.deepEqual(camera.position.toArray(),[0,2,2]);
+  assert.equal(movement.exitInterior({durationMs:760}),true);
+  step(760);
+  assert.deepEqual(events,["interior-entered","nested-interior-entered","nested-interior-exited","interior-exited"]);
+  assert.deepEqual(camera.position.toArray(),exterior);
+  assert.deepEqual(controls.target.toArray(),outsideTarget);
+  assert.equal(controls.enabled,true);
+  movement.destroy();
+});
+
+test("reduced motion completes within 160 ms even when the host scales its decorative animation delta",()=>{
+  let now=0;
+  const {camera,movement}=harness({now:()=>now});
+  let entered=0;
+  movement.subscribe("interior-entered",()=>entered++);
+  movement.enterInterior({objectId:"object:verified",entry:{x:0,y:2,z:1},
+    inside:{x:0,y:2,z:2},durationMs:900,reducedMotion:true});
+  now=80;movement.update(.035*.22);
+  assert.equal(entered,0);
+  now=160;movement.update(.035*.22);
+  assert.equal(entered,1);
+  assert.deepEqual(camera.position.toArray(),[0,2,2]);
+  movement.destroy();
+});
+
+test("the first resumed frame completes an active flight but cannot resurrect a cancelled flight",()=>{
+  let now=0;
+  const {camera,movement}=harness({now:()=>now});
+  const exterior=camera.position.toArray(),shell={visible:true};
+  let entered=0;
+  movement.subscribe("interior-entered",()=>entered++);
+  const enter=()=>movement.enterInterior({objectId:"object:verified",entry:{x:0,y:2,z:1},
+    inside:{x:0,y:2,z:2},occluders:[shell],durationMs:900});
+  assert.equal(enter(),true);
+  now=3000;movement.update(0);
+  assert.equal(entered,1);
+  assert.equal(movement.rollbackInteriorEntry(),true);
+  assert.deepEqual(camera.position.toArray(),exterior);
+  assert.equal(enter(),true);
+  now=3300;movement.update(.035);
+  assert.equal(movement.cancelInteriorTransition(),true);
+  now=9000;movement.update(.035);
+  assert.equal(entered,1);
+  assert.equal(movement.isInsideObject,false);
+  assert.equal(shell.visible,true);
+  assert.deepEqual(camera.position.toArray(),exterior);
+  assert.equal(enter(),true);
+  movement.update(.035);
+  assert.equal(entered,1,"a new flight must have its own clock origin");
   movement.destroy();
 });
 

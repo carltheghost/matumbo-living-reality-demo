@@ -63,6 +63,7 @@ function cameraSnapshot(camera, controls, avatarPosition, selectedObjectId, revi
  * @param {Function} options.onViewContext Receives coalesced view-context changes.
  * @param {number} options.floorY Walk-mode floor height.
  * @param {number} options.collisionRadius Approximate avatar collision radius.
+ * @param {Function} options.now Monotonic presentation clock in milliseconds.
  */
 export function createWorldMovement({
   THREE,
@@ -84,6 +85,7 @@ export function createWorldMovement({
   presenterId = "local:presenter",
   speed = 5,
   flySpeed = 7,
+  now = () => globalThis.performance?.now?.() ?? Date.now(),
 } = {}) {
   if (!THREE?.Vector3 || !camera?.position || !controls?.target) {
     throw new TypeError("World movement requires the existing Three.js camera and OrbitControls");
@@ -196,14 +198,14 @@ export function createWorldMovement({
 
   function publish(reason, force = false, silent = false) {
     if (destroyed) return null;
-    const now = globalThis.performance?.now?.() ?? Date.now();
+    const time = now();
     // Camera motion is sampled at <=12.5 Hz for lens subscribers. Mode,
     // teleport and selection changes publish immediately.
-    if (!force && now - lastPublishAt < 80) {
+    if (!force && time - lastPublishAt < 80) {
       pendingReason = reason;
       return lastSnapshot;
     }
-    lastPublishAt = now;
+    lastPublishAt = time;
     pendingReason = null;
     revision += 1;
     const view = makeSnapshot();
@@ -383,7 +385,7 @@ export function createWorldMovement({
     mode = "interior";
     keys.clear();
     controls.enabled = false;
-    interiorFlight = { kind: "enter", path: transition, elapsed: 0, entry: destination, insideTarget: chamberTarget, exit: exit ? point(exit, "interior exit") : from, objectId: id };
+    interiorFlight = { kind: "enter", path: transition, elapsed: 0, startedAt: now(), entry: destination, insideTarget: chamberTarget, exit: exit ? point(exit, "interior exit") : from, objectId: id };
     emit("interior-enter-start", freeze({ objectId: id }));
     publish("interior-enter-start", true);
     return true;
@@ -422,7 +424,7 @@ export function createWorldMovement({
     interiorSolids = collisionSpheres;
     interiorClearanceRadius = clearanceRadius;
     const path = createInteriorTransition({ from, to: chamber, durationMs, reducedMotion });
-    interiorFlight = { kind: "nested-enter", path, elapsed: 0, insideTarget: chamberTarget, objectId: id };
+    interiorFlight = { kind: "nested-enter", path, elapsed: 0, startedAt: now(), insideTarget: chamberTarget, objectId: id };
     emit("nested-interior-enter-start", freeze({ objectId: id, depth: interiorStack.length + 1 }));
     publish("nested-interior-enter-start", true);
     return true;
@@ -438,7 +440,7 @@ export function createWorldMovement({
       return false;
     }
     const path = createInteriorTransition({ from, to: parent.cameraPosition, durationMs, reducedMotion });
-    interiorFlight = { kind: "nested-exit", path, elapsed: 0, objectId: activeInteriorId, parent, observerPose:captureObserverPose() };
+    interiorFlight = { kind: "nested-exit", path, elapsed: 0, startedAt: now(), objectId: activeInteriorId, parent, observerPose:captureObserverPose() };
     emit("nested-interior-exit-start", freeze({ objectId: activeInteriorId, parentObjectId: parent.objectId }));
     return true;
   }
@@ -452,7 +454,7 @@ export function createWorldMovement({
       return false;
     }
     const path = createInteriorTransition({ from, to: destination, durationMs, reducedMotion });
-    interiorFlight = { kind: "exit", path, elapsed: 0, objectId: activeInteriorId, observerPose:captureObserverPose() };
+    interiorFlight = { kind: "exit", path, elapsed: 0, startedAt: now(), objectId: activeInteriorId, observerPose:captureObserverPose() };
     emit("interior-exit-start", freeze({ objectId: activeInteriorId }));
     return true;
   }
@@ -720,10 +722,18 @@ export function createWorldMovement({
 
   function update(dt) {
     if (destroyed) return false;
-    const now = globalThis.performance?.now?.() ?? Date.now();
-    if (pendingReason && now - lastPublishAt >= 80) publish(pendingReason, true);
+    const time = now();
+    if (pendingReason && time - lastPublishAt >= 80) publish(pendingReason, true);
     if (interiorFlight) {
-      interiorFlight.elapsed += clamp(finite(dt, 0), 0, 0.05) * 1000;
+      // Navigation duration is presentation time. The host bounds physics and
+      // slows decorative animation for reduced motion; accumulating that delta
+      // alone makes a short flight exceed ObjectSpace's timeout on sparse frames.
+      // Retain deterministic delta stepping, while catching up on the first
+      // rendered frame after a stall. No independent timer writes the camera.
+      interiorFlight.elapsed = Math.max(
+        interiorFlight.elapsed + clamp(finite(dt, 0), 0, 0.05) * 1000,
+        finite(time - interiorFlight.startedAt, interiorFlight.elapsed),
+      );
       const sample = interiorFlight.path.sample(interiorFlight.elapsed);
       camera.position.set(sample.x, sample.y, sample.z);
       controls.update?.();

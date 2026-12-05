@@ -6,7 +6,7 @@ if(resolveCityRoute(location.search).status==='rejected'){
 }
 import { mountCenteredSurfaces } from './render/centered-surfaces.js?v=20260923-reality-lens-controls4';
 import { createImmersiveSession } from './render/immersive-session.js?v=20261204-vr-first1';
-import { createWorldMovement } from './render/world-movement.js?v=20261204-converged-movement';
+import { createWorldMovement } from './render/world-movement.js?v=20261204-navigation-clock';
 import { createObjectInteriorScene } from './render/object-interior.js?v=20261204-converged-interior';
 import { createHomeAnchorRegistry, createAuthenticatedHomeAnchorPersistence } from './domains/home-anchor.js?v=20261204-converged-anchor';
 import { createInteriorGateRegistry } from './domains/interior-gates.js?v=20261204-gate-xr-transaction1';
@@ -32,7 +32,7 @@ import { initMobilePanelManager } from './render/mobile-panel-manager.js?v=20260
 import { installMobileFreezeGuard } from './render/mobile-freeze-guard.js?v=20260922-mfg1';
 import { mountPhotoMascot } from './render/photo-mascot-mount.js?v=20261204-window53';
 import { createPersonStudio } from './render/person-studio.js?v=20260918-avatar-chess';
-import { createRealityAssembly, CLEAN_LANDING_CAMERA } from './render/reality-assembly.js?v=20261011-assembly-acceptance1';
+import { createRealityAssembly, CLEAN_LANDING_CAMERA } from './render/reality-assembly.js?v=20261204-finite-native-geometry';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { MANIPULATE_MODES } from './render/manipulate-controls.js?v=20260922-cache2';

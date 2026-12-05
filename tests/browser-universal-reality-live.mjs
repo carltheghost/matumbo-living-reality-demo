@@ -146,6 +146,10 @@ try{
     // slow to copy its framebuffer. Capturing the PNG remains a required gate.
     await writeFile(resolve(output,`${mode}-state.json`),JSON.stringify({mode,proof,pageErrors,consoleErrors,failedRequests,expectedBuild,screenshotPending:true},null,2));
     await page.screenshot({path:screenshot,fullPage:false,timeout:60000});
+    await writeFile(resolve(output,`${mode}-state.json`),JSON.stringify({mode,proof,pageErrors,consoleErrors,failedRequests,expectedBuild,screenshotPending:false,screenshot},null,2));
+    const runtimeErrors=consoleErrors.filter(message=>message.includes('[original-seal] world registration failed')
+      ||message.includes('THREE.BufferGeometry.computeBoundingSphere(): Computed radius is NaN'));
+    assert.deepEqual(runtimeErrors,[],'canonical world registration and rendered geometry must remain valid; external provider CORS is recorded separately');
     results.push({mode,proof,pageErrors,consoleErrors,failedRequests,screenshot});
     await context.close();
   }

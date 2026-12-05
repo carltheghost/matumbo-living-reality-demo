@@ -14,7 +14,7 @@ const FEATURE_REAL_FEEDS=Object.freeze({
   youtube:['__TUMBO_YOUTUBE_SURFACE__'],
   paycore:['__TUMBO_PAYCORE__'],
   contracts:['__TUMBO_CONTRACTS_MARKETS__','__TUMBO_CONTRACT_LEDGER__'],
-  'contract-atelier':['__TUMBO_CONTRACT_ATELIER__','__TUMBO_CONTRACT_AUTOMATION__','__TUMBO_CONTRACT_LEDGER__'],
+  'contract-atelier':['__TUMBO_CONTRACT_AUTOMATION__','__TUMBO_CONTRACT_ATELIER__','__TUMBO_CONTRACT_LEDGER__'],
   ledger:['__TUMBO_LEDGER_PROOF__','__TUMBO_CONTRACT_LEDGER__'],
   t402:['__TUMBO_T402__'],
   agent:['__TUMBO_MUSE_AGENT__','__TUMBO_LUNA__','__TUMBO_BOT_PLAZA__.console'],

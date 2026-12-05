@@ -240,14 +240,16 @@ export function buildRealityAssemblyScene({THREE,parent,features,targets=[],rela
   const funnelGuide=group('reality-lens/widening-funnel');funnelGuide.visible=false;
   const funnelGuideMaterial=new THREE.LineBasicMaterial({color:'#77979a',transparent:true,opacity:.1,depthWrite:false});materials.add(funnelGuideMaterial);
   const surface=realityLensEngine.profile.funnel;
+  // The domain returns coordinate arrays; Three's setFromPoints reads x/y/z.
+  const surfaceVector=parameters=>new THREE.Vector3(...realityLensEngine.surfacePoint(parameters).position);
   for(let rib=0;rib<8;rib++){
     const angle=rib/8*Math.PI*2;
-    const points=[realityLensEngine.surfacePoint({depth:surface.nearDepth,angle}).position,realityLensEngine.surfacePoint({depth:surface.farDepth,angle}).position];
+    const points=[surfaceVector({depth:surface.nearDepth,angle}),surfaceVector({depth:surface.farDepth,angle})];
     const railGeometry=new THREE.BufferGeometry().setFromPoints(points);geometry.add(railGeometry);funnelGuide.add(new THREE.Line(railGeometry,funnelGuideMaterial));
   }
   for(let ring=1;ring<=5;ring++){
     const depth=surface.nearDepth+(surface.farDepth-surface.nearDepth)*ring/5,points=[];
-    for(let step=0;step<72;step++)points.push(realityLensEngine.surfacePoint({depth,angle:step/72*Math.PI*2}).position);
+    for(let step=0;step<72;step++)points.push(surfaceVector({depth,angle:step/72*Math.PI*2}));
     const ringGeometry=new THREE.BufferGeometry().setFromPoints(points);geometry.add(ringGeometry);funnelGuide.add(new THREE.LineLoop(ringGeometry,funnelGuideMaterial));
   }
   // Bounded deterministic star field, not a live astronomical catalogue.

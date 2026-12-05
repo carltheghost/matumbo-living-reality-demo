@@ -2,9 +2,9 @@
 // not an offline unit test and requires a local Playwright installation.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {mkdir} from 'node:fs/promises';
+import {mkdir,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
-const require=createRequire(process.env.MATUMBO_NODE_DEPENDENCIES??'C:/Users/carlg/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/package.json');
+const require=createRequire(process.env.MATUMBO_NODE_DEPENDENCIES??new URL('../package.json',import.meta.url).pathname);
 const {chromium}=require('playwright');
 const base=process.env.MATUMBO_PREVIEW_URL??'http://127.0.0.1:4184/';
 const output=resolve('artifacts/contract-browser');await mkdir(output,{recursive:true});
@@ -53,6 +53,7 @@ try{
     assert.equal(projection.geometry.attached,true);assert.equal(projection.geometry.idleAnimation,false);
     assert.ok(projection.geometry.relationshipCount>0);assert.ok(projection.worldRelationships>projection.geometry.relationshipCount);
     assert.equal(projection.panel.horizontalOverflow,false);assert.equal(projection.panel.onscreen,true);
+    await writeFile(resolve(output,`${mode}-completed-state.json`),JSON.stringify({mode,completed,projection,errors},null,2));
     await page.screenshot({path:resolve(output,`${mode}-contract-completed.png`),timeout:60000});
 
     // Carry the real persisted contract into the canonical Reality Lens and
@@ -60,10 +61,21 @@ try{
     // instead of substituting a catalog/demo record.
     await page.goto(`${base}?feature=reality-lens&contractProof=${encodeURIComponent(completed.id)}`,{waitUntil:'commit',timeout:30000});
     await page.waitForFunction(()=>window.__MATUMBO_RUNTIME__?.getState?.()==='ready'&&window.__TUMBO_UNIVERSAL_OBJECTS__?.getSnapshot?.()?.features?.['contract-atelier'],null,{timeout:60000});
-    await page.waitForFunction(()=>{
-      const feature=window.__TUMBO_UNIVERSAL_OBJECTS__.getSnapshot().features['contract-atelier'];
-      return feature?.kinds?.includes('contract')&&feature?.kinds?.includes('slip')&&feature?.kinds?.includes('contractor');
-    },null,{timeout:60000});
+    try{
+      await page.waitForFunction(()=>{
+        const feature=window.__TUMBO_UNIVERSAL_OBJECTS__.getSnapshot().features['contract-atelier'];
+        return feature?.kinds?.includes('contract')&&feature?.kinds?.includes('slip')&&feature?.kinds?.includes('contractor');
+      },null,{timeout:60000});
+    }catch(error){
+      const diagnostic=await page.evaluate(()=>({
+        universal:window.__TUMBO_UNIVERSAL_OBJECTS__?.getSnapshot?.(),
+        automation:window.__TUMBO_CONTRACT_AUTOMATION__?.list?.().map(contract=>({id:contract.id,status:contract.status,receipts:contract.receipts.length})),
+        workbench:window.__TUMBO_CONTRACT_WORKBENCH__?.getSnapshot?.(),
+        ledgerCount:window.__TUMBO_CONTRACT_LEDGER__?.list?.().length,
+      }));
+      await writeFile(resolve(output,`${mode}-handoff-failure.json`),JSON.stringify({mode,completed,diagnostic,errors,error:error.message},null,2));
+      throw error;
+    }
     const universal=await page.evaluate(()=>{
       const snapshot=window.__TUMBO_UNIVERSAL_OBJECTS__.getSnapshot();
       const feature=snapshot.features['contract-atelier'];
@@ -77,8 +89,10 @@ try{
     assert.deepEqual(universal.feature.kinds,['contract','slip','contractor']);
     assert.equal(universal.feed.registered,true);
     assert.equal(universal.feed.available,true);
-    assert.match(universal.feed.sourceName,/CONTRACT_/);
+    assert.equal(universal.feed.sourceName,'__TUMBO_CONTRACT_AUTOMATION__');
+    assert.deepEqual(await state(),completed,'the real persisted contract and its one receipt must survive the canonical handoff');
     assert.ok(universal.universalObjectCount>0);
+    await writeFile(resolve(output,`${mode}-handoff-state.json`),JSON.stringify({mode,completed,projection,universal,errors},null,2));
     await page.screenshot({path:resolve(output,`${mode}-reality-lens-contract-universal.png`),fullPage:false,timeout:60000});
     assert.deepEqual(errors,[]);
     results.push({mode,completed,projection,universal,errors});

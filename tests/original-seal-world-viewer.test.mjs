@@ -7,6 +7,8 @@ import {
   ORIGINAL_SEAL_REGION_IDS,
 } from "../src/domains/original-seal-world.js";
 import { createOriginalSealViewer } from "../src/render/original-seal-viewer.js";
+import { createLivingRealityProjection } from "../src/core/demo-projection.js";
+import { canonicalJson, sha256 } from "../src/domains/living-object-integrity.js";
 
 if (!globalThis.crypto?.subtle) {
   Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
@@ -35,6 +37,21 @@ async function createRuntime() {
     createdAt: GENESIS_AT,
   });
 }
+
+test("the actual composed world is JSON-compatible and registers the Original Seal with its complete snapshot hash", async () => {
+  const projectionSnapshot = createLivingRealityProjection().world;
+  assert.equal(canonicalJson(projectionSnapshot), canonicalJson(JSON.parse(JSON.stringify(projectionSnapshot))),
+    "projection producers must emit JSON values without silently dropping properties during hashing");
+  const runtime = await createOriginalSealWorld({ projectionSnapshot, cryptoProvider: webcrypto,
+    now: () => NOW, createdAt: GENESIS_AT });
+  try {
+    assert.equal(runtime.worldSnapshotHash, await sha256(projectionSnapshot));
+    assert.deepEqual(runtime.getSnapshot().regions.map(region => region.regionId), ORIGINAL_SEAL_REGION_IDS);
+    assert.ok(runtime.getSnapshot().regions.every(region => region.empty === false && region.contentCount > 0));
+  } finally { runtime.destroy(); }
+  await assert.rejects(createOriginalSealWorld({ projectionSnapshot: { ...projectionSnapshot, invalid: undefined } }),
+    /RFC 8785 accepts only JSON-compatible plain values/, "the integrity boundary remains strict");
+});
 
 class FakeElement {
   constructor(tagName) {

@@ -6,7 +6,9 @@ import android.content.pm.PackageManager
 import android.webkit.WebView
 import android.view.MotionEvent
 import android.view.InputDevice
+import android.view.accessibility.AccessibilityNodeInfo
 import android.os.SystemClock
+import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.FileOutputStream
@@ -63,7 +65,41 @@ class OfflineRuntimeTest {
         val image = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         if (image != null) FileOutputStream(File(directory, "$name.png")).use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
     }
+    private fun awaitNativeTouchWindow(s: ActivityScenario<MainActivity>) {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val deadline = SystemClock.uptimeMillis() + 5000
+        var dismissedLauncher = false
+        var activePackage = "unavailable"
+        while (SystemClock.uptimeMillis() < deadline) {
+            val root = automation.rootInActiveWindow
+            activePackage = root?.packageName?.toString() ?: "unavailable"
+            // The hosted emulator can show this unrelated system ANR over a
+            // healthy WebView. DOM hit-testing cannot see native modal windows.
+            // Recover this exact launcher dialog once; never dismiss an app ANR.
+            val launcherAnr = activePackage == "android" && root != null &&
+                root.findAccessibilityNodeInfosByText("Pixel Launcher").any {
+                    it.text?.toString()?.replace("’", "'") == "Pixel Launcher isn't responding"
+                }
+            if (launcherAnr && !dismissedLauncher) {
+                capture("native-touch-launcher-interruption")
+                val close = root!!.findAccessibilityNodeInfosByText("Close app")
+                    .firstOrNull { it.text?.toString() == "Close app" && it.isEnabled && it.isClickable }
+                assertNotNull("Known emulator launcher dialog has a Close app action", close)
+                assertTrue("Dismiss only the unrelated Pixel Launcher ANR", close!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                Log.w("VivoAndroidTest", "Recovered one Pixel Launcher ANR before physical input; screenshot retained")
+                dismissedLauncher = true
+            } else {
+                var focused = false
+                s.onActivity { focused = it.hasWindowFocus() }
+                if (focused && activePackage == "com.matumbo.vivo") return
+            }
+            SystemClock.sleep(100)
+        }
+        capture("native-touch-blocked-window")
+        fail("Physical input blocked by native Android window: $activePackage; launcher recovery attempted: $dismissedLauncher")
+    }
     private fun tapElement(s: ActivityScenario<MainActivity>, id: String) {
+        awaitNativeTouchWindow(s)
         // Place the control inside its real scrolling sheet, not just a nonzero rect.
         js(s, "document.getElementById('$id').scrollIntoView({block:'center',inline:'center',behavior:'instant'});true")
         waitFor(s, "Touch target is unobscured", "(()=>{const e=document.getElementById('$id'),r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return x>0&&y>0&&x<innerWidth&&y<innerHeight&&e.contains(document.elementFromPoint(x,y));})()")
@@ -75,6 +111,8 @@ class OfflineRuntimeTest {
             val scale=view.width/point.getDouble("width")
             x=(position[0]+point.getDouble("x")*scale).toFloat();y=(position[1]+point.getDouble("y")*scale).toFloat()
         }
+        awaitNativeTouchWindow(s)
+        capture("native-touch-ready-target")
         val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
         val downTime=SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP)) {

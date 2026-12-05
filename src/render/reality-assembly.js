@@ -3,7 +3,7 @@ import {createRealityWorkspace} from '../domains/reality-workspace.js?v=20260923
 import {REALITY_TAB_FORMS,REALITY_TAB_SIZE_MIN,REALITY_TAB_SIZE_MAX} from '../domains/reality-tab-layout.js?v=20260923-spatial-tabs16';
 import {REALITY_LENS_GROUPS,realityLensEngine,resolveRealityLensGroup} from '../domains/reality-lens-engine.js?v=20260923-lens-engine9';
 import {realityLensCopy,realityLensLabel,realityObjectSurfaceEngine} from '../domains/reality-object-engine.js?v=20260923-object-surface6';
-import {buildRealityAssemblyScene,LOD_FAR} from './reality-assembly-scene.js?v=20260923-spatial-tabs21';
+import {buildRealityAssemblyScene,LOD_FAR} from './reality-assembly-scene.js?v=20261204-finite-funnel';
 import {createInsideNavigation} from './inside-navigation.js';
 import {resolveLivingTabPosition,surfaceLayout} from '../domains/living-surface-layout-engine.js';
 

@@ -5,6 +5,24 @@ import {buildRealityAssemblyScene} from '../src/render/reality-assembly-scene.js
 import {createLivingSurfaceMap,livingSurfaceClipPath} from '../src/domains/living-surface-layout-engine.js';
 import {REALITY_TAB_FORMS,WAVE_TAB_PROFILE,waveTabContour} from '../src/domains/reality-tab-layout.js';
 
+test('the existing Reality Lens funnel produces finite Three.js geometry before it becomes visible',()=>{
+  const parent=new THREE.Scene(),scene=buildRealityAssemblyScene({THREE,parent,
+    features:[{id:'block-world',assemblyTier:'tab',sources:['semantic-block-fabric']}],targets:[]});
+  try{
+    const funnel=scene.layer.getObjectByName('reality-lens/widening-funnel');
+    assert.ok(funnel);
+    assert.equal(funnel.children.length,13,'all eight ribs and five rings are retained');
+    for(const line of funnel.children){
+      const position=line.geometry.getAttribute('position');
+      assert.ok([...position.array].every(Number.isFinite),`${line.type} positions must contain finite x/y/z coordinates`);
+      line.geometry.computeBoundingSphere();
+      assert.ok(Number.isFinite(line.geometry.boundingSphere.radius)&&line.geometry.boundingSphere.radius>0);
+      assert.ok([...position.array].some((value,index)=>index%3===2&&Math.abs(value)>1),
+        'the navigation guide retains its actual depth');
+    }
+  }finally{scene.destroy();}
+});
+
 test('curved living objects have a flush readable facet backed by their actual volume',()=>{
   for(const shape of ['sphere','cylinder']){
     const parent=new THREE.Scene(),targets=[],feature={id:'agent',assemblyTier:'tab',sources:[]};
