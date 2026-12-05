@@ -188,6 +188,11 @@ async function mountInner({ scene, camera, hudRoot, onOpenPanel, canvas, tick })
     button = doc.createElement("button");
     button.type = "button";
     button.textContent = BUTTON_LABEL;
+    if(typeof button.appendChild === "function") {
+      const mascotCube=doc.createElement("span");mascotCube.setAttribute("aria-hidden","true");mascotCube.textContent="◇";
+      mascotCube.style.cssText="display:inline-grid;place-items:center;width:26px;height:26px;border:1px solid #8ee8ff;border-radius:6px;background:linear-gradient(145deg,#5ad3ff55,#081824);box-shadow:inset 0 0 9px #5ad3ff29;font-size:15px";
+      button.appendChild(mascotCube);
+    }
     button.setAttribute("aria-label", BUTTON_ARIA_LABEL);
     button.setAttribute("aria-pressed", "false");
     if (button.classList && typeof button.classList.add === "function") {
@@ -196,6 +201,10 @@ async function mountInner({ scene, camera, hudRoot, onOpenPanel, canvas, tick })
     if (button.style) {
       button.style.minWidth = `${MIN_TOUCH_TARGET_PX}px`;
       button.style.minHeight = `${MIN_TOUCH_TARGET_PX}px`;
+      button.style.display="inline-flex";button.style.alignItems="center";button.style.gap="8px";
+      button.style.border="1px solid rgba(129,232,255,.26)";button.style.borderRadius="14px";
+      button.style.background="linear-gradient(145deg,rgba(20,52,72,.96),rgba(4,14,23,.97))";
+      button.style.color="#dff8ff";button.style.backdropFilter="blur(12px)";
     }
     button.addEventListener("click", handleToggle);
     hudRoot.appendChild(button);

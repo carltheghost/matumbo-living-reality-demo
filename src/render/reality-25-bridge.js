@@ -315,8 +315,8 @@ function projectLabel(id){
   const rect=root.querySelector('.r25-stage').getBoundingClientRect();
   const x=(p.x*.5+.5)*rect.width;
   const y=(-p.y*.5+.5)*rect.height;
-  const label=labels.querySelector(\`[data-label="\${id}"]\`);
-  if(label){label.style.left=\`\${x}px\`;label.style.top=\`\${y}px\`;label.style.opacity=p.z<1?'1':'0';}
+  const label=labels.querySelector(`[data-label="${id}"]`);
+  if(label){label.style.left=`${x}px`;label.style.top=`${y}px`;label.style.opacity=p.z<1?'1':'0';}
 }
 function ensureLabels(){
   if(labels.childElementCount)return;
@@ -344,10 +344,10 @@ function select(id){
   for(const [rid,group] of realityGroups)group.scale.setScalar(rid===id?1.08:1);
   const reality=field.realties.get(id);
   const meta=REALITY_META[id];
-  status.textContent=id==='NUCLEUS'?'NUCLEUS · shared origin':\`\${id} · \${meta?.name||reality.address.label} · \${reality.address.vector.join(',')}\`;
+  status.textContent=id==='NUCLEUS'?'NUCLEUS · shared origin':`${id} · ${meta?.name||reality.address.label} · ${reality.address.vector.join(',')}`;
   selection.textContent=id==='NUCLEUS'
     ?'Central nucleus — anchor only; each primary reality owns its own local state, timeline and space.'
-    :\`\${id} · \${meta?.name||reality.address.label} · direction \${reality.address.vector.join(',')} · local tick \${reality.timeline.tick.toFixed(0)}\`;
+    :`${id} · ${meta?.name||reality.address.label} · direction ${reality.address.vector.join(',')} · local tick ${reality.timeline.tick.toFixed(0)}`;
 }
 const items=root.querySelector('[data-list]');
 for(const reality of field.realties.values()){

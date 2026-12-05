@@ -24,6 +24,7 @@ from .app import make_app, ROOT
 from .geometry import Geometry
 from .readiness import report as readiness_report
 from .authority.module_routes import install_module_routes
+from .objectspace_routes import install_objectspace_routes
 
 
 def phase_slice_index(value):
@@ -404,6 +405,7 @@ def make_local_app(data_dir=None, *, phase=False, adaptive=False, max_events=655
     elif adaptive:
         from .application.adaptive_host import AdaptiveApplicationHost
         material_host = AdaptiveApplicationHost(bridge.material_call)
+    install_objectspace_routes(app)
     app['local_bridge'] = bridge
     app['local_data_dir'] = directory
     app['material_host'] = material_host

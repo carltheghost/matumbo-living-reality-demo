@@ -1,0 +1,30 @@
+name: Information-bearing object interiors
+
+on:
+  pull_request:
+    paths:
+      - "src/render/object-interior-content.js"
+      - "tests/object-interior-content.test.mjs"
+      - ".github/workflows/object-interior-content.yml"
+  push:
+    branches:
+      - "eliana/connect-information-inside-objects-2026-12-04"
+    paths:
+      - "src/render/object-interior-content.js"
+      - "tests/object-interior-content.test.mjs"
+      - ".github/workflows/object-interior-content.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  object-interior-content:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run information interior and home-anchor tests
+        run: node --test tests/object-interior-content.test.mjs

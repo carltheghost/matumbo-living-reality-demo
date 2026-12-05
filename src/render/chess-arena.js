@@ -22,6 +22,9 @@ import {AVATAR_FACE_STORAGE_KEY} from '../domains/avatar-style.js?v=20260918-ava
 import {PERSON_STUDIO_STORAGE_KEY} from '../domains/person-studio.js?v=20260922-cache2';
 import {buildArenaHall,createPieceBuilders,readArenaAvatarAppearance,squarePosition,CHESS_ROLE_GLYPHS} from './chess-arena-pieces.js?v=20260918-avatar-chess';
 import {isCompactViewport,resolvePixelRatioCap,shouldRunSecondaryLoop} from './render-perf.js?v=20260922-cache2';
+import {mountDimensionalChess,describeDimensionalChess} from './dimensional-chess.js';
+import {square4D} from '../domains/chess-4d-session.js';
+import {coords} from '../domains/chess-4d.js';
 
 const pieceName={p:'Pawn',n:'Knight',b:'Bishop',r:'Rook',q:'Queen',k:'King'};
 const sideName={w:'White',b:'Black'};
@@ -80,7 +83,11 @@ export function mountChessArena({documentRoot=document,host}){
   diffLabel.append(diffSelect);
   const newBtn=documentRoot.createElement('button');newBtn.type='button';newBtn.textContent='New game';
   const resignBtn=documentRoot.createElement('button');resignBtn.type='button';resignBtn.textContent='Resign';resignBtn.className='chess-arena-resign';
-  controls.append(modeLabel,diffLabel,newBtn,resignBtn);
+  const dimensionLabel=documentRoot.createElement('label');dimensionLabel.textContent='Board ';
+  const dimensionSelect=documentRoot.createElement('select');dimensionSelect.setAttribute('aria-label','Chess dimension');
+  for(const [id,label] of [['classic','Classic 3D'],['2d','Classic 2D'],['4d','4D · two players']]){const option=documentRoot.createElement('option');option.value=id;option.textContent=label;dimensionSelect.append(option);}
+  dimensionLabel.append(dimensionSelect);
+  controls.append(dimensionLabel,modeLabel,diffLabel,newBtn,resignBtn);
   const promotion=documentRoot.createElement('div');promotion.className='chess-arena-promotion';promotion.hidden=true;
   const promoLabel=documentRoot.createElement('span');promoLabel.textContent='Promote to:';promotion.append(promoLabel);
   chip.append(status,controls,promotion);
@@ -96,6 +103,7 @@ export function mountChessArena({documentRoot=document,host}){
 
   // ---- game state ----
   let state=createChessArenaState();
+  let dimension='classic',dimensional=null;
   let selected=null;
   let mode='white';
   let difficulty='medium';
@@ -183,7 +191,9 @@ export function mountChessArena({documentRoot=document,host}){
   function buildAllPieces(){
     for(const [,group] of meshes){pieces.remove(group);releasePiece(group);}
     meshes.clear();
-    for(const row of state.board)for(const piece of row){
+    const dimensionalView=dimension==='4d'?dimensional.view():null;
+    const visiblePieces=dimensionalView?dimensionalView.pieces.map(p=>({...p,square:square4D([p.x,p.y])})):state.board.flat();
+    for(const piece of visiblePieces){
       if(!piece)continue;
       const mesh=builders.buildPiece(piece.type,piece.color);
       const [x,y,z]=squarePosition(piece.square);
@@ -191,12 +201,14 @@ export function mountChessArena({documentRoot=document,host}){
       mesh.userData.square=piece.square;
       mesh.userData.baseY=y;
       attachMotion(mesh,piece.square);
+      if(dimension==='4d'){mesh.userData.dimensionalKey=piece.key;mesh.userData.lifted=dimensionalView.selected===piece.key;}
       pieces.add(mesh);
       meshes.set(piece.square,mesh);
     }
   }
 
   function refreshStatus(){
+    if(dimension==='4d'&&dimensional){const v=dimensional.view();status.textContent=describeDimensionalChess(v);badge.textContent=`4D chess · active Z${v.z} W${v.w} slice`;return;}
     const turnName=sideName[state.turn];
     let text;
     if(resigned){
@@ -214,11 +226,12 @@ export function mountChessArena({documentRoot=document,host}){
 
   function renderMoveList(){
     moveList.replaceChildren();
-    for(let i=0;i<sanLog.length;i+=2){
+    const log=dimension==='4d'?dimensional.view().history.map(move=>move.san):sanLog;
+    for(let i=0;i<log.length;i+=2){
       const row=documentRoot.createElement('div');row.className='chess-arena-moverow';
       const n=documentRoot.createElement('span');n.className='n';n.textContent=`${i/2+1}.`;
-      const w=documentRoot.createElement('span');w.textContent=sanLog[i];
-      const b=documentRoot.createElement('span');b.textContent=sanLog[i+1]??'';
+      const w=documentRoot.createElement('span');w.textContent=log[i];
+      const b=documentRoot.createElement('span');b.textContent=log[i+1]??'';
       row.append(n,w,b);moveList.append(row);
     }
     moveList.scrollTop=moveList.scrollHeight;
@@ -355,7 +368,7 @@ export function mountChessArena({documentRoot=document,host}){
 
   function maybeAiMove(){
     const ai=aiSide();
-    if(!ai||aiThinking||resigned||state.gameOver||!alive)return;
+    if(dimension==='4d'||!ai||aiThinking||resigned||state.gameOver||!alive)return;
     if(state.turn!==ai)return;
     aiThinking=true;thinking.hidden=false;refreshStatus();
     const generation=++aiGeneration;
@@ -426,6 +439,7 @@ export function mountChessArena({documentRoot=document,host}){
   }
 
   function handleBoardTap(clientX,clientY){
+    if(dimension==='4d'){if(alive)dimensional.tap(squareFromPoint(clientX,clientY));return;}
     if(!inputOpen())return;
     const square=squareFromPoint(clientX,clientY);
     if(!square){clearSelection();return;}
@@ -441,6 +455,7 @@ export function mountChessArena({documentRoot=document,host}){
   }
 
   function newGame(){
+    if(dimension==='4d'){dimensional.newGame();return;}
     aiGeneration++; // strand any in-flight AI timeout from the old game
     hidePromotionPicker();
     clearSelection();
@@ -459,6 +474,7 @@ export function mountChessArena({documentRoot=document,host}){
   diffSelect.addEventListener('change',()=>{difficulty=resolveAiDifficulty(diffSelect.value).id;refreshStatus();});
   newBtn.addEventListener('click',newGame);
   resignBtn.addEventListener('click',()=>{
+    if(dimension==='4d'){dimensional.resign();return;}
     if(state.gameOver||resigned||aiThinking||!alive)return;
     resigned=mode==='local'?state.turn:humanSide();
     clearSelection();
@@ -466,7 +482,7 @@ export function mountChessArena({documentRoot=document,host}){
   });
 
   const view=documentRoot.defaultView??null;
-  function getSnapshot(){return {state,selected,appearance,mode,difficulty,resigned,aiThinking,sanLog:[...sanLog]};}
+  function getSnapshot(){return {state,selected,appearance,mode,difficulty,resigned,aiThinking,sanLog:[...sanLog],dimension,dimensional:dimensional?.getSnapshot()??null};}
   // Public appearance refresh is declared before the API object is returned.
   function refreshAppearance(){
     const next=readArenaAvatarAppearance({storage:globalThis.localStorage??null});
@@ -515,7 +531,9 @@ export function mountChessArena({documentRoot=document,host}){
     renderer.setSize(w,h,false);
     camera.aspect=w/h;
     camera.position.set(Math.sin(yaw)*dist,Math.sin(pitch)*dist+10,Math.cos(yaw)*dist+9);
+    if(dimension==='2d')camera.position.set(0,18,.01);
     camera.lookAt(0,0.6,0);
+    camera.updateProjectionMatrix();
     renderer.render(scene,camera);
   };
   const ro=new ResizeObserver(draw);ro.observe(stage);
@@ -574,6 +592,22 @@ export function mountChessArena({documentRoot=document,host}){
     }catch{motionVisibilityObserver=null;}
   }
 
+  dimensional=mountDimensionalChess({documentRoot,host:chip,onChange:snapshot=>{
+    if(dimension!=='4d')return;
+    buildAllPieces();refreshStatus();renderMoveList();
+    hall.markers.show(snapshot.moves.filter(move=>{const q=coords(move.to);return q[2]===snapshot.z&&q[3]===snapshot.w;}).map(move=>square4D(coords(move.to))));
+    draw();
+  }});
+  function setDimension(next){
+    if(!['classic','2d','4d'].includes(next)||!alive)return false;
+    if(activeGlides){dimensionSelect.value=dimension;return false;}
+    aiGeneration++;aiThinking=false;thinking.hidden=true;hidePromotionPicker();clearSelection();
+    dimension=next;dimensionSelect.value=next;modeSelect.disabled=next==='4d';diffSelect.disabled=next==='4d';
+    dimensional.activate(next==='4d');
+    if(next!=='4d'){buildAllPieces();refreshStatus();renderMoveList();draw();maybeAiMove();}
+    return true;
+  }
+  dimensionSelect.addEventListener('change',()=>setDimension(dimensionSelect.value));
   buildAllPieces();
   refreshStatus();
   draw();
@@ -581,6 +615,7 @@ export function mountChessArena({documentRoot=document,host}){
   maybeAiMove(); // AI opens when it plays White
 
   return {
+    setDimension,
     getSnapshot,
     refreshAppearance,
     destroy:()=>{
@@ -591,6 +626,7 @@ export function mountChessArena({documentRoot=document,host}){
       documentRoot.removeEventListener?.('person-studio:avatar-changed',onAvatarFaceChanged);
       view?.removeEventListener?.('visibilitychange',onMotionVisibilityChange);
       motionVisibilityObserver?.disconnect?.();motionVisibilityObserver=null;
+      dimensional?.destroy();
       hall.dispose();
       for(const [,group] of meshes){pieces.remove(group);releasePiece(group);}
       meshes.clear();

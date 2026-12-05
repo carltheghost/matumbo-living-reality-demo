@@ -2610,7 +2610,7 @@ export function createBlockWorldLayer({
     featureRailEl.appendChild(heading);
     const groups = [
       ["WORLD", ["reality-lens", "person", "wardrobe-atelier", "rooms", "block-world", "runtime-sync", "migration", "social-explorer", "projections"]],
-      ["VALUE", ["asset-token", "asset-market", "launch-distribution", "paycore", "contracts", "contract-atelier", "ledger", "t402"]],
+      ["VALUE", ["original-seal", "asset-token", "asset-market", "launch-distribution", "paycore", "contracts", "contract-atelier", "ledger", "t402"]],
       ["EVIDENCE", ["gateway", "world-events", "sports-events", "multi-sport-events", "picture-matter", "nft-atelier", "white-paper"]],
       ["NETWORK + AGENTS + PLAY", ["agent", "neural-mesh", "muse-agent", "bot-plaza", "luna-companion", "arena", "academy", "gesture-lens", "web-ai", "social-mirror", "chess", "youtube", "shared-session", "provider-adapters", "xr-host"]],
     ];

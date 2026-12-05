@@ -43,15 +43,23 @@ permissions:
 
 jobs:
   web-phone-tests:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install the browser used by integrated phone acceptance
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+          python -c "from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print('CHROME_PATH='+p.chromium.executable_path); p.stop()" >> "$GITHUB_ENV"
       - name: Verify staged economy asset coverage
         run: python3 scripts/vivo/verify_economy_asset_coverage.py
-      - run: node --test services/vivo/web/phone/tests/*.test.mjs
+      - run: node --test --test-concurrency=1 services/vivo/web/phone/tests/*.test.mjs
       - name: Verify the exact Station broker and strategy runtime
         working-directory: services/vivo/agent-station
         run: python3 -m unittest test_station test_memory_port test_continuity test_strategy test_launch_existing -v

@@ -228,7 +228,10 @@ function initialValues(modeId) {
 }
 
 function valuesForSnapshot(values) {
-  return isRecord(values) ? { ...values, position: Array.isArray(values.position) ? [...values.position] : values.position, target: Array.isArray(values.target) ? [...values.target] : values.target } : {};
+  return isRecord(values) ? { ...values,
+    ...(Array.isArray(values.position) ? { position: [...values.position] } : {}),
+    ...(Array.isArray(values.target) ? { target: [...values.target] } : {}),
+  } : {};
 }
 
 function eventBase(state, actionId, accepted, reason = null, before = null, after = null) {

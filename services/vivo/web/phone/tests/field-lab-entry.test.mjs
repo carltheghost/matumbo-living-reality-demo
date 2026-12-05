@@ -123,7 +123,13 @@ test('real Chromium integrated route: 11D edit, save/reload, tools, source priva
       '--disable-component-update','--no-first-run','--no-default-browser-check','--use-gl=angle','--use-angle=swiftshader',
       '--enable-unsafe-swiftshader','--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'],{stdio:['ignore','ignore','pipe']});
     let stderr='';browser.stderr.on('data',chunk=>{stderr+=chunk.toString();if(stderr.length>50000)stderr=stderr.slice(-50000);});
-    const endpoint=await until(()=>stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/)?.[1],'Chromium debugging endpoint');
+    const endpoint=await Promise.race([
+      until(()=>stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/)?.[1],'Chromium debugging endpoint'),
+      new Promise((_,reject)=>{
+        browser.once('error',reject);
+        browser.once('exit',(code,signal)=>reject(new Error(`Chromium exited before acceptance (${code??signal}): ${stderr.slice(-6000)}`)));
+      }),
+    ]);
     ws=new WebSocket(endpoint);await new Promise((res,rej)=>{ws.addEventListener('open',res,{once:true});ws.addEventListener('error',rej,{once:true});});
     ws.addEventListener('message',event=>{
       const m=JSON.parse(event.data);if(m.id){const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}
@@ -154,20 +160,67 @@ test('real Chromium integrated route: 11D edit, save/reload, tools, source priva
     assert.ok((await evaluate("document.querySelector('#fieldLabRuntime').textContent")).includes('Local world active'));
     await evaluate("document.querySelector('[data-lab-action=move]').click()");
     await until(()=>evaluate("document.querySelectorAll('#moveAxis option').length===11"),'all eleven movement axes');
-    const snapshot=`(async()=>{const e=await window.VivaPhoneEngine.snapshot();const eye=e.eyes[e.currentEyeId];return {world:e.snapshot.worldId,eye:e.currentEyeId,entity:e.snapshot.spaces[eye.spaceId].entities.relic};})()`;
+    // Observe the owner's already-published envelope. A snapshot() request also
+    // renders a frame, so polling it makes this observer compete with physics.
+    const summarize=`e=>{if(!e)return null;const eye=e.eyes[e.currentEyeId];return {world:e.snapshot.worldId,branch:e.branchId,eye:e.currentEyeId,sequence:e.snapshot.acceptedSequence,entity:structuredClone(e.snapshot.spaces[eye.spaceId].entities.relic)};}`;
+    const snapshot=`(${summarize})(window.VivaPhoneEngine.publishedSnapshot())`;
     const before=await evaluate(snapshot);
-    await evaluate("document.querySelector('#moveAxis').value='10';document.querySelector('#axisPlus').click()");
-    await until(async()=>((await evaluate(snapshot)).entity.q[10]>before.entity.q[10]+.05),'accepted 11D movement');
-    const after=await evaluate(snapshot);assert.ok(after.entity.revision>before.entity.revision);
-    await evaluate("document.querySelector('#panel').close();document.querySelector('#fieldLabTools').click();document.querySelector('[data-lab-action=save]').click();document.querySelector('#phonePersist').click()");
-    await pause(500);
+    assert.equal(before.entity.q.length,11);
+    await evaluate(`(()=>{
+      const summarize=${summarize};
+      let previous=summarize(window.VivaPhoneEngine.publishedSnapshot());
+      const accepted=event=>{
+        const next=summarize(event.detail?.state);if(!next)return;
+        if(event.detail.reason==='object-provisional'&&next.entity.revision>previous.entity.revision){
+          window.__fieldAcceptedEdit={before:previous,after:next};
+          window.removeEventListener('vivo:phone-statechange',accepted);
+        }
+        previous=next;
+      };
+      window.addEventListener('vivo:phone-statechange',accepted);
+      document.querySelector('#moveAxis').value='10';document.querySelector('#axisPlus').click();
+    })()`);
+    const accepted=await until(()=>evaluate('window.__fieldAcceptedEdit'),'accepted 11D movement');
+    assert.equal(accepted.after.world,before.world);assert.equal(accepted.after.eye,before.eye);
+    assert.equal(accepted.after.branch,before.branch);
+    assert.ok(Math.abs(accepted.after.entity.q[10]-accepted.before.entity.q[10]-.12)<1e-9,'axis button accepts exactly +0.12 before physics resumes');
+    assert.equal(accepted.after.entity.revision,accepted.before.entity.revision+1);
+    assert.equal(accepted.after.sequence,accepted.before.sequence+1);
+    await evaluate(`(()=>{
+      document.querySelector('#panel').close();document.querySelector('#fieldLabTools').click();document.querySelector('[data-lab-action=save]').click();
+      const button=document.querySelector('#phonePersist'),nativeSave=button.onclick;
+      window.__fieldSaveComplete=null;window.__fieldSaveError=null;
+      button.onclick=async function(event){
+        try{await nativeSave.call(this,event);window.__fieldSaveComplete={status:document.querySelector('#phoneStatus')?.textContent??document.querySelector('#status')?.textContent};}
+        catch(error){window.__fieldSaveError=String(error);}
+        finally{button.onclick=nativeSave;}
+      };
+      button.click();
+    })()`);
+    // Observe completion of the actual Save button before reloading. Opening
+    // a second database connection while the 11D solver renders adds observer
+    // work to the active page. The durable proof below happens after reload,
+    // with the old worker gone and before another worker can write anything.
+    const saveResult=await until(()=>evaluate('window.__fieldSaveComplete||window.__fieldSaveError'),'native Save action completed');
+    assert.equal(saveResult.status,'Saved locally on this device.');
+    const saved=`(async()=>{const {IndexedDbWorldStore}=await import(new URL('./storage.mjs',document.baseURI).href);const store=new IndexedDbWorldStore();try{return (${summarize})(await store.load(${JSON.stringify(before.world)}));}finally{store.close();}})()`;
     await send('Page.reload',{ignoreCache:true});
     await until(()=>evaluate("Boolean(document.querySelector('#enterPhoneLocal'))"),'reload startup');
-    await evaluate("document.querySelector('#enterPhoneLocal').click()");
+    // The old worker is gone and the new one has not started: this is the
+    // durable checkpoint to restore, including legitimate later spring steps.
+    const checkpoint=await evaluate(saved);
+    assert.ok(checkpoint.sequence>=accepted.after.sequence);
+    assert.ok(checkpoint.entity.revision>=accepted.after.entity.revision);
+    assert.equal(checkpoint.world,before.world);assert.equal(checkpoint.eye,before.eye);
+    assert.equal(checkpoint.branch,before.branch);assert.equal(checkpoint.entity.q.length,11);
+    await evaluate(`window.addEventListener('vivo:phone-local-ready',event=>{
+      window.__fieldRestored=(${summarize})(event.detail.state);
+      window.__fieldPublishedOnRestore=(${summarize})(window.VivaPhoneEngine.publishedSnapshot());
+    },{once:true});document.querySelector('#enterPhoneLocal').click()`);
     await until(()=>evaluate('Boolean(window.VivaPhoneEngine?.active)'),'reopened local engine');
-    const restored=await evaluate(snapshot);
-    assert.equal(restored.world,after.world);assert.equal(restored.eye,after.eye);
-    assert.ok(Math.abs(restored.entity.q[10]-after.entity.q[10])<.001);
+    const restored=await until(()=>evaluate('window.__fieldRestored'),'restored owner envelope');
+    assert.deepEqual(restored,checkpoint,'all eleven coordinates, revision, sequence, world, Eye and branch restore from the durable checkpoint');
+    assert.deepEqual(await evaluate('window.__fieldPublishedOnRestore'),checkpoint,'public observation exposes the restored owner envelope');
     await evaluate("document.querySelector('#vivoAIButton').click(); [...document.querySelectorAll('#vivo-ai-accounts button')].find(b=>b.textContent==='Restore this world’s memory').click()");
     await until(()=>evaluate("document.querySelector('#vivoMemoryResult').textContent.includes('vivo.constructed-memory/1')"),'same-world memory restored');
     await evaluate("[...document.querySelectorAll('#vivo-ai-accounts button')].find(b=>b.textContent==='Recall through the network').click()");

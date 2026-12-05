@@ -124,7 +124,7 @@ const REGISTRY_DEFINITIONS = [
 ];
 
 function freezeRecord(record) {
-  return freeze({ ...record, provenance: record.provenance ? freeze({ ...record.provenance }) : undefined });
+  return freeze({ ...record, ...(record.provenance ? { provenance: freeze({ ...record.provenance }) } : {}) });
 }
 
 function requireString(value, field) {

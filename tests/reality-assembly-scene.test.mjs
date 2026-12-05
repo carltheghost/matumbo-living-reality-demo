@@ -5,6 +5,24 @@ import {buildRealityAssemblyScene} from '../src/render/reality-assembly-scene.js
 import {createLivingSurfaceMap,livingSurfaceClipPath} from '../src/domains/living-surface-layout-engine.js';
 import {REALITY_TAB_FORMS,WAVE_TAB_PROFILE,waveTabContour} from '../src/domains/reality-tab-layout.js';
 
+test('the existing Reality Lens funnel produces finite Three.js geometry before it becomes visible',()=>{
+  const parent=new THREE.Scene(),scene=buildRealityAssemblyScene({THREE,parent,
+    features:[{id:'block-world',assemblyTier:'tab',sources:['semantic-block-fabric']}],targets:[]});
+  try{
+    const funnel=scene.layer.getObjectByName('reality-lens/widening-funnel');
+    assert.ok(funnel);
+    assert.equal(funnel.children.length,13,'all eight ribs and five rings are retained');
+    for(const line of funnel.children){
+      const position=line.geometry.getAttribute('position');
+      assert.ok([...position.array].every(Number.isFinite),`${line.type} positions must contain finite x/y/z coordinates`);
+      line.geometry.computeBoundingSphere();
+      assert.ok(Number.isFinite(line.geometry.boundingSphere.radius)&&line.geometry.boundingSphere.radius>0);
+      assert.ok([...position.array].some((value,index)=>index%3===2&&Math.abs(value)>1),
+        'the navigation guide retains its actual depth');
+    }
+  }finally{scene.destroy();}
+});
+
 test('curved living objects have a flush readable facet backed by their actual volume',()=>{
   for(const shape of ['sphere','cylinder']){
     const parent=new THREE.Scene(),targets=[],feature={id:'agent',assemblyTier:'tab',sources:[]};
@@ -73,6 +91,32 @@ test('duplicate feature records render as one real-world tab',()=>{
   assert.equal(scene.groupParents.get('agents').members.length,1);
   assert.equal(scene.getSnapshot().tabCount,2);
   scene.destroy();assert.equal(parent.children.length,0);assert.equal(targets.length,0);
+});
+
+test('TUMBO coin ownership disposes all six materials and seven geometries once across repeated mounts',()=>{
+  const parent=new THREE.Scene(),targets=[];
+  for(let cycle=0;cycle<3;cycle++){
+    const scene=buildRealityAssemblyScene({
+      THREE,
+      parent,
+      features:[{id:'asset-token',assemblyTier:'tab',initialTabShape:'cylinder',sources:['tumbo-asset-token']}],
+      targets,
+    });
+    const visual=scene.nodes.get('asset-token')?.coinVisual;
+    assert.ok(visual,'asset-token should own a complete coin visual');
+    assert.equal(visual.materials.length,6,'body plus five shared detail materials are owned');
+    assert.equal(visual.geometries.length,7,'body plus six detail geometries are owned');
+    const resources=[...visual.materials,...visual.geometries];
+    const disposalCounts=new Map(resources.map((resource)=>[resource,0]));
+    resources.forEach((resource)=>{
+      const dispose=resource.dispose.bind(resource);
+      resource.dispose=()=>{disposalCounts.set(resource,disposalCounts.get(resource)+1);return dispose();};
+    });
+    scene.destroy();
+    resources.forEach((resource)=>assert.equal(disposalCounts.get(resource),1,`${resource.type??'resource'} must be disposed exactly once`));
+    assert.equal(parent.children.length,0);
+    assert.equal(targets.length,0);
+  }
 });
 
 test('focus fades context during approach then clears it for the selected working surface',()=>{
@@ -146,4 +190,18 @@ test('wave reading skin tracks the real extruded cap contour rather than a flat 
   }finally{scene.destroy();}
   assert.equal(parent.children.length,0);
   assert.equal(targets.length,0);
+});
+
+test('coin ledger markers stay under the object opacity owner and release on shape changes',()=>{
+  const scene=buildRealityAssemblyScene({THREE,parent:new THREE.Scene(),features:[{id:'asset-token',assemblyTier:'tab',initialTabShape:'cylinder',sources:[]}],targets:[]});
+  const node=scene.nodes.get('asset-token'),visual=node.coinVisual;
+  const disposed=new Map([...visual.materials,...visual.geometries].map(resource=>[resource,0]));
+  for(const resource of disposed.keys())resource.addEventListener('dispose',()=>disposed.set(resource,disposed.get(resource)+1));
+  const state=visual.details.state;visual.update({...state,receiptCount:3},{selected:true});
+  for(const pip of visual.details.pips)assert.ok(node.fadeMaterials.has(pip.material),'dynamic pip materials must remain owned by the coin fade scope');
+  assert.equal(visual.details.face.material.emissiveIntensity,.98,'visible face receives selection response');
+  scene.apply({selectedId:'asset-token',mode:'present',objects:[{id:'asset-token',position:[0,0,0],shape:'rectangle',size:1,locked:false,open:true}]});
+  for(const count of disposed.values())assert.equal(count,1,'old coin resources are released when shape changes');
+  scene.destroy();
+  for(const count of disposed.values())assert.equal(count,1,'destroy never releases already retired coin resources twice');
 });

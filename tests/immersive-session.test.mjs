@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createImmersiveSession, XR_SESSION_OPTIONS } from "../src/render/immersive-session.js";
+import { createXrObserverAdapter } from "../src/presentation/object-space-presentation.js";
 
 class FakeVector3 {
   constructor(x = 0, y = 0, z = 0) { this.set(x, y, z); }
@@ -152,6 +153,7 @@ function createHarness() {
     controls: { enabled: true },
     target,
     navigatorRoot,
+    async endSession() { ended = true; endHandler?.(); },
     get ended() { return ended; },
   };
 }
@@ -363,4 +365,57 @@ test("destroy during a pending VR handshake cancels the late session before rend
   assert.equal(ended, true, "late browser session is immediately ended");
   assert.equal(rendererSessionCalls, 0, "destroyed bootstrap must not attach a late session");
   assert.equal(session.active, false);
+});
+
+test("XR session end restores desktop controls and observer presentation",async()=>{
+ const harness=createHarness();
+ const session=createImmersiveSession({
+  THREE:FakeThree,renderer:harness.renderer,scene:harness.scene,camera:harness.camera,
+  controls:harness.controls,documentRoot:harness.documentRoot,navigatorRoot:harness.navigatorRoot,
+ });
+ const background={id:"desktop-background"};harness.scene.background=background;harness.renderer.setClearAlpha(.6);
+ assert.equal(await session.start("immersive-ar"),true);
+ assert.equal(session.active,true);assert.equal(harness.controls.enabled,false);
+ await harness.endSession();
+ assert.equal(session.active,false);assert.equal(session.mode,null);
+ assert.equal(harness.controls.enabled,true);
+ assert.equal(harness.scene.background,background);assert.equal(harness.renderer.getClearAlpha(),.6);
+ await session.destroy();
+});
+
+test("XR observer queues a bound presentation snapshot, applies it after gesture entry, and disconnects on exit",async()=>{
+ const harness=createHarness(),applied=[];
+ let observer=null;
+ const session=createImmersiveSession({
+  THREE:FakeThree,renderer:harness.renderer,scene:harness.scene,camera:harness.camera,controls:harness.controls,
+  documentRoot:harness.documentRoot,navigatorRoot:harness.navigatorRoot,
+  onPresentationSnapshot:snapshot=>applied.push(snapshot),
+  onSessionStarted:async()=>observer.connect(),
+  onSessionEnded:async()=>observer.disconnect(),
+ });
+ observer=createXrObserverAdapter({immersiveSession:session,applySnapshot:snapshot=>session.applyPresentationSnapshot(snapshot)});
+ const source={
+  schema:"matumbo.object-space-presentation/1",worldId:"w",worldVersion:"v1",sessionId:"s1",
+  presenterId:"phone",receiverId:"local-xr-observer",viewRevision:4,
+  viewContext:{worldId:"w",worldVersion:"v1",sessionId:"s1",presenterId:"phone",
+   receiverId:"local-xr-observer",viewRevision:4,selectedObjectId:"obj-1"},
+  objectSpace:{objectId:"obj-1",items:[{id:"evidence-1",kind:"evidence"}]},
+  interior:{objectId:"obj-1",regionId:"core",content:[{contentId:"evidence-1"}],contentCount:1},
+  readOnly:true,canonicalMutation:false,
+ };
+ const bound=await observer.bindSnapshot(source);
+ assert.equal(await observer.verifyBinding(source,bound),true);
+ const queued=await observer.publishSnapshot(bound);
+ assert.equal(queued.queued,true);
+ assert.equal(applied.length,0);
+ assert.equal(await session.start("immersive-ar"),true);
+ assert.equal(session.active,true);
+ assert.equal(applied.length,1);
+ assert.equal(applied[0].viewRevision,4);
+ assert.equal(session.getPresentationSnapshot().applied,true);
+ await harness.endSession();
+ assert.equal(session.active,false);
+ assert.equal(observer.getSnapshot().connected,false);
+ assert.equal(session.getPresentationSnapshot().applied,false);
+ await session.destroy();
 });

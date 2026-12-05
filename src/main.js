@@ -6,8 +6,18 @@ if(resolveCityRoute(location.search).status==='rejected'){
 }
 import { mountCenteredSurfaces } from './render/centered-surfaces.js?v=20260923-reality-lens-controls4';
 import { createImmersiveSession } from './render/immersive-session.js?v=20261204-vr-first1';
+import { createWorldMovement } from './render/world-movement.js?v=20261204-navigation-clock';
+import { createObjectInteriorScene } from './render/object-interior.js?v=20261204-converged-interior';
+import { createHomeAnchorRegistry, createAuthenticatedHomeAnchorPersistence } from './domains/home-anchor.js?v=20261204-converged-anchor';
+import { createInteriorGateRegistry } from './domains/interior-gates.js?v=20261204-gate-xr-transaction1';
+import { createObjectSpaceRuntime } from './render/object-space-runtime.js?v=20261204-gate-xr-transaction1';
+import { createObjectSpaceGateHandler } from './render/object-space-gate-handler.js?v=20261204-gate-xr-transaction1';
+import { createMultiEndpointObjectSpacePublisher, createXrObserverAdapter } from './presentation/object-space-presentation.js?v=20261204-gate-xr-transaction1';
+import { createViewContextSnapshot } from './domains/view-context.js?v=20261204-view-context';
+import { installObjectSpacePresentationBootstrap } from './presentation/object-space-presentation-bootstrap.js';
 import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
 import { mountTokenTicker } from './render/token-ticker.js?v=20260920-ticker1';
+import { createTumboCoinVisual, readTumboCoinState } from './render/tumbo-coin.js';
 // Hibernation vault console — mounts the vault glass-cube chip.
 // Guarded dynamic import: token-vault-ui.js is mid-flight (its imports don't
 // match token.js yet); a static import would fail the whole module graph and
@@ -20,9 +30,9 @@ import('./domains/token-transfers-ui.js?v=20260922-token-transfers-cube3').catch
 });
 import { initMobilePanelManager } from './render/mobile-panel-manager.js?v=20260922-cache2';
 import { installMobileFreezeGuard } from './render/mobile-freeze-guard.js?v=20260922-mfg1';
-import { mountPhotoMascot } from './render/photo-mascot-mount.js?v=20260922-cache2';
+import { mountPhotoMascot } from './render/photo-mascot-mount.js?v=20261204-window53';
 import { createPersonStudio } from './render/person-studio.js?v=20260918-avatar-chess';
-import { createRealityAssembly, CLEAN_LANDING_CAMERA } from './render/reality-assembly.js?v=20261011-assembly-acceptance1';
+import { createRealityAssembly, CLEAN_LANDING_CAMERA } from './render/reality-assembly.js?v=20261204-finite-native-geometry';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { MANIPULATE_MODES } from './render/manipulate-controls.js?v=20260922-cache2';
@@ -71,7 +81,7 @@ import { BLOCK_WORLD_SNAPSHOT_CONSOLE_SOURCE, createBlockWorldSnapshotConsole } 
 import { BLOCK_WORLD_RUNTIME_SYNC_SOURCE, createBlockWorldRuntimeSync } from './render/block-world-runtime-sync.js?v=20260828-runtime-sync171';
 import { ARENA_GAMES_SOURCE, ARENA_GAMES_CONSOLE_SOURCE } from './domains/arena-games.js?v=20260826-arena1';
 import { createArenaGamesConsole } from './render/arena-games.js?v=20260826-arena1';
-import { mountChessArena } from './render/chess-arena.js?v=20260918-avatar-chess';
+import { mountChessArena } from './render/chess-arena.js?v=20261204-4d1';
 import { ACADEMY_CONSOLE_SOURCE, createAcademyConsole } from './render/academy.js?v=20260904-academy1';
 import {
   CONTRACTS_MARKETS_SOURCE,
@@ -97,6 +107,8 @@ import { MATTER_FORGE_SOURCE } from './domains/matter-forge.js?v=20260827-pictur
 import { PICTURE_MATTER_METADATA_SOURCE, createUnavailablePictureMatterMetadata, fetchPictureMatterMetadata } from './domains/picture-matter-metadata.js?v=20260828-picture-metadata1';
 import { PICTURE_MATTER_CONSOLE_SOURCE, createPictureMatterConsole } from './render/picture-matter.js?v=20260828-picture-metadata1';
 import { NFT_ATELIER_CONSOLE_SOURCE, createNftAtelierConsole } from './render/nft-atelier.js?v=20260918-nft1';
+import { mountCreatorStudioTools } from './render/creator-studio-tools.js';
+import { mountRealityVoiceTools } from './render/reality-voice-tools.js';
 import { FROZEN_RELICS_CONSOLE_SOURCE, createFrozenRelicsConsole } from './render/frozen-relics.js?v=20260918-fr1';
 import { MUSE_AGENT_CONSOLE_SOURCE, createMuseAgentConsole } from './render/muse-agent.js?v=20260918-muse1';
 import { BOT_PLAZA_CONSOLE_SOURCE, createBotPlazaConsole } from './render/bot-plaza.js?v=20260918-botplaza1';
@@ -137,6 +149,7 @@ import { WEB_AI_CONSOLE_SOURCE, createWebAiConsole } from './render/web-ai.js?v=
 import { SOCIAL_MIRROR_CONSOLE_SOURCE } from './domains/social-mirror.js?v=20260922-cache2';
 import { createSocialMirrorConsole } from './render/social-mirror.js?v=20260923-reality-lens1';
 import { createYoutubeSurface } from './render/youtube-surface.js?v=20260926-search-play1';
+import { openStaticFeatureRouteOnWebglFailure } from './render/static-feature-fallback.js';
 
 const runtimeStatus = globalThis.__MATUMBO_RUNTIME__;
 runtimeStatus?.setStage?.('projection', 'Preparing the canonical local world envelope…');
@@ -156,6 +169,60 @@ const projectionBridge = createProjectionBridge();
 let featureNavigator = null;
 let personStudio = null;
 let realityAssembly = null;
+let originalSealRuntime = null;
+let originalSealViewer = null;
+let originalSealViewerModule = null;
+let originalSealBootstrapError = null;
+let originalSealRendererReady = false;
+function attachOriginalSealViewer() {
+  if (!originalSealRendererReady || !realityAssembly || !originalSealRuntime || !originalSealViewerModule) return false;
+  if (!originalSealViewer) {
+    originalSealViewer = originalSealViewerModule.createOriginalSealViewer({
+      THREE,
+      runtime: originalSealRuntime,
+      targets: raycastTargets,
+      documentRoot: document,
+      onStateChange: (state) => {
+        window.__MATUMBO_ORIGINAL_SEAL_VIEWER_STATUS__ = state;
+      },
+    });
+    window.__MATUMBO_ORIGINAL_SEAL_VIEWER__ = originalSealViewer;
+  }
+  if (featureNavigator?.getSnapshot?.().activeId === "original-seal") {
+    originalSealViewer.mount(realityAssembly).catch((error) => {
+      console.warn("[original-seal] viewer mount degraded:", error?.message ?? error);
+    });
+  }
+  return true;
+}
+const originalSealBootstrap = Promise.all([
+  import("./domains/original-seal-world.js?v=20261204-seal-world1"),
+  import("./render/original-seal-viewer.js?v=20261204-seal-viewer1"),
+]).then(async ([worldModule, viewerModule]) => {
+  originalSealViewerModule = viewerModule;
+  originalSealRuntime = await worldModule.createOriginalSealWorld({ projectionSnapshot: livingRealityWorld });
+  const sealRecord=originalSealRuntime.objectRecord;
+  if(!canonicalObjectRecords.some(record=>canonicalObjectIdOf(record)===sealRecord.identity.objectId)) {
+    canonicalObjectRecords.push({...sealRecord,id:sealRecord.identity.objectId,originalSeal:true,
+      originalSealInstance:originalSealRuntime.seal});
+  }
+  window.__MATUMBO_ORIGINAL_SEAL__ = originalSealRuntime.getSnapshot();
+  window.__MATUMBO_ORIGINAL_SEAL_STATUS__ = {
+    status: "registered",
+    objectId: originalSealRuntime.getSnapshot().objectId,
+    sealId: originalSealRuntime.getSnapshot().sealId,
+    regionCount: originalSealRuntime.getSnapshot().regions.length,
+    worldSnapshotHash: originalSealRuntime.worldSnapshotHash,
+  };
+  attachOriginalSealViewer();
+}).catch((error) => {
+  originalSealBootstrapError = String(error?.message ?? error);
+  window.__MATUMBO_ORIGINAL_SEAL_STATUS__ = {
+    status: "blocked",
+    reason: originalSealBootstrapError,
+  };
+  console.error("[original-seal] world registration failed:", error);
+});
 let launchConsole = null;
 let launchReceipt = null;
 let launchKitConsole = null;
@@ -264,6 +331,11 @@ const PORTAL_CUBE_SUBSTRATE_FEATURES = new Set([
 ]);
 
 const scene = new THREE.Scene();
+// Stage 3/5 host attaches only after #219 publishes the canonical runtime.
+const objectSpacePresentationBootstrap = installObjectSpacePresentationBootstrap({
+  globalRoot: window, THREE, scene,
+  onStatus: status => { window.__TUMBO_OBJECT_SPACE_PRESENTATION_STATUS__ = status; },
+});
 scene.background = new THREE.Color(0x020407);
 scene.fog = new THREE.FogExp2(0x020407, 0.024);
 
@@ -281,6 +353,8 @@ try {
   // path; report the local failure and let the browser error boundary stop
   // this module cleanly.
   runtimeStatus?.markFailed?.(error, 'WebGL renderer');
+  try { openStaticFeatureRouteOnWebglFailure({documentRoot:document,windowRoot:window,createWebAi:createWebAiConsole,createYoutube:createYoutubeSurface}); }
+  catch (fallbackError) { console.warn('[static-feature-route] panel unavailable:', fallbackError); }
   throw error;
 }
 runtimeStatus?.setStage?.('renderer', 'WebGL renderer online; assembling local organs…');
@@ -370,6 +444,11 @@ function resolveOrganById(id) {
   return organs.find((candidate) => candidate.id === canonicalId) ?? null;
 }
 const raycastTargets = [];
+window.__TUMBO_REGISTER_INTERIOR_CONTENT_TARGET__ = target => {
+  if (!target || raycastTargets.includes(target)) return () => {};
+  raycastTargets.push(target);
+  return () => { const index = raycastTargets.indexOf(target); if (index >= 0) raycastTargets.splice(index, 1); };
+};
 const mouse = new THREE.Vector2(99,99);
 let hovered = null;
 let selectedPulse = null;
@@ -2585,6 +2664,12 @@ contractsMarkets = createContractsMarketsConsole({
   documentRoot: document,
   projection: livingRealityWorld,
   onOpenSportsEvidence: ({ method } = {}) => openSportsEvidenceFromContracts(method),
+  getContracts: () => globalThis.__TUMBO_CONTRACT_AUTOMATION__?.list?.() ?? [],
+  onOpenContract: ({ contractId } = {}) => {
+    if (!contractId) return;
+    featureNavigator?.select?.('contract-atelier', 'marketplace-governing-contract');
+    queueMicrotask(() => contractWorkbench?.select?.(contractId));
+  },
   onSelect: (snapshot) => {
     const organ = organs.find((candidate) => candidate.id === 'contract');
     if (organ) focusOrgan(organ, `contracts-select:${snapshot.recordId}`);
@@ -3114,6 +3199,11 @@ nftAtelierConsole = createNftAtelierConsole({
   })),
 });
 window.__TUMBO_NFT_ATELIER__ = nftAtelierConsole;
+const creatorStudioTools = mountCreatorStudioTools({
+  host: document.getElementById('nft-atelier-console'),
+  documentRoot: document,
+  windowRoot: window,
+});
 // Frozen Relics live as a section inside the NFT Atelier console: living
 // glass cubes with an immutable frozen core and an append-only life.
 // Selecting a relic focuses the proof organ — the world's relic aesthetic.
@@ -3556,7 +3646,14 @@ try {
     },
   });
   // Re-publish only when the domain changes; quiet ticks do not rebuild UI.
-  contractAutomation.subscribe(publishContractWorld);
+  // The Marketplace owns a separate render tree, so refresh its governing
+  // contract options from the same post-persistence snapshot that updates the
+  // shared world. This keeps a contract created after mount selectable without
+  // inventing a second contract list in the Marketplace surface.
+  contractAutomation.subscribe((snapshot) => {
+    publishContractWorld(snapshot);
+    contractsMarkets?.refreshMarketplaceContracts?.();
+  });
   contractWorkspace.subscribe(()=>{publishContractWorld();contractAtelierConsole?.refresh();});
   queueMicrotask(publishContractWorld);
 } catch (error) {
@@ -3567,6 +3664,7 @@ try {
 window.__TUMBO_CONTRACT_AUTOMATION__ = contractAutomation;
 window.__TUMBO_CONTRACT_WORKBENCH__ = contractWorkbench;
 window.__TUMBO_CONTRACT_ORGANISM__ = contractOrganism;
+contractsMarkets?.refreshMarketplaceContracts?.();
 const contractAutomationAlert = document.createElement('p');
 contractAutomationAlert.setAttribute('role','alert'); contractAutomationAlert.hidden=true;
 contractWorkbenchHost.before(contractAutomationAlert);
@@ -4253,15 +4351,18 @@ function buildLogo(o){
 }
 
 function buildAssetTokenOrgan(o){
-  const g=o.inner;
-  const shell=taggedMesh(new THREE.CylinderGeometry(1.45,1.45,.42,96,1,false),mats.gold,o,'reserve shell');shell.rotation.x=Math.PI/2;g.add(shell);
-  const face=taggedMesh(new THREE.TorusGeometry(1.12,.12,12,96),mats.dark,o,'outer value ring');face.rotation.x=Math.PI/2;g.add(face);
-  const ledger=taggedMesh(new THREE.TorusGeometry(.78,.055,10,96),mats.cyan,o,'ledger ring');ledger.rotation.x=Math.PI/2;g.add(ledger);
-  const core=taggedMesh(new THREE.SphereGeometry(.37,48,32),mats.crystal,o,'value core');g.add(core);
-  const spokes=new THREE.Group();g.add(spokes);
-  for(let i=0;i<12;i++){const a=i/12*Math.PI*2;const b=new THREE.Mesh(new THREE.BoxGeometry(.04,.035,.62),i%3?mats.metal:mats.cyan);b.position.set(Math.cos(a)*.58,Math.sin(a)*.58,0);b.rotation.z=a;b.rotation.x=Math.PI/2;spokes.add(b)}
-  const pulses=[];for(let i=0;i<7;i++)pulses.push(makePulseParticle(g,1.12,mats.cyan,.55+i*.035));
-  o.update=(dt,t)=>{shell.rotation.z+=dt*.08;face.rotation.z+=dt*.26;ledger.rotation.z-=dt*.43;core.rotation.y+=dt*.32;core.scale.setScalar(1+Math.sin(t*2.6)*.06);spokes.rotation.z-=dt*.16;pulses.forEach((p,i)=>{const q=p.userData.pulse;q.phase+=dt*q.speed;const r=q.radius; p.position.set(Math.cos(q.phase)*r,Math.sin(q.phase)*r,Math.sin(q.phase*3)*.08)}); face.position.z=.22+o.awake*.18;ledger.position.z=.28+o.awake*.28;core.position.z=o.awake*.18;};
+  const coin=createTumboCoinVisual(THREE,{radius:1.45,thickness:.42,frontZ:.23});
+  o.inner.add(coin.root);
+  coin.body.userData.organ=o;
+  coin.body.userData.partName='TUMBO-SIM coin body';
+  let coinState=readTumboCoinState(),coinStateAt=-Infinity;
+  o.update=(dt,t)=>{
+    if(t-coinStateAt>.5){coinState=readTumboCoinState();coinStateAt=t;}
+    coin.update(coinState,{selected:o===selectedPulse,hovered:o===hovered});
+    coin.animate({time:t,reducedMotion});
+    coin.root.rotation.y=reducedMotion?0:Math.sin(t*.09)*.018;
+    coin.root.position.z=o.awake*.12;
+  };
 }
 
 function buildExchange(o){
@@ -4527,8 +4628,20 @@ const assetSupplyEl=document.getElementById('asset-supply');
 const assetAllocationCountEl=document.getElementById('asset-allocation-count');
 const distributionList=document.getElementById('distribution-list');
 const integerFormatter=new Intl.NumberFormat('en-US');
+const assetPolicyMaxEl=document.getElementById('asset-policy-max');
+const assetSupplyNoteEl=document.getElementById('asset-supply-note');
+const assetTokenStateEl=document.getElementById('asset-token-state');
 
 function formatAssetUnits(value){return Number.isSafeInteger(value)?integerFormatter.format(value):'—'}
+function formatExactPolicyUnits(value){return typeof value==='string'&&/^\d+$/.test(value)?value.replace(/\B(?=(\d{3})+(?!\d))/g,','):'—'}
+function readAssetRoutePolicy(){
+  const state=readTumboCoinState();
+  return Object.freeze({
+    ...state,
+    intendedMaximumPolicyLabel:`${formatExactPolicyUnits(state.intendedMaximum.wholeTumbo)} TUMBO`,
+    fluffPerTumboLabel:formatExactPolicyUnits(state.fluffPerTumbo),
+  });
+}
 
 function showDistributionReadout(target){
   if (portalCubeSubstrateActive || blockWorldPresentationActive) {
@@ -4537,10 +4650,12 @@ function showDistributionReadout(target){
   }
   const allocation=target?.allocation;
   if(!allocation)return;
+  const coinState=readAssetRoutePolicy();
   const percentage=allocation.percent??allocation.percentage??0;
+  const basisPoints=allocation.basisPoints??Math.round(Number(percentage)*100);
   eyebrowEl.textContent='TUMBO ASSET TOKEN · ALLOCATION PREVIEW';
   titleEl.textContent=allocation.label??allocation.recipientClass??'Aggregate cohort';
-  bodyEl.textContent=`${percentage}% of the fixed ${formatAssetUnits(distributionExplorer.getSnapshot().totalSupply)} ${distributionExplorer.getSnapshot().unit} supply · ${formatAssetUnits(allocation.tokenUnits)} units. ${allocation.purpose??'Fictional aggregate cohort in the local demo.'} No transfer occurs.`;
+  bodyEl.textContent=`${percentage}% allocation share · ${basisPoints} bp · current issued simulation supply ${coinState.currentIssuedLabel} · intended maximum ${coinState.intendedMaximumPolicyLabel} (policy metadata only). ${allocation.purpose??'Fictional aggregate cohort in the local demo.'} No mint or transfer occurs.`;
   metaEl.innerHTML='';
   ['simulation only','aggregate cohort','no transfer',`${percentage}%`].forEach((tag)=>{const s=document.createElement('span');s.className='pill';s.textContent=tag;metaEl.appendChild(s)});
   readout.classList.add('visible');
@@ -4608,11 +4723,15 @@ function showBlockReadout(block,action='select',contentFocus=null){
 
 function renderDistributionPanel(snapshot=distributionExplorer.getSnapshot()){
   if(!snapshot)return;
-  if(assetSupplyEl)assetSupplyEl.textContent=formatAssetUnits(snapshot.totalSupply);
+  const coinState=readAssetRoutePolicy();
+  if(assetSupplyEl)assetSupplyEl.textContent=coinState.currentIssuedLabel.replace(/\s+TUMBO-SIM$/,'');
+  if(assetPolicyMaxEl)assetPolicyMaxEl.textContent=formatExactPolicyUnits(coinState.intendedMaximum.wholeTumbo);
   if(assetAllocationCountEl)assetAllocationCountEl.textContent=String(snapshot.allocationCount??0);
+  if(assetTokenStateEl)assetTokenStateEl.textContent=`${coinState.currentIssuedLabel} issued · ${coinState.ledgerLabel}`;
+  if(assetSupplyNoteEl)assetSupplyNoteEl.textContent=`1 TUMBO-SIM = ${coinState.fluffPerTumboLabel} fluff · intended maximum ${coinState.intendedMaximumPolicyLabel} is policy metadata only; balances and ledger stay unchanged.`;
   if(assetLaunchStatus){
     const state=snapshot.launchState?.launched?'SIMULATED MAP ACTIVE':'SIMULATED MAP READY';
-    assetLaunchStatus.textContent=`${state} · NO WALLET · NO TRANSFER`;
+    assetLaunchStatus.textContent=`${state} · POLICY METADATA ONLY · NO WALLET · NO TRANSFER`;
   }
   if(assetLaunchButton)assetLaunchButton.textContent=snapshot.launchState?.launched?'Replay launch preview':'Preview launch map';
   if(!distributionList)return;
@@ -4625,7 +4744,7 @@ function renderDistributionPanel(snapshot=distributionExplorer.getSnapshot()){
     item.dataset.allocationId=allocation.id;
     item.innerHTML=`<span class="distribution-row-label"></span><span class="distribution-row-value"></span>`;
     item.querySelector('.distribution-row-label').textContent=allocation.label;
-    item.querySelector('.distribution-row-value').textContent=`${allocation.percent??allocation.percentage??0}% · ${formatAssetUnits(allocation.tokenUnits)}`;
+    item.querySelector('.distribution-row-value').textContent=`${allocation.percent??allocation.percentage??0}% · ${allocation.basisPoints??'—'} bp`;
     item.addEventListener('click',()=>{
       const next=distributionExplorer.selectAllocation(allocation.id);
       showDistributionReadout({id:allocation.id,allocation:next.selectedAllocation??allocation});
@@ -6786,6 +6905,7 @@ const REALITY_ASSEMBLY_FEATURE_PANEL_IDS = Object.freeze({
   'picture-matter': 'picture-matter-console',
   'nft-atelier': 'nft-atelier-console',
   'wardrobe-atelier': 'wardrobe-atelier-console',
+  'white-paper': 'white-paper-console',
   'gesture-lens': 'gesture-lens-console',
   gateway: 'live-gateway-console',
   'world-events': 'world-events-console',
@@ -8851,7 +8971,21 @@ function finishDirectPointer(event, cancelled = false) {
 // drag therefore owns the pointer only for the duration of the direct local
 // gesture; empty-canvas motion continues to orbit the camera normally.
 renderer.domElement.addEventListener('pointerdown',event=>{
-  if (personStudio?.active || realityAssembly?.active) return;
+  if (window.__TUMBO_WORLD_MOVEMENT__?.isInsideObject && (event.button == null || event.button === 0)) {
+    updateMouseFromPointer(event);
+    raycaster.setFromCamera(mouse,camera);
+    const informationTarget=raycastVisibleTargets()?.object;
+    if(informationTarget?.userData?.objectSpaceArtifact===true) {
+      try {
+        window.__TUMBO_LAST_INTERIOR_CONTENT__=window.__TUMBO_OBJECT_SPACE_PRESENTATION__?.openContent?.(informationTarget.userData.contentId);
+        window.dispatchEvent(new CustomEvent('matumbo:object-space-content-selected',{detail:window.__TUMBO_LAST_INTERIOR_CONTENT__}));
+      } catch(error) {
+        window.__TUMBO_OBJECT_SPACE_PRESENTATION_STATUS__={state:'content-open-failed',reason:String(error?.message??error)};
+      }
+      event.preventDefault?.();event.stopPropagation?.();return;
+    }
+  }
+  if (personStudio?.active || (realityAssembly?.active && !worldMovement.isInsideObject)) return;
   // Cube Dive Transport owns the pointer while a dive/exit flight runs.
   if (cubeDive?.isActive()) return;
   // While a manipulate mode is armed the gizmo owns pointer drags; the
@@ -8861,6 +8995,22 @@ renderer.domElement.addEventListener('pointerdown',event=>{
   updateMouseFromPointer(event);
   raycaster.setFromCamera(mouse,camera);
   const hitObject = raycastVisibleTargets()?.object;
+  if (worldMovement.isInsideObject && hitObject?.userData?.interiorRegion) {
+    window.__TUMBO_LAST_INTERIOR_REGION__ = objectSpaceRuntime.selectRegion(hitObject.userData.interiorRegion);
+    window.dispatchEvent(new CustomEvent("matumbo:object-space-region-selected", { detail:window.__TUMBO_LAST_INTERIOR_REGION__ }));
+    event.preventDefault?.(); event.stopPropagation?.(); return;
+  }
+  if (worldMovement.isInsideObject && hitObject?.userData?.interiorContentItem === true) {
+    const item = hitObject.userData;
+    const active = objectSpaceRuntime.getInsideSnapshot();
+    objectSpaceRuntime.selectRegion(item.regionId);
+    window.__TUMBO_LAST_INTERIOR_CONTENT__ = objectSpaceRuntime.openContent(item.contentId, {
+      regionId:item.regionId, objectRevision:item.objectRevision ?? active.objectPath.at(-1)?.objectRevision,
+      worldVersion:item.worldVersion ?? objectSpaceWorldVersion, sessionId:item.sessionId ?? active.current?.sessionId,
+    });
+    window.dispatchEvent(new CustomEvent("matumbo:object-space-content-selected", { detail:window.__TUMBO_LAST_INTERIOR_CONTENT__ }));
+    event.preventDefault?.(); event.stopPropagation?.(); return;
+  }
   const sportsEvidence = sportsEvidenceLayer?.visible ? resolveSportsEvidenceTarget(hitObject) : null;
   if (sportsEvidence) {
     sportsEventsConsole?.selectRecord?.(sportsEvidence.id, 'canvas');
@@ -8963,9 +9113,24 @@ addEventListener('pointerdown',event=>{
   // pointer/touch drags are intercepted in the capture-phase listener above;
   // orbit gestures remain owned by OrbitControls everywhere else.
   if(event.target!==renderer.domElement)return;
-  if(personStudio?.active || realityAssembly?.active)return;
+  if(personStudio?.active || (realityAssembly?.active && !worldMovement.isInsideObject))return;
+  updateMouseFromPointer(event);
   raycaster.setFromCamera(mouse,camera);
   const hitObject = raycastVisibleTargets()?.object;
+  if (worldMovement.isInsideObject && hitObject?.userData?.interiorRegion) {
+    window.__TUMBO_LAST_INTERIOR_REGION__ = objectSpaceRuntime.selectRegion(hitObject.userData.interiorRegion);
+    event.preventDefault?.(); event.stopPropagation?.(); return;
+  }
+  if (worldMovement.isInsideObject && hitObject?.userData?.interiorContentItem === true) {
+    const item = hitObject.userData;
+    const active = objectSpaceRuntime.getInsideSnapshot();
+    objectSpaceRuntime.selectRegion(item.regionId);
+    window.__TUMBO_LAST_INTERIOR_CONTENT__ = objectSpaceRuntime.openContent(item.contentId, {
+      regionId:item.regionId, objectRevision:item.objectRevision ?? active.objectPath.at(-1)?.objectRevision,
+      worldVersion:item.worldVersion ?? objectSpaceWorldVersion, sessionId:item.sessionId ?? active.current?.sessionId,
+    });
+    event.preventDefault?.(); event.stopPropagation?.(); return;
+  }
   const sportsEvidence = sportsEvidenceLayer?.visible ? resolveSportsEvidenceTarget(hitObject) : null;
   if (sportsEvidence) {
     sportsEventsConsole?.selectRecord?.(sportsEvidence.id, 'canvas');
@@ -8998,7 +9163,14 @@ addEventListener('pointerdown',event=>{
   // selection re-attaches (additive, 2026-09-18).
   if(blockWorld?.getManipulateMode?.())blockWorld?.detachManipulator?.('empty-space');
 });
-const immersiveSession = createImmersiveSession({THREE,allowedModes:['immersive-vr'],renderer,scene,camera,controls,targets:raycastTargets,onSelect:(object)=>{
+let xrPresentationObserver=null;
+const immersiveSession = createImmersiveSession({THREE,allowedModes:['immersive-vr'],renderer,scene,camera,controls,targets:raycastTargets,
+ onPresentationSnapshot:(snapshot,detail)=>{window.__TUMBO_XR_PRESENTATION_SNAPSHOT__=snapshot??null;
+  window.__TUMBO_XR_PRESENTATION_STATUS__={state:snapshot?"applied":"cleared",viewRevision:snapshot?.viewRevision??null,localOnly:true};
+  window.dispatchEvent(new CustomEvent("matumbo:xr-presentation-snapshot",{detail:{snapshot:snapshot??null,context:detail}}));},
+ onSessionStarted:async()=>{await xrPresentationObserver?.connect?.();window.__TUMBO_XR_PRESENTATION_STATUS__=xrPresentationObserver?.getSnapshot?.()??{state:"unavailable"};},
+ onSessionEnded:async()=>{await xrPresentationObserver?.disconnect?.();window.__TUMBO_XR_PRESENTATION_STATUS__=xrPresentationObserver?.getSnapshot?.()??{state:"unavailable"};},
+ onSelect:(object)=>{
   if(realityAssembly?.active && realityAssembly.selectObject(object))return;
   if(personStudio?.active && personStudio.selectObject(object))return;
   const content=blockWorld?.resolveContentTarget?.(object);
@@ -9009,6 +9181,496 @@ const immersiveSession = createImmersiveSession({THREE,allowedModes:['immersive-
   if(sports){sportsEventsConsole?.selectRecord?.(sports.id,'xr');return;}
   const room=roomSpaces.resolveTarget(object);if(room)roomSpaces.selectRoom(room.id,'xr');
 }});
+window.__TUMBO_APPLY_XR_PRESENTATION_SNAPSHOT__=snapshot=>immersiveSession.applyPresentationSnapshot(snapshot);
+window.__TUMBO_CLEAR_XR_PRESENTATION_SNAPSHOT__=()=>immersiveSession.clearPresentationSnapshot();
+xrPresentationObserver=createXrObserverAdapter({immersiveSession,applySnapshot:snapshot=>snapshot
+ ?window.__TUMBO_APPLY_XR_PRESENTATION_SNAPSHOT__(snapshot):window.__TUMBO_CLEAR_XR_PRESENTATION_SNAPSHOT__()});
+window.__TUMBO_XR_PRESENTATION_OBSERVER__=xrPresentationObserver;
+const configuredPresentationEndpoints=Array.isArray(window.__MATUMBO_PRESENTATION_ENDPOINTS__)?[...window.__MATUMBO_PRESENTATION_ENDPOINTS__]:[];
+if(!configuredPresentationEndpoints.some(endpoint=>endpoint?.id===xrPresentationObserver.id))configuredPresentationEndpoints.push(xrPresentationObserver);
+window.__MATUMBO_PRESENTATION_ENDPOINTS__=configuredPresentationEndpoints;
+window.__TUMBO_XR_PRESENTATION_STATUS__=xrPresentationObserver.getSnapshot();
+window.__TUMBO_IMMERSIVE_SESSION__=immersiveSession;
+window.__TUMBO_START_XR_SESSION__=(mode="immersive-vr")=>immersiveSession.start(mode);
+
+/* Canonical ObjectSpace movement and placement integration.
+ * ObjectSpace is the public domain contract; #205 is the only camera owner.
+ */
+// A canonical world version must be identical on phone, TV and desktop.
+const objectSpaceWorldVersion = String(livingRealityWorld.worldVersion ??
+  livingRealityWorld.revision?.aggregate ?? `schema-${livingRealityWorld.schemaVersion}`);
+const anchorWorldVersion = objectSpaceWorldVersion;
+const canonicalObjectIdOf = record => record?.identity?.objectId ?? record?.objectId ?? record?.id;
+const canonicalObjectRecords = [
+  ...(livingRealityWorld.entities ?? []),
+  ...(livingRealityWorld.evidence ?? []),
+  ...(livingRealityWorld.capabilities ?? []),
+].filter(record => typeof canonicalObjectIdOf(record) === "string")
+ .map(record => { const objectId=canonicalObjectIdOf(record); return record.id===objectId?record:{...record,id:objectId,objectId}; });
+const resolveMovementObjectPosition = (id) => {
+  const blockContribution = (livingRealityWorld.contributions ?? []).find(contribution =>
+    Array.isArray(contribution?.blocks) && contribution.blocks.some(block => block?.id === id));
+  if (blockContribution) {
+    const blockTarget = blockWorld?.getFocusTarget?.(id);
+    if (blockTarget) return blockTarget;
+  }
+  const roomExists = roomSpaces?.getSnapshot?.()?.rooms?.some(room => room?.id === id) === true;
+  if (roomExists) {
+    const roomTarget = roomSpaces?.getFocusTarget?.(id);
+    if (roomTarget) return roomTarget;
+  }
+  const organ = resolveOrganById(id);
+  if (organ?.root) {
+    const position = new THREE.Vector3();
+    organ.root.getWorldPosition(position);
+    return position;
+  }
+  const object = raycastTargets.find(candidate => {
+    const data = candidate?.userData ?? {};
+    return data.blockWorldId === id || data.roomId === id || data.worldEvidenceRecordId === id ||
+      data.sportsEvidenceRecordId === id || data.canonicalObjectId === id || data.objectId === id || data.organ?.id === id || data.semantic?.id === id;
+  });
+  if (object?.getWorldPosition) {
+    const position = new THREE.Vector3();
+    object.getWorldPosition(position);
+    return position;
+  }
+  return null;
+};
+window.__TUMBO_WORLD_RENDERER__ = renderer;
+window.__TUMBO_WORLD_CAMERA__ = camera;
+window.__TUMBO_WORLD_CONTROLS__ = controls;
+window.__TUMBO_OBJECT_SPACE_SMOKE_CANDIDATES__ = canonicalObjectRecords
+  .filter(record => {
+    const isSeal = record.originalSeal === true || record.originalSeal?.enabled === true ||
+      record.seal?.enabled === true || record.type === "original-seal";
+    const sealAvailable = typeof window.__MATUMBO_ORIGINAL_SEAL_PROVIDER__ === "function" ||
+      (!!(record.originalSealInstance ?? record.originalSeal?.instance ?? record.seal?.instance) &&
+       typeof window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__ === "function");
+    const six = record.information?.evidence?.sixLenses;
+    const hasObjectOne = record.schema === "matumbo.living-object" && record.version === "3.1";
+    const hasGenericContent = (six && Object.keys(six).length > 0) ||
+      (record.kind === "semantic-block" && Array.isArray(record.contents) &&
+       record.contents.some(item => item?.kind === "semantic-block-content" && item.ownerBlockId === record.id)) ||
+      (Array.isArray(record.evidence) && record.evidence.length > 0) ||
+      (Array.isArray(record.history) && record.history.length > 0) ||
+      (Array.isArray(record.events) && record.events.length > 0) ||
+      canonicalObjectRecords.some(child => (child.parentObjectId ?? child.identity?.parentObjectId) === record.id);
+    return (isSeal ? sealAvailable : (hasObjectOne || hasGenericContent)) && resolveMovementObjectPosition(record.id);
+  }).map(record => record.id);
+const initialMovementSession = window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
+const worldMovement = createWorldMovement({
+  THREE, camera, controls, domElement: renderer.domElement, documentRoot: document,
+  getColliders: () => [
+    ...organs.map(organ => organ.root).filter(Boolean),
+    ...raycastTargets.filter(object => object?.userData?.movementSolid === true),
+  ],
+  getSelectedObjectId: () => window.__TUMBO_SELECTED_OBJECT_ID__ ?? null,
+  getObjectIndex: () => ({ worldVersion: objectSpaceWorldVersion,
+    objectIds: new Set(canonicalObjectRecords.map(record => record.id)) }),
+  resolveObjectPosition: resolveMovementObjectPosition,
+  onViewContext: context => { window.__TUMBO_MOVEMENT_CONTEXT__ = context; },
+  worldId: "matumbo:living-reality", worldVersion: objectSpaceWorldVersion,
+  sessionId: initialMovementSession.sessionId ?? window.__MATUMBO_SESSION_ID__ ?? null,
+  presenterId: initialMovementSession.presenterId ?? initialMovementSession.principalId ?? window.__MATUMBO_PRESENTER_ID__ ?? "local:presenter",
+});
+window.__TUMBO_WORLD_MOVEMENT__ = worldMovement;
+
+function resolveCanonicalSceneObject(id) {
+  const organ = resolveOrganById(id);
+  if (organ?.root) return organ.root;
+  return raycastTargets.find(candidate => {
+    let cursor = candidate;
+    while (cursor) {
+      const data = cursor.userData ?? {};
+      if ([data.canonicalObjectId,data.objectId,data.blockWorldId,data.roomId,data.worldEvidenceRecordId,data.sportsEvidenceRecordId,
+        data.organ?.id,data.semantic?.id].includes(id)) return cursor;
+      cursor = cursor.parent;
+    }
+    return false;
+  }) ?? null;
+}
+function observedLocalPlacement(object) {
+  if (!object) return null;
+  const parentData = object.parent?.userData ?? {};
+  return {
+    parentObjectId: parentData.canonicalObjectId ?? parentData.objectId ?? parentData.organ?.id ?? null,
+    localTransform: {
+      position: {x:object.position.x,y:object.position.y,z:object.position.z},
+      rotation: {x:object.rotation.x,y:object.rotation.y,z:object.rotation.z},
+      scale: {x:object.scale.x,y:object.scale.y,z:object.scale.z},
+    },
+  };
+}
+
+// An observed renderer pose is diagnostic only. It is never promoted to a home anchor.
+const canonicalPlacementRecords = canonicalObjectRecords;
+const accessTokenProvider = typeof window.__MATUMBO_GET_ACCESS_TOKEN__ === "function"
+  ? window.__MATUMBO_GET_ACCESS_TOKEN__.bind(window) : null;
+const homeAnchorPersistence = accessTokenProvider
+  ? createAuthenticatedHomeAnchorPersistence({
+      baseUrl: window.__MATUMBO_OBJECT_SPACE_API_BASE__ ?? "/api/v1/object-space",
+      getAccessToken: accessTokenProvider,
+    })
+  : null;
+const homeAnchorRegistry = createHomeAnchorRegistry({
+  worldId: "matumbo:living-reality", worldVersion: anchorWorldVersion,
+  tolerance: 0.05, ownerId: window.__MATUMBO_OWNER_ID__ ?? null,
+  persistence: homeAnchorPersistence,
+});
+homeAnchorRegistry.seed(canonicalPlacementRecords);
+window.__TUMBO_HOME_ANCHORS__ = homeAnchorRegistry;
+window.__TUMBO_REGISTER_HOME_ANCHOR__ = async (objectId, {recoveryPolicy="manual"}={}) => {
+  const record=canonicalObjectRecords.find(item=>item.id===objectId);
+  if(!record)throw new Error("CANONICAL_OBJECT_NOT_FOUND");
+  const session=await window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
+  const observed=observedLocalPlacement(resolveCanonicalSceneObject(objectId));
+  if(!observed)throw new Error("HOME_ANCHOR_RENDERER_OBJECT_MISSING");
+  const anchor=await homeAnchorRegistry.registerOwnerAnchor({...record,ownerId:record.ownerId??session.principalId},observed.localTransform,{principalId:session.principalId,recoveryPolicy});
+  updateHomeAnchorStatus();return anchor;
+};
+window.__TUMBO_RELOCATE_HOME_ANCHOR__ = async (objectId,localTransform,expectedRevision) => {
+  const session=await window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
+  const anchor=await homeAnchorRegistry.relocate(objectId,{localTransform},{expectedRevision,principalId:session.principalId});
+  updateHomeAnchorStatus();return anchor;
+};
+window.__TUMBO_PLACEMENT_REPORT__ = null;
+function updateHomeAnchorStatus(unavailable=[]) {
+  window.__TUMBO_HOME_ANCHOR_STATUS__ = {
+    persistent: homeAnchorRegistry.persistent,
+    unanchored: homeAnchorRegistry.unanchored,
+    unavailable,
+    crossDeviceReady: homeAnchorRegistry.persistent && canonicalObjectRecords.length>0 &&
+      unavailable.length===0 && homeAnchorRegistry.unanchored.length===0 &&
+      homeAnchorRegistry.getAnchors().length===canonicalObjectRecords.length,
+  };
+}
+updateHomeAnchorStatus();
+window.__TUMBO_REFRESH_HOME_ANCHORS__ = async () => {
+  if (!homeAnchorPersistence) throw new Error("HOME_ANCHOR_DURABLE_PERSISTENCE_UNAVAILABLE");
+  const result=await homeAnchorRegistry.refresh(canonicalObjectRecords.map(record=>record.id));
+  updateHomeAnchorStatus(result.unavailable);
+  return result;
+};
+if (homeAnchorPersistence) {
+  Promise.allSettled(canonicalObjectRecords.map(record => homeAnchorRegistry.load(record.id))).then(results => {
+    const unavailable=results.map((result,index)=>result.status==="rejected"?canonicalObjectRecords[index].id:null).filter(Boolean);
+    updateHomeAnchorStatus(unavailable);
+  });
+}
+
+function canonicalRegionIds(record) {
+  if (record.originalSeal === true || record.originalSeal?.enabled === true || record.seal?.enabled === true || record.type === "original-seal") {
+    return ["seal:ring:outer","seal:ring:inner","seal:chamber","seal:core"];
+  }
+  if (record.schema === "matumbo.living-object" && record.version === "3.1") {
+    return ["object:identity","object:evidence","object:history","object:contents","object:integrity"];
+  }
+  const lenses = record.information?.evidence?.sixLenses ?? {};
+  const lensIds = Object.keys(lenses).map(key => ({
+    writers:"lens:writers",h2h:"lens:h2h",form:"lens:form",transitive:"lens:transitive",
+    ownRead:"lens:own-read",possession:"lens:possession",
+  }[key] ?? null)).filter(Boolean);
+  return ["information",...lensIds,"history"];
+}
+function resolveGateObject(objectId) {
+  const record = canonicalObjectRecords.find(item => canonicalObjectIdOf(item) === objectId);
+  if (!record) return null;
+  const regions = new Set(canonicalRegionIds(record));
+  return {
+    objectId:canonicalObjectIdOf(record),
+    worldId:record.worldId??"matumbo:living-reality",
+    worldVersion:String(record.worldVersion??objectSpaceWorldVersion),
+    deleted:record.deleted===true,
+    hasRegion:regionId=>regions.has(regionId),
+  };
+}
+const suppliedInteriorGateRegistry=window.__MATUMBO_INTERIOR_GATE_REGISTRY__;
+const interiorGateRepository=window.__MATUMBO_INTERIOR_GATE_REPOSITORY__;
+const interiorGateSessionHistory=window.__MATUMBO_INTERIOR_GATE_SESSION_HISTORY__;
+const resolveCanonicalRelationship=window.__MATUMBO_RESOLVE_CANONICAL_RELATIONSHIP__;
+const suppliedGateRegistryReady=suppliedInteriorGateRegistry&&
+  typeof suppliedInteriorGateRegistry.prepareEntry==="function"&&
+  typeof suppliedInteriorGateRegistry.commitEntry==="function"&&
+  typeof suppliedInteriorGateRegistry.abortEntry==="function";
+const interiorGateRegistry=suppliedGateRegistryReady?suppliedInteriorGateRegistry:
+  (interiorGateRepository&&interiorGateSessionHistory&&typeof resolveCanonicalRelationship==="function"&&
+   typeof window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__==="function"
+    ?createInteriorGateRegistry({
+      worldId:"matumbo:living-reality",worldVersion:objectSpaceWorldVersion,
+      repository:interiorGateRepository,resolveObject:resolveGateObject,
+      resolveRelationship:resolveCanonicalRelationship.bind(window),
+      authorizeDestination:request=>window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__(request),
+      sessionHistory:interiorGateSessionHistory,
+    })
+    :null);
+window.__MATUMBO_INTERIOR_GATE_REGISTRY__=interiorGateRegistry;
+window.__TUMBO_INTERIOR_GATES_STATUS__=interiorGateRegistry
+  ?{state:"ready",worldId:"matumbo:living-reality",worldVersion:objectSpaceWorldVersion}
+  :{state:"unavailable",reason:"A durable gate repository, authenticated session-history adapter, canonical relationship resolver and inspect authorizer are required"};
+const objectSpaceGateHandler=interiorGateRegistry?createObjectSpaceGateHandler({
+  gateRegistry:interiorGateRegistry,
+  getAuthenticatedSession:async()=>{
+    const session=await window.__MATUMBO_GET_SESSION_CONTEXT__?.();
+    if(!session?.sessionId||!session?.principalId||!Number.isFinite(session.expiresAt)||session.expiresAt<=Date.now())
+      throw new Error("INTERIOR_GATE_SESSION_INVALID");
+    return {...session,worldVersion:session.worldVersion??objectSpaceWorldVersion};
+  },
+  resolveDestinationGeometry:async({objectId,regionId,worldVersion})=>{
+     const record=canonicalObjectRecords.find(item=>canonicalObjectIdOf(item)===objectId),target=resolveMovementObjectPosition(objectId);
+     if(!record||record.deleted===true||canonicalObjectIdOf(record)!==objectId||String(record.worldVersion??objectSpaceWorldVersion)!==String(worldVersion)||
+        !canonicalRegionIds(record).includes(regionId)||!target||![target.x,target.y,target.z].every(Number.isFinite))
+       throw new Error("INTERIOR_GATE_DESTINATION_GEOMETRY_MISMATCH");
+     return {objectId,regionId,worldVersion:String(worldVersion),objectRevision:record.revision?.aggregate??record.revision??null,
+       target:{x:target.x,y:target.y,z:target.z}};
+   },
+}):null;
+
+let homeAnchorAuditElapsed = 0;
+let homeAnchorRefreshElapsed = 0;
+let homeAnchorRecoveryInFlight = false;
+let homeAnchorRefreshInFlight = false;
+function auditAndRestoreHomeAnchors(dt) {
+  homeAnchorAuditElapsed += Math.max(0, Math.min(0.1, dt || 0));
+  if (homeAnchorAuditElapsed < 1) return;
+  homeAnchorAuditElapsed = 0;
+  homeAnchorRefreshElapsed += 1;
+  if (homeAnchorRegistry.persistent && homeAnchorRefreshElapsed >= 5 && !homeAnchorRefreshInFlight) {
+    homeAnchorRefreshElapsed = 0;
+    homeAnchorRefreshInFlight = true;
+    homeAnchorRegistry.refresh(canonicalObjectRecords.map(record => record.id))
+      .then(result => { window.__TUMBO_HOME_ANCHOR_STATUS__ = {
+        persistent:true,unanchored:result.unanchored,
+        crossDeviceReady:result.refreshed>0 && result.unavailable.length===0 &&
+          result.unanchored.length===0 && result.anchors.length===canonicalObjectRecords.length,
+        lastRefreshAt:Date.now(),unavailable:result.unavailable,
+      }; })
+      .catch(error => { window.__TUMBO_HOME_ANCHOR_REFRESH_ERROR__ = String(error?.message ?? error); })
+      .finally(() => { homeAnchorRefreshInFlight = false; });
+  }
+  const report = homeAnchorRegistry.reconcile(canonicalPlacementRecords, id =>
+    observedLocalPlacement(resolveCanonicalSceneObject(id)));
+  window.__TUMBO_PLACEMENT_REPORT__ = report;
+  const recoveryProvider = window.__MATUMBO_GET_SYSTEM_RECOVERY_CONTEXT__;
+  if (!report.drifted.length || !homeAnchorRegistry.persistent || homeAnchorRecoveryInFlight ||
+      typeof recoveryProvider !== "function") return;
+  homeAnchorRecoveryInFlight = true;
+  Promise.resolve(recoveryProvider()).then(context => {
+    if (!context || context.policy !== "system-recovery" || !context.principalId) return null;
+    return homeAnchorRegistry.restore(report, async (id, anchor) => {
+      const object = resolveCanonicalSceneObject(id);
+      if (!object) throw new Error("HOME_ANCHOR_RENDERER_OBJECT_MISSING");
+      const parent = anchor.parentObjectId ? resolveCanonicalSceneObject(anchor.parentObjectId) : scene;
+      if (!parent) throw new Error("HOME_ANCHOR_PARENT_RENDERER_OBJECT_MISSING");
+      if (object.parent !== parent) {
+        object.parent?.remove?.(object);
+        parent.add(object);
+      }
+      const local = anchor.localTransform;
+      object.position.set(local.position.x,local.position.y,local.position.z);
+      object.rotation.set(local.rotation.x,local.rotation.y,local.rotation.z);
+      object.scale.set(local.scale.x,local.scale.y,local.scale.z);
+      object.updateMatrixWorld?.(true);
+    }, {recoveryPolicy:context.policy,principalId:context.principalId});
+  }).catch(error => {
+    window.__TUMBO_HOME_ANCHOR_RECOVERY_ERROR__ = String(error?.message ?? error);
+  }).finally(() => { homeAnchorRecoveryInFlight = false; });
+}
+
+window.__TUMBO_CREATE_OBJECT_SPACE_PUBLISHER__ = endpoints => {
+  const getViewContext = window.__MATUMBO_GET_VIEW_CONTEXT__;
+  if (typeof getViewContext !== "function") throw new Error("CANONICAL_VIEW_CONTEXT_PROVIDER_REQUIRED");
+  const registeredEndpoints=Array.isArray(endpoints)?[...endpoints]:[];
+  if(xrPresentationObserver&&!registeredEndpoints.some(endpoint=>endpoint?.id===xrPresentationObserver.id))registeredEndpoints.push(xrPresentationObserver);
+  return createMultiEndpointObjectSpacePublisher({
+    getViewContext: () => getViewContext(),
+    getObjectIndex: () => ({worldVersion:objectSpaceWorldVersion,objectIds:new Set(canonicalObjectRecords.map(record=>record.id))}),
+    endpoints:registeredEndpoints,
+  });
+};
+if (!window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__ &&
+    typeof window.__MATUMBO_GET_VIEW_CONTEXT__ === "function" &&
+    Array.isArray(window.__MATUMBO_PRESENTATION_ENDPOINTS__) &&
+    window.__MATUMBO_PRESENTATION_ENDPOINTS__.length) {
+  window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__ =
+    window.__TUMBO_CREATE_OBJECT_SPACE_PUBLISHER__(window.__MATUMBO_PRESENTATION_ENDPOINTS__);
+}
+const resolveOriginalSealSnapshot = async (record, context) => {
+  const session = await window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {};
+  const sessionId = context.sessionId ?? session.sessionId;
+  const principalId = session.principalId ?? null;
+  const objectId = canonicalObjectIdOf(record);
+  const authorize = window.__MATUMBO_AUTHORIZE_OBJECT_INSPECT__;
+  if (typeof authorize !== "function" || !sessionId || !principalId) throw new Error("ORIGINAL_SEAL_INSPECT_AUTHORIZER_REQUIRED");
+  for (const regionId of ["seal:ring:outer","seal:ring:inner","seal:chamber","seal:core"]) {
+    if (await authorize({sessionId,principalId,objectId,regionId,action:"view.inspect"}) !== true) throw new Error("ORIGINAL_SEAL_INSPECT_DENIED");
+  }
+  const provider = window.__MATUMBO_ORIGINAL_SEAL_PROVIDER__;
+  const snapshot = typeof provider === "function"
+    ? await provider({record,...context,sessionId,principalId})
+    : await (record.originalSealInstance ?? record.originalSeal?.instance ?? record.seal?.instance)?.getSnapshot?.();
+  if (!snapshot || snapshot.objectId !== objectId || !Array.isArray(snapshot.interiorRegions) || snapshot.interiorRegions.length !== 4)
+    throw new Error("ORIGINAL_SEAL_FOUR_REGION_SNAPSHOT_REQUIRED");
+  if (!Number.isSafeInteger(snapshot.revision) || snapshot.revision < 0) throw new Error("ORIGINAL_SEAL_REVISION_REQUIRED");
+  if (snapshot.objectRevision !== undefined && snapshot.objectRevision !== context.objectRevision)
+    throw new Error("ORIGINAL_SEAL_OBJECT_REVISION_MISMATCH");
+  return snapshot;
+};
+const objectSpaceRuntime = createObjectSpaceRuntime({
+  movement: worldMovement,
+  resolveRecord: id => canonicalObjectRecords.find(record => canonicalObjectIdOf(record) === id) ?? null,
+  resolveConnection: record => record.objectSpace?.connection ?? record.connection ?? null,
+  resolveChildren: parentId => canonicalObjectRecords.filter(record =>
+    (record.parentObjectId ?? record.identity?.parentObjectId) === parentId),
+  worldId: "matumbo:living-reality",
+  worldVersion: objectSpaceWorldVersion,
+  reducedMotion,
+  gateRegistry: interiorGateRegistry,
+  onEnterGate: objectSpaceGateHandler,
+  getSessionContext: async () => await window.__MATUMBO_GET_SESSION_CONTEXT__?.() ?? {
+    sessionId: worldMovement.getSessionContext()?.sessionId ?? worldMovement.getSnapshot()?.sessionId ?? null,
+    principalId: null,
+  },
+  getDeviceCapabilities: () => {
+    const mobile = window.matchMedia?.("(max-width: 700px)")?.matches === true;
+    const memory = Number(navigator.deviceMemory ?? 4);
+    return {
+      maxObjectSpaceDepth: mobile || memory <= 4 ? 4 : 8,
+      maxMountedArtifacts: mobile || memory <= 4 ? 96 : 256,
+    };
+  },
+  resolveSealSnapshot: resolveOriginalSealSnapshot,
+  resolveContentItem: window.__MATUMBO_RESOLVE_OBJECT_SPACE_CONTENT__ ?? null,
+  getPresentationPublisher: () => {
+    if (window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__) {
+      window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__.addEndpoint?.(xrPresentationObserver);
+      return window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__;
+    }
+    const endpoints=window.__MATUMBO_PRESENTATION_ENDPOINTS__;
+    if (!Array.isArray(endpoints) || endpoints.length===0) return null;
+    const getViewContext=async()=>{
+      const supplied=await window.__MATUMBO_GET_VIEW_CONTEXT__?.();
+      if(supplied)return supplied;
+      const session=await window.__MATUMBO_GET_SESSION_CONTEXT__?.();
+      if(!session?.sessionId||!session?.principalId)throw new Error("AUTHENTICATED_PRESENTATION_SESSION_REQUIRED");
+      const movement=worldMovement.getSnapshot();
+      const view=movement.view??movement;
+      const presenterId=session.presenterId??session.principalId;
+      return createViewContextSnapshot({
+        worldId:"matumbo:living-reality",worldVersion:objectSpaceWorldVersion,
+        sessionId:session.sessionId,presenterId,receiverId:null,cameraAuthority:presenterId,
+        cameraMode:"presenter",viewRevision:movement.viewRevision??0,camera:view.camera,
+        selectedObjectId:view.selectedObjectId??window.__TUMBO_SELECTED_OBJECT_ID__??null,
+      },{worldVersion:objectSpaceWorldVersion,objectIds:new Set(canonicalObjectRecords.map(record=>record.id))});
+    };
+    window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__=createMultiEndpointObjectSpacePublisher({
+      getViewContext,getObjectIndex:()=>({worldVersion:objectSpaceWorldVersion,
+        objectIds:new Set(canonicalObjectRecords.map(record=>record.id))}),endpoints,
+    });
+    return window.__MATUMBO_OBJECT_SPACE_PRESENTATION_PUBLISHER__;
+  },
+  mountInterior(record, manifest, {regionId,staged = true,onContentTarget,sessionId,objectRevision,sourceRevision} = {}) {
+    const objectId=canonicalObjectIdOf(record);
+    const worldPosition = resolveMovementObjectPosition(objectId);
+    if (!worldPosition) throw new Error("CANONICAL_OBJECT_POSITION_UNAVAILABLE");
+    const interiorRecord = {
+      ...record,id:objectId,objectId,
+      type: record.originalSeal === true || record.originalSeal?.enabled === true || record.seal?.enabled === true || record.type === "original-seal" ? "seal" : record.type,
+      interior: {
+        ...(record.interior ?? {}),
+        archetype: record.originalSeal === true || record.originalSeal?.enabled === true || record.seal?.enabled === true || record.type === "original-seal"
+          ? "seal-coin" : record.interior?.archetype ?? record.type ?? "object",
+      },
+      children: canonicalObjectRecords.filter(item =>
+        (item.parentObjectId ?? item.identity?.parentObjectId) === objectId),
+    };
+    const contentIndex = {
+      schema: "matumbo.interior-content/v1",
+      objectId,
+      objectRevision:objectRevision??record.revision?.aggregate??record.revision??record.contentRevision??0,
+      sourceRevision:sourceRevision??manifest.sourceRevision??objectRevision??record.revision?.aggregate??record.revision??0,
+      worldVersion: String(record.worldVersion ?? objectSpaceWorldVersion),
+      sessionId:sessionId??worldMovement.getSessionContext()?.sessionId??null,
+      regions: manifest.nodes.filter(node => Array.isArray(node.content) && node.content.length &&
+        !(node.id === "information" && manifest.nodes.some(child => child.parentId === "information"))).map(node => ({
+        id: node.regionId ?? node.id,
+        label: node.label ?? node.id,
+        kind: node.content[0]?.kind ?? "information",
+        entries: node.content.map(item => ({
+          ...item,
+          id: item.contentId ?? item.id,
+          label: item.label ?? item.contentId ?? item.id,
+          sourcePath: item.sourcePath ?? item.sourceId ?? null,
+        })),
+        count: node.content.length,
+      })),
+    };
+    const interior = createObjectInteriorScene({
+      THREE, scene, record:interiorRecord, position:worldPosition,
+      accent: record.interior?.accent ?? 0xd7b46a,
+      contentIndex,
+      autoMount: false,
+      onContentTarget(target) {
+        raycastTargets.push(target);
+        return () => {
+          const index = raycastTargets.indexOf(target);
+          if (index >= 0) raycastTargets.splice(index, 1);
+        };
+      },
+    });
+    const descriptor = interior.descriptor;
+    const geometry = descriptor.geometry;
+    const object = resolveCanonicalSceneObject(objectId);
+    const worldScale = object?.getWorldScale ? object.getWorldScale(new THREE.Vector3()) : new THREE.Vector3(1,1,1);
+    const worldQuaternion = object?.getWorldQuaternion ? object.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+    interior.group.quaternion.copy(worldQuaternion);
+    interior.group.scale.copy(worldScale);
+    interior.group.updateMatrixWorld(true);
+    const offset = descriptor.navigation.entryOffset ?? {x:0,y:0,z:geometry.entryRadius ?? 0.5};
+    const entryWorld = interior.group.localToWorld(new THREE.Vector3(offset.x,offset.y,offset.z));
+    const insideWorld = interior.group.localToWorld(new THREE.Vector3(0,0,geometry.chamberDepth ? geometry.chamberDepth*0.28 : 0.4));
+    const entry = {x:entryWorld.x,y:entryWorld.y,z:entryWorld.z};
+    const inside = {x:insideWorld.x,y:insideWorld.y,z:insideWorld.z};
+    const scaleMagnitude = Math.max(worldScale.x,worldScale.y,worldScale.z);
+    let localColliders = Array.isArray(interior.colliders) ? interior.colliders : [];
+    if ((!Array.isArray(localColliders) || localColliders.length===0) &&
+        (descriptor.archetype==="seal-coin" || descriptor.archetype==="seal")) {
+      const outer=geometry.outerRadius??3,inner=geometry.innerRadius??2.1,chamber=geometry.chamberRadius??1.2;
+      const ringSeeds=[];
+      for(const [radius,width,z] of [[(outer+inner)/2,(outer-inner)/2,0],[(inner+chamber)/2,(inner-chamber)/2,geometry.chamberDepth?geometry.chamberDepth*.12:0]]) {
+        for(let index=0;index<24;index++){
+          const angle=index*Math.PI*2/24;
+          ringSeeds.push({x:Math.cos(angle)*radius,y:Math.sin(angle)*radius,z,radius:Math.max(.06,width*.55)});
+        }
+      }
+      localColliders=ringSeeds;
+    }
+    const solids = localColliders.map(solid => {
+      const center = interior.group.localToWorld(new THREE.Vector3(solid.x,solid.y,solid.z));
+      return {x:center.x,y:center.y,z:center.z,radius:solid.radius*scaleMagnitude};
+    });
+    const requestedClearance=descriptor.navigation.clearanceRadius??0.18;
+    const chamberRadius=geometry.chamberRadius;
+    const clearanceRadius=Number.isFinite(chamberRadius)
+      ? Math.max(.035,Math.min(requestedClearance,chamberRadius*.22))
+      : requestedClearance;
+    if(Number.isFinite(chamberRadius)&&chamberRadius<.12)throw new Error("INTERIOR_TOO_SMALL_FOR_SAFE_TRAVERSAL");
+    return {
+      entry,inside,target:worldPosition,solids,occluders:object?[object]:[],clearanceRadius,
+      durationMs:descriptor.navigation.transitionMs??900,scale:scaleMagnitude,artifactCount:interior.artifactCount,
+      commit:interior.commit,dispose:interior.dispose,
+    };
+  },
+  onSnapshot: ({reason,snapshot}) => { window.__TUMBO_OBJECT_SPACE_SNAPSHOT__ = {reason,...snapshot}; },
+});
+window.__TUMBO_CANONICAL_OBJECT_RECORDS__ = canonicalObjectRecords;
+window.__TUMBO_WORLD_MOVEMENT__ = worldMovement;
+window.__TUMBO_ORIGINAL_SEAL_SNAPSHOT__ = resolveOriginalSealSnapshot;
+window.__TUMBO_OBJECT_SPACE__ = objectSpaceRuntime;
+window.__TUMBO_ENTER_OBJECT_INTERIOR__ = (recordOrId, regionId = null) =>
+  objectSpaceRuntime.enterInside(typeof recordOrId === "string" ? recordOrId : canonicalObjectIdOf(recordOrId), regionId);
+window.__TUMBO_EXIT_OBJECT_INTERIOR__ = () => objectSpaceRuntime.exitInside();
+
 const mediaPreview = createMediaPreview();
 // Narrow viewports: one floating panel at a time; collapses the camera/audio
 // preview and city dropdown when a console opens, and hides the bottom hint
@@ -9046,13 +9708,16 @@ try{
   });
 }catch{/* the mount degrades internally; this is belt-and-braces */}
 if(typeof window!=='undefined'){
-  window.addEventListener('beforeunload',()=>{try{mascotHandle?.unmount();}catch{/* non-fatal */}});
+  window.addEventListener('beforeunload',()=>{try{mascotHandle?.unmount();}catch{/* non-fatal */}try{originalSealViewer?.destroy();}catch{/* non-fatal */}try{originalSealRuntime?.destroy?.();}catch{/* non-fatal */}});
 }
 function animate(){
   const rawDt=Math.min(clock.getDelta(),.035),dt=rawDt*(reducedMotion?.22:1),t=clock.elapsedTime;
   if(window.__TUMBO_FREEZE_GUARD__?.getPaused())return;
   window.__TUMBO_FREEZE_GUARD__?.notifyFrame(rawDt*1000);
-  if(realityAssembly?.active){
+  const movementOwnsCamera = worldMovement.isInsideObject || worldMovement.mode !== "orbit";
+  if (movementOwnsCamera) worldMovement.update(dt);
+  auditAndRestoreHomeAnchors(dt);
+  if(realityAssembly?.active && !movementOwnsCamera){
     realityAssembly.update(dt,t);
     if(!renderer.xr.isPresenting)controls.update();
     if(isMobile || renderer.xr.isPresenting || scene.userData?.__mf_postDisabled)renderer.render(scene,camera);else composer.render();
@@ -9179,10 +9844,10 @@ function animate(){
   // Cube Dive Transport drives the camera itself while a flight is active.
   // The generic tweens below are zeroed when a dive starts, so they never
   // fight the flight.
-  cubeDive?.update(dt);
-  if(!renderer.xr.isPresenting && cameraTween>0){cameraTween=Math.max(0,cameraTween-dt*1.5);controls.target.lerp(desiredTarget,1-Math.pow(.001,dt));}
-  if(!renderer.xr.isPresenting && cameraPositionTween>0){cameraPositionTween=Math.max(0,cameraPositionTween-dt*1.5);camera.position.lerp(desiredCameraPosition,1-Math.pow(.001,dt));}
-  if(!renderer.xr.isPresenting && (cameraInput?.getSnapshot().active || gestureInput?.getSnapshot?.().active) && cameraMotion.magnitude>0.001){
+  if (!movementOwnsCamera) cubeDive?.update(dt);
+  if(!movementOwnsCamera && !renderer.xr.isPresenting && cameraTween>0){cameraTween=Math.max(0,cameraTween-dt*1.5);controls.target.lerp(desiredTarget,1-Math.pow(.001,dt));}
+  if(!movementOwnsCamera && !renderer.xr.isPresenting && cameraPositionTween>0){cameraPositionTween=Math.max(0,cameraPositionTween-dt*1.5);camera.position.lerp(desiredCameraPosition,1-Math.pow(.001,dt));}
+  if(!movementOwnsCamera && !renderer.xr.isPresenting && (cameraInput?.getSnapshot().active || gestureInput?.getSnapshot?.().active) && cameraMotion.magnitude>0.001){
     cameraMotionOffset.copy(camera.position).sub(controls.target);
     cameraMotionSpherical.setFromVector3(cameraMotionOffset);
     cameraMotionSpherical.theta-=cameraMotion.dx*dt*1.8;
@@ -9205,14 +9870,15 @@ personStudio=createPersonStudio({THREE,renderer,scene,camera,controls,world,targ
 });
 window.__TUMBO_PERSON_STUDIO__=personStudio;
 realityAssembly=createRealityAssembly({THREE,renderer,scene,camera,controls,world,targets:raycastTargets,features:FEATURE_DEFINITIONS,relationships:FEATURE_HANDOFF_LINKS,reducedMotion,environmentTexture:personStudio.getEnvironmentTexture(),
-  onNavigate:(id)=>{featureNavigator.select(id,'reality-assembly',{updateLocation:false});featureNavigator.close();},
+  onNavigate:(id)=>{featureNavigator.select(id,'reality-assembly',{updateLocation:false});featureNavigator.close();if(id==='original-seal')attachOriginalSealViewer();},
   onFrame:()=>{cameraTween=0;cameraPositionTween=0;},
   // The Lens owns the visual field while a feature is being inspected. Bot
   // presences remain registered and return on exit; they do not float over a
   // selected object's own interactive surface.
   onActiveChange:(active)=>botPresence?.setVisible?.(!active),
-  onPanelFrame:(id)=>{if(id&&id===featureNavigator?.getSnapshot?.().activeId)exposeRealityAssemblyFeaturePanel(id);},
+  onPanelFrame:(id)=>{if(id==='original-seal'){attachOriginalSealViewer();return;}if(id&&id===featureNavigator?.getSnapshot?.().activeId)exposeRealityAssemblyFeaturePanel(id);},
   readFeature:(id)=>{
+    if(id==='original-seal'){const state=originalSealRuntime?.getSnapshot?.();return {summary:state?'One registered Original Seal · '+state.regions.length+' regions · '+state.geometry.generatorId+'@'+state.geometry.generatorVersion+' · local HMAC inspection only.':(originalSealBootstrapError?'Original Seal blocked: '+originalSealBootstrapError:'Original Seal is registering from the current SIMFABRIC projection snapshot.')};}
     if(id==='contract-atelier'){const contracts=contractWorldSnapshot?.contracts??[];return {summary:`${contracts.length} saved contracts · ${contracts.filter(item=>item.status==='active').length} armed · ${contracts.reduce((total,item)=>total+item.receipts.length,0)} local receipts. Conditions, approvals and history belong to the same world entity.`};}
     if(id==='person'){const state=personStudio.getSnapshot();return {summary:state.approved?'Approved local avatar and saved wardrobe are connected. No cloud account is implied.':'Reference-built local avatar is available for explicit approval.'};}
     if(id==='multi-sport-events'){const state=multiSportEventsConsole?.getSnapshot();return {summary:state?.summary?.records?.length?`${state.summary.records.length} public records currently loaded. Open Sports for timestamps and source evidence.`:'No public sports records loaded in this session. Open Sports and explicitly refresh a provider.'};}
@@ -9221,6 +9887,16 @@ realityAssembly=createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   },
 });
 window.__TUMBO_REALITY_ASSEMBLY__=realityAssembly;
+originalSealRendererReady=true;
+attachOriginalSealViewer();
+const realityVoiceTools = mountRealityVoiceTools({
+  documentRoot: document,
+  windowRoot: window,
+  featureNavigator,
+  triggerHost: document.querySelector('.assembly-header'),
+  searchField: document.querySelector('[data-quick-search]'),
+  getOwnerContext: () => [worldMovement.getSnapshot().selectedObjectId, objectSpaceRuntime.getInsideSnapshot().objectPath],
+});
 document.addEventListener('person-studio:enter-vr',()=>immersiveSession.start('immersive-vr'));
 if(featureNavigator.getSnapshot().activeId==='person'&&!new URLSearchParams(location.search).has('person'))personStudio.open();
 // The clean landing is owned by Reality Assembly itself. Do not make its
@@ -9267,7 +9943,7 @@ window.__TUMBO_MOBILE_PANEL_MANAGER__ = mobilePanelManager;
 // phone/desktop/AR viewports. Panels are registered in place; the dock never
 // moves, renames, or restyles them. Guarded dynamic import: a tab-dock failure
 // degrades to "no dock" and can never break the world boot.
-import("./render/tab-registry.js?v=20260922-tabs2")
+import("./render/tab-registry.js?v=20261204-window53")
   .then(({ initTabDock }) => {
     try {
       window.__TUMBO_TAB_DOCK__ = initTabDock({ documentRoot: document, windowRoot: window });
@@ -9280,6 +9956,17 @@ import("./render/tab-registry.js?v=20260922-tabs2")
   });
 const cityJourney=mountCityJourney({navigate:(id,method)=>{featureNavigator.select(id,method||'popstate');featureNavigator.close();}});
 runtimeStatus?.markReady?.({ featureCount:featureNavigator?.getSnapshot?.().featureCount ?? 23 });
+
+/* The 4D variant opens in the existing Chess object's arena and renderer. */
+function openDimensionalChessRoom() {
+  featureNavigator?.select?.('chess','open');
+  chessConsole.open();
+  chessArena.setDimension('4d');
+  return chessArena;
+}
+window.addEventListener('world-chess:open',openDimensionalChessRoom);
+window.__TUMBO_DIMENSIONAL_CHESS__={open:openDimensionalChessRoom};
+
 mountTokenTicker();
 mountCenteredSurfaces();
 
@@ -9300,15 +9987,33 @@ import("./render/persistent-user-blocks.js?v=20260922-cache2")
   .catch(() => {});
 
 addEventListener('pagehide',()=>{
-  window.__TUMBO_FREEZE_GUARD__?.dispose?.();
-  cameraInput?.destroy();
-  gestureInput?.destroy();
-  mediaPreview.destroy();
-  immersiveSession.destroy();
-  personStudio.destroy();
-  realityAssembly.destroy();
-  cityJourney.destroy();
-  persistentUserBlocks?.destroy?.();
+  window.__TUMBO_PAGE_TEARDOWN__ = (async()=>{
+    realityVoiceTools.destroy();
+    creatorStudioTools.dispose();
+    await objectSpacePresentationBootstrap.destroy({exitRuntime:false});
+    objectSpaceRuntime.destroy();
+    await immersiveSession.destroy();
+    worldMovement.destroy();
+    personStudio.destroy();
+    realityAssembly.destroy();
+    cityJourney.destroy();
+    persistentUserBlocks?.destroy?.();
+    blockWorld?.destroy?.();
+    window.__TUMBO_FREEZE_GUARD__?.dispose?.();
+    cameraInput?.destroy();
+    gestureInput?.destroy();
+    mediaPreview.destroy();
+    delete window.__TUMBO_OBJECT_SPACE__;
+    delete window.__TUMBO_WORLD_MOVEMENT__;
+    delete window.__TUMBO_WORLD_CAMERA__;
+    delete window.__TUMBO_BLOCK_WORLD__;
+    delete window.__TUMBO_IMMERSIVE_SESSION__;
+    delete window.__TUMBO_START_XR_SESSION__;
+    delete window.__TUMBO_HOME_ANCHORS__;
+    delete window.__TUMBO_HOME_ANCHOR_STATUS__;
+    delete window.__TUMBO_REFRESH_HOME_ANCHORS__;
+    delete window.__TUMBO_PLACEMENT_REPORT__;
+  })();
 },{once:true});
 
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(isMobile?1:Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);if(!isMobile)composer.setSize(innerWidth,innerHeight);});

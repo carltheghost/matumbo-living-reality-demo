@@ -2,6 +2,8 @@ import * as THREE from '../../vendor/three-r179.1/build/three.module.js';
 import { createUniversalObjectRenderer, prepareUniversalEntityGeometry, ensureUniversalFamilyGenerators } from '../universal/universal-object-renderer.js';
 import { GeometryArtifactStore } from '../domains/geometry-artifact-store.js';
 import { IndexedDBGeometryArtifactBackend } from '../domains/geometry-artifact-indexeddb.js';
+import { FEATURE_REAL_FEEDS, resolveRealFeatureFeed, realFeatureFeedSeeds } from './universal-feature-feeds.js';
+export { FEATURE_REAL_FEEDS, resolveRealFeatureFeed } from './universal-feature-feeds.js';
 import {
   assertCanonicalUniversalEntity,
   createCanonicalUniversalEntity,
@@ -141,14 +143,13 @@ function projectionRecordEntity(record,featureId,index=0){
   };
 }
 
-function readLedgerContracts(scope=globalThis){
-  const ledger=scope?.__TUMBO_CONTRACT_LEDGER__;
+function readContractRecords(owner){
   try{
-    const listed=ledger?.list?.();
+    const listed=owner?.list?.();
     if(Array.isArray(listed))return listed;
   }catch{}
   try{
-    const snapshot=ledger?.snapshot?.()??ledger?.getSnapshot?.();
+    const snapshot=owner?.snapshot?.()??owner?.getSnapshot?.();
     if(Array.isArray(snapshot?.contracts))return snapshot.contracts;
   }catch{}
   return [];
@@ -162,7 +163,7 @@ function selectedContractId(scope=globalThis){
   }catch{return null;}
 }
 
-export function contractEntitySeedsFromRecords(contracts=[],selectedId=null){
+export function contractEntitySeedsFromRecords(contracts=[],selectedId=null,{source='contract-ledger',namespace='contract'}={}){
   const list=array(contracts);
   const contract=(selectedId&&list.find(item=>String(item?.id)===String(selectedId)))??list.at(-1);
   if(!contract)return [];
@@ -173,7 +174,7 @@ export function contractEntitySeedsFromRecords(contracts=[],selectedId=null){
   const receipts=array(contract?.receipts);
   const latestReceipt=receipts.at(-1)??null;
   const title=clean(contract?.title??contract?.label??contract?.id,'Living Contract');
-  const contractKey='contract:'+contract.id;
+  const contractKey=namespace+':'+contract.id;
   const contractEntity={
     entityKey:contractKey,kind:'contract',title,
     summary:rules.length+' conditions · '+approvals.length+'/'+Math.max(1,parties.length)+' approvals · '+receipts.length+' receipts',
@@ -181,7 +182,7 @@ export function contractEntitySeedsFromRecords(contracts=[],selectedId=null){
     metrics:{conditions:rules.length,approvals:approvals.length+'/'+parties.length,evidence:evidence.length},
     relations:[...parties.map(party=>'party:'+party),...receipts.slice(-3).map(receipt=>'receipt:'+(receipt?.id??'local'))],
     actions:['inspect','expand','trace'],
-    provenance:[BRIDGE_SOURCE,'contract-ledger',String(contract.id)],
+    provenance:[BRIDGE_SOURCE,source,String(contract.id)],
     content:rules.slice(0,4).map((rule,index)=>({
       id:'rule-'+(rule?.id??index),label:rule?.label??'Condition '+(index+1),
       value:clean(rule?.state??rule?.when?.op??'condition'),priority:.78-index*.05,
@@ -194,7 +195,7 @@ export function contractEntitySeedsFromRecords(contracts=[],selectedId=null){
     status:latestReceipt?'attached':'pending',
     metrics:{receipts:receipts.length,evidence:latestReceipt?.evidenceIds?.length??evidence.length,effects:latestReceipt?.effects?.length??0},
     relations:[contractKey,...parties.slice(0,2).map(party=>'party:'+party)],
-    actions:['inspect','trace'],provenance:[BRIDGE_SOURCE,'contract-ledger','covenant-slip'],
+    actions:['inspect','trace'],provenance:[BRIDGE_SOURCE,source,'covenant-slip'],
     content:latestReceipt?.id?[{id:'receipt-id',label:'RECEIPT',value:String(latestReceipt.id),priority:.84,kind:'proof',action:'inspect'}]:[],
   };
   const contractorEntity={
@@ -204,13 +205,23 @@ export function contractEntitySeedsFromRecords(contracts=[],selectedId=null){
     status:approvals.length>=parties.length&&parties.length?'approved':'active',
     metrics:{parties:parties.length,approved:approvals.length,obligations:rules.length},
     relations:[contractKey,contractKey+':slip'],actions:['inspect','trace'],
-    provenance:[BRIDGE_SOURCE,'contract-ledger','participants'],content:[],
+    provenance:[BRIDGE_SOURCE,source,'participants'],content:[],
   };
   return [contractEntity,slipEntity,contractorEntity];
 }
 
-function realContractEntitySeeds(scope){
-  return contractEntitySeedsFromRecords(readLedgerContracts(scope),selectedContractId(scope));
+function realContractEntitySeeds(scope,featureId){
+  // The native workbench persists its approved/evaluated contracts in the
+  // automation owner. The market lifecycle ledger is a different domain and
+  // cannot stand in for the workbench's real receipt/evidence history.
+  if(featureId==='contract-atelier'){
+    const contracts=readContractRecords(scope?.__TUMBO_CONTRACT_AUTOMATION__);
+    if(contracts.length){
+      let selectedId=null;try{selectedId=scope?.__TUMBO_CONTRACT_WORKBENCH__?.getSnapshot?.()?.selectedId??null;}catch{}
+      return contractEntitySeedsFromRecords(contracts,selectedId,{source:'contract-automation',namespace:'contract-automation'});
+    }
+  }
+  return contractEntitySeedsFromRecords(readContractRecords(scope?.__TUMBO_CONTRACT_LEDGER__),selectedContractId(scope));
 }
 
 const canonicalIdentityByKey=new Map();
@@ -243,12 +254,16 @@ async function canonicalizeSeeds(seeds,artifactStore){
 }
 
 export async function entitiesForFeature({
-  feature,featureId=feature?.id,projection=null,selected=false,scope=globalThis,artifactStore,
+  feature,featureId=feature?.id,projection=null,selected=false,scope=globalThis,artifactStore,feed,
 }={}){
   if(!featureId)return Object.freeze([]);
   if(!artifactStore)throw new TypeError('canonical bridge requires a geometry artifact store');
   let seeds=[];
-  if(featureId==='contract-atelier'||featureId==='contracts')seeds=realContractEntitySeeds(scope);
+  if(featureId==='contract-atelier'||featureId==='contracts')seeds=realContractEntitySeeds(scope,featureId);
+  if(!seeds.length){
+    const live=feed??await resolveRealFeatureFeed(featureId,scope);
+    seeds=realFeatureFeedSeeds({feature,featureId,feed:live,selected,limit:MAX_VISIBLE_ENTITIES,inferKind:inferProjectionEntityKind});
+  }
   if(!seeds.length){
     seeds=projectionEntitiesForFeature(featureId,projection)
       .slice(0,selected?MAX_VISIBLE_ENTITIES:1)
@@ -413,6 +428,7 @@ export function createUniversalRealityBridge({
   pollMs=900,
 }={}){
   const records=new Map();
+  const dataFeeds=new Map();
   const durableArtifactStore=artifactStore??new GeometryArtifactStore({backend:new IndexedDBGeometryArtifactBackend({indexedDB:artifactIndexedDB})});
   let timer=0;
   let syncPromise=null;
@@ -436,6 +452,7 @@ export function createUniversalRealityBridge({
     }
     record.group.removeFromParent();
     records.delete(featureId);
+    dataFeeds.delete(featureId);
   }
 
   function sync(){
@@ -456,6 +473,9 @@ export function createUniversalRealityBridge({
       const featureObject=owner.getFeatureObject(featureId);
       if(!featureObject?.root||!featureObject?.feature)continue;
       liveIds.add(featureId);
+      const feed=await resolveRealFeatureFeed(featureId,scope);
+      if(destroyed)return false;
+      dataFeeds.set(featureId,Object.freeze({registered:Object.hasOwn(FEATURE_REAL_FEEDS,featureId),available:feed.available,sourceName:feed.sourceName}));
 
       let record=records.get(featureId);
       if(!record){
@@ -479,6 +499,7 @@ export function createUniversalRealityBridge({
         selected:featureId===selectedId||featureId==='contract-atelier',
         scope,
         artifactStore:durableArtifactStore,
+        feed,
       });
       await syncRecord(record,entities,durableArtifactStore);
     }
@@ -530,15 +551,19 @@ export function createUniversalRealityBridge({
         selectedId:lastSelected,
         featureCount:records.size,
         universalObjectCount:[...records.values()].reduce((sum,record)=>sum+record.rendered.length,0),
+        syncing:Boolean(syncPromise),
+        realFeedRegisteredCount:[...dataFeeds.values()].filter(feed=>feed.registered).length,
+        realFeedAvailableCount:[...dataFeeds.values()].filter(feed=>feed.available).length,
+        dataFeeds:Object.freeze(Object.fromEntries(dataFeeds)),
         geometryPreparationError:lastPreparationError,
         geometryStorage:"indexeddb-content-addressed",
         preserved:Object.freeze([...records.keys()].filter(preserveFeature)),
         features:Object.freeze(Object.fromEntries([...records].map(([id,record])=>[
           id,
           Object.freeze({
-            entityIds:Object.freeze(record.rendered.map(item=>item.entity.id)),
-            kinds:Object.freeze(record.rendered.map(item=>item.entity.kind)),
-            geometryFamilies:Object.freeze(record.rendered.map(item=>item.geometryFamily)),
+            entityIds:Object.freeze(record.rendered.map(item=>item.entity.identity.objectId)),
+            kinds:Object.freeze(record.rendered.map(item=>item.entity.identity.kind)),
+            geometryFamilies:Object.freeze(record.rendered.map(item=>item.entity.geometryFamily)),
           }),
         ]))),
       });

@@ -52,6 +52,7 @@ jobs:
           cp -R services/vivo/web/. dist/services/vivo/web/
           find . -maxdepth 1 -type f \( -name '*.css' -o -name '*.html' \) -not -path './index.html' -exec cp {} dist/ \;
           printf '%s\n' "maTumbo Living Reality deployment" > dist/health.txt
+          git rev-parse HEAD > dist/build.txt
           python3 - <<'PY'
           from pathlib import Path
           p = Path('dist/index.html')
@@ -92,6 +93,22 @@ jobs:
         with:
           name: field-hand-vendored-assets
           path: dist/vendor/field-lab
+      - name: Prove desktop and phone against the exact public bundle
+        env:
+          MATUMBO_NODE_DEPENDENCIES: /tmp/field-worker-test/package.json
+          MATUMBO_PREVIEW_URL: http://127.0.0.1:4184/
+          MATUMBO_EXPECTED_BUILD: ${{ github.sha }}
+        run: |
+          python3 -m http.server 4184 --bind 127.0.0.1 --directory dist >/tmp/universal-bundle-http.log 2>&1 &
+          node tests/browser-universal-reality-live.mjs
+      - name: Preserve tested public-bundle browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: universal-reality-public-bundle-${{ github.sha }}
+          path: artifacts/universal-browser/
+          if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
@@ -101,8 +118,8 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 6
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Configure Pages
@@ -110,6 +127,26 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install exact-build browser proof dependency
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.57.0
+          npx playwright install --with-deps chromium
+      - name: Verify deployed commit and desktop plus phone Reality Lens
+        env:
+          MATUMBO_PREVIEW_URL: https://carltheghost.github.io/matumbo-living-reality-demo/
+          MATUMBO_EXPECTED_BUILD: ${{ github.sha }}
+        run: node tests/browser-universal-reality-live.mjs
+      - name: Preserve exact-build desktop and phone evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: universal-reality-live-${{ github.sha }}
+          path: artifacts/universal-browser/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Verify the new HTTPS launcher and repair source
         run: |
           python3 - <<'PY'

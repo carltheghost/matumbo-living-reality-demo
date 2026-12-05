@@ -39,7 +39,7 @@ test('live feature controls inherit the owning body silhouette',async()=>{
     readFile(new URL('../src/render/reality-assembly.css',import.meta.url),'utf8'),
   ]);
   assert.match(assembly,/--lens-surface-clip/);
-  assert.match(assembly,/realityObjectSurfaceEngine\.clipPath\(shape\)/);
+  assert.match(assembly,/realityObjectSurfaceEngine\.clipPath\(shape,profile\)/);
   assert.match(css,/clip-path:var\(--lens-surface-clip/);
 });
 

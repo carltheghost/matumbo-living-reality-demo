@@ -2,6 +2,7 @@
 const SHELL_CACHE = 'vivo-phone-shell-2026-12-04-v45';
 const HAND_CACHE = 'vivo-hand-tracker-2026-10';
 const SHELL = [
+  'phone/living-encounters.mjs', 'phone/encounter-store.mjs', 'phone/encounter-runtime.mjs',
   'index.html', 'shared.css', 'shared.js', 'render.js', 'camera.js', 'hand-worker.js',
   'application/adapters.mjs', 'authority/grip-host.mjs', 'authority/lease-authority.mjs',
   'authority/material-authority.mjs', 'application/bootstrap.mjs', 'application/transport.mjs',

@@ -193,3 +193,7 @@ project spend limits if so, and run the authorized public-network/device
 acceptance checks. This recipe intentionally does not assume free hosting,
 create accounts, provision paid resources, generate persistent tokens, or make
 live provider calls.
+
+## ObjectSpace home-anchor extension
+
+The optional local ObjectSpace extension is implemented in `server/objectspace_routes.py`. It preserves the imported `server/app.py` byte-for-byte. It is disabled unless an approved local session integration configures its authenticated JWT verifier. The PC-only credential boundary above still applies; no remote service is activated by these changes.

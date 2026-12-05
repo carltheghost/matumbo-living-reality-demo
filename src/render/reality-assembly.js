@@ -1,9 +1,11 @@
 import {readingAnchorTarget,readingControlHit} from './reading-anchor.js';
 import {createRealityWorkspace} from '../domains/reality-workspace.js?v=20260923-spatial-tabs16';
-import {REALITY_TAB_FORMS,REALITY_TAB_SIZE_MIN,REALITY_TAB_SIZE_MAX,resolveRealityTabPosition} from '../domains/reality-tab-layout.js?v=20260923-spatial-tabs16';
+import {REALITY_TAB_FORMS,REALITY_TAB_SIZE_MIN,REALITY_TAB_SIZE_MAX} from '../domains/reality-tab-layout.js?v=20260923-spatial-tabs16';
 import {REALITY_LENS_GROUPS,realityLensEngine,resolveRealityLensGroup} from '../domains/reality-lens-engine.js?v=20260923-lens-engine9';
 import {realityLensCopy,realityLensLabel,realityObjectSurfaceEngine} from '../domains/reality-object-engine.js?v=20260923-object-surface6';
-import {buildRealityAssemblyScene,LOD_FAR} from './reality-assembly-scene.js?v=20260923-spatial-tabs21';
+import {buildRealityAssemblyScene,LOD_FAR} from './reality-assembly-scene.js?v=20261204-finite-funnel';
+import {createInsideNavigation} from './inside-navigation.js';
+import {resolveLivingTabPosition,surfaceLayout} from '../domains/living-surface-layout-engine.js';
 
 // The lens contains only equal-status feature tabs; no center cube or anchor.
 export const CLEAN_LANDING_CAMERA={position:[36,25,110],target:[0,2,0],fov:60,mergeThreshold:LOD_FAR};
@@ -102,11 +104,26 @@ export function computeLabelSafeBand(chromeRects,viewportHeight){
   return {safeTop,safeBottom};
 }
 
+export function livingReadingInsets({chromeRects=[],viewportHeight,projection}={}){
+  if(!Number.isFinite(viewportHeight)||viewportHeight<=0)throw Error('Reading insets need a finite viewport height');
+  const visible=chromeRects.filter(rect=>Number.isFinite(rect?.top)&&Number.isFinite(rect?.bottom)&&rect.bottom>rect.top&&rect.bottom>0&&rect.top<viewportHeight);
+  const band=computeLabelSafeBand(visible,viewportHeight);
+  return {
+    safeTop:Math.max(projection.safeTop,band.safeTop),
+    safeBottom:Math.max(projection.safeBottom,viewportHeight-band.safeBottom),
+    safeSide:projection.safeSide,
+  };
+}
+
 export function createRealityAssembly({THREE,renderer,scene,camera,controls,world,targets,features,relationships={},onNavigate,onFrame,onPanelFrame=()=>{},onActiveChange=()=>{},readFeature=()=>null,environmentTexture=null,reducedMotion=false}){
   // Initial density only; the optical composer sizes a reading skin from
   // its actual projection. Geometry owns the surface; text never gets scaled
   // down to fit an arbitrary desktop raster.
   const SURFACE_PIXELS_PER_UNIT=160;
+  // The asset-token plaque is a compact reading companion, not the geometric
+  // face. Offset it on the same CSS3D surface so the T emblem remains legible
+  // in the default desktop and narrow compositions.
+  const ASSET_TOKEN_FRONT_SURFACE_OFFSET=Object.freeze({x:0,y:-.38,z:.04});
   const latinShapes={phone:'Telephonum',square:'Quadratum',rectangle:'Rectangulum',sphere:'Sphaera',cylinder:'Cylindrus',cube:'Cubus',wave:'Unda'};
   const shapeOptions=Object.entries(REALITY_TAB_FORMS).map(([id])=>`<option value="${id}">${latinShapes[id]??id}</option>`).join('');
   const primary=['block-world','contracts','person','rooms','academy','world-events','multi-sport-events','asset-market'];
@@ -114,6 +131,12 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   // Feature windows sit in six semantic clusters along a widening spatial
   // funnel. The former central cube is now an ordinary spherical feature tab.
   const defaultForms=['sphere','phone','rectangle','square','wave','cylinder'];
+  const initialShapeFor=(feature,index)=>feature.initialTabShape??(feature.surfaceProfile?(feature.surfaceShape??feature.shape):undefined)??defaultForms[index%defaultForms.length];
+  const shapeProfiles=Object.fromEntries(ordered.map((feature,index)=>{
+    const initial=initialShapeFor(feature,index);
+    return [feature.id,structuredClone({...feature.surfaceProfiles,...(feature.surfaceProfile?{[initial]:feature.surfaceProfile}:{})})];
+  }));
+  const profileFor=(id,shape)=>shapeProfiles[id]?.[shape];
   const groupMembers=new Map();
   for(const feature of ordered){
     const groupId=resolveRealityLensGroup(feature.id),members=groupMembers.get(groupId)??[];
@@ -130,7 +153,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       id:feature.id,
       position,
       lensGroup:groupId,
-      shape:defaultForms[i%defaultForms.length],size:1,
+      shape:initialShapeFor(feature,i),profile:profileFor(feature.id,initialShapeFor(feature,i)),size:1,
     };
   });
   // Start with the authored Lens sequence, then gently resolve only real
@@ -138,12 +161,12 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   // near -> middle -> far order stays legible rather than becoming a pile.
   const initialLayout=realityLensEngine.relaxLayout(placedPositions);
   const positions=initialLayout.objects;
-  const workspace=createRealityWorkspace({objects:positions,selectedId:ordered[0]?.id,rootLabel:'Una Realitas'});
+  const workspace=createRealityWorkspace({objects:positions,selectedId:ordered[0]?.id,rootLabel:'Una Realitas',shapeProfiles});
   let owner=workspace.timeline;
   const sideRealityByFeature=new Map();
   const sideRealityKey=(parentId,featureId)=>`${parentId}\u0000${featureId}`;
   const initialShapes=new Map(positions.map(object=>[object.id,object.shape]));
-  const spatial=buildRealityAssemblyScene({THREE,parent:scene,features:ordered.map((feature,i)=>({...feature,label:labelFor(feature),description:copyFor(feature.description),boundary:copyFor(feature.boundary),sources:(feature.sources??[]).map(copyFor),assemblyTier:'tab',lensGroup:positions[i]?.lensGroup??'worlds',initialTabShape:initialShapes.get(feature.id),initialPosition:positions[i]?.position})),targets,relationships});
+  const spatial=buildRealityAssemblyScene({THREE,parent:scene,features:ordered.map((feature,i)=>({...feature,label:labelFor(feature),description:copyFor(feature.description),boundary:copyFor(feature.boundary),sources:(feature.sources??[]).map(copyFor),assemblyTier:'tab',surfaceProfiles:shapeProfiles[feature.id],lensGroup:positions[i]?.lensGroup??'worlds',initialTabShape:initialShapes.get(feature.id),initialPosition:positions[i]?.position})),targets,relationships});
   spatial.setActiveGroup(null);
   const featureMap=new Map(features.map(feature=>[feature.id,feature]));
   const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=`${new URL('./reality-assembly.css',import.meta.url).href}?v=20261011-assembly-acceptance1`;document.head.append(stylesheet);
@@ -154,13 +177,25 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   <div class="assembly-world-label" data-world-label hidden>One quiet point · scroll, pinch, or move Travel to enter</div>
   <aside class="assembly-inspector" aria-label="Selected tab inspector"><header><span class="assembly-eyebrow">Reality Lens · selected tab</span><button data-fold-inspector aria-label="Minimize inspector">−</button></header><div class="assembly-inspector-body"><div class="assembly-object-symbol" aria-hidden="true">◇</div><h2 data-title></h2><p data-description></p><div class="assembly-tags"><span data-mode>Present</span><span>Same feature identity</span></div><dl><dt>Feature</dt><dd data-object-id></dd><dt>Position · x / y / z</dt><dd data-coordinate></dd><dt>State</dt><dd data-open-state></dd><dt>Source refs</dt><dd data-source-count></dd></dl><section class="assembly-tab-controls" data-tab-controls><h3>Tab shape &amp; movement</h3><p data-anchor-note hidden>Block World is the fixed central cube anchor.</p><label>Shape<select data-tab-shape>${shapeOptions}</select></label><label>Size<input data-tab-size type="range" min="${REALITY_TAB_SIZE_MIN}" max="${REALITY_TAB_SIZE_MAX}" step="0.05" value="1" aria-label="Spatial tab size"></label><div class="assembly-lock-row"><button data-lock-toggle>Lock tab</button><span data-lock-state>Mutable</span></div><p>Move by axis · one tap at a time</p><div class="assembly-nudges" aria-label="Move tab in three dimensions"><button data-nudge-axis="x" data-nudge-step="-1">X −</button><button data-nudge-axis="x" data-nudge-step="1">X +</button><button data-nudge-axis="y" data-nudge-step="-1">Y −</button><button data-nudge-axis="y" data-nudge-step="1">Y +</button><button data-nudge-axis="z" data-nudge-step="-1">Z −</button><button data-nudge-axis="z" data-nudge-step="1">Z +</button></div><p class="assembly-note" data-edit-note>Choose Move, then drag a tab; hold Shift while dragging to travel through depth.</p></section><div class="assembly-actions"><button data-open>Expand tab</button><button data-side-reality>Enter side reality</button><button data-focus>Approach</button><button data-enter class="assembly-primary">Enter feature ↗</button></div><h3>Connected source references</h3><div data-sources></div><p class="assembly-note" data-boundary></p><p class="assembly-source-detail" data-source-detail></p></div></aside>
   <div class="assembly-selection-hint" data-hover-label>Hover to peek · click to select · double-click to expand</div>
-  <footer class="assembly-toolbar"><div class="assembly-view"><span class="assembly-eyebrow">View</span><button data-view="3d" aria-pressed="true">3D</button><button data-view="4d" aria-pressed="false">4D · time</button></div><div class="assembly-tools"><button data-interaction="orbit" aria-pressed="true">Orbit</button><button data-interaction="move" aria-pressed="false">Move tabs</button><button data-open-secondary>Expand / close</button><button data-home>Overview</button></div><label class="assembly-travel">Travel<input data-travel type="range" min="3" max="220" value="173" step="1" aria-label="Move the viewpoint closer or farther"></label><div class="assembly-timeline"><label>Observed local history<input data-time type="range" min="0" max="0" value="0" step="1" aria-label="Recorded view frame"></label><span data-time-label>No previous observations</span><button data-present>Present</button></div><button data-export>Export history</button></footer>
+  <footer id="assembly-view-controls" class="assembly-toolbar" data-floating-panel="true" data-panel-space-title="View controls" data-panel-space-icon="◇"><div class="assembly-view"><span class="assembly-eyebrow">View</span><button data-view="3d" aria-pressed="true">3D</button><button data-view="4d" aria-pressed="false">4D · time</button></div><div class="assembly-tools"><button data-interaction="orbit" aria-pressed="true">Orbit</button><button data-interaction="move" aria-pressed="false">Move tabs</button><button data-open-secondary>Expand / close</button><button data-home>Overview</button></div><label class="assembly-travel">Travel<input data-travel type="range" min="3" max="220" value="173" step="1" aria-label="Move the viewpoint closer or farther"></label><div class="assembly-timeline"><label>Observed local history<input data-time type="range" min="0" max="0" value="0" step="1" aria-label="Recorded view frame"></label><span data-time-label>No previous observations</span><button data-present>Present</button></div><button data-export>Export history</button></footer>
   <section class="assembly-branches" hidden aria-label="Proposed branches"><div><span class="assembly-eyebrow">4D = space + observed time / proposed states</span><p>History is read-only. Proposed layouts do not change the present.</p></div><form data-branch-form><label class="assembly-sr-only" for="assembly-branch-name">Proposed branch name</label><input id="assembly-branch-name" name="branchName" maxlength="60" required placeholder="Name a proposed branch"><button class="assembly-primary">Create branch</button></form><label>View branch<select data-branch-select><option value="present">Present</option></select></label></section>
   <p class="assembly-status" data-status role="status" aria-live="polite"></p>
 `;
   const cssSurfaceHost=document.createElement('div');cssSurfaceHost.className='assembly-css3d-host';cssSurfaceHost.setAttribute('aria-label','Interactive surfaces attached to selected object');root.prepend(cssSurfaceHost);
   document.body.append(root);
   let css3dRenderer=null,CSS3DObject=null,mountedSurface=null,css3dFailed=false,destroyed=false;
+  function recoverCss3dFailure(){
+    if(destroyed)return;
+    css3dFailed=true;
+    if(mountedSurface){
+      const node=spatial.nodes.get(mountedSurface.featureId);
+      if(node){node.surfaceReading=false;node.surfaceStretch=[1,1,1];}
+      for(const surface of mountedSurface.surfaces){surface.object3d?.removeFromParent();surface.object3d=null;}
+      mountedSurface.objects=[];
+    }
+    css3dRenderer?.domElement.remove();css3dRenderer=null;CSS3DObject=null;
+    if(mountedSurface)materializeSurfaceObjects(mountedSurface);
+  }
   // A resize changes only the projection. Retain the user's currently
   // focused control on the same mounted skin, not a screen-coordinate scroll
   // offset that is meaningless once the object has reflowed.
@@ -172,7 +207,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
         &&control?.matches?.('input,textarea,select,button,summary,a[href],[contenteditable="true"]')
         ?{control,frames:0,stableFrames:0,composition:null,lastTarget:null}:null;
     }
-    css3dRenderer.setSize(innerWidth,innerHeight);
+    try{css3dRenderer.setSize(innerWidth,innerHeight);}catch{recoverCss3dFailure();return;}
     if(active&&mountedSurface)focus();
   };
   function keepFocusedReadingControl(record){
@@ -206,7 +241,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     css3dRenderer.domElement.setAttribute('aria-label','Interactive object surfaces');
     cssSurfaceHost.append(css3dRenderer.domElement);resizeCss3d();
     if(mountedSurface)materializeSurfaceObjects(mountedSurface);
-  }).catch(()=>{css3dFailed=true;if(mountedSurface)materializeSurfaceObjects(mountedSurface);});
+  }).catch(recoverCss3dFailure);
   window.addEventListener('resize',resizeCss3d);
   let lastAssemblyFocus=null,resizeFocusUntil=0;
   root.addEventListener('focusin',event=>{lastAssemblyFocus=event.target;});
@@ -328,7 +363,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   function materializeSurfaceObjects(record){
     if(css3dFailed&&record){
       cssSurfaceHost.dataset.surfaceFallback='true';if(record.front.parentNode!==cssSurfaceHost)cssSurfaceHost.append(record.front);
-      record.front.setAttribute('aria-label','Accessible reading mode: 3D surface renderer unavailable');
+      cssSurfaceHost.setAttribute('aria-label','Accessible reading mode: 3D surface renderer unavailable');
       return;
     }
     if(!CSS3DObject||!record||record.objects.length)return;
@@ -341,21 +376,21 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     record.objects=record.surfaces.map(surface=>surface.object3d);record.shape=null;
   }
   function sizeAndPlaceSurface(record){
-    if(!record||!CSS3DObject)return;
+    if(!record||!CSS3DObject||css3dFailed)return;
     const node=spatial.nodes.get(record.featureId),feature=featureMap.get(record.featureId),data=owner.getSnapshot().objects.find(item=>item.id===record.featureId);
     if(!node||!feature||!data)return;
-    const shape=data.shape??'rectangle',layout=realityObjectSurfaceEngine.wrapLayout(shape),detail=readFeature(record.featureId),stage=spatial.nodes.get(record.featureId)?.revealStage??0;
+    const shape=data.shape??'rectangle',profile=profileFor(data.id,shape),layout=realityObjectSurfaceEngine.wrapLayout(shape,{profile}),detail=readFeature(record.featureId),stage=spatial.nodes.get(record.featureId)?.revealStage??0;
     const surface=realityObjectSurfaceEngine.describe({feature,object:data,stage,summary:detail?.summary,readOnly:owner.getSnapshot().mode==='past'});
     const cameraWorld=camera.getWorldPosition(new THREE.Vector3()),lensState=spatial.getSnapshot();
     // Turn the entire object, including its volume, seams and interaction
     // skin. A disconnected camera-facing panel would violate ownership.
     turnLivingSurfaceTowardCamera(node.root,cameraWorld);camera.updateMatrixWorld();
     const primary=layout[0],facePoint=node.root.localToWorld(new THREE.Vector3(...primary.position));
-    const projection=realityObjectSurfaceEngine.readingProjection({shape,viewportWidth:innerWidth,viewportHeight:innerHeight});
+    const projection=realityObjectSurfaceEngine.readingProjection({shape,profile,viewportWidth:innerWidth,viewportHeight:innerHeight});
     node.surfaceStretch=projection.stretch;
     root.dataset.readingProjection=projection.mode;
     record.intro?.setCompact(projection.mode!=='desktop');
-    const composition=realityObjectSurfaceEngine.compose({shape,worldScale:node.root.scale.x,verticalScale:node.root.scale.y,distance:Math.max(.1,cameraWorld.distanceTo(facePoint)),viewportWidth:innerWidth,viewportHeight:innerHeight,fov:camera.fov});
+    const composition=realityObjectSurfaceEngine.compose({shape,profile,worldScale:node.root.scale.x,verticalScale:node.root.scale.y,distance:Math.max(.1,cameraWorld.distanceTo(facePoint)),viewportWidth:innerWidth,viewportHeight:innerHeight,fov:camera.fov});
     const densityChanged=!record.composition||Math.abs(composition.pixelsPerUnit-record.composition.pixelsPerUnit)/record.composition.pixelsPerUnit>.04||Math.abs(composition.pixelsPerUnitY-record.composition.pixelsPerUnitY)/record.composition.pixelsPerUnitY>.04;
     if(record.shape!==shape||densityChanged){
       record.shape=shape;
@@ -367,8 +402,14 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
         item.object3d?.scale.set(1/density,1/composition.pixelsPerUnitY,1/density);
         item.element.dataset.objectShape=shape;
         item.element.dataset.surfaceMode=composition.mode;
-        item.element.style.setProperty('--lens-surface-clip',realityObjectSurfaceEngine.clipPath(shape));
+        item.element.style.setProperty('--lens-surface-clip',realityObjectSurfaceEngine.clipPath(shape,profile));
         item.element.style.setProperty('--surface-inset',`${composition.inset}px`);
+        item.element.dataset.profiledSurface=String(Boolean(profile));
+        if(profile){
+          const bounds=surfaceLayout({id:data.id,shape,profile}).wrapper.contentBounds;
+          item.element.style.setProperty('--surface-profile-inline',`${Math.max(12,(face.width-bounds.width)*density/2)}px`);
+          item.element.style.setProperty('--surface-profile-block',`${Math.max(16,(face.height-bounds.height)*composition.pixelsPerUnitY/2)}px`);
+        }
         if(item.id==='front'&&record.livePanel){
           record.livePanel.style.setProperty('--lens-surface-width',`${Math.round(face.width*density)}px`);
           record.livePanel.style.setProperty('--lens-surface-height',`${Math.round(face.height*composition.pixelsPerUnitY)}px`);
@@ -378,7 +419,13 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     }
     record.surfaces.forEach(item=>{
       const face=layout.find(candidate=>candidate.id===item.id),object3d=item.object3d;if(!face||!object3d)return;
-      object3d.position.set(...face.position);object3d.rotation.set(...face.rotation);object3d.updateMatrixWorld(true);
+      const offset=record.featureId==='asset-token'&&item.id==='front'?ASSET_TOKEN_FRONT_SURFACE_OFFSET:null;
+      object3d.position.set(
+        face.position[0]+(offset?.x??0),
+        face.position[1]+(offset?.y??0),
+        face.position[2]+(offset?.z??0),
+      );
+      object3d.rotation.set(...face.rotation);object3d.updateMatrixWorld(true);
       const faceWorld=object3d.getWorldPosition(new THREE.Vector3()),normal=new THREE.Vector3(0,0,1).applyQuaternion(object3d.getWorldQuaternion(new THREE.Quaternion())).normalize();
       const towardCamera=cameraWorld.clone().sub(faceWorld).normalize(),facesCamera=normal.dot(towardCamera)>.06;
       object3d.visible=realityObjectSurfaceEngine.shouldShowFace({faceId:item.id,facesCamera,focusIsolated:lensState.focusIsolated,focusedId:lensState.focusedId,featureId:record.featureId,stage:node.revealStage??0,objectVisible:node.root.visible});
@@ -409,6 +456,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       const panel=record.livePanel,restore=record.restore;
       if(!restore.hadLensClass)panel.classList.remove('reality-lens-feature-panel');
       if(restore.shape===null)panel.removeAttribute('data-object-shape');else panel.setAttribute('data-object-shape',restore.shape);
+      for(const [key,attribute] of [['profiledSurface','data-profiled-surface'],['surfaceMode','data-surface-mode']]){if(restore[key]===null)panel.removeAttribute(attribute);else panel.setAttribute(attribute,restore[key]);}
       if(restore.lensAttached===null)panel.removeAttribute('data-lens-surface-attached');else panel.setAttribute('data-lens-surface-attached',restore.lensAttached);
       if(restore.style===null)panel.removeAttribute('style');else panel.setAttribute('style',restore.style);
       if(restore.panelSpace===null)panel.removeAttribute('data-panel-space');else panel.setAttribute('data-panel-space',restore.panelSpace);
@@ -427,14 +475,14 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     if(mountedSurface?.featureId===featureId&&mountedSurface.livePanel===panel)return true;
     clearFeatureSurface();
     const livePanel=panel&&!panel.hidden?panel:null,fallback=!livePanel,front=livePanel??makeFallbackFront(feature,object),detail=readFeature(featureId),surface=realityObjectSurfaceEngine.describe({feature,object,stage:node.revealStage??0,summary:detail?.summary,readOnly:owner.getSnapshot().mode==='past'});
-    const initialFace=realityObjectSurfaceEngine.wrapLayout(surface.shape)[0];
-    const restore=livePanel?{parent:livePanel.parentNode,next:livePanel.nextSibling,style:livePanel.getAttribute('style'),shape:livePanel.getAttribute('data-object-shape'),lensAttached:livePanel.getAttribute('data-lens-surface-attached'),panelSpace:livePanel.getAttribute('data-panel-space'),compact:livePanel.getAttribute('data-compact'),noPanelDrag:livePanel.getAttribute('data-no-panel-drag'),hadLensClass:livePanel.classList.contains('reality-lens-feature-panel')} : null;
+    const initialFace=realityObjectSurfaceEngine.wrapLayout(surface.shape,{profile:profileFor(featureId,surface.shape)})[0];
+    const restore=livePanel?{parent:livePanel.parentNode,next:livePanel.nextSibling,style:livePanel.getAttribute('style'),shape:livePanel.getAttribute('data-object-shape'),profiledSurface:livePanel.getAttribute('data-profiled-surface'),surfaceMode:livePanel.getAttribute('data-surface-mode'),lensAttached:livePanel.getAttribute('data-lens-surface-attached'),panelSpace:livePanel.getAttribute('data-panel-space'),compact:livePanel.getAttribute('data-compact'),noPanelDrag:livePanel.getAttribute('data-no-panel-drag'),hadLensClass:livePanel.classList.contains('reality-lens-feature-panel')} : null;
     if(livePanel){
       livePanel.classList.add('reality-lens-feature-panel');livePanel.dataset.lensSurfaceAttached='true';livePanel.dataset.objectShape=surface.shape;
       // The world rig owns movement. Legacy floating-panel capture must not
       // steal native disclosure taps or scrolling from its attached skin.
       livePanel.dataset.noPanelDrag='true';
-      livePanel.style.position='absolute';livePanel.style.inset='auto';livePanel.style.left='auto';livePanel.style.right='auto';livePanel.style.top='auto';livePanel.style.bottom='auto';livePanel.style.margin='0';livePanel.style.transformOrigin='50% 50%';livePanel.style.setProperty('--lens-surface-width',`${Math.round(initialFace.width*SURFACE_PIXELS_PER_UNIT)}px`);livePanel.style.setProperty('--lens-surface-height',`${Math.round(initialFace.height*SURFACE_PIXELS_PER_UNIT)}px`);livePanel.style.setProperty('--lens-surface-clip',realityObjectSurfaceEngine.clipPath(surface.shape));
+      livePanel.style.position='absolute';livePanel.style.inset='auto';livePanel.style.left='auto';livePanel.style.right='auto';livePanel.style.top='auto';livePanel.style.bottom='auto';livePanel.style.margin='0';livePanel.style.transformOrigin='50% 50%';livePanel.style.setProperty('--lens-surface-width',`${Math.round(initialFace.width*SURFACE_PIXELS_PER_UNIT)}px`);livePanel.style.setProperty('--lens-surface-height',`${Math.round(initialFace.height*SURFACE_PIXELS_PER_UNIT)}px`);livePanel.style.setProperty('--lens-surface-clip',realityObjectSurfaceEngine.clipPath(surface.shape,profileFor(featureId,surface.shape)));
       document.dispatchEvent(new CustomEvent('matumbo:reality-lens-surface-attachment',{detail:{panelId:livePanel.id,attached:true}}));
     }
     // Provenance belongs to the same reading skin. Five extra browser cards
@@ -512,15 +560,21 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   function render(){
     const state=owner.getSnapshot(),feature=featureMap.get(state.selectedId),object=state.objects.find(item=>item.id===state.selectedId);
     spatial.apply(state,{viewMode,hoveredId:hovered});
+    const spatialSnapshot=spatial.getSnapshot(),coinState=feature.id==='asset-token'?spatialSnapshot.coinState:null;
     const detail=readFeature(feature.id),surface=realityObjectSurfaceEngine.describe({feature,object,stage:spatial.getSnapshot().selectedStage,summary:detail?.summary,readOnly:state.mode==='past'});
     find('[data-title]').textContent=labelFor(feature);find('[data-description]').textContent=copyFor(surface.description);
     find('[data-stage-badge]').textContent=`${surface.stageLabel} · ${latinShapes[surface.shape]??surface.shape}`;
-    objectSymbol.textContent=({phone:'▯',square:'▦',rectangle:'▭',sphere:'◉',cylinder:'◍',cube:'⬡',wave:'∿'})[surface.shape]??'◇';
+    objectSymbol.textContent=feature.id==='asset-token'?'T':({phone:'▯',square:'▦',rectangle:'▭',sphere:'◉',cylinder:'◍',cube:'⬡',wave:'∿'})[surface.shape]??'◇';
     find('[data-object-id]').textContent=visibleId(feature.id);find('[data-coordinate]').textContent=surface.positionLabel;
     find('[data-open-state]').textContent=surface.state;
     const anchor=object.anchor===true,immutable=object.locked===true,editingDisabled=anchor||immutable||state.mode==='past';
     find('[data-anchor-note]').hidden=!anchor;
-    const shapeInput=find('[data-tab-shape]');shapeInput.value=object.shape;shapeInput.disabled=!surface.controls.canReshape||editingDisabled;
+    const shapeInput=find('[data-tab-shape]'),availableShapes=[...new Set([...Object.keys(REALITY_TAB_FORMS),...Object.keys(shapeProfiles[object.id]??{})])];
+    if(shapeInput.dataset.shapeOptions!==availableShapes.join('|')){
+      shapeInput.replaceChildren(...availableShapes.map(shape=>{const option=document.createElement('option');option.value=shape;option.textContent=latinShapes[shape]??shape;return option;}));
+      shapeInput.dataset.shapeOptions=availableShapes.join('|');
+    }
+    shapeInput.value=object.shape;shapeInput.disabled=!surface.controls.canReshape||editingDisabled;
     find('[data-size-readout]').textContent=`${object.size.toFixed(1)}× · ${immutable?'Immutabilis':'Mutabilis'}`;
     const lockButton=find('[data-lock-toggle]');lockButton.textContent=immutable?'Muta':'Fige';lockButton.disabled=!surface.controls.canLock||state.mode==='past';
     find('[data-lock-state]').textContent=anchor?'Fixum':immutable?'Immutabilis':'Mutabilis';
@@ -530,7 +584,9 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     find('[data-source-count]').textContent=String(surface.sourceCount);find('[data-boundary]').textContent=surface.boundary;
     const sourceContainer=find('[data-sources]');sourceContainer.replaceChildren();
     for(const source of surface.sourceRefs.length?surface.sourceRefs:['Navigatio instrumentorum']){const code=document.createElement('code');code.textContent=copyFor(source);sourceContainer.append(code);}
-    find('[data-source-detail]').textContent=surface.summary;
+    find('[data-source-detail]').textContent=coinState
+      ? `${surface.summary} Current local simulation metadata: ${coinState.currentIssuedLabel} issued · policy maximum ${coinState.intendedMaximumLabel} · ${coinState.ledgerLabel} · policy metadata only.`
+      : surface.summary;
     all('[data-open],[data-open-secondary]').forEach(button=>{button.disabled=state.mode==='past';});find('[data-open]').textContent=object.open?'Claude':'Aperi';
     const sideId=sideRealityByFeature.get(sideRealityKey(workspace.activeId,state.selectedId));
     const sideButton=find('[data-side-reality]');
@@ -583,14 +639,18 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     // Camera distance follows the actual body volume and focus scale. A user
     // can intentionally enlarge an object, but a large cylinder no longer
     // turns into an accidental full-screen tube when selected.
-    const projection=realityObjectSurfaceEngine.readingProjection({shape:object.shape??'rectangle',viewportWidth:innerWidth,viewportHeight:innerHeight});
+    const projection=realityObjectSurfaceEngine.readingProjection({shape:object.shape??'rectangle',profile:profileFor(object.id,object.shape),viewportWidth:innerWidth,viewportHeight:innerHeight});
+    const chrome=[...all('.assembly-header,.assembly-toolbar'),...document.querySelectorAll('body.assembly-mode #immersive-toolbar')]
+      .filter(element=>!element.hidden&&getComputedStyle(element).display!=='none'&&getComputedStyle(element).visibility!=='hidden')
+      .map(element=>element.getBoundingClientRect());
+    const insets=livingReadingInsets({chromeRects:chrome,viewportHeight:innerHeight,projection});
     if(node)node.surfaceStretch=projection.stretch;
     root.dataset.readingProjection=projection.mode;
     const frame=realityObjectSurfaceEngine.readingFrame({
-      shape:object.shape??'rectangle',size:object.size??1,
+      shape:object.shape??'rectangle',profile:profileFor(object.id,object.shape),size:object.size??1,
       approachScale:(node?.scale??1)*realityLensEngine.profile.focus.maxScale,
       viewportWidth:innerWidth,viewportHeight:innerHeight,fov:camera.fov,
-      stretch:projection.stretch,safeTop:projection.safeTop,safeBottom:projection.safeBottom,safeSide:projection.safeSide,maxDistance:Math.max(12,Math.min(190,(controls.maxDistance??220)-4)),
+      stretch:projection.stretch,...insets,maxDistance:Math.max(12,Math.min(190,(controls.maxDistance??220)-4)),
     });
     const outward=camera.position.clone().sub(controls.target);if(outward.length()<1)outward.set(54,36,164);outward.normalize().multiplyScalar(frame.distance);
     const opticalOffset=camera.up.clone().multiplyScalar(-frame.targetYOffset);
@@ -629,8 +689,8 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   }
   for(const feature of ordered){
     const groupId=resolveRealityLensGroup(feature.id),domain=catalogSections.get(groupId);
-    const visibleLabel=labelFor(feature),button=document.createElement('button');button.type='button';button.textContent=visibleLabel;button.onclick=guard(()=>{select(feature.id);if(interaction!=='move')enter(feature.id);if(root.classList.contains('assembly-directory-open'))setDirectory(false,{restoreFocus:true});});(domain?.children??find('.assembly-catalog')).append(button);catalog.set(feature.id,button);
-    const label=document.createElement('button');label.type='button';label.className='assembly-node-label';label.textContent=visibleLabel;label.dataset.group=groupId;label.setAttribute('aria-label',`Aperi ${visibleLabel} · instrumentum`);label.onclick=guard(()=>{select(feature.id);if(interaction!=='move')enter(feature.id);});label.onpointerenter=()=>{hovered=feature.id;render();};label.onpointerleave=()=>{hovered=null;render();};find('.assembly-labels').append(label);labels.set(feature.id,label);
+    const visibleLabel=labelFor(feature),button=document.createElement('button');button.type='button';button.textContent=visibleLabel;button.setAttribute('aria-label',feature.id==='asset-token'?'Select TUMBO Asset Token · simulation only':`Select ${visibleLabel}`);button.onclick=guard(()=>{select(feature.id);if(interaction!=='move')enter(feature.id);if(root.classList.contains('assembly-directory-open'))setDirectory(false,{restoreFocus:true});});(domain?.children??find('.assembly-catalog')).append(button);catalog.set(feature.id,button);
+    const label=document.createElement('button');label.type='button';label.className='assembly-node-label';label.textContent=visibleLabel;label.dataset.group=groupId;label.setAttribute('aria-label',feature.id==='asset-token'?'Focus TUMBO Asset Token · simulation only':`Aperi ${visibleLabel} · instrumentum`);label.onclick=guard(()=>{select(feature.id);if(interaction!=='move')enter(feature.id);});label.onpointerenter=()=>{hovered=feature.id;render();};label.onpointerleave=()=>{hovered=null;render();};find('.assembly-labels').append(label);labels.set(feature.id,label);
   }
   const catalogSearch=find('[data-search]'),quickSearch=find('[data-quick-search]');
   const applySearch=queryValue=>{
@@ -691,23 +751,29 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     const next=Math.max(REALITY_TAB_SIZE_MIN,Math.min(REALITY_TAB_SIZE_MAX,object.size*Math.exp(-delta*.0012)));
     if(Math.abs(next-object.size)<.005)return;
     event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
-    owner.configure(id,{size:next});syncActiveReality();render();
+    const wasFocused=spatial.getSnapshot().focusedId===id;
+    owner.configure(id,{size:next});syncActiveReality();render();if(wasFocused)focus();
     say(`${labelFor(featureMap.get(id))} · ${next.toFixed(1)}× · magnitudo mutata.`);
   });
-  const down=guard(event=>{
+  const down=guard((event,sourceId=null)=>{
     if(!active||event.button!==0)return;
-    const hit=locate(event),id=spatial.resolve(hit?.object);pointer={id:event.pointerId,x:event.clientX,y:event.clientY,objectId:id,move:false};
+    const hit=locate(event),id=sourceId??spatial.resolve(hit?.object);pointer={id:event.pointerId,x:event.clientX,y:event.clientY,objectId:id,move:false};
     if(interaction==='move'&&id&&owner.getSnapshot().mode!=='past'){
       select(id,{approach:false});const object=currentObject();
       if(object.anchor||object.locked){say(object.anchor?'Objectum fixum est.':'Instrumentum immutabile est; prius libera.');return;}
-      camera.getWorldDirection(dragNormal);dragPlane.setFromNormalAndCoplanarPoint(dragNormal,new THREE.Vector3(...object.position));
-      if(ray.ray.intersectPlane(dragPlane,dragPoint)){pointer.move=true;pointer.origin=object.position;pointer.hit=dragPoint.clone();pointer.next=object.position;pointer.startY=event.clientY;pointer.cameraForward=dragNormal.clone();controls.enabled=false;renderer.domElement.setPointerCapture(event.pointerId);event.stopImmediatePropagation();event.preventDefault();}
+      camera.getWorldDirection(dragNormal);dragPlane.setFromNormalAndCoplanarPoint(dragNormal,spatial.nodes.get(id)?.position??new THREE.Vector3(...object.position));
+      if(ray.ray.intersectPlane(dragPlane,dragPoint)){
+        pointer.move=true;pointer.origin=object.position;pointer.hit=dragPoint.clone();pointer.next=object.position;pointer.startY=event.clientY;pointer.cameraForward=dragNormal.clone();controls.enabled=false;
+        try{(sourceId?cssSurfaceHost:renderer.domElement).setPointerCapture(event.pointerId);}
+        catch{pointer=null;controls.enabled=true;say('Move control is unavailable for this pointer.');return;}
+        event.stopImmediatePropagation();event.preventDefault();
+      }
     }
   });
   const downOnObjectSurface=guard(event=>{
     if(interaction!=='move'||event.button!==0||!event.target?.closest?.('.reality-lens-feature-panel[data-lens-surface-attached=true],.assembly-wrap-face'))return;
     if(event.target?.closest?.('button,a,input,textarea,select,summary,iframe,[contenteditable="true"]'))return;
-    down(event);
+    if(mountedSurface?.featureId&&!css3dFailed)down(event,mountedSurface.featureId);
   });
   cssSurfaceHost.addEventListener('pointerdown',downOnObjectSurface,true);
   const move=guard(event=>{
@@ -717,7 +783,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
         const delta=dragPoint.clone().sub(pointer.hit),proposed=new THREE.Vector3(...pointer.origin).add(delta);
         if(event.shiftKey)proposed.addScaledVector(pointer.cameraForward,-(event.clientY-pointer.startY)*.055);
         const next=[proposed.x,proposed.y,proposed.z].map(value=>Math.max(-60,Math.min(60,value)));
-        const state=owner.getSnapshot(),safePosition=resolveRealityTabPosition(pointer.objectId,next,state.objects);pointer.next=safePosition;
+        const state=owner.getSnapshot(),safePosition=resolveLivingTabPosition(pointer.objectId,next,state.objects,{shapeProfiles});pointer.next=safePosition;
         spatial.apply({...state,objects:state.objects.map(object=>object.id===pointer.objectId?{...object,position:safePosition}:object)},{viewMode,hoveredId:pointer.objectId});
       }return;
     }
@@ -733,14 +799,25 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     if(active&&event.key==='Escape'&&root.classList.contains('assembly-directory-open')){setDirectory(false,{restoreFocus:true});event.preventDefault();return;}
     if(!active||/input|textarea|select/i.test(event.target?.tagName))return;
     if(event.target?.closest?.('button,a,summary,[contenteditable="true"]')&&event.key==='Enter')return;
-    if(event.key==='Escape'){overview();return;}
+    if(event.key==='Escape'){if(insideNavigation.getSnapshot().inside){insideNavigation.exit();event.preventDefault();return;}overview();return;}
     if(event.key==='Enter'){enter();event.preventDefault();return;}
     if(interaction!=='move')return;
     const nudges={ArrowLeft:['x',-.5],ArrowRight:['x',.5],ArrowUp:['y',.5],ArrowDown:['y',-.5],PageUp:['z',.5],PageDown:['z',-.5]},nudge=nudges[event.key];
     if(nudge){moveBy(...nudge);event.preventDefault();}
   });
+  cssSurfaceHost.addEventListener('pointermove',move);cssSurfaceHost.addEventListener('pointerup',release);cssSurfaceHost.addEventListener('pointercancel',release);
   const canvas=renderer.domElement;canvas.addEventListener('pointerdown',down,true);canvas.addEventListener('pointermove',move);canvas.addEventListener('pointerup',release);canvas.addEventListener('pointercancel',release);canvas.addEventListener('wheel',resizeOnScroll,{capture:true,passive:false});root.addEventListener('wheel',resizeOnScroll,{capture:true,passive:false});document.addEventListener('keydown',keys);
   let activeLensMode=false;
+  const insideNavigation=createInsideNavigation({
+    camera, controls,
+    resolveObject:(id)=>spatial.nodes.get(id) ?? null,
+    getWorldBounds:(node)=>{
+      const bounds=new THREE.Box3().setFromObject(node.root);
+      if(bounds.isEmpty())throw new Error("Selected object has no measurable 3D interior.");
+      return {min:bounds.min.toArray(),max:bounds.max.toArray()};
+    },
+    onChange:(event)=>{say(event.state==="inside"?`Inside ${event.objectId}. Press Escape to leave the object.`:`Returned outside ${event.objectId}.`);render();},
+  });
   function open({lensMode=false,featureId=null}={}){
     if(active)return;active=true;saved={position:camera.position.clone(),target:controls.target.clone(),fov:camera.fov,min:controls.minDistance,max:controls.maxDistance,worldVisible:world.visible,fog:scene.fog,environment:scene.environment,background:scene.background};
     root.hidden=false;onActiveChange(true);
@@ -756,19 +833,19 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     camera.position.copy(focusPosition);controls.target.copy(focusTarget);focusPosition=null;focusTarget=null;controls.update();render();
   }
   function close(){
-    if(!active)return;setDirectory(false);active=false;onActiveChange(false);pointer=null;controls.enabled=true;root.hidden=true;spatial.layer.visible=false;document.body.classList.remove('assembly-mode');
+    if(!active)return;if(insideNavigation.getSnapshot().inside)insideNavigation.exit();setDirectory(false);active=false;onActiveChange(false);pointer=null;controls.enabled=true;root.hidden=true;spatial.layer.visible=false;document.body.classList.remove('assembly-mode');
     clearFeatureSurface();
     spatial.setLensMode(false);activeLensMode=false;
     if(saved){camera.position.copy(saved.position);controls.target.copy(saved.target);camera.fov=saved.fov;camera.updateProjectionMatrix();controls.minDistance=saved.min;controls.maxDistance=saved.max;world.visible=saved.worldVisible;scene.fog=saved.fog;scene.environment=saved.environment;scene.background=saved.background;saved=null;}
   }
   render();
   const selectionObserver=new MutationObserver(()=>{compactSelection.textContent=find('[data-title]').textContent;});selectionObserver.observe(find('[data-title]'),{childList:true});
-  return {open,close,get active(){return active;},getSnapshot:snapshot,resolve:spatial.resolve,focusFeature(id){if(!featureMap.has(id))return false;if(!active)open({lensMode:true,featureId:id});else select(id);return true;},mountFeatureSurface,clearFeatureSurface,setInspectorVisible(visible){selectedSurface.hidden=!visible;root.classList.toggle('assembly-object-focused',Boolean(visible));root.classList.toggle('assembly-clean',!visible);find('[data-clean]').textContent=visible?'Celare':'Objectum';find('[data-clean]').setAttribute('aria-pressed',String(Boolean(visible)));if(visible)render();},
+  return {open,close,get active(){return active;},getSnapshot:snapshot,resolve:spatial.resolve,enterInside(id,options={}){if(!active)throw new Error('Open Reality Assembly before entering an object.');return insideNavigation.enter(id,options);},exitInside(){return insideNavigation.exit();},getInsideSnapshot(){return insideNavigation.getSnapshot();},focusFeature(id){if(!featureMap.has(id))return false;if(!active)open({lensMode:true,featureId:id});else select(id);return true;},mountFeatureSurface,clearFeatureSurface,setInspectorVisible(visible){selectedSurface.hidden=!visible;root.classList.toggle('assembly-object-focused',Boolean(visible));root.classList.toggle('assembly-clean',!visible);find('[data-clean]').textContent=visible?'Celare':'Objectum';find('[data-clean]').setAttribute('aria-pressed',String(Boolean(visible)));if(visible)render();},
     getFeatureObject(id){const node=spatial.nodes.get(id);return node?{root:node.root,feature:featureMap.get(id),get shape(){return node.shape;}}:null;},
     getPanelAnchor(featureId){
       const node=spatial.nodes.get(featureId),object=owner.getSnapshot().objects.find(item=>item.id===featureId);if(!node||!object)return null;
       const distance=Math.max(.45,camera.position.distanceTo(node.root.position));
-      const fitted=realityObjectSurfaceEngine.fitPanel({shape:object.shape??'rectangle',size:object.size??1,approachScale:(node.root.scale.x||1)/Math.max(.01,object.size??1),distance,viewportWidth:innerWidth,viewportHeight:innerHeight,fov:camera.fov,safeWidth:36,safeHeight:190,inset:0});
+      const fitted=realityObjectSurfaceEngine.fitPanel({shape:object.shape??'rectangle',profile:profileFor(object.id,object.shape),size:object.size??1,approachScale:(node.root.scale.x||1)/Math.max(.01,object.size??1),distance,viewportWidth:innerWidth,viewportHeight:innerHeight,fov:camera.fov,safeWidth:36,safeHeight:190,inset:0});
       screenPoint.copy(node.root.position);screenPoint.project(camera);
       if(screenPoint.z<=-1||screenPoint.z>=1||Math.abs(screenPoint.x)>1.2||Math.abs(screenPoint.y)>1.2)return null;
       const {width,height}=fitted;
@@ -782,9 +859,17 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       if(!active)return;
       if(focusTarget&&!renderer.xr.isPresenting){const blend=reducedMotion?1:1-Math.exp(-dt*6);controls.target.lerp(focusTarget,blend);camera.position.lerp(focusPosition,blend);if(camera.position.distanceTo(focusPosition)<.02){focusTarget=null;focusPosition=null;}}
       const cameraDistance=camera.position.distanceTo(controls.target);
-      spatial.update(dt,time,{reducedMotion,cameraDistance,cameraPosition:camera.position});spatial.layer.updateMatrixWorld(true);camera.updateMatrixWorld();
       cssSurfaceHost.hidden=Boolean(renderer.xr?.isPresenting);
-      if(mountedSurface&&!cssSurfaceHost.hidden){materializeSurfaceObjects(mountedSurface);sizeAndPlaceSurface(mountedSurface);css3dRenderer?.render(scene,camera);keepFocusedReadingControl(mountedSurface);}
+      if(mountedSurface){
+        const node=spatial.nodes.get(mountedSurface.featureId);
+        if(node){node.surfaceReading=Boolean(css3dRenderer&&!css3dFailed&&!cssSurfaceHost.hidden);if(cssSurfaceHost.hidden)node.surfaceStretch=[1,1,1];}
+      }
+      spatial.update(dt,time,{reducedMotion,cameraDistance,cameraPosition:camera.position});spatial.layer.updateMatrixWorld(true);camera.updateMatrixWorld();
+      if(mountedSurface&&!cssSurfaceHost.hidden){
+        materializeSurfaceObjects(mountedSurface);sizeAndPlaceSurface(mountedSurface);
+        try{css3dRenderer?.render(scene,camera);}catch{recoverCss3dFailure();say('Accessible reading mode: the 3D surface renderer is unavailable. Your feature controls still work.');}
+        keepFocusedReadingControl(mountedSurface);
+      }
       onPanelFrame(owner.getSnapshot().selectedId);
       const overlaps=(a,b)=>a.left<b.right+4&&a.right>b.left-4&&a.top<b.bottom+4&&a.bottom>b.top-4;
       const occupied=[...all('.assembly-header,.assembly-directory,.assembly-inspector,.assembly-toolbar,.assembly-branches,.assembly-selection-hint,.assembly-world-label,.assembly-status'),...document.querySelectorAll('body.assembly-mode #immersive-toolbar')].filter(element=>!element.hidden&&getComputedStyle(element).display!=='none'&&getComputedStyle(element).visibility!=='hidden').map(element=>element.getBoundingClientRect());
@@ -792,8 +877,8 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     const focusedNode=spatial.nodes.get(selectedId),focusedObject=owner.getSnapshot().objects.find(object=>object.id===selectedId);
     if(!selectedSurface.hidden&&focusedNode&&focusedObject){
       const distance=Math.max(.45,camera.position.distanceTo(focusedNode.position));
-      const projected=realityObjectSurfaceEngine.projectedBounds({shape:focusedObject.shape??'cube',size:focusedObject.size??1,approachScale:(focusedNode.root.scale.x||1)/Math.max(.01,focusedObject.size??1),distance,viewportHeight:innerHeight,fov:camera.fov});
-      const fitted=realityObjectSurfaceEngine.fitPanel({shape:focusedObject.shape??'rectangle',size:focusedObject.size??1,approachScale:(focusedNode.root.scale.x||1)/Math.max(.01,focusedObject.size??1),distance,viewportWidth:innerWidth,viewportHeight:innerHeight,fov:camera.fov,safeWidth:28,safeHeight:210,inset:0});
+      const projected=realityObjectSurfaceEngine.projectedBounds({shape:focusedObject.shape??'cube',profile:profileFor(focusedObject.id,focusedObject.shape),size:focusedObject.size??1,approachScale:(focusedNode.root.scale.x||1)/Math.max(.01,focusedObject.size??1),distance,viewportHeight:innerHeight,fov:camera.fov});
+      const fitted=realityObjectSurfaceEngine.fitPanel({shape:focusedObject.shape??'rectangle',profile:profileFor(focusedObject.id,focusedObject.shape),size:focusedObject.size??1,approachScale:(focusedNode.root.scale.x||1)/Math.max(.01,focusedObject.size??1),distance,viewportWidth:innerWidth,viewportHeight:innerHeight,fov:camera.fov,safeWidth:28,safeHeight:210,inset:0});
       const width=fitted.width,height=fitted.height;
       screenPoint.copy(focusedNode.root.position);screenPoint.project(camera);
       const centerX=(screenPoint.x*.5+.5)*innerWidth,centerY=(-screenPoint.y*.5+.5)*innerHeight;
@@ -833,7 +918,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
         const node=spatial.nodes.get(id);if(!node){label.hidden=true;continue;}
         if(!shouldShowRealityObjectLabel({node,activeGroupId:activeLensGroup,focusIsolated:spatialState.focusIsolated,selectedId,objectId:id})){label.hidden=true;continue;}
         labelRight.setFromMatrixColumn(camera.matrixWorld,0).normalize();
-        const form=REALITY_TAB_FORMS[node.shape],side=node.revealOrder%2===0?1:-1;
+        const form=node.profileLayout?.bodyBounds??REALITY_TAB_FORMS[node.shape],side=node.revealOrder%2===0?1:-1;
         const labelPosition=assemblySideLabelPoint({position:node.root.position.toArray(),cameraRight:labelRight.toArray(),halfWidth:node.isTab?((form?.width??1.2)*(node.root.scale.x||node.size||1))/2:Math.max(.7,node.scale*.55),side,gap:node.isTab?.58:.46});
         screenPoint.set(...labelPosition).project(camera);
         label.hidden=false;
@@ -863,5 +948,5 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       }
       }
     },
-    destroy(){close();destroyed=true;clearFeatureSurface();globalThis.removeEventListener?.('pointerdown',inputPointer,true);window.removeEventListener('resize',resizeCss3d);window.removeEventListener('resize',resizeFocus);selectionObserver.disconnect();spatial.destroy();root.remove();stylesheet.remove();cssSurfaceHost.removeEventListener('pointerdown',downOnObjectSurface,true);canvas.removeEventListener('pointerdown',down,true);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',release);canvas.removeEventListener('pointercancel',release);canvas.removeEventListener('wheel',resizeOnScroll,true);root.removeEventListener('wheel',resizeOnScroll,true);document.removeEventListener('keydown',keys);}};
+    destroy(){close();destroyed=true;clearFeatureSurface();globalThis.removeEventListener?.('pointerdown',inputPointer,true);window.removeEventListener('resize',resizeCss3d);window.removeEventListener('resize',resizeFocus);selectionObserver.disconnect();spatial.destroy();root.remove();stylesheet.remove();cssSurfaceHost.removeEventListener('pointerdown',downOnObjectSurface,true);cssSurfaceHost.removeEventListener('pointermove',move);cssSurfaceHost.removeEventListener('pointerup',release);cssSurfaceHost.removeEventListener('pointercancel',release);canvas.removeEventListener('pointerdown',down,true);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',release);canvas.removeEventListener('pointercancel',release);canvas.removeEventListener('wheel',resizeOnScroll,true);root.removeEventListener('wheel',resizeOnScroll,true);document.removeEventListener('keydown',keys);}};
 }

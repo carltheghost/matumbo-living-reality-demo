@@ -92,7 +92,7 @@ const TAB_ENGINE_CSS = `
    Animation uses transform/opacity ONLY (no layout thrash). */
 .tl-dock {
   position: fixed;
-  z-index: 1040;
+  z-index: 3200;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -142,6 +142,10 @@ const TAB_ENGINE_CSS = `
 .tl-dock--ar .tl-chip-label { display: none; }
 .tl-dock--ar .tl-chip { border-radius: 50%; padding: 0; }
 
+.tl-chip-item{display:flex;align-items:center;gap:2px;flex:none}
+.tl-chip-close{width:44px;min-width:44px;min-height:44px;border:1px solid rgba(255,123,143,.36);border-radius:10px;background:rgba(7,17,25,.9);color:#ffd6de;font:700 17px/1 system-ui;cursor:pointer}
+.tl-chip-close:hover{border-color:#ff7b8f;background:#4a131f}
+.tl-chip-close:focus-visible{outline:2px solid #7ae6ff;outline-offset:2px}
 .tl-chip {
   --tl-cube-size: 42px;
   --tl-cube-depth: 21px;
@@ -234,7 +238,7 @@ const TAB_ENGINE_CSS = `
 /* Panel layer: pointer-events off so closed panels never intercept input. */
 .tl-layer {
   position: fixed;
-  z-index: 1030;
+  z-index: 3050;
   display: flex;
   gap: 12px;
   pointer-events: none;
@@ -475,7 +479,7 @@ export class TabEngine {
       this.layer.appendChild(node);
     }
 
-    this._enablePanelDragging(record);
+    if (record.adopted) this._enablePanelDragging(record);
 
     const shortcutIndex = this.order.length + 1; // 1–9 keyboard map
     const chip = this.document.createElement('button');
@@ -526,7 +530,12 @@ export class TabEngine {
     chip.appendChild(labelEl);
     chip.addEventListener('click', () => this.toggle(id));
     record.chip = chip;
-    this.dock.appendChild(chip);
+    const item=this.document.createElement('div');item.className='tl-chip-item';
+    const closeButton=this.document.createElement('button');closeButton.type='button';closeButton.className='tl-chip-close';
+    closeButton.textContent='×';closeButton.setAttribute('aria-label',`Close ${tabTitle}`);
+    closeButton.addEventListener('click',()=>this.deactivate(id));
+    item.appendChild(chip);item.appendChild(closeButton);record.chipItem=item;record.closeButton=closeButton;
+    this.dock.appendChild(item);
 
     this.tabs.set(id, record);
     this.order.push(id);
@@ -539,7 +548,7 @@ export class TabEngine {
     if (!tab) return false;
     this._deactivateId(id, { restoreFocus: false });
 
-    if (tab.chip && typeof tab.chip.remove === 'function') tab.chip.remove();
+    if(tab.chipItem?.remove)tab.chipItem.remove();else if(tab.chip?.remove)tab.chip.remove();
     this._disablePanelDragging(tab);
 
     const node = tab.node;
@@ -675,7 +684,7 @@ export class TabEngine {
   // ------------------------------------------------------------------- mode
 
   /**
-   * Switch device mode. 'phone' → bottom dock, single tab. 'desktop' → left rail,
+   * Switch device mode. 'phone' → bottom dock, single tab. 'desktop' → right rail,
    * up to `maxPinnedDesktop` tabs. 'ar' → compact edge rail, single tab
    * (AR visuals belong to the AR lane; the engine only switches layout+policy).
    */

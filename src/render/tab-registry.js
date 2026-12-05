@@ -26,7 +26,7 @@
  * dock" and can never red-banner the boot.
  */
 
-import { TabEngine } from './tab-engine.js?v=20260922-rotating-cubes3';
+import { TabEngine } from './tab-engine.js?v=20261204-window53';
 import { initTabAR } from './tab-ar-tabs.js?v=20260922-cache2';
 
 const NARROW_QUERY = '(max-width:700px)';
@@ -87,6 +87,10 @@ function collectPanels(documentRoot) {
           : 'hidden',
       el,
     });
+  }
+  for(const el of documentRoot.querySelectorAll?.('[data-floating-panel="true"][id]')||[]){
+    if(!el.id||EXCLUDED_IDS.has(el.id)||panels.some(panel=>panel.el===el))continue;
+    panels.push({id:el.id,kind:'hidden',el});
   }
   const gesture = documentRoot.getElementById
     ? documentRoot.getElementById('gesture-input-panel')
@@ -290,8 +294,8 @@ export function initTabDock({
       try {
         engine.registerTab({
           id,
-          title: TITLES[id] || node.getAttribute?.('aria-label') || humanize(id),
-          icon: ICONS[id] || '◈',
+          title: TITLES[id] || node.getAttribute?.('data-panel-space-title') || node.getAttribute?.('aria-label') || humanize(id),
+          icon: ICONS[id] || node.getAttribute?.('data-panel-space-icon') || '◈',
           open,
           close,
           node,
