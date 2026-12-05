@@ -334,6 +334,9 @@ class TrustedCheckpointAuthority(Protocol):
     def current_epochs(self) -> tuple[int, int]: ...
     def advance_key_epoch(self, expected: int, new_epoch: int, *, actor: str) -> bool: ...
     def read_latest(self, object_id: str) -> TrustedCheckpoint | None: ...
+    # Production implementations must authenticate the actor, verify the
+    # registered signing-key identity and both signatures, then perform a
+    # linearizable monotonic compare-and-swap.
     def compare_and_advance(
         self,
         object_id: str,
@@ -1151,10 +1154,13 @@ class RelicHistoryService:
         if type(expected_revision) is not int or expected_revision < 0:
             raise _deny("invalid expected revision")
         self.keys.assert_epoch_synced()
-        policy_epoch, key_epoch = self.checkpoints.current_epochs()
+        try:
+            policy_epoch, key_epoch = self.checkpoints.current_epochs()
+            latest = self.checkpoints.read_latest(object_id)
+        except Exception:
+            raise CustodyError("trusted checkpoint authority is unavailable; operation is frozen") from None
         if key_epoch != self.keys.registry.key_epoch:
             raise EpochMismatch("trusted key epoch differs from the authoritative key registry")
-        latest = self.checkpoints.read_latest(object_id)
         current_revision = 0 if latest is None else latest.revision
         current_digest = ZERO_DIGEST if latest is None else latest.digest
         if expected_revision != current_revision:
@@ -1318,10 +1324,13 @@ class RelicHistoryService:
         if type(backup_digest) is not str or len(backup_digest) != 64:
             raise _deny("invalid backup digest")
         self.keys.assert_epoch_synced()
-        policy_epoch, key_epoch = self.checkpoints.current_epochs()
+        try:
+            policy_epoch, key_epoch = self.checkpoints.current_epochs()
+            latest = self.checkpoints.read_latest(object_id)
+        except Exception:
+            raise CustodyError("trusted checkpoint authority is unavailable; operation is frozen") from None
         if key_epoch != self.keys.registry.key_epoch:
             raise EpochMismatch("trusted key epoch differs from the authoritative key registry")
-        latest = self.checkpoints.read_latest(object_id)
         if latest is None:
             if backup_revision == 0 and backup_digest == ZERO_DIGEST:
                 return ()
@@ -1336,9 +1345,12 @@ class RelicHistoryService:
             return ()
         if backup_revision == 0 and backup_digest != ZERO_DIGEST:
             raise RollbackDetected("invalid genesis backup digest")
-        missing = tuple(
-            self.checkpoints.read_records_after(object_id, backup_revision, backup_digest)
-        )
+        try:
+            missing = tuple(
+                self.checkpoints.read_records_after(object_id, backup_revision, backup_digest)
+            )
+        except Exception:
+            raise CustodyError("trusted checkpoint forward-history read failed; recovery is frozen") from None
         if not missing:
             raise RollbackDetected("trusted authority supplied no forward recovery records")
         final_digest = self.verify_chain(
@@ -1421,13 +1433,16 @@ class RelicHistoryService:
         if not isinstance(relic, FrozenRelic):
             raise _deny("Frozen Relic reference required")
         self.verify_record(relic.record)
-        trusted_records = tuple(
-            self.checkpoints.read_records_after(
-                relic.record.object_id,
-                relic.record.revision - 1,
-                relic.record.previous_digest,
+        try:
+            trusted_records = tuple(
+                self.checkpoints.read_records_after(
+                    relic.record.object_id,
+                    relic.record.revision - 1,
+                    relic.record.previous_digest,
+                )
             )
-        )
+        except Exception:
+            raise CustodyError("trusted checkpoint history read failed; Frozen Relic verification is unavailable") from None
         trusted_match = next(
             (
                 item for item in trusted_records
@@ -1471,6 +1486,7 @@ __all__ = [
     "KeyRecord",
     "KeyRecoveryError",
     "PrivateKeyCustody",
+    "CustodyError",
     "SigningKeyCustody",
     "RecoveryDenied",
     "RecoveryEnvelope",
