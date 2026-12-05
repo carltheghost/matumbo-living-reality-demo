@@ -16,6 +16,7 @@ from dataclasses import FrozenInstanceError, replace
 from crypto_lab.key_recovery import (
     AcceptedRecord,
     CustodiedSharePacket,
+    CustodyError,
     EpochMismatch,
     FrozenRelic,
     KeyLifecycleManager,
@@ -31,7 +32,13 @@ from crypto_lab.key_recovery import (
     combine_shares,
     split_secret,
 )
-from crypto_lab.production_crypto import CryptoBinding, CryptoError
+from crypto_lab.production_crypto import (
+    CryptoBinding,
+    CryptoError,
+    generate_hybrid_signing_keys as generate_test_signing_keys,
+    generate_mlkem768_keypair as generate_test_mlkem_keypair,
+    public_signing_keys,
+)
 
 
 AUTH = {"allow": True, "grant": "owner-test"}
@@ -49,6 +56,8 @@ BINDING = CryptoBinding(
 class MemoryCustody:
     """Test-only object vault; never use as a production KMS or share service."""
 
+    TEST_ONLY = True
+
     def __init__(self, *, custodian_id, provider_id, authority_domain):
         self.custodian_id = custodian_id
         self.provider_id = provider_id
@@ -56,6 +65,18 @@ class MemoryCustody:
         self.custody_id = provider_id
         self.private = {}
         self.packets = {}
+        self.deny_release = False
+        self.release_calls = 0
+
+    def generate_signing_keypair(self, key_ref, purpose):
+        private_key = generate_test_signing_keys()
+        self.store_private_key(key_ref, purpose, private_key)
+        return public_signing_keys(private_key)
+
+    def generate_mlkem768_keypair(self, key_ref, purpose):
+        private_key, public_key = generate_test_mlkem_keypair()
+        self.store_private_key(key_ref, purpose, private_key)
+        return public_key
 
     def store_private_key(self, key_ref, purpose, private_key):
         if key_ref in self.private:
@@ -78,14 +99,18 @@ class MemoryCustody:
             raise PermissionError("key purpose mismatch")
         item["status"] = status
 
-    def _authorize(self, actor, authorization):
-        if actor != "owner" or authorization.get("allow") is not True:
-            raise PermissionError("custodian independently denied release")
+    def _authorize(self, actor, authorization, *, action):
+        if (
+            actor != "owner"
+            or authorization.get("allow") is not True
+            or (action == "release" and self.deny_release)
+        ):
+            raise PermissionError("custodian independently denied " + action)
 
     def store_share_packet(
         self, envelope_id, share_index, key_id, packet, *, actor, authorization
     ):
-        self._authorize(actor, authorization)
+        self._authorize(actor, authorization, action="store")
         key = (envelope_id, share_index)
         if key in self.packets:
             raise ValueError("share packet already exists")
@@ -96,12 +121,15 @@ class MemoryCustody:
     def release_share_packet(
         self, envelope_id, share_index, *, actor, authorization
     ):
-        self._authorize(actor, authorization)
+        self.release_calls += 1
+        self._authorize(actor, authorization, action="release")
         return self.packets[(envelope_id, share_index)]
 
 
 class MemoryCheckpointAuthority:
     """Test-only monotonic checkpoint service with compare-and-swap semantics."""
+
+    TEST_ONLY = True
 
     def __init__(self):
         self.policy_epoch = 1
@@ -187,6 +215,13 @@ class MemoryCheckpointAuthority:
         self.policy_epoch += 1
 
 
+class AcknowledgingCheckpointWithoutPersistence(MemoryCheckpointAuthority):
+    """Fault fixture: reports CAS success but deliberately persists nothing."""
+
+    def compare_and_advance(self, *args, **kwargs):
+        return True
+
+
 class KeyRecoveryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -210,9 +245,78 @@ class KeyRecoveryTests(unittest.TestCase):
             cls.signing_custody,
             cls.custodians,
             cls.authority,
+            allow_test_adapters=True,
         )
         cls.keys.initialize("owner")
         cls.recovery = ThresholdRecoveryService(cls.keys)
+
+    def test_memory_adapters_require_explicit_test_opt_in(self):
+        with self.assertRaises(CustodyError):
+            KeyLifecycleManager(
+                self.registry,
+                self.signing_custody,
+                self.custodians,
+                self.authority,
+            )
+
+    def test_recovery_checks_key_epoch_before_releasing_any_packet(self):
+        envelope = self.recovery.create_recovery_envelope(
+            b"E" * 32, BINDING, actor="owner", authorization=AUTH
+        )
+        before = sum(custodian.release_calls for custodian in self.custodians)
+        self.authority.key_epoch += 1
+        try:
+            with self.assertRaises(EpochMismatch):
+                self.recovery.recover_content_key(
+                    envelope,
+                    ["custodian-1", "custodian-2"],
+                    actor="owner",
+                    authorization=AUTH,
+                )
+        finally:
+            self.authority.key_epoch -= 1
+        after = sum(custodian.release_calls for custodian in self.custodians)
+        self.assertEqual(after, before)
+
+    def test_history_cannot_substitute_a_different_checkpoint_authority(self):
+        with self.assertRaises(CustodyError):
+            RelicHistoryService(
+                self.registry,
+                self.keys,
+                MemoryCheckpointAuthority(),
+            )
+
+    def test_checkpoint_cas_requires_exact_readback_confirmation(self):
+        registry = SQLiteKeyRegistry(sqlite3.connect(":memory:"))
+        authority = AcknowledgingCheckpointWithoutPersistence()
+        signing = MemoryCustody(
+            custodian_id="owner-signing",
+            provider_id="owner-signing-kms",
+            authority_domain="owner-key-domain",
+        )
+        custodians = [
+            MemoryCustody(
+                custodian_id=f"custodian-{index}",
+                provider_id=f"provider-{index}",
+                authority_domain=f"admin-domain-{index}",
+            )
+            for index in range(1, SHARE_COUNT + 1)
+        ]
+        keys = KeyLifecycleManager(
+            registry, signing, custodians, authority, allow_test_adapters=True
+        )
+        keys.initialize("owner")
+        history = RelicHistoryService(registry, keys, authority)
+        with self.assertRaises(CustodyError):
+            history.append_accepted(
+                object_id="object:unconfirmed",
+                lineage_id="lineage:unconfirmed",
+                expected_revision=0,
+                event_kind="relic-sealed",
+                core={"snapshot": "must-not-be-accepted-locally"},
+                actor="owner",
+            )
+        self.assertEqual(registry.history("object:unconfirmed"), ())
 
     def test_shamir_every_pair_reconstructs_and_third_share_is_checked(self):
         secret = bytes(range(32))
@@ -303,16 +407,30 @@ class KeyRecoveryTests(unittest.TestCase):
         self.assertEqual(len(ciphertext), 48)
 
     def test_each_custodian_must_authorize_its_own_release(self):
+        content_key = b"R" * 32
         envelope = self.recovery.create_recovery_envelope(
-            b"R" * 32, BINDING, actor="owner", authorization=AUTH
+            content_key, BINDING, actor="owner", authorization=AUTH
         )
-        with self.assertRaises((PermissionError, RecoveryDenied)):
+        # One service can independently deny even when the other service and
+        # the caller's generic test grant would otherwise permit the release.
+        self.custodians[1].deny_release = True
+        with self.assertRaises(PermissionError):
             self.recovery.recover_content_key(
                 envelope,
                 ["custodian-1", "custodian-2"],
-                actor="intruder",
-                authorization={"allow": False},
+                actor="owner",
+                authorization=AUTH,
             )
+        self.custodians[1].deny_release = False
+        self.assertEqual(
+            self.recovery.recover_content_key(
+                envelope,
+                ["custodian-1", "custodian-2"],
+                actor="owner",
+                authorization=AUTH,
+            ),
+            content_key,
+        )
 
     def test_share_transport_tampering_and_wrong_binding_are_rejected(self):
         envelope = self.recovery.create_recovery_envelope(
