@@ -5,7 +5,7 @@ if(resolveCityRoute(location.search).status==='rejected'){
   const safeUrl=new URL(location.href);safeUrl.search='?feature=reality-lens';history.replaceState(null,'',safeUrl);
 }
 import { mountCenteredSurfaces } from './render/centered-surfaces.js?v=20260923-reality-lens-controls4';
-import { createImmersiveSession } from './render/immersive-session.js?v=20261011-xr-acceptance1';
+import { createImmersiveSession } from './render/immersive-session.js?v=20261204-vr-first1';
 import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
 import { mountTokenTicker } from './render/token-ticker.js?v=20260920-ticker1';
 // Hibernation vault console — mounts the vault glass-cube chip.
@@ -8998,7 +8998,7 @@ addEventListener('pointerdown',event=>{
   // selection re-attaches (additive, 2026-09-18).
   if(blockWorld?.getManipulateMode?.())blockWorld?.detachManipulator?.('empty-space');
 });
-const immersiveSession = createImmersiveSession({THREE,renderer,scene,camera,controls,targets:raycastTargets,onSelect:(object)=>{
+const immersiveSession = createImmersiveSession({THREE,allowedModes:['immersive-vr'],renderer,scene,camera,controls,targets:raycastTargets,onSelect:(object)=>{
   if(realityAssembly?.active && realityAssembly.selectObject(object))return;
   if(personStudio?.active && personStudio.selectObject(object))return;
   const content=blockWorld?.resolveContentTarget?.(object);

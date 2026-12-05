@@ -25,11 +25,13 @@ function modeLabel(mode) {
   return mode === "immersive-ar" ? "AR" : "VR";
 }
 
-function capabilityMessage(capabilities) {
+function capabilityMessage(capabilities, permittedModes = ["immersive-vr", "immersive-ar"]) {
   if (!capabilities?.webxr) return "XR unavailable · desktop field retained";
-  const available = capabilities.availableModes ?? [];
+  const available = (capabilities.availableModes ?? []).filter(mode => permittedModes.includes(mode));
+  const deferred = ["immersive-vr", "immersive-ar"].filter(mode => !permittedModes.includes(mode));
   if (!available.length) return "XR unavailable on this browser/device · desktop field retained";
-  return `${available.map(modeLabel).join(" + ")} ready · desktop field retained`;
+  const ready = `${available.map(modeLabel).join(" + ")} ready`;
+  return `${ready}${deferred.length ? " · " + deferred.map(modeLabel).join(" + ") + " deferred" : ""} · desktop field retained`;
 }
 
 /**
@@ -39,6 +41,7 @@ function capabilityMessage(capabilities) {
  */
 export function createImmersiveSession({
   THREE,
+  allowedModes = ["immersive-vr", "immersive-ar"],
   renderer,
   scene,
   camera,
@@ -60,6 +63,10 @@ export function createImmersiveSession({
   let controlsEnabledBeforeSession = null;
   let capabilities = null;
   let capabilityPromise = null;
+  let startGeneration = 0;
+  const permittedModes = Object.freeze([...new Set(allowedModes)].filter(mode =>
+    mode === "immersive-vr" || mode === "immersive-ar"
+  ));
 
   const ray = new THREE.Raycaster();
   const rotation = new THREE.Matrix4();
@@ -135,15 +142,18 @@ export function createImmersiveSession({
       [controlsGroup.ar, "immersive-ar"],
     ].forEach(([button, mode]) => {
       if (!button) return;
-      button.disabled = active || starting || !supported(mode);
+      const permitted = permittedModes.includes(mode);
+      button.disabled = active || starting || !permitted || !supported(mode);
       button.setAttribute("aria-disabled", String(button.disabled));
-      button.title = button.disabled && capabilities?.modes?.[mode]?.reason
-        ? `${modeLabel(mode)} unavailable · ${capabilities.modes[mode].reason}`
-        : `${modeLabel(mode)} · same local world`;
+      button.title = !permitted
+        ? `${modeLabel(mode)} deferred until VR acceptance`
+        : button.disabled && capabilities?.modes?.[mode]?.reason
+          ? `${modeLabel(mode)} unavailable · ${capabilities.modes[mode].reason}`
+          : `${modeLabel(mode)} · same local world`;
     });
     controlsGroup.leave.hidden = !active;
     controlsGroup.leave.setAttribute("aria-disabled", String(!active));
-    toolbar.setAttribute("data-xr-state", active ? "active" : capabilities ? (capabilities.availableModes?.length ? "ready" : "unsupported") : "checking");
+    toolbar.setAttribute("data-xr-state", active ? "active" : capabilities ? (capabilities.availableModes?.some(mode => permittedModes.includes(mode)) ? "ready" : "unsupported") : "checking");
   }
 
   function visibleTarget(object) {
@@ -232,14 +242,14 @@ export function createImmersiveSession({
         capabilities = result;
         setButtonState(Boolean(session));
         if (!session && !starting) {
-          emitStatus(result.availableModes?.length ? "ready" : "unsupported", capabilityMessage(result));
+          emitStatus(result.availableModes?.some(mode => permittedModes.includes(mode)) ? "ready" : "unsupported", capabilityMessage(result, permittedModes));
         }
         return result;
       })
       .catch(() => {
         capabilities = Object.freeze({ webxr: false, availableModes: [], modes: {} });
         setButtonState(Boolean(session));
-        if (!session && !starting) emitStatus("unsupported", capabilityMessage(capabilities));
+        if (!session && !starting) emitStatus("unsupported", capabilityMessage(capabilities, permittedModes));
         return capabilities;
       });
     return capabilityPromise;
@@ -260,22 +270,31 @@ export function createImmersiveSession({
     if (mode !== "immersive-vr" && mode !== "immersive-ar") {
       throw new TypeError("XR mode must be immersive-vr or immersive-ar");
     }
-
-    const supported = capabilities?.modes?.[mode]?.supported === false
-      ? false
-      : await supports(mode);
-    if (!supported) {
-      emitStatus("unsupported", `${modeLabel(mode)} unavailable · desktop field retained`);
+    if (!permittedModes.includes(mode)) {
+      emitStatus("deferred", `${modeLabel(mode)} deferred until VR acceptance · desktop field retained`);
       return false;
     }
 
     starting = true;
     activeMode = mode;
+    const attempt = ++startGeneration;
+    setButtonState(false);
+    emitStatus("checking", "Checking " + modeLabel(mode) + " support…");
+
+    const supported = capabilities?.modes?.[mode]?.supported === false
+      ? false
+      : await supports(mode);
+    if (destroyed || attempt !== startGeneration) return false;
+    if (!supported) {
+      reset();
+      emitStatus("unsupported", `${modeLabel(mode)} unavailable · desktop field retained`);
+      return false;
+    }
+
     visualStateBeforeSession = {
       background: scene.background,
       clearAlpha: typeof renderer.getClearAlpha === "function" ? renderer.getClearAlpha() : 1,
     };
-    setButtonState(false);
     emitStatus("starting", "Starting " + (mode === "immersive-ar" ? "AR" : "VR") + " session…");
 
     try {
@@ -287,6 +306,10 @@ export function createImmersiveSession({
       }
 
       const nextSession = await navigatorRoot.xr.requestSession(mode, requestOptions);
+      if (destroyed || attempt !== startGeneration) {
+        try { await nextSession.end?.(); } catch {}
+        return false;
+      }
       session = nextSession;
 
       if (mode === "immersive-ar") {
@@ -296,6 +319,10 @@ export function createImmersiveSession({
 
       setReferenceSpace();
       await renderer.xr.setSession(nextSession);
+      if (destroyed || attempt !== startGeneration) {
+        try { await nextSession.end?.(); } catch {}
+        return false;
+      }
       controlsEnabledBeforeSession = controls?.enabled ?? null;
       if (controls) controls.enabled = false;
 
@@ -352,6 +379,7 @@ export function createImmersiveSession({
       webxr: Boolean(navigatorRoot?.xr?.requestSession),
       controllerCount: controllerRigs.length,
       requestedFeatures: [...XR_SESSION_OPTIONS.optionalFeatures],
+      allowedModes: [...permittedModes],
       simulation: true,
       localOnly: true,
       externalNetwork: false,
@@ -363,6 +391,7 @@ export function createImmersiveSession({
   async function destroy() {
     if (destroyed) return;
     destroyed = true;
+    startGeneration += 1;
 
     try {
       await session?.end?.();
