@@ -27,8 +27,11 @@ the service boundary:
 
 Only public DER material leaves custody. Private-key generation does not take
 place in the application process, and load_private_key must return opaque,
-non-exportable signing or decapsulation handles. Rotation creates a new
-version and retires the previous version. The local SQLite registry stores
+non-exportable signing or decapsulation handles. If public-key validation or
+registry registration fails after generation, the new custody key is revoked;
+if revocation cannot be confirmed, the operation fails with an explicit manual
+quarantine requirement. Rotation creates a new version and retires the
+previous version. The local SQLite registry stores
 public DER material, opaque custody references, status, version and append-only
 lifecycle events. It never stores private-key bytes.
 
