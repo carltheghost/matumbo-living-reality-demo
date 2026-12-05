@@ -28,6 +28,12 @@ It uses the native OpenSSL-backed ML-KEM API when available and the test-only Op
 
 ## Install and run
 
+Payload plaintext is capped at 65,536 bytes. Its canonical JSON envelope has a
+separate, derived 87,865-byte maximum that includes Base64URL expansion, the GCM
+tag, and worst-case purpose escaping. Decoded ciphertext, nonce, purpose,
+statement, signature and share limits remain independently enforced. See
+[serialization repair and adversarial evidence](../docs/CRYPTO_SERIALIZATION_LIMITS.md).
+
 ```sh
 python -m pip install -r requirements-gpt.txt
 python -m unittest discover -s . -p 'test_*.py' -v

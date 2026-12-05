@@ -22,3 +22,16 @@ Use a clean checkout at the exact candidate head. Run the Node suite (`npm test`
 The prior corrected head `1141eff7f6a8cdbe2528ca8f0748fb82ea7ca784` passed 3518/3518 Node tests (run 47530090357). Portable CI run 47530090145 failed at Python discovery because `aiohttp` was not installed (job 145705097018). The portable test dependency setup now installs the existing Vivo requirements; no test skipped. Converged ObjectSpace CI now explicitly executes the native PQC import/key-generation gate, the production core suite, and both local Music Python suites. These are new CI gates, not passing results until the new head runs them. Core research/CLI-provider files stay in `crypto_lab`; they are not a runtime lock.
 
 Owner authorized the direct hosted Foundry edit path only when the slice is ready. Current browser connection did not provide access to the originating browser context, and no hosted edit has been performed. Preserve the existing Foundry URL/access; use the PR -> owner merge -> Pages -> matumbo Foundry import fallback. Do not publish incomplete protected routes, and never claim a live change without verification. No Lens link changes.
+
+## Dec 5 payload serialization repair
+
+The originally imported core module now has the targeted payload-envelope sizing,
+early Base64URL bound, and statement-wrapper depth corrections described in
+[the serialization checkpoint](CRYPTO_SERIALIZATION_LIMITS.md). The shared 23-test
+boundary module is explicitly included in Converged ObjectSpace CI. Local native
+verification passed all 40 crypto tests (including both loopback TLS tests), the
+30-test workflow selection, 11 Music authority tests, and 7 Music search tests,
+with no skips. These are local results; check GitHub Actions on the updated head.
+The earlier signature-envelope format is preserved and still needs separate
+reconciliation with PR #230's newer design. No protected runtime was mounted and
+no merge or deployment was performed by this repair.
