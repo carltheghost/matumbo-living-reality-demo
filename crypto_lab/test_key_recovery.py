@@ -73,6 +73,7 @@ class MemoryCustody:
         self.packets = {}
         self.deny_release = False
         self.fail_store = False
+        self.fail_delete = False
         self.release_calls = 0
 
     def generate_signing_keypair(self, key_ref, purpose):
@@ -138,6 +139,8 @@ class MemoryCustody:
         self, envelope_id, share_index, *, actor, authorization
     ):
         self._authorize(actor, authorization, action="abort")
+        if self.fail_delete:
+            raise RuntimeError("simulated remote delete failure")
         self.packets.pop((envelope_id, share_index), None)
 
 
@@ -328,6 +331,24 @@ class KeyRecoveryTests(unittest.TestCase):
             self.custodians[1].fail_store = False
         after = [len(custodian.packets) for custodian in self.custodians]
         self.assertEqual(after, before)
+
+    def test_failed_share_cleanup_reports_manual_quarantine(self):
+        before = set(self.custodians[0].packets)
+        self.custodians[0].fail_delete = True
+        self.custodians[1].fail_store = True
+        try:
+            with self.assertRaisesRegex(CustodyError, "manual quarantine") as caught:
+                self.recovery.create_recovery_envelope(
+                    b"Q" * 32, BINDING, actor="owner", authorization=AUTH
+                )
+        finally:
+            self.custodians[0].fail_delete = False
+            self.custodians[1].fail_store = False
+        orphaned = set(self.custodians[0].packets) - before
+        self.assertEqual(len(orphaned), 1)
+        envelope_id = next(iter(orphaned))[0]
+        self.assertIn(envelope_id.hex(), str(caught.exception))
+        self.custodians[0].packets.pop(next(iter(orphaned)))
 
     def test_recovery_checks_key_epoch_before_releasing_any_packet(self):
         envelope = self.recovery.create_recovery_envelope(
