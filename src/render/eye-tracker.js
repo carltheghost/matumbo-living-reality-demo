@@ -43,7 +43,7 @@ function workerDetector({ delegate, assets, options }) {
     if (event.data.error) task.reject(new Error(event.data.error)); else task.resolve(event.data.result);
   };
   worker.onerror = () => { for (const task of pending.values()) task.reject(new Error('local-detector-worker-failed')); pending.clear(); stop(); };
-  const initialized = request('init', { delegate, assets, options }).then(() => ({ worker: true,
+  const initialized = request('init', { delegate, assets, options }).then(result => ({ worker: true, delegate: result.delegate,
     async detectForVideo(video, timestamp) {
       const bitmap = await createImageBitmap(video);
       if (closed) { bitmap.close(); throw new Error('detector-closed'); }
@@ -118,7 +118,7 @@ export function createEyeTracker({ onSample, onStatus, landmarkerFactory = worke
           const candidate = await bounded(Promise.resolve(candidatePromise), remaining, signal, 'model-load-timeout');
           if (!enabled || destroyed || token !== lifecycle) { close(candidate); return false; }
           if (typeof candidate?.detectForVideo !== 'function') { close(candidate); throw new Error('invalid-local-face-detector'); }
-          accepted = true; detector = candidate; cold = true; delegate = candidateDelegate; state = 'ready'; reason = 'camera-frames-needed';
+          accepted = true; detector = candidate; cold = true; delegate = candidate.delegate ?? candidateDelegate; state = 'ready'; reason = 'camera-frames-needed';
           watchdog = setInterval(checkStale, 100); watchdog?.unref?.(); notify(); return true;
         } catch (error) {
           abandoned = true;

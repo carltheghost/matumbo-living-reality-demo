@@ -8,17 +8,19 @@ let queue = Promise.resolve();
 async function handle({ id, type, ...payload }) {
   try {
     if (type === "init") {
+      const { createVisionWorkerContext } = await import('./vision-worker-device.js');
+      const device = createVisionWorkerContext();
       const { FilesetResolver, HandLandmarker } = await import(payload.runtimeUrl);
       const vision = await FilesetResolver.forVisionTasks(payload.wasmPath.replace(/\/+$/, ""));
       const common = { runningMode: "VIDEO", numHands: payload.numHands };
-      let delegate = "GPU-worker";
+      let delegate = device.delegate + "-worker";
       try {
-        const canvas = typeof OffscreenCanvas === "function" ? new OffscreenCanvas(1, 1) : undefined;
         detector = await HandLandmarker.createFromOptions(vision, {
-          ...common, ...(canvas ? { canvas } : {}),
-          baseOptions: { modelAssetPath: payload.modelPath, delegate: "GPU" },
+          ...common, ...(device.canvas ? { canvas: device.canvas } : {}),
+          baseOptions: { modelAssetPath: payload.modelPath, delegate: device.delegate },
         });
-      } catch {
+      } catch (error) {
+        if (device.delegate === "CPU") throw error;
         delegate = "CPU-worker";
         detector = await HandLandmarker.createFromOptions(vision, {
           ...common, baseOptions: { modelAssetPath: payload.modelPath, delegate: "CPU" },

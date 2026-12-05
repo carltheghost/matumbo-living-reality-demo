@@ -105,7 +105,7 @@ try:
             assert before['policy']['intendedMaximum']['wholeTumbo'] == '40000000000000'
             page.screenshot(path=str(OUT / ('phone-before-reload.png' if mobile else 'desktop-before-reload.png')), timeout=60000)
             page.reload(wait_until='domcontentloaded')
-            page.wait_for_function('__TUMBO_ECONOMIC_RUNTIME__?.snapshot().restoreStatus==="restored-validated-local-bundle"', timeout=60000)
+            page.wait_for_function('window.__TUMBO_ECONOMIC_RUNTIME__?.snapshot().restoreStatus==="restored-validated-local-bundle"', timeout=60000)
             restored = page.evaluate('''(()=>{const r=__TUMBO_ECONOMIC_RUNTIME__;return {
                 eventRoot:r.snapshot().eventRoot,receipts:r.kernel.engine.ledger._journals.filter(row=>row.links?.economicKernel).map(row=>({key:row.idempotencyKey,hash:row.hash})),
                 account:r.account.snapshot(),creator:r.creator.snapshot(),design:r.designSession.snapshot(),

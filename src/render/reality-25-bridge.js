@@ -5,7 +5,7 @@
  */
 import * as THREE from '../../vendor/three-r179.1/build/three.module.js';
 import { OrbitControls } from '../../vendor/three-r179.1/examples/jsm/controls/OrbitControls.js';
-import { RealityField } from 'https://raw.githubusercontent.com/carltheghost/matumbo-living-reality-25/main/reality-field.js?v=20260922-r25b';
+import { RealityField } from '../../vendor/matumbo-living-reality-25/reality-field.js';
 
 const FIELD_SEEDS = [
   ['R01','R07'],['R07','R15'],['R15','R18'],

@@ -208,7 +208,7 @@ async function runDevice(browser, device) {
     assert.equal(layout.bodyOverflow,"visible","attached skin owns scrolling, not nested body");
     assert.ok(layout.bodyScrollHeight<=layout.bodyHeight+2,"nested body must not clip content");
     assert.ok(layout.tabsScrollWidth<=layout.tabsWidth+2,"face tabs must not overflow horizontally");
-    assert.ok(new Set(layout.tabTops).size===1,"three face tabs must stay on one row");
+    assert.ok(new Set(layout.tabTops).size===1,"all native face tabs must stay on one row");
     assert.ok(layout.tabHeights.every(height=>height>=44),"face switches must remain touch-sized");
     if(face==="economy"){
       assert.ok(layout.panelScrollHeight>layout.panelHeight,"long Compute face scrolls on its own object");

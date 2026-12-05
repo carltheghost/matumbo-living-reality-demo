@@ -84,11 +84,13 @@ test('command deck retains its actual controls and readiness observer on cached 
   api.destroy();
 });
 
-test('market constellation keeps current Three bodies and selection after cached return and disposes only on final hide', async () => {
+for (const [lineEnding, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) test(`market constellation keeps current Three bodies and selection after cached return and disposes only on final hide (${lineEnding})`, async () => {
   const doc = createOwnerDocument(), view = new EventTarget(), host = doc.createElement('div'); doc.defaultView = view; doc.body.append(host);
   const rendered = [], observers = []; let disposed = 0;
   class Renderer { constructor() { this.domElement = doc.createElement('canvas'); } setPixelRatio() {} setSize() {} render(scene) { rendered.push(scene); } dispose() { disposed++; } }
-  const source = (await readFile(new URL('../src/render/market-constellation.js', import.meta.url), 'utf8')).replace(/^import .*;\n/gm, '').replace('export function mountMarketConstellation', 'function mountMarketConstellation');
+  // Exercise the production lifecycle with either checkout convention, even on Unix.
+  const platformSource = (await readFile(new URL('../src/render/market-constellation.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n').replace(/\n/g, newline);
+  const source = platformSource.replace(/^import .*;\r?\n/gm, '').replace('export function mountMarketConstellation', 'function mountMarketConstellation');
   const mount = runInNewContext(source + '\nmountMarketConstellation;', { THREE: { ...THREE, WebGLRenderer: Renderer }, isCompactViewport: () => false, resolvePixelRatioCap: () => 1,
     addEventListener: view.addEventListener.bind(view), ResizeObserver: class { constructor(callback) { this.callback = callback; observers.push(this); } observe() {} disconnect() { this.disconnected = true; } } });
   const api = mount({ host, onSelect() {} }); api.update([{ id: 'contract-a', kind: 'pool', state: 'open' }], 'contract-a');

@@ -3,7 +3,7 @@ from pathlib import Path
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json, os, threading
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = Path(os.environ.get('VIVO_BROWSER_EVIDENCE', ROOT / 'artifacts' / 'local-owner-tools'))
@@ -136,7 +136,9 @@ try:
             page.wait_for_function('window.__TUMBO_TOKEN_VAULT_UI__.engine.openPositions({owner:"u:you",kind:"deposit"}).length===1')
             assert page.evaluate('__ownerLedger.balance("sys:vault","TUMBO")') == before['vault'] + 1000
             assert page.evaluate('__ownerLedger.balance("sys:escrow","TUMBO")') == before['escrow']
-            assert '1.000' in root.locator('.tv-positions').inner_text()
+            # The ledger commits synchronously; the native vault paints on the
+            # next animation frame. Verify the visible receipt after that paint.
+            expect(root.locator('.tv-positions')).to_contain_text('1.000')
             assert page.evaluate('tokenToolContexts') == [], 'Native token tools must not create a second renderer'
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
             page.wait_for_function('JSON.parse(localStorage.getItem("tumbo.token.engine.v2"))?.journals.length===__ownerLedger.journalCount()')

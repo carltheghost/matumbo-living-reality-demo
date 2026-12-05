@@ -9,13 +9,16 @@ globalThis.onmessage = async ({ data }) => {
   const { id, type } = data;
   try {
     if (type === 'init') {
+      const { createVisionWorkerContext } = await import('./vision-worker-device.js');
+      const device = createVisionWorkerContext();
+      const delegate = data.delegate === 'CPU' ? 'CPU' : device.delegate;
       const { FaceLandmarker, FilesetResolver } = await import(data.assets.moduleUrl);
       const vision = await FilesetResolver.forVisionTasks(data.assets.wasmUrl.replace(/\/+$/, ''));
       // Detect up to two so a second visible face can invalidate one-person
       // calibration. The estimator accepts exactly one and smooths it itself.
       landmarker = await FaceLandmarker.createFromOptions(vision, { ...data.options,
-        baseOptions: { modelAssetPath: data.assets.modelUrl, delegate: data.delegate }, canvas: new OffscreenCanvas(1, 1) });
-      globalThis.postMessage({ id, result: { ready: true } });
+        baseOptions: { modelAssetPath: data.assets.modelUrl, delegate }, ...(device.canvas ? { canvas: device.canvas } : {}) });
+      globalThis.postMessage({ id, result: { ready: true, delegate } });
     } else if (type === 'frame' && landmarker) {
       let result;
       try { result = landmarker.detectForVideo(data.bitmap, data.timestamp); } finally { data.bitmap.close(); }

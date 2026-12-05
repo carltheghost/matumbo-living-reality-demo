@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "repository": "https://github.com/carltheghost/matumbo-living-reality-25",
+  "commit": "910ffb9120d9ab434e5fcbf02003d632712b1070",
+  "packageVersion": "0.25.1",
+  "entry": "reality-field.js",
+  "files": [
+    {
+      "path": "reality-field.js",
+      "bytes": 12265,
+      "gitBlob": "537f73daf4a9617f7fc1d0c9d2669916b8e42a47",
+      "sha256": "b07e63e4ad65c75344c3bd0d025859ca9bb707f5d0761d5c73554b64c18b06f0"
+    },
+    {
+      "path": "reality-lattice.js",
+      "bytes": 4003,
+      "gitBlob": "5fa6ec01c1101a6c1888b752ad39459b4fd42d65",
+      "sha256": "099c1053a2b4b783b6ab2a44e090a7657e1460336ae6249082e4029bd2b1ffeb"
+    },
+    {
+      "path": "reality-expansion.js",
+      "bytes": 4515,
+      "gitBlob": "aaef894d31652dc9bbb4f234b33d8b1c811f85b3",
+      "sha256": "82cd929d95418735478bf80b35b6c9e97730adbcf5a1d65e6083dcc80b172591"
+    }
+  ]
+}

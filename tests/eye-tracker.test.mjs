@@ -44,6 +44,22 @@ test('GPU initialization failure uses CPU delegate with the same local assets', 
   assert.equal(calls[1].options.outputFaceBlendshapes, true); assert.equal(calls[1].options.outputFacialTransformationMatrixes, true);
 });
 
+test('software worker reports its actual CPU delegate without a second model load', async () => {
+  const calls = [];
+  const tracker = createEyeTracker({ landmarkerFactory: async args => {
+    calls.push(args.delegate);
+    return { worker: true, delegate: 'CPU', detectForVideo: () => eyeFixture(), close() {} };
+  } });
+  try {
+    assert.equal(await tracker.enable(), true);
+    assert.deepEqual(calls, ['GPU']);
+    assert.equal(tracker.getSnapshot().delegate, 'CPU');
+    assert.equal(tracker.getSnapshot().workerExecution, true);
+    assert.equal(tracker.getSnapshot().sourceRunning, false);
+    assert.equal(tracker.getSnapshot().sample.valid, false);
+  } finally { tracker.destroy(); }
+});
+
 test('bounded load, cancellation and late candidates close resources without becoming ready', async () => {
   let stop = 0; const pending = new Promise(() => {}); pending.close = () => { stop++; };
   const timeoutTracker = createEyeTracker({ loadTimeoutMs: 15, landmarkerFactory: () => pending });
