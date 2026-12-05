@@ -36,6 +36,34 @@ test('launcher ticket leaves history before its claim and never enters the obser
   await client.connect();assert.deepEqual(order[0],['history','/?feature=music']);assert.equal(JSON.stringify(client.getSnapshot()).includes('example-one-use-ticket'),false);client.destroy();
 });
 
+test('a fresh ticket during connection is consumed once after the stale read settles',async()=>{
+  for(const nextRole of ['owner','listener']){
+    const identity=fixtureIdentity(),claims=[],observations=[],order=[];
+    const location={hash:'',pathname:'/',search:'?feature=music'};
+    let release,first=true,role=null;
+    const client=createMusicSpaceClient({identity,location,history:{replaceState(){order.push('clear');location.hash='';}},fetchFn:async(path,options)=>{
+      if(first){first=false;await new Promise(resolve=>{release=resolve;});}
+      if(options.body&&path.endsWith('/session')){claims.push(JSON.parse(options.body).ticket);order.push('claim');role=nextRole;}
+      const data=path.endsWith('/session')?{session:role?{role,objectId:identity.objectId}:null}:
+        path.endsWith('/register')?{}:{...identity,role,revision:0,sharedPlaylist:null};
+      return {ok:true,status:200,json:async()=>data};
+    }});
+    client.subscribe(value=>observations.push(JSON.stringify(value)));
+    const old=client.connect();
+    location.hash='#music-ticket=fresh-fixture-ticket';
+    const fresh=client.connect();
+    assert.equal(location.hash,'');
+    assert.equal(client.getSnapshot().space,null);
+    release();await Promise.all([old,fresh]);
+    assert.deepEqual(order,['clear','claim']);
+    assert.deepEqual(claims,['fresh-fixture-ticket']);
+    assert.equal(client.getSnapshot().session.role,nextRole);
+    assert.equal(client.getSnapshot().status,'ready');
+    assert.equal(observations.some(value=>value.includes('fresh-fixture-ticket')),false);
+    client.destroy();
+  }
+});
+
 test('a late owner read cannot republish private data after a listener transition',async()=>{
   const identity=fixtureIdentity();let role='owner',delay=false,release;
   const client=createMusicSpaceClient({identity,location:{hash:''},fetchFn:async(path)=>{

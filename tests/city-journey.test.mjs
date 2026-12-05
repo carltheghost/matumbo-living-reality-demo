@@ -50,6 +50,19 @@ test('plain ?feature= URLs are left untouched',()=>{
   assert.equal(calls.replaceState.length,0);
 });
 
+test('browser history resolves Music launcher aliases without consuming their tickets',()=>{
+  for(const feature of ['music', ...FEATURE_DEFINITIONS.map(item=>item.id)]){
+    const {doc,win,calls}=makeHarness('http://localhost/?feature='+feature+'#music-ticket=fixture');
+    const listeners=new Map(),seen=[];
+    win.addEventListener=(name,listener)=>listeners.set(name,listener);
+    mountCityJourney({navigate:id=>seen.push(id),documentRoot:doc,windowRoot:win});
+    listeners.get('popstate')({type:'popstate'});
+    assert.deepEqual(seen,[feature==='music'?'youtube':feature]);
+    assert.equal(win.location.hash,'#music-ticket=fixture');
+    assert.deepEqual(calls,{pushState:[],replaceState:[]});
+  }
+});
+
 test('browser history leaves an explicit Reality Lens space to its canonical route owner',()=>{
   const {doc,win,calls}=makeHarness('http://localhost/?feature=reality-lens&space=agents');
   const listeners=new Map(),seen=[];

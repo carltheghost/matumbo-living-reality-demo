@@ -154,6 +154,7 @@ import { SOCIAL_MIRROR_CONSOLE_SOURCE } from './domains/social-mirror.js?v=20260
 import { createSocialMirrorConsole } from './render/social-mirror.js?v=20260923-reality-lens1';
 import { createYoutubeSurface } from './render/youtube-surface.js?v=20261204-reviewed-backlog1';
 import { createMusicObjectSurface } from './render/music-object-surface.js';
+import { createAuthorizedYouTubeSearch } from './domains/music-providers.js';
 import { openStaticFeatureRouteOnWebglFailure } from './render/static-feature-fallback.js';
 
 const runtimeStatus = globalThis.__MATUMBO_RUNTIME__;
@@ -7978,7 +7979,7 @@ socialMirrorConsole = createSocialMirrorConsole({
     'projection.social-mirror.refresh', SOCIAL_MIRROR_CONSOLE_SOURCE, snapshot,
   ),
 });
-youtubeSurface = createMusicObjectSurface({documentRoot:document});
+youtubeSurface = createMusicObjectSurface({documentRoot:document,searchAdapter:createAuthorizedYouTubeSearch()});
 window.__TUMBO_YOUTUBE_SURFACE__ = youtubeSurface;
 window.__TUMBO_MUSIC_SURFACE__ = youtubeSurface;
 window.__TUMBO_WEB_AI__ = webAiConsole;

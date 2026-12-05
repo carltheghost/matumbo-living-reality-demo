@@ -37,3 +37,32 @@ with no skips. These are local results; check GitHub Actions on the updated head
 The earlier signature-envelope format is preserved and still needs separate
 reconciliation with PR #230's newer design. No protected runtime was mounted and
 no merge or deployment was performed by this repair.
+
+## Dec 5 late Music review evidence incorporated
+
+The [Music browser acceptance checkpoint](MUSIC_BROWSER_ACCEPTANCE.md), its
+[machine-readable evidence](evidence/music-browser-2026-12-05.json), and both
+listener screenshots are preserved unchanged from documentation-only PR #237
+head `1dcaec538a4bf6de8b17a04746388d4e4402d879`. They describe predecessor executable
+head `aadbf2cf60191e2069404acccafde6d51192872b`, tree
+`37d9ca2293ef1745d34a5de7e02d85deed565119`; their crypto-source descriptions, test
+counts, historical draft status and release boundaries refer to that checkpoint.
+They are not a browser result or a production-security claim for the combined
+main tree.
+
+The late Music runtime fixes were composed onto merged main
+`23b28590b7f61d0c10da5930f82483b3111b51ff` in local candidate
+`feb17c3beb3728ffc67933ca7abef9b767db5b53`, tree
+`18783181fee5b0b490fec4b651ab911b11aed5e2`. This composition preserves all integrated
+crypto, policy, recovery and gateway code, the stronger flat diagnostic whitelist,
+and the existing main integration handoff. It adapts the predecessor browser
+harness to observe the public `interior.revision` metadata. The composed candidate
+passed 3,538 Node tests, 55 focused Music/city/diagnostic tests, 11 native Music
+authority tests and 7 search-server tests, with no skips. The documentation added
+afterward changes no executable file, fixture, package or workflow.
+
+The [all-PR integration checkpoint](ALL_PR_INTEGRATION_2026-12-05.md) remains the
+source for the combined integration decisions. The follow-up pull request must
+run the native Music browser workflow on its own composed tree before claiming
+that browser acceptance. No production authority, custody adapter or protected
+hosted route is enabled by preserving these predecessor artifacts.
