@@ -189,7 +189,7 @@ class CompartmentPermissionAuthority:
         self._permits: dict[str, _PermitState] = {}
 
     def _validate_session(self, session: Any, session_id: str, session_authorization_epoch: str,
-                          request: CompartmentRequest) -> tuple[str, str]:
+                          session_principal_id: str, request: CompartmentRequest) -> tuple[str, str]:
         if not isinstance(session, Mapping):
             raise ValueError("SESSION_NOT_AUTHENTICATED")
         if session.get("authenticated") is not True or session.get("revoked") is not False:
@@ -201,6 +201,8 @@ class CompartmentPermissionAuthority:
         if actual_epoch != expected_epoch:
             raise ValueError("SESSION_AUTHORIZATION_EPOCH_MISMATCH")
         principal_id = _identifier(session.get("principal_id"), "principal_id")
+        if principal_id != _identifier(session_principal_id, "expected_principal_id"):
+            raise ValueError("SESSION_PRINCIPAL_MISMATCH")
         device_id = _identifier(session.get("device_id"), "device_id")
         if session.get("world_id") != request.world_id or session.get("world_version") != request.world_version:
             raise ValueError("SESSION_WORLD_MISMATCH")
@@ -270,10 +272,10 @@ class CompartmentPermissionAuthority:
         return _identifier(grant.get("grant_id"), "grant_id")
 
     async def _current_binding(self, request: CompartmentRequest, session_id: str,
-                              session_authorization_epoch: str):
+                              session_authorization_epoch: str, session_principal_id: str):
         session = await _call(self._resolve_session, session_id)
         principal_id, device_id = self._validate_session(
-            session, session_id, session_authorization_epoch, request
+            session, session_id, session_authorization_epoch, session_principal_id, request
         )
         canonical = await _call(self._resolve_compartment, request.as_dict())
         self._validate_compartment(canonical, request)
@@ -349,19 +351,19 @@ class CompartmentPermissionAuthority:
         )
 
     async def authorize(self, request: Mapping[str, Any], *, session_id: str,
-                        session_authorization_epoch: str,
+                        session_authorization_epoch: str, session_principal_id: str,
                         pending_id: str | None = None) -> AuthorizationDecision:
         """Authorize scope only; no protected bytes are fetched or returned."""
         try:
             normalized = CompartmentRequest.parse(request)
             session, canonical, grant, principal_id, device_id, grant_id = await self._current_binding(
-                normalized, session_id, session_authorization_epoch
+                normalized, session_id, session_authorization_epoch, session_principal_id
             )
             first = self._security_snapshot(session, canonical, grant, grant_id)
             # Re-read all authorities after the first grant check. A stale or
             # revoked binding cannot survive the asynchronous permission boundary.
             session2, canonical2, grant2, principal2, device2, grant_id2 = await self._current_binding(
-                normalized, session_id, session_authorization_epoch
+                normalized, session_id, session_authorization_epoch, session_principal_id
             )
             second = self._security_snapshot(session2, canonical2, grant2, grant_id2)
             if first != second or principal_id != principal2 or device_id != device2:
@@ -408,7 +410,7 @@ class CompartmentPermissionAuthority:
                                           reason_code="AUTHORIZATION_NOT_CONFIRMED")
         try:
             session, canonical, grant, principal_id, device_id, grant_id = await self._current_binding(
-                state.request, state.session_id, state.session_authorization_epoch
+                state.request, state.session_id, state.session_authorization_epoch, state.principal_id
             )
             if principal_id != state.principal_id or device_id != state.device_id or grant_id != state.grant_id:
                 raise ValueError("AUTHORITY_CHANGED_BEFORE_RELEASE")
@@ -421,12 +423,13 @@ class CompartmentPermissionAuthority:
                                           reason_code="AUTHORIZATION_NOT_CONFIRMED")
 
     async def retry_pending(self, pending_id: str, request: Mapping[str, Any], *, session_id: str,
-                            session_authorization_epoch: str) -> AuthorizationDecision:
+                            session_authorization_epoch: str, session_principal_id: str) -> AuthorizationDecision:
         """Re-evaluate a pending binding after an owner repairs its grant/binding."""
         _identifier(pending_id, "pending_id")
         decision = await self.authorize(
             request, session_id=session_id,
-            session_authorization_epoch=session_authorization_epoch, pending_id=pending_id
+            session_authorization_epoch=session_authorization_epoch,
+            session_principal_id=session_principal_id, pending_id=pending_id
         )
         if not decision.authorized:
             return decision
@@ -521,14 +524,16 @@ class PermissionEnforcingCanonicalAuthority:
             raise self._denied_error()
         session_id = self._scope_value(session, "session_id")
         session_authorization_epoch = self._scope_value(session, "authorization_epoch")
-        if not isinstance(session_id, str) or not session_id or not isinstance(
-            session_authorization_epoch, str
-        ) or not session_authorization_epoch:
+        session_principal_id = self._scope_value(session, "principal_id")
+        if (not isinstance(session_id, str) or not session_id
+                or not isinstance(session_authorization_epoch, str) or not session_authorization_epoch
+                or not isinstance(session_principal_id, str) or not session_principal_id):
             await self._permission.record_pending_binding(raw_request)
             raise self._denied_error()
         decision = await self._permission.authorize(
             request.as_dict(), session_id=session_id,
             session_authorization_epoch=session_authorization_epoch,
+            session_principal_id=session_principal_id,
         )
         if not decision.authorized or decision.permit is None:
             raise self._denied_error()
