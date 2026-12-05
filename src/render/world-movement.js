@@ -30,6 +30,24 @@ function copyPoint(target, source) {
   target.set(source.x, source.y, source.z);
 }
 
+// Follow the same doorway segments that passed the swept collision checks.
+// One elapsed-time clock covers the whole route, including reduced motion.
+function createInteriorRoute({ from, via, to, durationMs, reducedMotion }) {
+  if (!via) return createInteriorTransition({ from, to, durationMs, reducedMotion });
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  const firstLength = distance(from, via), secondLength = distance(via, to);
+  const progress = createInteriorTransition({ from: { x: 0, y: 0, z: 0 }, to: { x: 1, y: 0, z: 0 }, durationMs, reducedMotion });
+  return Object.freeze({ from, to, durationMs: progress.durationMs, sample(elapsedMs) {
+    const phase = progress.sample(elapsedMs), travelled = phase.x * (firstLength + secondLength);
+    const first = travelled <= firstLength;
+    const start = first ? from : via, end = first ? via : to;
+    const length = first ? firstLength : secondLength;
+    const t = length ? Math.min(1, (travelled - (first ? 0 : firstLength)) / length) : 1;
+    return { x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t,
+      z: start.z + (end.z - start.z) * t, complete: phase.complete };
+  } });
+}
+
 function cameraSnapshot(camera, controls, avatarPosition, selectedObjectId, revision, mode) {
   const q = camera.quaternion;
   return freeze({
@@ -140,11 +158,17 @@ export function createWorldMovement({
   }
   function restoreObserverPose(saved) {
     if (!saved) return;
-    controls.target.set(saved.target.x,saved.target.y,saved.target.z);
     for (const [key,value] of Object.entries(saved.controls??{})) controls[key]=value;
     for (const key of ["zoom","near","far","fov","aspect"]) if (saved[key] !== undefined) camera[key] = saved[key];
     mode=saved.mode;
-    controls.update?.();
+    // A flight suspends normal updates. Discard any old pointer inertia before
+    // restoring both target and pose, so the next host frame cannot replay it.
+    const damping = controls.enableDamping;
+    if (typeof damping === "boolean") controls.enableDamping = false;
+    try { controls.update?.(); } finally {
+      if (typeof damping === "boolean") controls.enableDamping = damping;
+    }
+    controls.target.set(saved.target.x,saved.target.y,saved.target.z);
     camera.position.set(saved.position.x,saved.position.y,saved.position.z);
     if (camera.quaternion?.set) camera.quaternion.set(saved.quaternion.x,saved.quaternion.y,saved.quaternion.z,saved.quaternion.w);
     else if (camera.quaternion) Object.assign(camera.quaternion,saved.quaternion);
@@ -374,9 +398,9 @@ export function createWorldMovement({
       return false;
     }
     const observerPose = captureObserverPose();
-    const transition = createInteriorTransition({ from, to: chamber, durationMs, reducedMotion });
+    const transition = createInteriorRoute({ from, via: destination, to: chamber, durationMs, reducedMotion });
     const hiddenOccluders = hideDesignatedOccluders(occluders);
-    savedExteriorPose = {...observerPose, hiddenOccluders};
+    savedExteriorPose = {...observerPose, hiddenOccluders, entry: destination};
     activeInteriorOccluders = hiddenOccluders;
     interiorSolids = collisionSpheres;
     interiorClearanceRadius = clearanceRadius;
@@ -416,6 +440,7 @@ export function createWorldMovement({
       cameraPosition: from,
       target: point(controls.target, "parent interior target"),
       observerPose: parentPose,
+      entry: destination,
       hiddenOccluders: activeInteriorOccluders,
       solids: interiorSolids,
       clearanceRadius: interiorClearanceRadius,
@@ -424,8 +449,9 @@ export function createWorldMovement({
     activeInteriorId = id;
     interiorSolids = collisionSpheres;
     interiorClearanceRadius = clearanceRadius;
-    const path = createInteriorTransition({ from, to: chamber, durationMs, reducedMotion });
+    const path = createInteriorRoute({ from, via: destination, to: chamber, durationMs, reducedMotion });
     interiorFlight = { kind: "nested-enter", path, elapsed: 0, startedAt: now(), insideTarget: chamberTarget, objectId: id };
+    controls.enabled = false;
     emit("nested-interior-enter-start", freeze({ objectId: id, depth: interiorStack.length + 1 }));
     publish("nested-interior-enter-start", true);
     return true;
@@ -436,26 +462,34 @@ export function createWorldMovement({
     if (destroyed || interiorFlight || !activeInteriorId || !interiorStack.length) return false;
     const parent = interiorStack.at(-1);
     const from = point(camera.position, "nested interior camera position");
-    if (!isInteriorPathClear(from, parent.cameraPosition, interiorSolids, interiorClearanceRadius)) {
+    const entry = parent.entry ?? parent.cameraPosition;
+    if (!isInteriorPathClear(from, entry, interiorSolids, interiorClearanceRadius)
+      || !isInteriorPathClear(entry, parent.cameraPosition, interiorSolids, interiorClearanceRadius)) {
       emit("nested-interior-exit-blocked", freeze({ objectId: activeInteriorId }));
       return false;
     }
-    const path = createInteriorTransition({ from, to: parent.cameraPosition, durationMs, reducedMotion });
-    interiorFlight = { kind: "nested-exit", path, elapsed: 0, startedAt: now(), objectId: activeInteriorId, parent, observerPose:captureObserverPose() };
+    const path = createInteriorRoute({ from, via: entry, to: parent.cameraPosition, durationMs, reducedMotion });
+    const observerPose = captureObserverPose();
+    controls.enabled = false;
+    interiorFlight = { kind: "nested-exit", path, elapsed: 0, startedAt: now(), objectId: activeInteriorId, parent, observerPose };
     emit("nested-interior-exit-start", freeze({ objectId: activeInteriorId, parentObjectId: parent.objectId }));
     return true;
   }
 
-  function exitInterior({ solids = [], clearanceRadius = 0.18, durationMs = 760, reducedMotion = false } = {}) {
+  function exitInterior({ solids = interiorSolids, clearanceRadius = interiorClearanceRadius, durationMs = 760, reducedMotion = false } = {}) {
     if (destroyed || !activeInteriorId || interiorFlight || !savedExteriorPose) return false;
     const from = point(camera.position, "interior camera position");
     const destination = point(savedExteriorPose.position, "saved exterior camera position");
-    if (!isInteriorPathClear(from, destination, solids, clearanceRadius)) {
+    const entry = savedExteriorPose.entry ?? destination;
+    if (!isInteriorPathClear(from, entry, solids, clearanceRadius)
+      || !isInteriorPathClear(entry, destination, solids, clearanceRadius)) {
       emit("interior-exit-blocked", freeze({ objectId: activeInteriorId }));
       return false;
     }
-    const path = createInteriorTransition({ from, to: destination, durationMs, reducedMotion });
-    interiorFlight = { kind: "exit", path, elapsed: 0, startedAt: now(), objectId: activeInteriorId, observerPose:captureObserverPose() };
+    const path = createInteriorRoute({ from, via: entry, to: destination, durationMs, reducedMotion });
+    const observerPose = captureObserverPose();
+    controls.enabled = false;
+    interiorFlight = { kind: "exit", path, elapsed: 0, startedAt: now(), objectId: activeInteriorId, observerPose };
     emit("interior-exit-start", freeze({ objectId: activeInteriorId }));
     return true;
   }
@@ -559,7 +593,7 @@ export function createWorldMovement({
   function onBlur() { keys.clear(); }
 
   function onControlsChanged() {
-    if (destroyed) return;
+    if (destroyed || interiorFlight) return;
     if (mode === "interior" && activeInteriorId) {
       const current = point(camera.position);
       if (priorInteriorCameraPosition &&
@@ -738,18 +772,30 @@ export function createWorldMovement({
       );
       const sample = interiorFlight.path.sample(interiorFlight.elapsed);
       camera.position.set(sample.x, sample.y, sample.z);
-      controls.update?.();
+      camera.lookAt?.(controls.target);
+      camera.updateMatrixWorld?.(true);
       publish(`interior-${interiorFlight.kind}`);
       if (sample.complete) {
         const completed = interiorFlight;
-        interiorFlight = null;
         if (completed.kind === "enter" || completed.kind === "nested-enter") {
           const target = completed.insideTarget;
           controls.target.set(target.x, target.y, target.z);
           controls.minDistance = 0.08;
           controls.maxDistance = 4;
           controls.enabled = true;
+          // Flush any pre-flight orbit inertia without allowing it to change
+          // the accepted endpoint. The host resumes free orbit after arrival.
+          const damping = controls.enableDamping;
+          if (typeof damping === "boolean") controls.enableDamping = false;
+          try { controls.update?.(); } finally {
+            if (typeof damping === "boolean") controls.enableDamping = damping;
+          }
+          controls.target.set(target.x, target.y, target.z);
+          camera.position.set(sample.x, sample.y, sample.z);
+          camera.lookAt?.(controls.target);
+          camera.updateMatrixWorld?.(true);
           priorInteriorCameraPosition = point(camera.position);
+          interiorFlight = null;
           emit(completed.kind === "enter" ? "interior-entered" : "nested-interior-entered",
             freeze({ objectId: activeInteriorId, depth: interiorStack.length + 1 }));
         } else if (completed.kind === "nested-exit") {
@@ -762,6 +808,7 @@ export function createWorldMovement({
           interiorClearanceRadius = parent.clearanceRadius;
           restoreObserverPose(parent.observerPose);
           priorInteriorCameraPosition = point(camera.position);
+          interiorFlight = null;
           emit("nested-interior-exited", freeze({ objectId: completed.objectId, parentObjectId: activeInteriorId }));
         } else {
           const saved = savedExteriorPose;
@@ -773,6 +820,7 @@ export function createWorldMovement({
           savedExteriorPose = null;
           interiorSolids = [];
           priorInteriorCameraPosition = null;
+          interiorFlight = null;
           emit("interior-exited", freeze({ objectId: completed.objectId }));
         }
         publish(`interior-${completed.kind}-complete`, true);
@@ -825,6 +873,7 @@ export function createWorldMovement({
     get mode() { return mode; },
     get interiorObjectId() { return activeInteriorId; },
     get isInsideObject() { return activeInteriorId !== null; },
+    get isInteriorTransitioning() { return interiorFlight !== null; },
     get interiorDepth() { return interiorStack.length + (activeInteriorId ? 1 : 0); },
   });
 }

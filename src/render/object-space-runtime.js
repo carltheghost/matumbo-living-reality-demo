@@ -489,7 +489,7 @@ export function createObjectSpaceRuntime({
   try{
    const type=nested?"nested-interior-exited":"interior-exited";
    const transition=waitFor(type,controller.signal);transition.catch(()=>{});
-   const started=nested?movement.exitNestedInterior({reducedMotion}):movement.exitInterior({solids:item.geometry.solids??[],reducedMotion});
+   const started=nested?movement.exitNestedInterior({reducedMotion}):movement.exitInterior({solids:item.geometry.solids??[],clearanceRadius:item.geometry.clearanceRadius??.18,reducedMotion});
    if(!started){controller.abort();return false;}
    await transition;
    if(requestId!==generation||destroyed)throw new Error("OBJECT_SPACE_EXIT_INTERRUPTED");

@@ -60,10 +60,21 @@ function receiverPlatformFixture({ transport, receiverId, sessionId, objectId })
       const key = { key: event.key, trusted: event.isTrusted, targetTag: event.target?.tagName,
         targetId: event.target?.id, defaultPreventedBefore: event.defaultPrevented };
       window.__TV_TEST_KEYS__.push(key);
-      queueMicrotask(() => { key.defaultPreventedAfter = event.defaultPrevented; });
+      setTimeout(() => { key.defaultPreventedAfter = event.defaultPrevented; }, 0);
     }, { capture: true });
     window.addEventListener("matumbo:object-space-runtime-ready", () => {
       if (!window.__TUMBO_CANONICAL_OBJECT_RECORDS__) return;
+      if (!window.__TV_TEST_MOVEMENT_EVENTS__) {
+        window.__TV_TEST_MOVEMENT_EVENTS__ = [];
+        for (const type of ["interior-enter-start", "interior-entered", "interior-exit-start", "interior-exit-blocked", "interior-exited", "interior-transition-cancelled"]) {
+          window.__TUMBO_WORLD_MOVEMENT__?.subscribe(type, event => {
+            const camera = window.__TUMBO_WORLD_CAMERA__, controls = window.__TUMBO_WORLD_CONTROLS__;
+            window.__TV_TEST_MOVEMENT_EVENTS__.push({ type, detail: event.detail,
+              camera: camera?.position?.toArray(), target: controls?.target?.toArray(),
+              minDistance: controls?.minDistance, maxDistance: controls?.maxDistance });
+          });
+        }
+      }
       if (!window.__TV_TEST_RENDERER_AT_BOOT__) window.__TV_TEST_RENDERER_AT_BOOT__ = window.__TUMBO_WORLD_RENDERER__;
       if (!window.__TV_TEST_CAMERA_AT_BOOT__) window.__TV_TEST_CAMERA_AT_BOOT__ = window.__TUMBO_WORLD_CAMERA__;
       if (!window.__TV_TEST_CANONICAL_AT_BOOT__) {
@@ -183,6 +194,9 @@ async function receiverDiagnostics(page) {
       runtimeBanner: child?.document?.querySelector("#runtime-status-message")?.textContent ?? null,
       runtimeDetails: child?.document?.querySelector("#runtime-status-details")?.textContent ?? null,
       assemblyActive: child?.__TUMBO_REALITY_ASSEMBLY__?.active ?? null,
+      movementEvents: child?.__TV_TEST_MOVEMENT_EVENTS__ ?? [],
+      nativeConsoleOpen: child?.__TUMBO_BLOCK_WORLD__?.getSnapshot?.().opened ?? null,
+      movementCamera: child?.__TUMBO_WORLD_CAMERA__?.position?.toArray?.() ?? null,
       input: { activeTag: child?.document?.activeElement?.tagName ?? null,
         activeId: child?.document?.activeElement?.id ?? null,
         keys: child?.__TV_TEST_KEYS__ ?? [], pointer: child?.__TV_TEST_POINTER__ ?? null } };
@@ -286,6 +300,9 @@ try {
         null, { timeout: 90000 });
       entry.bootAndApplyMs = Date.now() - started;
       entry.applied = await receiverDiagnostics(receiver); await save();
+      entry.parentLayout = await receiver.evaluate(() => ({ viewport: innerWidth,
+        documentWidth: document.documentElement.scrollWidth }));
+      assert.ok(entry.parentLayout.documentWidth <= entry.parentLayout.viewport + 1, "receiver page overflowed the phone viewport");
       assert.equal(entry.applied.runtimeState, "ready", "production receiver runtime did not finish bootstrap");
       assert.equal(entry.applied.assemblyActive, false, "receiver startup overlay obscured the canonical world");
       const acknowledgement = entry.applied.messages.find(message => message.type === "matumbo:receiver-snapshot-applied" &&
@@ -334,6 +351,9 @@ try {
       entry.visibleInterior = await child.evaluate(async objectId => {
         const THREE = await import(new URL("./vendor/three-r179.1/build/three.module.js", location.href).href);
         const camera = window.__TUMBO_WORLD_CAMERA__, scene = window.__TUMBO_WORLD__.parent;
+        const canvas = window.__TUMBO_WORLD_RENDERER__.domElement, bounds = canvas.getBoundingClientRect();
+        const canvasAt = point => document.elementFromPoint(bounds.left + (point.x + 1) * bounds.width / 2,
+          bounds.top + (1 - point.y) * bounds.height / 2) === canvas;
         scene.updateMatrixWorld(true); camera.updateMatrixWorld(true);
         const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4()
           .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -352,25 +372,27 @@ try {
         const proof = items.filter(item => item.userData.present && /^contents\[/.test(item.userData.sourcePath ?? "")).map(item => {
           const label = labels.get(item.userData.contentId);
           const position = item.getWorldPosition(new THREE.Vector3()).project(camera);
-          let labelFullyInFrame = false, labelPosition = null;
+          let labelFullyInFrame = false, labelUnobstructed = false, labelPosition = null;
           if (label) {
             const center = label.getWorldPosition(new THREE.Vector3()), scale = label.getWorldScale(new THREE.Vector3());
             labelPosition = center.clone().project(camera).toArray();
-            labelFullyInFrame = [-0.5, 0.5].every(x => [-0.5, 0.5].every(y => {
-              const corner = center.clone().addScaledVector(right, scale.x * x).addScaledVector(up, scale.y * y).project(camera);
-              return Math.abs(corner.x) <= 1 && Math.abs(corner.y) <= 1 && corner.z >= -1 && corner.z <= 1;
-            }));
+            const points = [center.clone().project(camera)];
+            for (const x of [-0.5, 0.5]) for (const y of [-0.5, 0.5]) points.push(
+              center.clone().addScaledVector(right, scale.x * x).addScaledVector(up, scale.y * y).project(camera));
+            labelFullyInFrame = points.every(point => Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1 && point.z >= -1 && point.z <= 1);
+            labelUnobstructed = points.every(canvasAt);
           }
           return { contentId: item.userData.contentId, sourcePath: item.userData.sourcePath, label: item.userData.label,
             artifactVisible: isVisible(item) && frustum.intersectsObject(item) && Math.abs(position.x) <= 1 && Math.abs(position.y) <= 1 && position.z >= -1 && position.z <= 1,
             labelVisible: !!label && isVisible(label) && frustum.intersectsSprite(label) && labelFullyInFrame,
+            artifactUnobstructed: canvasAt(position), labelUnobstructed,
             artifactNdc: position.toArray(), labelNdc: labelPosition };
         });
         return { mounted: !!group, artifactCount: items.length, labelCount: labels.size, presentCanonicalContent: proof };
       }, source.objectId);
       await save();
       assert.equal(entry.visibleInterior.mounted, true);
-      assert.ok(entry.visibleInterior.presentCanonicalContent.some(item => item.artifactVisible && item.labelVisible),
+      assert.ok(entry.visibleInterior.presentCanonicalContent.some(item => item.artifactVisible && item.labelVisible && item.artifactUnobstructed && item.labelUnobstructed),
         "the actual camera must show present canonical content and its complete world-anchored label: " + JSON.stringify(entry.visibleInterior));
 
       entry.stage = "sender-exit-and-receiver-clear"; await save();

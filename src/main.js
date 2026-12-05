@@ -9882,7 +9882,7 @@ function animate(){
       magnitude:THREE.MathUtils.damp(cameraMotion.magnitude,0,5,dt),
     };
   }
-  if(!renderer.xr.isPresenting)controls.update();
+  if(!renderer.xr.isPresenting && !worldMovement.isInteriorTransitioning)controls.update();
   if(isMobile || renderer.xr.isPresenting || scene.userData?.__mf_postDisabled) renderer.render(scene,camera); else composer.render();
 }
 personStudio=createPersonStudio({THREE,renderer,scene,camera,controls,world,targets:raycastTargets,reducedMotion,
