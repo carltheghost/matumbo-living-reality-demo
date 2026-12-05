@@ -467,6 +467,7 @@ export function mountChessArena({documentRoot=document,host}){
 
   const view=documentRoot.defaultView??null;
   function getSnapshot(){return {state,selected,appearance,mode,difficulty,resigned,aiThinking,sanLog:[...sanLog]};}
+  // Public appearance refresh is declared before the API object is returned.
   function refreshAppearance(){
     const next=readArenaAvatarAppearance({storage:globalThis.localStorage??null});
     builders.dispose();

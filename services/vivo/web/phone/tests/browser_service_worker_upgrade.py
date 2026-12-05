@@ -1,11 +1,11 @@
-"""Exercise real v13 -> v14 -> v16 -> v17 -> v18 -> v23 service-worker upgrades.
+"""Exercise real v13 -> v14 -> v16 -> v17 -> v18 -> v23 -> v24 -> v25 -> v45 service-worker upgrades.
 
-The test serves six deployments from one origin. The first four deployments
+The test serves nine deployments from one origin. The historical deployments
 are extracted from pinned repository commits, so the v13 shell is the actual
 pre-house-pool release, the v14 shell is the actual house-pool release, and
 the v16 shell is the exact historical v16 release. The v17 shell is the exact
 deployed current-main base before the phone-route repair, v18 is the exact
-deployed shell after that repair, and v23 is the current shell. It verifies
+deployed shell after that repair, v23 is the last deployed shell before the material-contact repair, and v24 is the pinned pre-Station shell, and v25 is the pinned pre-mission shell, and v45 is the current shell. It verifies
 each cache before poisoning it, retires every cache,
 creates and preserves a house-pool contribution, and reopens the phone route
 offline after each upgrade.
@@ -36,6 +36,12 @@ V16_CACHE = "vivo-phone-shell-2026-10-13-v16"
 V17_CACHE = "vivo-phone-shell-2026-10-13-v17"
 V18_CACHE = "vivo-phone-shell-2026-10-13-v18"
 V23_CACHE = "vivo-phone-shell-2026-10-20-v23"
+V24_CACHE = "vivo-phone-shell-2026-11-26-v24"
+V25_CACHE = "vivo-phone-shell-2026-11-26-v25"
+V45_CACHE = "vivo-phone-shell-2026-12-04-v45"
+HISTORICAL_V25_COMMIT = "2f5c12a03283e0b88e1e9b2d1c642b7b99f990cf"
+HISTORICAL_V24_COMMIT = "916408af6fbd1915934b81a28f469859eeaf9f8c"
+HISTORICAL_V23_COMMIT = "32da5554af9f39678a8712a39acaf9951d5248fb"
 HISTORICAL_V13_COMMIT = "9f17fac9fd3b5a97ca528c5c1b3bf6abf97ac647"
 HISTORICAL_V14_COMMIT = "a8d5e021671f3c77fc4e3619c1c9e94aee35a892"
 HISTORICAL_V16_COMMIT = "6835db79f863094a93ad4a869ed137cbbdf03f83"
@@ -75,6 +81,14 @@ V18_TO_V23_ASSERT_PATHS = [
     TOKEN_POLICY_PATH,
 ]
 
+
+V23_TO_V24_ASSERT_PATHS = [*V18_TO_V23_ASSERT_PATHS, "phone/material-input-runtime.mjs"]
+V24_TO_V25_ASSERT_PATHS = [*V23_TO_V24_ASSERT_PATHS, "phone/native-host.mjs", "phone/station-face.mjs", "phone/continuity-face.mjs", "phone/strategy-face.mjs"]
+
+V25_TO_V45_ASSERT_PATHS = [*V24_TO_V25_ASSERT_PATHS, "phone/field-lab.html",
+    "phone/ai-accounts-panel.mjs", "phone/constructive-memory.mjs",
+    "phone/constructive-memory-agent.mjs", "phone/convergence-adapter.mjs", "phone/task-continuity.mjs", "phone/mission-graph.mjs", "phone/mission-orchestrator.mjs", "phone/mission-planner.mjs", "phone/mission-recovery.mjs", "phone/mission-experience.mjs", "phone/mission-recall.mjs", "phone/mission-associations.mjs", "phone/mission-forecast.mjs", "phone/mission-scenarios.mjs", "phone/mission-strategy.mjs", "phone/mission-critic.mjs", "phone/mission-experiment.mjs", "phone/mission-policy-trials.mjs", "phone/github-agent.mjs",
+    "phone/social-room.mjs", "phone/social-room-panel.mjs"]
 
 class DeploymentServer(ThreadingHTTPServer):
     deployment_root: Path
@@ -366,6 +380,9 @@ def run() -> dict[str, Any]:
         v16_root = make_historical_deployment(repo_root, temporary_root, "v16", HISTORICAL_V16_COMMIT, V16_CACHE)
         v17_root = make_historical_deployment(repo_root, temporary_root, "v17", HISTORICAL_V17_COMMIT, V17_CACHE)
         v18_root = make_historical_deployment(repo_root, temporary_root, "v18", HISTORICAL_V18_COMMIT, V18_CACHE)
+        v23_root = make_historical_deployment(repo_root, temporary_root, "v23", HISTORICAL_V23_COMMIT, V23_CACHE)
+        v24_root = make_historical_deployment(repo_root, temporary_root, "v24", HISTORICAL_V24_COMMIT, V24_CACHE)
+        v25_root = make_historical_deployment(repo_root, temporary_root, "v25", HISTORICAL_V25_COMMIT, V25_CACHE)
         server = DeploymentServer(("127.0.0.1", 0), DeploymentHandler)
         set_deployment(server, v13_root)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -491,11 +508,11 @@ def run() -> dict[str, Any]:
                     "/* retired v18 cache marker */",
                     V18_TO_V23_ASSERT_PATHS,
                 )
-                set_deployment(server, web_root)
+                set_deployment(server, v23_root)
                 upgraded_v23 = wait_for_upgrade(page, V18_CACHE, V23_CACHE, V18_TO_V23_ASSERT_PATHS)
                 assert_exact_cached_assets(
                     upgraded_v23,
-                    expected_cached_assets(web_root, V18_TO_V23_ASSERT_PATHS),
+                    expected_cached_assets(v23_root, V18_TO_V23_ASSERT_PATHS),
                 )
                 config_text = upgraded_v23["assets"][TOKEN_CONFIG_PATH]
                 policy_text = upgraded_v23["assets"][TOKEN_POLICY_PATH]
@@ -509,6 +526,52 @@ def run() -> dict[str, Any]:
                 assert after_v23["eyeId"] == before["eyeId"], {"before": before, "after": after_v23}
                 assert after_v23["availableTumbo"] == before["availableTumbo"], {"before": before, "after": after_v23}
                 assert after_v23["pool"] == before["pool"], {"before": before, "after": after_v23}
+
+                context.set_offline(False)
+                legacy_v23 = mark_legacy_cache(page, V23_CACHE, "/* retired v23 cache marker */", V23_TO_V24_ASSERT_PATHS)
+                set_deployment(server, v24_root)
+                upgraded_v24 = wait_for_upgrade(page, V23_CACHE, V24_CACHE, V23_TO_V24_ASSERT_PATHS)
+                assert_exact_cached_assets(upgraded_v24, expected_cached_assets(v24_root, V23_TO_V24_ASSERT_PATHS))
+                assert upgraded_v24["assets"]["phone/material-input-runtime.mjs"] != (v23_root / "phone/material-input-runtime.mjs").read_text(encoding="utf-8")
+                assert "record.endPromise" in upgraded_v24["assets"]["phone/material-input-runtime.mjs"]
+                context.set_offline(True)
+                after_v24 = reopen_pool_offline(page, route, before)
+                assert after_v24["worldId"] == before["worldId"]
+                assert after_v24["eyeId"] == before["eyeId"]
+                assert after_v24["availableTumbo"] == before["availableTumbo"]
+                assert after_v24["pool"] == before["pool"]
+
+                context.set_offline(False)
+                legacy_v24 = mark_legacy_cache(page, V24_CACHE, "/* retired v24 cache marker */", V23_TO_V24_ASSERT_PATHS)
+                set_deployment(server, v25_root)
+                upgraded_v25 = wait_for_upgrade(page, V24_CACHE, V25_CACHE, V24_TO_V25_ASSERT_PATHS)
+                assert_exact_cached_assets(upgraded_v25, expected_cached_assets(v25_root, V24_TO_V25_ASSERT_PATHS))
+                context.set_offline(True)
+                after_v25 = reopen_pool_offline(page, route, before)
+                for key in ("worldId", "eyeId", "availableTumbo", "pool"):
+                    assert after_v25[key] == before[key], key
+                context.set_offline(False)
+                legacy_v25 = mark_legacy_cache(
+                    page, V25_CACHE, "/* retired v25 cache marker */", V25_TO_V45_ASSERT_PATHS,
+                )
+                set_deployment(server, web_root)
+                upgraded_v45 = wait_for_upgrade(page, V25_CACHE, V45_CACHE, V25_TO_V45_ASSERT_PATHS)
+                assert_exact_cached_assets(upgraded_v45, expected_cached_assets(web_root, V25_TO_V45_ASSERT_PATHS))
+                assert "vivoIntelligenceMount" in upgraded_v45["assets"]["phone/index.html"]
+                context.set_offline(True)
+                after_v45 = reopen_pool_offline(page, route, before)
+                assert after_v45["worldId"] == before["worldId"], {"before": before, "after": after_v45}
+                assert after_v45["branchId"] == before["branchId"], {"before": before, "after": after_v45}
+                assert after_v45["eyeId"] == before["eyeId"], {"before": before, "after": after_v45}
+                page.wait_for_selector("#vivoAIButton", state="attached")
+                memory = page.evaluate("""async () => {
+                  const {exampleMemory} = await import('./constructive-memory.mjs');
+                  const e = await window.VivaPhoneEngine.snapshot();
+                  const scope = {worldId:e.snapshot.worldId, projectId:e.branchId};
+                  return exampleMemory(scope).query({scope, start:17, path:[0,1,2,3]});
+                }""")
+                assert memory["status"] == "matched" and memory["value"] == 7, memory
+                assert memory["authorizesAction"] is False, memory
                 assert not page_errors, page_errors
                 result = {
                     "v13ToV14": {
@@ -579,6 +642,45 @@ def run() -> dict[str, Any]:
                         "eyeIdentityPreserved": after_v23["eyeId"] == before["eyeId"],
                         "cacheNames": upgraded_v23["names"],
                     },
+                    "v23ToV24": {
+                        "historicalCommit": HISTORICAL_V23_COMMIT,
+                        "oldCacheRetired": V23_CACHE not in upgraded_v24["names"],
+                        "newCachePresent": V24_CACHE in upgraded_v24["names"],
+                        "exactChangedShellAssets": True,
+                        "legacyAssetsObserved": all("retired v23 cache marker" in value for value in legacy_v23["assets"].values()),
+                        "materialContactLifecycleCached": "record.endPromise" in upgraded_v24["assets"]["phone/material-input-runtime.mjs"],
+                        "housePoolReopenedOffline": after_v24["pool"] == before["pool"],
+                        "worldIdentityPreserved": after_v24["worldId"] == before["worldId"],
+                        "eyeIdentityPreserved": after_v24["eyeId"] == before["eyeId"],
+                        "cacheNames": upgraded_v24["names"],
+                    },
+                    "v24ToV25": {
+                        "historicalCommit": HISTORICAL_V24_COMMIT,
+                        "oldCacheRetired": V24_CACHE not in upgraded_v25["names"],
+                        "newCachePresent": V25_CACHE in upgraded_v25["names"],
+                        "exactStationAssets": True,
+                        "legacyAssetsObserved": all("retired v24 cache marker" in value for value in legacy_v24["assets"].values()),
+                        "housePoolReopenedOffline": after_v25["pool"] == before["pool"],
+                        "worldIdentityPreserved": after_v25["worldId"] == before["worldId"],
+                        "eyeIdentityPreserved": after_v25["eyeId"] == before["eyeId"],
+                        "cacheNames": upgraded_v25["names"],
+                    },
+                    "v25ToV45": {
+                        "historicalCommit": HISTORICAL_V25_COMMIT,
+                        "oldCacheRetired": V25_CACHE not in upgraded_v45["names"],
+                        "newCachePresent": V45_CACHE in upgraded_v45["names"],
+                        "exactChangedAssets": True,
+                        "legacyAssetsObserved": all("retired v25 cache marker" in value for value in legacy_v25["assets"].values()),
+                        "nativeIntelligenceMountPresent": True,
+                        "constructedMemoryRunsOffline": memory["value"] == 7,
+                        "housePoolReopenedOffline": after_v45["pool"] == before["pool"],
+                        "worldIdentityPreserved": after_v45["worldId"] == before["worldId"],
+                        "branchIdentityPreserved": after_v45["branchId"] == before["branchId"],
+                        "eyeIdentityPreserved": after_v45["eyeId"] == before["eyeId"],
+                        "cacheNames": upgraded_v45["names"],
+                    },
+                    "persistedBalancePreservedAcrossV45": after_v45["availableTumbo"] == before["availableTumbo"],
+                    "persistedReceiptPreservedAcrossV45": set(before["receiptIds"]).issubset(after_v45["receiptIds"]),
                     "persistedBalancePreservedAcrossV16": after_v16["availableTumbo"] == before["availableTumbo"],
                     "persistedReceiptPreservedAcrossV16": set(before["receiptIds"]).issubset(after_v16["receiptIds"]),
                     "persistedBalancePreserved": after_v17["availableTumbo"] == before["availableTumbo"],
@@ -587,9 +689,11 @@ def run() -> dict[str, Any]:
                     "persistedReceiptPreservedAcrossV18": set(before["receiptIds"]).issubset(after_v18["receiptIds"]),
                     "persistedBalancePreservedAcrossV23": after_v23["availableTumbo"] == before["availableTumbo"],
                     "persistedReceiptPreservedAcrossV23": set(before["receiptIds"]).issubset(after_v23["receiptIds"]),
+                    "persistedBalancePreservedAcrossV24": after_v24["availableTumbo"] == before["availableTumbo"],
+                    "persistedReceiptPreservedAcrossV24": set(before["receiptIds"]).issubset(after_v24["receiptIds"]),
                     "housePoolReopenedOffline": True,
-                    "cacheNames": upgraded_v23["names"],
-                    "pool": after_v23["pool"],
+                    "cacheNames": upgraded_v45["names"],
+                    "pool": after_v45["pool"],
                     "pageErrors": page_errors,
                 }
                 print(json.dumps(result, indent=2))

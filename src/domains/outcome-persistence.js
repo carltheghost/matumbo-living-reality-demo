@@ -22,10 +22,24 @@ const FIELDS = Object.freeze({
   'vault.recordRelicClaim': ['relicId', 'holder', 'amount'], 'vault.reset': [],
 });
 const READS = {
-  desk: ['get', 'getLifecycle', 'list', 'getNft', 'listEscrows', 'listNfts', 'claimableFor', 'createContribution'],
+  desk: ['get', 'getLifecycle', 'list', 'getNft', 'listEscrows', 'listNfts', 'claimableFor', 'getClaimReceipt', 'verifySettlementReceipt', 'verifyClaimReceipt', 'createContribution'],
   vault: ['getRelic', 'listRelics', 'verifyFrozenCore', 'createContribution'],
 };
 const clone = (value) => JSON.parse(JSON.stringify(value));
+const FORBIDDEN_SECRET_FIELDS = new Set([
+  'apikey', 'privatekey', 'secret', 'token', 'accesstoken', 'refreshtoken',
+  'authorization', 'bearer', 'password', 'credential', 'mnemonic',
+  'seedphrase', 'signingkey', 'walletkey', 'secretkey', 'walletseed',
+]);
+const CREDENTIAL_VALUE_PATTERNS = [
+  /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i,
+  /\bBearer\s+[A-Za-z0-9._~+\/-]+=*/i,
+  /\b(?:sk-[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/,
+  /\bAKIA[0-9A-Z]{16}\b/,
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/,
+  /\b(?:api[_-]?key|access[_-]?token|private[_-]?key|client[_-]?secret)\s*[:=]\s*\S+/i,
+  /\b(?:secret|password|token|credential|authorization)\s*[:=]\s*\S+/i,
+];
 function freeze(value) {
   if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); }
   return value;
@@ -43,16 +57,36 @@ function safeJSON(value, depth = 0) {
   if (depth > 12) throw new TypeError('Contract journal JSON is too deeply nested');
   if (value === null || typeof value === 'boolean') return;
   if (typeof value === 'number' && Number.isFinite(value)) return;
-  if (typeof value === 'string' && value.length <= 4000) return;
+  if (typeof value === 'string' && value.length <= 4000) {
+    if (CREDENTIAL_VALUE_PATTERNS.some((pattern) => pattern.test(value))) {
+      throw new TypeError('Credential material is forbidden in the settlement journal');
+    }
+    return;
+  }
   if (Array.isArray(value) && value.length <= 128) { value.forEach((item) => safeJSON(item, depth + 1)); return; }
   if (value && typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value))) {
     for (const [key, item] of Object.entries(value)) {
       if (['__proto__', 'prototype', 'constructor'].includes(key)) throw new TypeError('Unsafe journal key');
+      const normalizedKey = key.replace(/[^a-z0-9]/gi, '').toLowerCase();
+      if (
+        FORBIDDEN_SECRET_FIELDS.has(normalizedKey) ||
+        /(?:api|private|signing|wallet)key$/.test(normalizedKey) ||
+        /(?:secretkey|walletseed)$/.test(normalizedKey) ||
+        /(?:token|secret|password|credential)$/.test(normalizedKey)
+      ) {
+        throw new TypeError('Credential fields are forbidden in the settlement journal');
+      }
       safeJSON(item, depth + 1);
     }
     return;
   }
   throw new TypeError('Contract journal requires bounded plain JSON');
+}
+function safeFailureMessage(error) {
+  const message = String(error?.message ?? error);
+  return CREDENTIAL_VALUE_PATTERNS.some((pattern) => pattern.test(message))
+    ? 'Operation failed; sensitive diagnostic content withheld'
+    : message;
 }
 function timestamp(value) {
   const ms = value instanceof Date ? value.getTime() : typeof value === 'string' ? Date.parse(value) : value;
@@ -159,7 +193,7 @@ export function createPersistentContractWorkspace({ storage = null, storageKey =
   try { load(); }
   catch (error) { throw new Error(`Contract workspace restore failed; saved data was not changed: ${error.message}`); }
   function held(error) {
-    status = { mode: storage ? 'durable' : 'memory', status: 'error', error: String(error.message ?? error) };
+    status = { mode: storage ? 'durable' : 'memory', status: 'error', error: safeFailureMessage(error) };
     throw new Error(`Contract workspace held: ${status.error}`);
   }
   function mutate(operation, input) {

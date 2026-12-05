@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'services/vivo/web/**'
+      - 'services/vivo/agent-station/**'
       - 'services/vivo/android-companion/**'
       - 'src/domains/simulated-economy.js'
       - 'src/domains/snapshot-graph.js'
@@ -22,6 +23,7 @@ on:
       - 'viva/android-phone-engine-2026-10-11'
     paths:
       - 'services/vivo/web/**'
+      - 'services/vivo/agent-station/**'
       - 'services/vivo/android-companion/**'
       - 'src/domains/simulated-economy.js'
       - 'src/domains/snapshot-graph.js'
@@ -50,6 +52,9 @@ jobs:
       - name: Verify staged economy asset coverage
         run: python3 scripts/vivo/verify_economy_asset_coverage.py
       - run: node --test services/vivo/web/phone/tests/*.test.mjs
+      - name: Verify the exact Station broker and strategy runtime
+        working-directory: services/vivo/agent-station
+        run: python3 -m unittest test_station test_memory_port test_continuity test_strategy test_launch_existing -v
       - name: Check browser module syntax
         run: |
           find services/vivo/web/phone -name '*.mjs' -print0 | xargs -0 -n1 node --check
@@ -61,7 +66,7 @@ jobs:
 
   browser-mounted-economy:
     name: Mounted simulated economy phone flow
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -85,9 +90,15 @@ jobs:
           python services/vivo/web/phone/tests/browser_economy_mounted.py http://127.0.0.1:9897/ | tee browser-evidence/economy-mounted.json
           python services/vivo/web/phone/tests/browser_conversation_transport.py http://127.0.0.1:9897/ | tee browser-evidence/conversation-transport-source.json
           python services/vivo/web/phone/tests/browser_agent_stop.py http://127.0.0.1:9897/ | tee browser-evidence/agent-stop-source.json
+          python services/vivo/web/phone/tests/browser_task_handoff.py http://127.0.0.1:9897/ | tee browser-evidence/task-handoff-source.json
+          python services/vivo/web/phone/tests/browser_mission_graph.py http://127.0.0.1:9897/ | tee browser-evidence/mission-graph-source.json
+          python services/vivo/web/phone/tests/browser_mission_planner.py http://127.0.0.1:9897/ | tee browser-evidence/mission-planner-source.json
+          python services/vivo/web/phone/tests/browser_mission_recovery.py http://127.0.0.1:9897/ | tee browser-evidence/mission-recovery-source.json
+          python services/vivo/web/phone/tests/browser_github_agent.py http://127.0.0.1:9897/ | tee browser-evidence/github-agent-source.json
           python services/vivo/web/phone/tests/browser_dimensional_contact.py http://127.0.0.1:9897/ | tee browser-evidence/dimensional-contact-source.json
           python services/vivo/web/phone/tests/browser_material_deformation.py http://127.0.0.1:9897/ | tee browser-evidence/material-deformation-source.json
           python services/vivo/web/phone/tests/browser_phone_route_repair.py http://127.0.0.1:9897/ | tee browser-evidence/phone-route-repair-source.json
+          python services/vivo/agent-station/test_native_station_browser.py --native | tee browser-evidence/agent-station-native.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -98,7 +109,7 @@ jobs:
         run: echo 'Mounted economy evidence is local simulated TUMBO-SIM state in Chromium; it does not certify remote authority, real funds, external orders, real-money settlement, camera behavior, or deployment by itself.'
 
   browser-offline-shell:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -137,7 +148,7 @@ jobs:
           PY
           python services/vivo/web/phone/tests/browser_offline_shell.py http://127.0.0.1:9878/
 
-      - name: Run v13 to v14 to v16 to v17 to v18 to v23 service-worker upgrade browser regression
+      - name: Run v13 to v14 to v16 to v17 to v18 to v23 to v24 to v25 service-worker upgrade browser regression
         shell: bash
         run: |
           set -euo pipefail
@@ -152,7 +163,7 @@ jobs:
           retention-days: 7
 
   browser-field-world-static:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -176,6 +187,10 @@ jobs:
               Path('browser-static/services/vivo/web/phone/index.html'),
               Path('browser-static/services/vivo/web/phone/bootstrap.mjs'),
               Path('browser-static/services/vivo/web/phone/static-shared.js'),
+              Path('browser-static/services/vivo/web/phone/native-host.mjs'),
+              Path('browser-static/services/vivo/web/phone/station-face.mjs'),
+              Path('browser-static/services/vivo/web/phone/continuity-face.mjs'),
+              Path('browser-static/services/vivo/web/phone/strategy-face.mjs'),
               Path('browser-static/services/vivo/web/phone/field-world.mjs'),
               Path('browser-static/services/vivo/web/phone/spatial-fabric.mjs'),
               Path('browser-static/services/vivo/web/phone/economy-entry.mjs'),
@@ -247,6 +262,11 @@ jobs:
           python services/vivo/web/phone/tests/browser_bimanual_transform.py http://127.0.0.1:9896/ | tee browser-evidence/bimanual-transform.json
           python services/vivo/web/phone/tests/browser_phone_route_repair.py http://127.0.0.1:9896/ | tee browser-evidence/phone-route-repair-pages.json
           python services/vivo/web/phone/tests/browser_agent_stop.py http://127.0.0.1:9896/ | tee browser-evidence/agent-stop-pages.json
+          python services/vivo/web/phone/tests/browser_task_handoff.py http://127.0.0.1:9896/ | tee browser-evidence/task-handoff-pages.json
+          python services/vivo/web/phone/tests/browser_mission_graph.py http://127.0.0.1:9896/ | tee browser-evidence/mission-graph-pages.json
+          python services/vivo/web/phone/tests/browser_mission_planner.py http://127.0.0.1:9896/ | tee browser-evidence/mission-planner-pages.json
+          python services/vivo/web/phone/tests/browser_mission_recovery.py http://127.0.0.1:9896/ | tee browser-evidence/mission-recovery-pages.json
+          python services/vivo/web/phone/tests/browser_github_agent.py http://127.0.0.1:9896/ | tee browser-evidence/github-agent-pages.json
           python services/vivo/web/phone/tests/browser_dimensional_contact.py http://127.0.0.1:9896/ | tee browser-evidence/dimensional-contact-pages.json
           python services/vivo/web/phone/tests/browser_material_deformation.py http://127.0.0.1:9896/ | tee browser-evidence/material-deformation-pages.json
       - uses: actions/upload-artifact@v4
@@ -259,7 +279,7 @@ jobs:
         run: echo 'This is synthetic Chromium evidence against the built Pages artifact; it does not certify physical camera, hand, head, Android device, AR, VR, remote authority, or deployment behavior.'
 
   browser-authority-adapter:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4

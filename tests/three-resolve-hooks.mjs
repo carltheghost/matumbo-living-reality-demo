@@ -1,10 +1,6 @@
 // Test-only loader hooks: map the bare "three" specifier to the vendored
 // three.module.js so hand-presence tests run in plain node (no browser).
-import { pathToFileURL } from "node:url";
-
-const THREE_URL = pathToFileURL(
-  "/home/hatch/workspace/matumbo/tree/vendor/three-r179.1/build/three.module.js",
-).href;
+const THREE_URL = new URL("../vendor/three-r179.1/build/three.module.js", import.meta.url).href;
 
 export async function resolve(specifier, context, nextResolve) {
   if (specifier === "three") {

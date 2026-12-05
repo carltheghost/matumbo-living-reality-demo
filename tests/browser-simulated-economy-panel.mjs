@@ -40,6 +40,14 @@ try {
     trigger.click();
     window.__simulatedEconomyPanelTest = { keys, get attempts() { return attempts; }, model, trigger, mount: first };
   });
+  await page.locator('[data-action="tab:prediction"]').click();
+  const predictionTrust = await page.locator(".sim-economy-prediction-trust").first().innerText();
+  assert.match(predictionTrust, /Model estimate · NOT AVAILABLE/);
+  assert.match(predictionTrust, /Market signal · NOT AVAILABLE/);
+  assert.match(predictionTrust, /Evidence · UNVERIFIED/);
+  assert.match(predictionTrust, /no independent oracle/i);
+  assert.doesNotMatch(predictionTrust, /\b\d+(?:\.\d+)?%/);
+  await page.locator('[data-action="tab:exchange"]').click();
   await page.locator('[data-action="exchange:place"]').click();
   await page.waitForTimeout(400);
   await page.locator('[data-action="exchange:place"]').click();

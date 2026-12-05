@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import secrets
 import unittest
 
 from aiohttp import web
@@ -36,7 +37,7 @@ except ModuleNotFoundError:
     )
 
 
-TOKEN = "owner-test-conversation-token-0123456789"
+TOKEN = secrets.token_urlsafe(32)
 ORIGIN = "https://vivo.test"
 
 

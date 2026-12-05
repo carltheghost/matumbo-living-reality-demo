@@ -93,11 +93,18 @@ export class VivoConvergenceAdapter {
       clearTimeout(timer); controller.signal.removeEventListener('abort', abort); s.flights.delete(controller);
     }
   }
-  async stop(ref) {
+  // Revoke only this attachment, leaving the native agent and its other tools alone.
+  detach(ref) {
     const s = this.#sessions.get(ref);
     if (!s || s.stopped) return;
     s.stopped = true;
+    this.#sessions.delete(ref);
     for (const flight of s.flights) flight.abort();
+  }
+  async stop(ref) {
+    const s = this.#sessions.get(ref);
+    if (!s || s.stopped) return;
+    this.detach(ref);
     await this.#registry.stopAgent(s.nativeSession, 'convergence-stop');
   }
 }

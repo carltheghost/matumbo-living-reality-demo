@@ -167,8 +167,13 @@ test("a drag remains a one-step move and cannot become a field double activation
   assert.ok(delta);
   const layer = createBlockWorldLayer({ documentRoot: makeDocument(), projection: base, three: null });
   layer.beginDirectManipulation(block.id, { pointerId: 7, pointerType: "mouse", clientX: 10, clientY: 10, timeStamp: 100 });
-  layer.updateDirectManipulation({ pointerId: 7, pointerType: "mouse", clientX: delta.dx ? 60 : 10, clientY: delta.dz ? 60 : 10 });
-  const moved = layer.completeDirectManipulation({ pointerId: 7, pointerType: "mouse", clientX: delta.dx ? 60 : 10, clientY: delta.dz ? 60 : 10, timeStamp: 180 });
+  // Canonical object IDs change the sorted fixture order. Preserve the sign
+  // of the actual free neighbor instead of always dragging in the positive
+  // screen direction (which can target an occupied cell on some runtimes).
+  const clientX = 10 + delta.dx * 50;
+  const clientY = 10 + delta.dz * 50;
+  layer.updateDirectManipulation({ pointerId: 7, pointerType: "mouse", clientX, clientY });
+  const moved = layer.completeDirectManipulation({ pointerId: 7, pointerType: "mouse", clientX, clientY, timeStamp: 180 });
   assert.equal(moved.action, "direct-drag");
   assert.equal(moved.transition, "grab>hold>place");
   assert.equal(layer.getSnapshot().draft.openContainerCount, 0);

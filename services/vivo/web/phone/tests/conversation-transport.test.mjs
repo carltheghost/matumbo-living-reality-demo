@@ -1,10 +1,11 @@
 import test from 'node:test';
+import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createRemoteConversationProvider } from '../../application/conversation-transport.mjs';
 
 const ORIGIN = 'https://vivo.test';
-const TOKEN = 'owner-test-conversation-token-0123456789';
+const TOKEN = randomBytes(32).toString('base64url');
 const COMPANION = {
   id: 'relic', entityId: 'relic', name: 'Relic', role: 'Keeper of the field',
   shortRole: 'Keeper', description: 'A bounded companion.', silhouette: 'sentinel',

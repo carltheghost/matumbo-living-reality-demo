@@ -5,7 +5,7 @@ if(resolveCityRoute(location.search).status==='rejected'){
   const safeUrl=new URL(location.href);safeUrl.search='?feature=reality-lens';history.replaceState(null,'',safeUrl);
 }
 import { mountCenteredSurfaces } from './render/centered-surfaces.js?v=20260923-reality-lens-controls4';
-import { createImmersiveSession } from './render/immersive-session.js?v=20261011-xr-acceptance1';
+import { createImmersiveSession } from './render/immersive-session.js?v=20261204-vr-first1';
 import { createMediaPreview } from './render/media-preview.js?v=20260922-cache2';
 import { mountTokenTicker } from './render/token-ticker.js?v=20260920-ticker1';
 // Hibernation vault console — mounts the vault glass-cube chip.
@@ -2585,6 +2585,12 @@ contractsMarkets = createContractsMarketsConsole({
   documentRoot: document,
   projection: livingRealityWorld,
   onOpenSportsEvidence: ({ method } = {}) => openSportsEvidenceFromContracts(method),
+  getContracts: () => globalThis.__TUMBO_CONTRACT_AUTOMATION__?.list?.() ?? [],
+  onOpenContract: ({ contractId } = {}) => {
+    if (!contractId) return;
+    featureNavigator?.select?.('contract-atelier', 'marketplace-governing-contract');
+    queueMicrotask(() => contractWorkbench?.select?.(contractId));
+  },
   onSelect: (snapshot) => {
     const organ = organs.find((candidate) => candidate.id === 'contract');
     if (organ) focusOrgan(organ, `contracts-select:${snapshot.recordId}`);
@@ -3556,7 +3562,14 @@ try {
     },
   });
   // Re-publish only when the domain changes; quiet ticks do not rebuild UI.
-  contractAutomation.subscribe(publishContractWorld);
+  // The Marketplace owns a separate render tree, so refresh its governing
+  // contract options from the same post-persistence snapshot that updates the
+  // shared world. This keeps a contract created after mount selectable without
+  // inventing a second contract list in the Marketplace surface.
+  contractAutomation.subscribe((snapshot) => {
+    publishContractWorld(snapshot);
+    contractsMarkets?.refreshMarketplaceContracts?.();
+  });
   contractWorkspace.subscribe(()=>{publishContractWorld();contractAtelierConsole?.refresh();});
   queueMicrotask(publishContractWorld);
 } catch (error) {
@@ -3567,6 +3580,7 @@ try {
 window.__TUMBO_CONTRACT_AUTOMATION__ = contractAutomation;
 window.__TUMBO_CONTRACT_WORKBENCH__ = contractWorkbench;
 window.__TUMBO_CONTRACT_ORGANISM__ = contractOrganism;
+contractsMarkets?.refreshMarketplaceContracts?.();
 const contractAutomationAlert = document.createElement('p');
 contractAutomationAlert.setAttribute('role','alert'); contractAutomationAlert.hidden=true;
 contractWorkbenchHost.before(contractAutomationAlert);
@@ -5050,6 +5064,8 @@ function alignFeatureSurface(featureId, method = 'surface') {
 
 function openWorldEvents(method = 'button', refresh = true, options = {}) {
   alignFeatureSurface('world-events', method);
+  worldEventsConsole?.open();
+  const refreshPromise = refresh ? worldEventsConsole?.refresh(method, { query: options.query }) : null;
   featureNavigator?.close();
   setBlockWorldFocusMode(true);
   setBlockWorldPresentation(true, { cubeFirstUi: true });
@@ -5086,14 +5102,12 @@ function openWorldEvents(method = 'button', refresh = true, options = {}) {
   assetMarketConsole?.close();
   sportsEvidenceLayer && (sportsEvidenceLayer.visible = false);
   deviceProjectionConsole?.close();
-  worldEventsConsole?.open();
   if (refresh) {
     // `projection=field` is a shareable presentation preference layered on
-    // the same explicit World Pulse read.  Wait for that one refresh before
+    // the same explicit World Pulse read. Wait for that one refresh before
     // entering the existing projection HUD; failed/empty responses remain in
     // the visible console's honest unavailable state and never fabricate
-    // projected cubes. No second provider request is introduced here.
-    const refreshPromise = worldEventsConsole?.refresh(method, { query: options.query });
+    // projected cubes.
     if (options.signalLens || options.projectField === true) {
       void refreshPromise?.then(() => {
         // A URL lens is still only a presentation filter over the single
@@ -6937,7 +6951,10 @@ featureNavigator = createFeatureNavigator({
       setRealityLens('world', `feature:${method}`);
       realityAssembly?.open({lensMode:true});
       featureNavigator?.close();
-      if (preserveCubeSubstrate) restorePortalCubeReadout(method);
+      if (preserveCubeSubstrate) {
+        restorePortalCubeReadout(method);
+        return;
+      }
       return;
     }
     if (feature.id === 'person') {
@@ -6966,7 +6983,10 @@ featureNavigator = createFeatureNavigator({
         personStudio?.open();
         featureNavigator?.close();
       }
-      if (preserveCubeSubstrate) restorePortalCubeReadout(method);
+      if (preserveCubeSubstrate) {
+        restorePortalCubeReadout(method);
+        return;
+      }
       return;
     }
     if (feature.id === 'agent') {
@@ -7534,6 +7554,7 @@ featureNavigator = createFeatureNavigator({
       ledgerProofConsole?.open();
       sportsEventsConsole?.close();
     } else if (feature.id === 'gateway') {
+      openLivePublicStatus(`feature-gateway:${method}`, !genericNoAutoRefresh && featureNavigator !== null);
       launchConsole?.close();
       socialExplorer?.close();
       roomSpaces?.close();
@@ -7556,11 +7577,8 @@ featureNavigator = createFeatureNavigator({
       sportsEventsConsole?.close();
       // World Gateway / Evidence is public-read-first. The old local gateway
       // fixture remains mounted only for compatibility tests and is hidden by
-      // the public-status-only presentation. During navigator bootstrap the
-      // feature callback runs before `featureNavigator` receives its object;
-      // defer the one URL refresh until after bootstrap so this path cannot
-      // issue duplicate provider requests.
-      openLivePublicStatus(`feature-gateway:${method}`, !genericNoAutoRefresh && featureNavigator !== null);
+      // the public-status-only presentation. The bootstrap guard above prevents
+      // duplicate provider requests during navigator construction.
     } else if (feature.id === 'world-events') {
       launchConsole?.close();
       socialExplorer?.close();
@@ -8994,7 +9012,7 @@ addEventListener('pointerdown',event=>{
   // selection re-attaches (additive, 2026-09-18).
   if(blockWorld?.getManipulateMode?.())blockWorld?.detachManipulator?.('empty-space');
 });
-const immersiveSession = createImmersiveSession({THREE,renderer,scene,camera,controls,targets:raycastTargets,onSelect:(object)=>{
+const immersiveSession = createImmersiveSession({THREE,allowedModes:['immersive-vr'],renderer,scene,camera,controls,targets:raycastTargets,onSelect:(object)=>{
   if(realityAssembly?.active && realityAssembly.selectObject(object))return;
   if(personStudio?.active && personStudio.selectObject(object))return;
   const content=blockWorld?.resolveContentTarget?.(object);
