@@ -228,6 +228,13 @@ class AcknowledgingCheckpointWithoutPersistence(MemoryCheckpointAuthority):
         return True
 
 
+class FailingKeyRegistry(SQLiteKeyRegistry):
+    """Fault fixture: simulates a registry write failure after KMS generation."""
+
+    def register_rotated_key(self, **kwargs):
+        raise sqlite3.OperationalError("simulated registry write failure")
+
+
 class KeyRecoveryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -264,6 +271,41 @@ class KeyRecoveryTests(unittest.TestCase):
                 self.custodians,
                 self.authority,
             )
+        with self.assertRaises(CustodyError):
+            KeyLifecycleManager(
+                self.registry,
+                None,
+                self.custodians,
+                self.authority,
+                allow_test_adapters=True,
+            )
+
+    def test_unregistered_generated_signing_key_is_revoked(self):
+        registry = FailingKeyRegistry(sqlite3.connect(":memory:"))
+        authority = MemoryCheckpointAuthority()
+        signing = MemoryCustody(
+            custodian_id="owner-signing",
+            provider_id="owner-signing-kms",
+            authority_domain="owner-key-domain",
+        )
+        custodians = [
+            MemoryCustody(
+                custodian_id=f"custodian-{index}",
+                provider_id=f"provider-{index}",
+                authority_domain=f"admin-domain-{index}",
+            )
+            for index in range(1, SHARE_COUNT + 1)
+        ]
+        keys = KeyLifecycleManager(
+            registry, signing, custodians, authority, allow_test_adapters=True
+        )
+        with self.assertRaises(CustodyError):
+            keys.create_signing_key("owner")
+        self.assertEqual(len(signing.private), 1)
+        self.assertEqual(
+            next(iter(signing.private.values()))["status"],
+            "revoked",
+        )
 
     def test_recovery_checks_key_epoch_before_releasing_any_packet(self):
         envelope = self.recovery.create_recovery_envelope(
