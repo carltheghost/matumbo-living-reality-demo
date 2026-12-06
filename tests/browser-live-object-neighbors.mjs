@@ -270,7 +270,8 @@ async function controlScrollDirection(locator) {
     while (current && current !== panel) {top += current.offsetTop; current = current.offsetParent;}
     if (current !== panel) return null;
     const bottom = top + element.offsetHeight;
-    return {panelId: panel.id, inspector: panel.classList.contains('assembly-inspector'),
+    const localCenterDelta = top + element.offsetHeight / 2 - (panel.scrollTop + panel.clientHeight / 2);
+    return {panelId: panel.id, inspector: panel.classList.contains('assembly-inspector'),localCenterDelta,
       direction: top < panel.scrollTop ? -1 : bottom > panel.scrollTop + panel.clientHeight ? 1 : 0};
   });
 }
@@ -283,14 +284,15 @@ async function nativeControlHit(locator) {
     const scroll = await controlScrollDirection(locator);
     if (!scroll?.direction) break;
     const panel = scroll.inspector ? page.locator('.assembly-inspector') : page.locator('#' + scroll.panelId);
-    if (!await scrollSkin(panel, scroll.direction)) break;
+    if (!await scrollSkin(panel, scroll.direction, scroll.localCenterDelta)) break;
     point = await hit(locator);
   }
   return point;
 }
 async function stableControlHit(locator, label) {
-  await nativeControlHit(locator);
-  let previous = null;
+  // The native scroll probe already observed a hit point. Reuse that first
+  // sample; the second still follows two real animation frames below.
+  let previous = await nativeControlHit(locator);
   const deadline = now() + 10000;
   while (now() < deadline) {
     await paint();
@@ -340,6 +342,13 @@ async function selectFeature(featureId, query, name) {
   await typeInto(assembly.locator('[data-search]'), query, 'Object directory search');
   await activate(assembly.getByRole('button', {name: 'Select ' + name, exact: true}), 'Select ' + name);
   await page.waitForFunction(id => window.__TUMBO_REALITY_ASSEMBLY__.getSnapshot().selectedId === id, featureId);
+  if(mode==='keyboard'&&['chess','youtube'].includes(featureId)){
+    await expect.poll(()=>page.evaluate(id=>{
+      const surface=window.__TUMBO_REALITY_ASSEMBLY__.getSnapshot().liveSurfaces.find(item=>item.featureId===id);
+      return Boolean(surface&&document.getElementById(surface.panelId)?.contains(document.activeElement));
+    },featureId)).toBe(true);
+    recordEvidence({kind:'keyboard-entry-focus',featureId,insideExactOwner:true});
+  }
 }
 async function screenshot(label) {
   const name = String(++screenshotIndex).padStart(2, '0') + '-' + label + '.png';
@@ -347,14 +356,15 @@ async function screenshot(label) {
     mask: [page.locator('[data-studio-note]'), page.locator('[data-music-invitation]')]});
   screenshots.push(name);
 }
-async function scrollSkin(panel, direction = 1) {
+async function scrollSkin(panel, direction = 1, localCenterDelta = null) {
   const beforeScroll = await panel.evaluate(element => element.scrollTop);
+  let requestedWheelDelta = null;
   const point = await panel.evaluate((element, direction) => {
     const rect = element.getBoundingClientRect();
     // Avoid the chess canvas, embedded player, text fields, and their own
     // wheel handlers. A real user can scroll the reading skin at its edge.
     for (const yFraction of direction > 0 ? [.7,.5,.3] : [.3,.5,.7]) {
-      for (const xFraction of [.04,.96,.1,.9]) {
+      for (const xFraction of [.04,.96,.1,.9,.2,.8]) {
         const x = rect.left + rect.width * xFraction, y = rect.top + rect.height * yFraction;
         if (x < 2 || y < 2 || x >= innerWidth - 2 || y >= innerHeight - 2) continue;
         const actual = document.elementFromPoint(x,y);
@@ -382,14 +392,20 @@ async function scrollSkin(panel, direction = 1) {
       }
     } finally {await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});}
   } else {
+    // Wheel delta and scrollTop use local CSS pixels. Near the control,
+    // shorten the last wheel step instead of overshooting it by 420px.
+    requestedWheelDelta = Number.isFinite(localCenterDelta)
+      ? Math.max(-420,Math.min(420,localCenterDelta)) : direction * 420;
+    if (Math.abs(requestedWheelDelta) < .5) return false;
+    direction = Math.sign(requestedWheelDelta);
     await page.mouse.move(point.x, point.y);
-    await page.mouse.wheel(0, direction * 420);
+    await page.mouse.wheel(0, requestedWheelDelta);
   }
   await paint();
   const afterScroll = await panel.evaluate(element => element.scrollTop);
   const delta = afterScroll - beforeScroll;
   recordAction({kind:'scroll-skin',panel:await panel.getAttribute('id'),input:mode,
-    direction,beforeScroll,afterScroll,delta,progressed:direction*delta>.25});
+    direction,localCenterDelta,requestedWheelDelta,beforeScroll,afterScroll,delta,progressed:direction*delta>.25});
   // A gesture intercepted by another control, or a panel already at its
   // boundary, must not trigger eight identical retries at every angle.
   return direction * delta > .25;
@@ -404,7 +420,37 @@ async function revealControl(targets, panel, requiredSelection, label) {
   const checkBudget = () => assert.ok(now()<deadline,
     'NATIVE_NEIGHBOR_UNREACHABLE: ' + label + ' exceeded its three-minute native navigation budget');
   const viewToggle = page.locator('#reality-assembly [data-view-controls-toggle]');
+  async function hideView() {
+    checkBudget();
+    if (mode === 'keyboard') {
+      // Music owns Escape while focus is inside its skin. Send the existing
+      // toolbar dismissal only when camera chrome owns keyboard focus.
+      const ownsFocus = await viewToggle.evaluate(toggle => toggle === document.activeElement
+        || document.getElementById('assembly-view-controls').contains(document.activeElement));
+      assert.equal(ownsFocus,true,'View controls must own focus before their Escape dismissal');
+      const started = now();
+      await page.keyboard.press('Escape');
+      recordAction({kind:'key',label:'Hide viewpoint toolbar',input:mode,key:'Escape',
+        milliseconds:Math.round(now()-started)});
+      await paint();
+      await assertWorldAlignment();
+    } else await activate(viewToggle,'Hide viewpoint toolbar');
+    await expect(viewToggle).toHaveAttribute('aria-expanded','false');
+    await expect(page.locator('#assembly-view-controls')).toBeHidden();
+    const current = await page.evaluate(() => {
+      const {selectedId,active}=window.__TUMBO_REALITY_ASSEMBLY__.getSnapshot();
+      return {selectedId,active};
+    });
+    assert.deepEqual(current,{selectedId:requiredSelection,active:true},'Closing View changed object selection or left the assembly');
+  }
   async function findTarget() {
+    // Prefer any already-reachable control before scrolling or moving focus
+    // to an earlier candidate. Resign can be visible while Moves is clipped.
+    for (const target of targets) {
+      checkBudget();
+      const point = await hit(target.locator);
+      if (point) return {...target,point};
+    }
     for (const target of targets) {
       checkBudget();
       let point = await nativeControlHit(target.locator);
@@ -443,7 +489,7 @@ async function revealControl(targets, panel, requiredSelection, label) {
       // A visible neighbor can sit behind the open View sheet. Close the
       // sheet with its native trigger before trying the object's own control.
       if (await hit(panel) && await viewToggle.getAttribute('aria-expanded') === 'true') {
-        await activate(viewToggle, 'Hide viewpoint toolbar');
+        await hideView();
       }
       const found = await findTarget();
       if (found) {

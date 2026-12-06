@@ -28,6 +28,41 @@ def ready(page, feature):
 def activate(control, mobile):
     control.tap() if mobile else control.press('Enter')
 
+def tap_projected_replay(page, control):
+    """Tap the observed CSS3D control, with no forced action or DOM click."""
+    # Locator.tap already scrolls before dispatching. Keep that preparation,
+    # then measure the actual viewport hit instead of an inferred 3D quad.
+    control.scroll_into_view_if_needed()
+    assert_world_alignment(page)
+    expect(control).to_be_enabled()
+    previous = None
+    for _ in range(20):
+        point = control.evaluate(r'''element => {
+          if (!element.isConnected || element.matches(':disabled')) return null;
+          const rect = element.getBoundingClientRect();
+          if (rect.width<=0 || rect.height<=0) return null;
+          const x=rect.left+rect.width/2, y=rect.top+rect.height/2;
+          if (x<1 || y<1 || x>=innerWidth-1 || y>=innerHeight-1) return null;
+          const hit=document.elementFromPoint(x,y);
+          return hit===element || element.contains(hit) ? {x,y,width:rect.width,height:rect.height} : null;
+        }''')
+        if point and previous and all(abs(point[key]-previous[key])<1 for key in ['x','y','width','height']):
+            control.evaluate(r'''element => {
+              window.__nativeReplayEvents=[];
+              element.addEventListener('click',event=>window.__nativeReplayEvents.push({
+                trusted:event.isTrusted,pointerType:event.pointerType,target:event.target.id,owner:event.currentTarget.id
+              }),{once:true,capture:true});
+            }''')
+            page.touchscreen.tap(point['x'],point['y'])
+            page.wait_for_function('__nativeReplayEvents.length===1')
+            events=page.evaluate('__nativeReplayEvents')
+            assert events[0]['trusted'] and events[0]['pointerType']=='touch' and events[0]['owner']=='tt-replay', events
+            report['projectedReplayTap']={'point':point,'events':events}
+            return
+        previous = point
+        page.wait_for_function('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))', timeout=5000)
+    raise AssertionError('Replay has no stable native touch point on its actual projected surface')
+
 def select_feature(page, feature, mobile):
     """Follow the current visible directory action, including its exact name."""
     assembly = page.locator('#reality-assembly')
@@ -240,7 +275,7 @@ try:
             page.locator('#tt-key').fill('new-form-key-must-not-be-used')
             assert_world_alignment(page)
             replay = page.locator('#tt-replay')
-            replay.tap() if mobile else replay.press('Enter')
+            tap_projected_replay(page, replay) if mobile else replay.press('Enter')
             assert_world_alignment(page)
             assert page.evaluate('__ownerLedger.journalCount()') == transferred
             assert page.evaluate('__ownerLedger.balance("u:unintended-replay-target","TUMBO")') == 0

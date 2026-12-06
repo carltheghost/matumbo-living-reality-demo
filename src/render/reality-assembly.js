@@ -336,7 +336,12 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   function setDirectory(open,{restoreFocus=false,focusSearch=true}={}){
     root.classList.toggle('assembly-directory-open',open);directoryToggle.setAttribute('aria-expanded',String(open));
      if(open){setViewControlsVisible(false);root.classList.remove('assembly-clean','assembly-object-focused');if(focusSearch)find('[data-search]').focus();}
-    else if(restoreFocus)directoryToggle.focus();
+    else if(restoreFocus){
+      // The compact directory trigger is hidden on desktop. Returning focus
+      // to the visible Locate button also avoids reopening quick search.
+      const trigger=directoryToggle.getClientRects().length?directoryToggle:find('[data-quick-find] button[type="submit"]');
+      trigger?.focus({preventScroll:true});
+    }
   }
   directoryToggle.onclick=()=>setDirectory(!root.classList.contains('assembly-directory-open'),{restoreFocus:true});directoryClose.onclick=()=>setDirectory(false,{restoreFocus:true});
   const resizeFocus=()=>{
@@ -516,6 +521,25 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   }
   function surfaceForElement(element){
     return [...mountedSurfaces.values()].find(record=>record.front===element||record.front.contains(element))??null;
+  }
+  function focusFeatureEntry(featureId){
+    const record=mountedSurfaces.get(featureId);
+    if(!record?.livePanel||record.livePanel.hidden)return false;
+    const revision=surfaceContextRevision,previousFocus=document.activeElement;
+    // CSS3D first reparents the existing panel during its render. Transfer
+    // keyboard focus after that move, and only for this still-current entry.
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if(destroyed||!active||revision!==surfaceContextRevision||workspace.activeId!==record.workspaceId
+        ||mountedSurfaces.get(featureId)!==record||record.livePanel.hidden
+        ||!record.livePanel.isConnected||![previousFocus,document.body].includes(document.activeElement))return;
+      const state=owner.getSnapshot();
+      if(state.mode!=='present'||state.selectedId!==featureId)return;
+      const control=[...record.livePanel.querySelectorAll('button,input,select,textarea,a[href],summary,[tabindex]')]
+        .find(element=>element.tabIndex>=0&&!element.disabled&&!element.closest('[hidden],[inert]')
+          &&element.getClientRects().length&&getComputedStyle(element).visibility==='visible');
+      control?.focus({preventScroll:true});
+    }));
+    return true;
   }
   function hasLiveFeaturePanel(panelId){
     return typeof panelId==='string'&&active&&owner.getSnapshot().mode==='present'&&[...mountedSurfaces.values()].some(record=>
@@ -820,8 +844,8 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   }
   for(const feature of ordered){
     const groupId=resolveRealityLensGroup(feature.id),domain=catalogSections.get(groupId);
-    const visibleLabel=labelFor(feature),button=document.createElement('button');button.type='button';button.textContent=visibleLabel;button.setAttribute('aria-label',feature.id==='asset-token'?'Select TUMBO Asset Token · simulation only':`Select ${visibleLabel}`);button.onclick=guard(()=>{select(feature.id);if(interaction!=='move')enter(feature.id);if(root.classList.contains('assembly-directory-open'))setDirectory(false,{restoreFocus:true});});(domain?.children??find('.assembly-catalog')).append(button);catalog.set(feature.id,button);
-    const label=document.createElement('button');label.type='button';label.className='assembly-node-label';label.textContent=visibleLabel;label.dataset.group=groupId;label.setAttribute('aria-label',feature.id==='asset-token'?'Focus TUMBO Asset Token · simulation only':`Aperi ${visibleLabel} · instrumentum`);label.onclick=guard(()=>{select(feature.id);if(interaction!=='move')enter(feature.id);});label.onpointerenter=()=>{hovered=feature.id;render();};label.onpointerleave=()=>{hovered=null;render();};find('.assembly-labels').append(label);labels.set(feature.id,label);
+    const visibleLabel=labelFor(feature),button=document.createElement('button');button.type='button';button.textContent=visibleLabel;button.setAttribute('aria-label',feature.id==='asset-token'?'Select TUMBO Asset Token · simulation only':`Select ${visibleLabel}`);button.onclick=guard(event=>{select(feature.id);if(interaction!=='move')enter(feature.id);if(root.classList.contains('assembly-directory-open'))setDirectory(false,{restoreFocus:true});if(event?.detail===0&&interaction!=='move')focusFeatureEntry(feature.id);});(domain?.children??find('.assembly-catalog')).append(button);catalog.set(feature.id,button);
+    const label=document.createElement('button');label.type='button';label.className='assembly-node-label';label.textContent=visibleLabel;label.dataset.group=groupId;label.setAttribute('aria-label',feature.id==='asset-token'?'Focus TUMBO Asset Token · simulation only':`Aperi ${visibleLabel} · instrumentum`);label.onclick=guard(event=>{select(feature.id);if(interaction!=='move')enter(feature.id);if(event?.detail===0&&interaction!=='move')focusFeatureEntry(feature.id);});label.onpointerenter=()=>{hovered=feature.id;render();};label.onpointerleave=()=>{hovered=null;render();};find('.assembly-labels').append(label);labels.set(feature.id,label);
   }
   const catalogSearch=find('[data-search]'),quickSearch=find('[data-quick-search]');
   const applySearch=queryValue=>{
