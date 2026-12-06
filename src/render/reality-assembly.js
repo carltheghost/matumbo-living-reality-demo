@@ -142,7 +142,7 @@ export function livingReadingInsets({chromeRects=[],viewportHeight,projection}={
   };
 }
 
-export function createRealityAssembly({THREE,renderer,scene,camera,controls,world,targets,features,relationships={},onNavigate,onSpaceNavigate=()=>{},onFrame,onPanelFrame=()=>{},onActiveChange=()=>{},readFeature=()=>null,environmentTexture=null,reducedMotion=false}){
+export function createRealityAssembly({THREE,renderer,scene,camera,controls,world,targets,features,relationships={},onNavigate,onSpaceNavigate=()=>{},onFrame,onPanelFrame=()=>{},onActiveChange=()=>{},onSurfaceClose=()=>{},readFeature=()=>null,environmentTexture=null,reducedMotion=false}){
   // Initial density only; the optical composer sizes a reading skin from
   // its actual projection. Geometry owns the surface; text never gets scaled
   // down to fit an arbitrary desktop raster.
@@ -210,32 +210,33 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
 `;
   const cssSurfaceHost=document.createElement('div');cssSurfaceHost.className='assembly-css3d-host';cssSurfaceHost.setAttribute('aria-label','Interactive surfaces attached to selected object');root.prepend(cssSurfaceHost);
   document.body.append(root);
-  let css3dRenderer=null,CSS3DObject=null,mountedSurface=null,css3dFailed=false,destroyed=false;
+  let css3dRenderer=null,CSS3DObject=null,mountedSurface=null,css3dFailed=false,destroyed=false,surfaceContextRevision=0;
+  const mountedSurfaces=new Map();
   function recoverCss3dFailure(){
     if(destroyed)return;
     css3dFailed=true;
-    if(mountedSurface){
-      const node=spatial.nodes.get(mountedSurface.featureId);
+    for(const record of mountedSurfaces.values()){
+      const node=spatial.nodes.get(record.featureId);
       if(node){node.surfaceReading=false;node.surfaceStretch=[1,1,1];}
-      for(const surface of mountedSurface.surfaces){surface.object3d?.removeFromParent();surface.object3d=null;}
-      mountedSurface.objects=[];
+      for(const surface of record.surfaces){surface.object3d?.removeFromParent();surface.object3d=null;}
+      record.objects=[];
     }
     css3dRenderer?.domElement.remove();css3dRenderer=null;CSS3DObject=null;
-    if(mountedSurface)materializeSurfaceObjects(mountedSurface);
+    for(const record of mountedSurfaces.values())materializeSurfaceObjects(record);
   }
   // A resize changes only the projection. Retain the user's currently
   // focused control on the same mounted skin, not a screen-coordinate scroll
   // offset that is meaningless once the object has reflowed.
   const resizeCss3d=()=>{
     if(!css3dRenderer)return;
-    if(active&&mountedSurface){
-      const control=document.activeElement;
-      mountedSurface.resizeAnchor=mountedSurface.livePanel&&mountedSurface.front.contains(control)
+    if(active){
+      const control=document.activeElement,record=surfaceForElement(control);
+      if(record)record.resizeAnchor=record.livePanel&&record.front.contains(control)
         &&control?.matches?.('input,textarea,select,button,summary,a[href],[contenteditable="true"]')
         ?{control,frames:0,stableFrames:0,composition:null,lastTarget:null}:null;
     }
     try{css3dRenderer.setSize(innerWidth,innerHeight);}catch{recoverCss3dFailure();return;}
-    if(active&&mountedSurface)focus();
+    if(active){const record=surfaceForElement(document.activeElement);if(record||mountedSurface)focus(record?.featureId);}
   };
   function keepFocusedReadingControl(record){
     const anchor=record?.resizeAnchor;
@@ -259,7 +260,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     // Pointer, keyboard and wheel intent still cancel immediately.
     if(anchor.stableFrames>=3||++anchor.frames>=90)record.resizeAnchor=null;
   }
-  function cancelReadingAnchor(){if(mountedSurface)mountedSurface.resizeAnchor=null;}
+  function cancelReadingAnchor(){for(const record of mountedSurfaces.values())record.resizeAnchor=null;}
   import('three/addons/renderers/CSS3DRenderer.js').then(module=>{
     if(destroyed)return;
     CSS3DObject=module.CSS3DObject;
@@ -267,7 +268,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     css3dRenderer.domElement.className='assembly-css3d-renderer';
     css3dRenderer.domElement.setAttribute('aria-label','Interactive object surfaces');
     cssSurfaceHost.append(css3dRenderer.domElement);resizeCss3d();
-    if(mountedSurface)materializeSurfaceObjects(mountedSurface);
+    for(const record of mountedSurfaces.values())materializeSurfaceObjects(record);
   }).catch(recoverCss3dFailure);
   window.addEventListener('resize',resizeCss3d);
   let lastAssemblyFocus=null,resizeFocusUntil=0;
@@ -388,7 +389,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     if(active&&activeLensMode)scene.background=creatorBackground??spatial.backdrop;
   }
   const currentObject=()=>owner.getSnapshot().objects.find(object=>object.id===owner.getSnapshot().selectedId);
-  function snapshot(){return {...owner.getSnapshot(),active,viewMode,interaction,spaceId:activeLensGroup,spaceView:activeLensGroup&&activeLensGroup!=='*'?'space':spatial.getSnapshot().focusedId?'feature':'gateway',camera:{position:camera.position.toArray(),target:controls.target.toArray()},spatial:spatial.getSnapshot(),layoutDiagnostics:initialLayout.diagnostics,reality:workspace.getSnapshot()};}
+  function snapshot(){return {...owner.getSnapshot(),surfaceContextRevision,liveSurfaces:[...mountedSurfaces.values()].filter(record=>record.livePanel&&!record.livePanel.hidden).map(record=>({featureId:record.featureId,panelId:record.livePanel.id})),active,viewMode,interaction,spaceId:activeLensGroup,spaceView:activeLensGroup&&activeLensGroup!=='*'?'space':spatial.getSnapshot().focusedId?'feature':'gateway',camera:{position:camera.position.toArray(),target:controls.target.toArray()},spatial:spatial.getSnapshot(),layoutDiagnostics:initialLayout.diagnostics,reality:workspace.getSnapshot()};}
   function faceText(face,feature,surface,detail){
     if(face==='back')return {eyebrow:'CONTINUATIO · IDEM INSTRUMENTUM',title:surface.label,body:surface.description||surface.summary,detail:surface.boundary};
     if(face==='left')return {eyebrow:'STATUS · LOCALIS',title:surface.state,body:detail?.summary||'Status ex instrumento locali, non ex titulo decorativo.',detail:`Forma ${latinShapes[surface.shape]??surface.shape} · ${surface.size.toFixed(1)}×`};
@@ -416,6 +417,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     page.append(eyebrow,title,body,detail,button);return page;
   }
   function materializeSurfaceObjects(record){
+    if(record&&mountedSurfaces.get(record.featureId)!==record)return;
     if(css3dFailed&&record){
       cssSurfaceHost.dataset.surfaceFallback='true';if(record.front.parentNode!==cssSurfaceHost)cssSurfaceHost.append(record.front);
       cssSurfaceHost.setAttribute('aria-label','Accessible reading mode: 3D surface renderer unavailable');
@@ -430,12 +432,12 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     }
     record.objects=record.surfaces.map(surface=>surface.object3d);record.shape=null;
   }
-  function sizeAndPlaceSurface(record){
+  function sizeAndPlaceSurface(record,state=owner.getSnapshot()){
     if(!record||!CSS3DObject||css3dFailed)return;
-    const node=spatial.nodes.get(record.featureId),feature=featureMap.get(record.featureId),data=owner.getSnapshot().objects.find(item=>item.id===record.featureId);
+    const node=spatial.nodes.get(record.featureId),feature=featureMap.get(record.featureId),data=state.objects.find(item=>item.id===record.featureId);
     if(!node||!feature||!data)return;
     const shape=data.shape??'rectangle',profile=profileFor(data.id,shape),layout=realityObjectSurfaceEngine.wrapLayout(shape,{profile}),detail=readFeature(record.featureId),stage=spatial.nodes.get(record.featureId)?.revealStage??0;
-    const surface=realityObjectSurfaceEngine.describe({feature,object:data,stage,summary:detail?.summary,readOnly:owner.getSnapshot().mode==='past'});
+    const surface=realityObjectSurfaceEngine.describe({feature,object:data,stage,summary:detail?.summary,readOnly:state.mode==='past'});
     const cameraWorld=camera.getWorldPosition(new THREE.Vector3()),lensState=spatial.getSnapshot();
     // Turn the entire object, including its volume, seams and interaction
     // skin. A disconnected camera-facing panel would violate ownership.
@@ -445,7 +447,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     const primary=layout[0],facePoint=node.root.localToWorld(new THREE.Vector3(...primary.position));
     const projection=realityObjectSurfaceEngine.readingProjection({shape,profile,viewportWidth:innerWidth,viewportHeight:innerHeight});
     node.surfaceStretch=projection.stretch;
-    root.dataset.readingProjection=projection.mode;
+    if(record===mountedSurface)root.dataset.readingProjection=projection.mode;
     record.intro?.setCompact(projection.mode!=='desktop');
     const composition=realityObjectSurfaceEngine.compose({shape,profile,worldScale:node.root.scale.x,verticalScale:node.root.scale.y,distance:Math.max(.1,cameraWorld.distanceTo(facePoint)),viewportWidth:innerWidth,viewportHeight:innerHeight,fov:camera.fov});
     const densityChanged=!record.composition||Math.abs(composition.pixelsPerUnit-record.composition.pixelsPerUnit)/record.composition.pixelsPerUnit>.04||Math.abs(composition.pixelsPerUnitY-record.composition.pixelsPerUnitY)/record.composition.pixelsPerUnitY>.04;
@@ -502,8 +504,35 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       }
     });
   }
-  function clearFeatureSurface(){
-    const record=mountedSurface;if(!record)return false;mountedSurface=null;
+  function surfaceForElement(element){
+    return [...mountedSurfaces.values()].find(record=>record.front===element||record.front.contains(element))??null;
+  }
+  function hasLiveFeaturePanel(panelId){
+    return typeof panelId==='string'&&active&&owner.getSnapshot().mode==='present'&&[...mountedSurfaces.values()].some(record=>
+      record.workspaceId===workspace.activeId&&record.livePanel?.id===panelId&&!record.livePanel.hidden);
+  }
+  function prepareFeatureNavigation(featureId){
+    const state=owner.getSnapshot(),errors=[];
+    for(const record of [...mountedSurfaces.values()]){
+      try{
+        if(record.workspaceId!==workspace.activeId||state.mode!=='present')clearFeatureSurface(record.featureId);
+        else if(record.livePanel?.hidden||(!record.livePanel&&record.featureId!==featureId))clearFeatureSurface(record.featureId,{closePanel:false});
+      }catch(error){errors.push(error);}
+    }
+    mountedSurface=mountedSurfaces.get(featureId)??null;
+    if(errors.length)throw new AggregateError(errors,'Object surface navigation cleanup failed');
+  }
+  function clearFeatureSurface(featureId=mountedSurface?.featureId,{closePanel=true,all=false}={}){
+    const records=all?[...mountedSurfaces.values()]:[mountedSurfaces.get(featureId)].filter(Boolean),errors=[];
+    for(const record of records){try{releaseFeatureSurface(record,{closePanel});}catch(error){errors.push(error);}}
+    if(errors.length)throw new AggregateError(errors,'Object surface cleanup failed');
+    return records.length>0;
+  }
+  function clearAllFeatureSurfaces(){surfaceContextRevision+=1;return clearFeatureSurface(null,{all:true});}
+  function releaseFeatureSurface(record,{closePanel}){
+    if(mountedSurfaces.get(record.featureId)!==record)return;
+    mountedSurfaces.delete(record.featureId);
+    if(mountedSurface===record)mountedSurface=null;
     record.flowObserver?.disconnect();
     record.intro?.restore();
     record.front.querySelectorAll('[data-surface-flow]').forEach(element=>element.removeAttribute('data-surface-flow'));
@@ -520,22 +549,29 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       if(restore.panelSpace===null)panel.removeAttribute('data-panel-space');else panel.setAttribute('data-panel-space',restore.panelSpace);
       if(restore.compact===null)panel.removeAttribute('data-compact');else panel.setAttribute('data-compact',restore.compact);
       if(restore.noPanelDrag===null)panel.removeAttribute('data-no-panel-drag');else panel.setAttribute('data-no-panel-drag',restore.noPanelDrag);
-      if(restore.parent){if(restore.next?.parentNode===restore.parent)restore.parent.insertBefore(panel,restore.next);else restore.parent.append(panel);}
+      if(restore.placeholder?.parentNode)restore.placeholder.replaceWith(panel);
+      else if(restore.parent){if(restore.next?.parentNode===restore.parent)restore.parent.insertBefore(panel,restore.next);else restore.parent.append(panel);}
+      restore.placeholder?.remove();
       document.dispatchEvent(new CustomEvent('matumbo:reality-lens-surface-attachment',{detail:{panelId:panel.id,attached:false}}));
     }
-    root.classList.remove('assembly-has-live-object-surface');
+    root.classList.toggle('assembly-has-live-object-surface',mountedSurfaces.size>0);
     if(record.fallback)record.front.remove();
-    return true;
+    if(closePanel&&record.livePanel){record.livePanel.hidden=true;onSurfaceClose(record.featureId,record.livePanel.id);}
   }
   function mountFeatureSurface(featureId,panel=null){
     const feature=featureMap.get(featureId),node=spatial.nodes.get(featureId),object=owner.getSnapshot().objects.find(item=>item.id===featureId);
-    if(!feature||!node||!object)return false;
-    if(mountedSurface?.featureId===featureId&&mountedSurface.livePanel===panel)return true;
-    clearFeatureSurface();
+    if(destroyed||!active||!feature||!node||!object||owner.getSnapshot().mode!=='present')return false;
+    const existing=mountedSurfaces.get(featureId);
+    if(existing&&existing.livePanel===panel&&(!panel||!panel.hidden)){mountedSurface=existing;return true;}
+    if(existing)clearFeatureSurface(featureId,{closePanel:false});
+    // A physical panel shared by feature aliases has one spatial owner.
+    for(const record of [...mountedSurfaces.values()])if(panel&&record.livePanel===panel)clearFeatureSurface(record.featureId,{closePanel:false});
     const livePanel=panel&&!panel.hidden?panel:null,fallback=!livePanel,front=livePanel??makeFallbackFront(feature,object),detail=readFeature(featureId),surface=realityObjectSurfaceEngine.describe({feature,object,stage:node.revealStage??0,summary:detail?.summary,readOnly:owner.getSnapshot().mode==='past'});
     const initialFace=realityObjectSurfaceEngine.wrapLayout(surface.shape,{profile:profileFor(featureId,surface.shape)})[0];
     const restore=livePanel?{parent:livePanel.parentNode,next:livePanel.nextSibling,style:livePanel.getAttribute('style'),shape:livePanel.getAttribute('data-object-shape'),profiledSurface:livePanel.getAttribute('data-profiled-surface'),nativeReadingFacet:livePanel.getAttribute('data-native-reading-facet'),surfaceMode:livePanel.getAttribute('data-surface-mode'),lensAttached:livePanel.getAttribute('data-lens-surface-attached'),panelSpace:livePanel.getAttribute('data-panel-space'),compact:livePanel.getAttribute('data-compact'),noPanelDrag:livePanel.getAttribute('data-no-panel-drag'),hadLensClass:livePanel.classList.contains('reality-lens-feature-panel')} : null;
     if(livePanel){
+      restore.placeholder=document.createComment('Reality Lens panel return position');
+      restore.parent?.insertBefore(restore.placeholder,livePanel);
       livePanel.classList.add('reality-lens-feature-panel');livePanel.dataset.lensSurfaceAttached='true';livePanel.dataset.objectShape=surface.shape;
       livePanel.dataset.nativeReadingFacet=String(!profileFor(featureId,surface.shape)&&Boolean(REALITY_NATIVE_READING_FACETS[surface.shape]));
       // The world rig owns movement. Legacy floating-panel capture must not
@@ -556,7 +592,8 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     }
     front.append(metadata);
     const surfaces=[{id:'front',element:front,object3d:null}];
-    mountedSurface={featureId,livePanel,restore,fallback,front,metadata,surfaces,objects:[],shape:null,composition:null,intro:livePanel?mountLivingSurfaceIntro(livePanel):null};
+    const record={featureId,workspaceId:workspace.activeId,livePanel,restore,fallback,front,metadata,surfaces,objects:[],shape:null,composition:null,intro:livePanel?mountLivingSurfaceIntro(livePanel):null};
+    mountedSurfaces.set(featureId,record);mountedSurface=record;
     // Discover structure, not feature names. The algorithm therefore also
     // handles older ID-styled consoles and future schema-generated controls.
     const annotateFlow=()=>{
@@ -567,9 +604,13 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
         else if((style.display==='flex'||style.display==='inline-flex')&&style.flexDirection==='row')element.dataset.surfaceFlow='row';
       }
     };
-    const flowObserver=new MutationObserver(changes=>{if(changes.some(change=>[...change.addedNodes].some(node=>node.nodeType===1)))annotateFlow();});
-    flowObserver.observe(front,{childList:true,subtree:true});mountedSurface.flowObserver=flowObserver;
-    requestAnimationFrame(()=>{if(mountedSurface?.front===front)annotateFlow();});
+    const flowObserver=new MutationObserver(changes=>{
+      if(mountedSurfaces.get(featureId)!==record)return;
+      if(livePanel?.hidden){clearFeatureSurface(featureId,{closePanel:false});render();return;}
+      if(changes.some(change=>[...change.addedNodes].some(node=>node.nodeType===1)))annotateFlow();
+    });
+    flowObserver.observe(front,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});record.flowObserver=flowObserver;
+    requestAnimationFrame(()=>{if(mountedSurfaces.get(featureId)===record)annotateFlow();});
     root.classList.add('assembly-has-live-object-surface');selectedSurface.hidden=true;materializeSurfaceObjects(mountedSurface);sizeAndPlaceSurface(mountedSurface);
     if(css3dFailed)say('Accessible reading mode: the 3D surface renderer is unavailable. Your feature controls still work.');
     return true;
@@ -599,6 +640,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     return createSideReality(featureId);
   }
   function enterSideReality(featureId,{announce=true,renderNow=true}={}){
+    clearAllFeatureSurfaces();
     const id=ensureSideReality(featureId);
     if(workspace.activeId!==id)workspace.travel(id);
     owner=workspace.timeline;
@@ -607,6 +649,8 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   }
   function returnToParentReality({announce=true,renderNow=true}={}){
     const current=workspace.getCurrentNode(),parent=current.parentId?workspace.getNode(current.parentId):null;
+    if(!parent)return false;
+    clearAllFeatureSurfaces();
     if(!workspace.returnToParent())return false;
     owner=workspace.timeline;
     if(renderNow)render();
@@ -618,6 +662,8 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   }
   function render(){
     const state=owner.getSnapshot(),feature=featureMap.get(state.selectedId),object=state.objects.find(item=>item.id===state.selectedId);
+    if(state.mode!=='present')clearAllFeatureSurfaces();
+    if([...mountedSurfaces.values()].some(record=>record.workspaceId!==workspace.activeId))prepareFeatureNavigation(state.selectedId);
     spatial.apply(state,{viewMode,hoveredId:hovered});
     syncCreatorAppearance();
     const spatialSnapshot=spatial.getSnapshot(),coinState=feature.id==='asset-token'?spatialSnapshot.coinState:null;
@@ -666,7 +712,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     root.dataset.historyMode=state.mode;
   }
   function select(id,{approach=true,revealInspector=false}={}){
-    owner.select(id);activeLensGroup=null;spatial.setActiveGroup('*');spatial.focus(id);if(approach)focus();
+    owner.select(id);mountedSurface=mountedSurfaces.get(id)??null;activeLensGroup=null;spatial.setActiveGroup('*');spatial.focus(id);if(approach)focus();
     // Selecting an object must reveal its own attached living surface, not
     // force the old detached inspector over the scene. The central inspector
     // remains available through the Objectum toggle for deliberate inspection.
@@ -680,7 +726,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     const record=catalogSections.get(groupId);if(!record)return false;
     if(!active)open({lensMode:true});
     if(updateLocation)onSpaceNavigate(groupId);
-    tracking.cancel('space-changed');clearFeatureSurface();
+    tracking.cancel('space-changed');prepareFeatureNavigation(null);
     activeLensGroup=groupId;spatial.focus(null);spatial.setActiveGroup(groupId);
     if(closeDirectory)setDirectory(false);
     if(root.classList.contains('assembly-directory-open')){record.open=true;record.children.hidden=false;record.header.setAttribute('aria-expanded','true');record.section.scrollIntoView?.({block:'nearest'});}
@@ -696,14 +742,14 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       if(!(activeReality.kind==='side'&&activeReality.state?.featureId===object.id))enterSideReality(object.id,{announce:false,renderNow:false});
       owner.setOpen(object.id,true);
     }else{
-      owner.setOpen(object.id,false);
+      clearFeatureSurface(object.id);owner.setOpen(object.id,false);
       const activeReality=workspace.getCurrentNode();
       if(activeReality.kind==='side'&&activeReality.state?.featureId===object.id)returnToParentReality({announce:false,renderNow:false});
     }
     render();say(`${labelFor(featureMap.get(object.id))} · ${nextOpen?'apertum':'clausum'} · eadem identitas.`);
   }
-  function focus(){
-    const object=currentObject(),mobile=innerWidth<700,position=new THREE.Vector3(...object.position),node=spatial.nodes.get(object.id);
+  function focus(featureId=null){
+    const object=featureMap.has(featureId)?owner.getSnapshot().objects.find(item=>item.id===featureId):currentObject(),mobile=innerWidth<700,position=new THREE.Vector3(...object.position),node=spatial.nodes.get(object.id);
     // Camera distance follows the actual body volume and focus scale. A user
     // can intentionally enlarge an object, but a large cylinder no longer
     // turns into an accidental full-screen tube when selected.
@@ -731,7 +777,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     focusTarget=position.clone().add(opticalOffset);focusPosition=position.clone().add(outward).add(opticalOffset);spatial.focus(object.id);onFrame?.();
   }
   function overview({updateLocation=false}={}){
-    clearFeatureSurface();activeLensGroup=null;
+    prepareFeatureNavigation(null);activeLensGroup=null;
     spatial.setActiveGroup(null);
     focusTarget=new THREE.Vector3(...CLEAN_LANDING_CAMERA.target);
     focusPosition=new THREE.Vector3(...CLEAN_LANDING_CAMERA.position);
@@ -850,7 +896,8 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   const downOnObjectSurface=guard(event=>{
     if(interaction!=='move'||event.button!==0||!event.target?.closest?.('.reality-lens-feature-panel[data-lens-surface-attached=true],.assembly-wrap-face'))return;
     if(event.target?.closest?.('button,a,input,textarea,select,summary,iframe,[contenteditable="true"]'))return;
-    if(mountedSurface?.featureId&&!css3dFailed)down(event,mountedSurface.featureId);
+    const record=surfaceForElement(event.target);
+    if(record&&!css3dFailed)down(event,record.featureId);
   });
   cssSurfaceHost.addEventListener('pointerdown',downOnObjectSurface,true);
   const move=guard(event=>{
@@ -932,13 +979,15 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   function close(){
     orbitNavigation.cancel();
     if(!active)return;if(insideNavigation.getSnapshot().inside)insideNavigation.exit();setDirectory(false);active=false;onActiveChange(false);pointer=null;controls.enabled=true;root.hidden=true;spatial.layer.visible=false;document.body.classList.remove('assembly-mode');
-    tracking.cancel('assembly-closed');clearFeatureSurface();
-    spatial.setLensMode(false);activeLensMode=false;
-    if(saved){camera.position.copy(saved.position);controls.target.copy(saved.target);camera.fov=saved.fov;camera.updateProjectionMatrix();controls.minDistance=saved.min;controls.maxDistance=saved.max;world.visible=saved.worldVisible;scene.fog=saved.fog;scene.environment=saved.environment;scene.background=saved.background;saved=null;}
+    try{tracking.cancel('assembly-closed');clearAllFeatureSurfaces();}
+    finally{
+      spatial.setLensMode(false);activeLensMode=false;
+      if(saved){camera.position.copy(saved.position);controls.target.copy(saved.target);camera.fov=saved.fov;camera.updateProjectionMatrix();controls.minDistance=saved.min;controls.maxDistance=saved.max;world.visible=saved.worldVisible;scene.fog=saved.fog;scene.environment=saved.environment;scene.background=saved.background;saved=null;}
+    }
   }
   render();
   const selectionObserver=new MutationObserver(()=>{compactSelection.textContent=find('[data-title]').textContent;});selectionObserver.observe(find('[data-title]'),{childList:true});
-  return {open,close,openSpace:exploreGroup,overview,get active(){return active;},getSnapshot:snapshot,handleTrackingInput:input=>tracking.handle(input),setTrackingArrange:value=>tracking.setArrange(value),getTrackingSnapshot:()=>tracking.snapshot(),resetTrackingHomeLayout:()=>tracking.resetHome(),resolve:spatial.resolve,enterInside(id,options={}){if(!active)throw new Error('Open Reality Assembly before entering an object.');return insideNavigation.enter(id,options);},exitInside(){return insideNavigation.exit();},getInsideSnapshot(){return insideNavigation.getSnapshot();},focusFeature(id){if(!featureMap.has(id))return false;if(!active)open({lensMode:true,featureId:id});else select(id);return true;},mountFeatureSurface,clearFeatureSurface,setInspectorVisible(visible){selectedSurface.hidden=!visible;root.classList.toggle('assembly-object-focused',Boolean(visible));root.classList.toggle('assembly-clean',!visible);find('[data-clean]').textContent=visible?'Celare':'Objectum';find('[data-clean]').setAttribute('aria-pressed',String(Boolean(visible)));if(visible)render();},
+  return {open,close,openSpace:exploreGroup,overview,get active(){return active;},getSnapshot:snapshot,handleTrackingInput:input=>tracking.handle(input),setTrackingArrange:value=>tracking.setArrange(value),getTrackingSnapshot:()=>tracking.snapshot(),resetTrackingHomeLayout:()=>tracking.resetHome(),resolve:spatial.resolve,enterInside(id,options={}){if(!active)throw new Error('Open Reality Assembly before entering an object.');return insideNavigation.enter(id,options);},exitInside(){return insideNavigation.exit();},getInsideSnapshot(){return insideNavigation.getSnapshot();},focusFeature(id){if(!featureMap.has(id))return false;if(!active)open({lensMode:true,featureId:id});else select(id);return true;},mountFeatureSurface,clearFeatureSurface,prepareFeatureNavigation,hasLiveFeaturePanel,setInspectorVisible(visible){selectedSurface.hidden=!visible;root.classList.toggle('assembly-object-focused',Boolean(visible));root.classList.toggle('assembly-clean',!visible);find('[data-clean]').textContent=visible?'Celare':'Objectum';find('[data-clean]').setAttribute('aria-pressed',String(Boolean(visible)));if(visible)render();},
     getFeatureObject(id){const node=spatial.nodes.get(id);return node?{root:node.root,feature:featureMap.get(id),get shape(){return node.shape;}}:null;},
     applyCreatorDesign(input){
       const receipt=creatorScene.apply(input);syncActiveReality();render();
@@ -965,17 +1014,19 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       if(focusTarget&&!renderer.xr.isPresenting){const blend=reducedMotion?1:1-Math.exp(-dt*6);controls.target.lerp(focusTarget,blend);camera.position.lerp(focusPosition,blend);if(camera.position.distanceTo(focusPosition)<.02){focusTarget=null;focusPosition=null;}}
       const cameraDistance=camera.position.distanceTo(controls.target);
       cssSurfaceHost.hidden=Boolean(renderer.xr?.isPresenting);
-      if(mountedSurface){
-        const node=spatial.nodes.get(mountedSurface.featureId);
+      for(const record of [...mountedSurfaces.values()]){
+        if(record.livePanel?.hidden){clearFeatureSurface(record.featureId,{closePanel:false});render();continue;}
+        const node=spatial.nodes.get(record.featureId);
         if(node){node.surfaceReading=Boolean(css3dRenderer&&!css3dFailed&&!cssSurfaceHost.hidden);if(cssSurfaceHost.hidden)node.surfaceStretch=[1,1,1];}
       }
       const design=creatorScene.getDesign();
       spatial.update(dt,design?.motion==='off'?0:time,{reducedMotion:reducedMotion||Boolean(design&&design.motion!=='full'),cameraDistance,cameraPosition:camera.position});spatial.layer.updateMatrixWorld(true);camera.updateMatrixWorld();
       if(orbitOptions.open)orbitNavigation.update();
-      if(mountedSurface&&!cssSurfaceHost.hidden){
-        materializeSurfaceObjects(mountedSurface);sizeAndPlaceSurface(mountedSurface);
+      if(mountedSurfaces.size&&!cssSurfaceHost.hidden){
+        const state=owner.getSnapshot();
+        for(const record of mountedSurfaces.values()){materializeSurfaceObjects(record);sizeAndPlaceSurface(record,state);}
         try{css3dRenderer?.render(scene,camera);}catch{recoverCss3dFailure();say('Accessible reading mode: the 3D surface renderer is unavailable. Your feature controls still work.');}
-        keepFocusedReadingControl(mountedSurface);
+        for(const record of mountedSurfaces.values())keepFocusedReadingControl(record);
       }
       onPanelFrame(owner.getSnapshot().selectedId);
       const overlaps=(a,b)=>a.left<b.right+4&&a.right>b.left-4&&a.top<b.bottom+4&&a.bottom>b.top-4;
@@ -1055,5 +1106,5 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       }
       }
     },
-    destroy(){close();controls.removeEventListener('start',cancelCameraApproach);orbitNavigation.destroy();tracking.destroy();destroyed=true;clearFeatureSurface();globalThis.removeEventListener?.('pointerdown',inputPointer,true);window.removeEventListener('resize',resizeCss3d);window.removeEventListener('resize',resizeFocus);selectionObserver.disconnect();spatial.destroy();root.remove();stylesheet.remove();cssSurfaceHost.removeEventListener('pointerdown',downOnObjectSurface,true);cssSurfaceHost.removeEventListener('pointermove',move);cssSurfaceHost.removeEventListener('pointerup',release);cssSurfaceHost.removeEventListener('pointercancel',release);canvas.removeEventListener('pointerdown',down,true);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',release);canvas.removeEventListener('pointercancel',release);canvas.removeEventListener('wheel',resizeOnScroll,true);root.removeEventListener('wheel',resizeOnScroll,true);document.removeEventListener('keydown',keys);}};
+    destroy(){destroyed=true;try{close();}finally{controls.removeEventListener('start',cancelCameraApproach);orbitNavigation.destroy();tracking.destroy();clearAllFeatureSurfaces();globalThis.removeEventListener?.('pointerdown',inputPointer,true);window.removeEventListener('resize',resizeCss3d);window.removeEventListener('resize',resizeFocus);selectionObserver.disconnect();spatial.destroy();root.remove();stylesheet.remove();cssSurfaceHost.removeEventListener('pointerdown',downOnObjectSurface,true);cssSurfaceHost.removeEventListener('pointermove',move);cssSurfaceHost.removeEventListener('pointerup',release);cssSurfaceHost.removeEventListener('pointercancel',release);canvas.removeEventListener('pointerdown',down,true);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',release);canvas.removeEventListener('pointercancel',release);canvas.removeEventListener('wheel',resizeOnScroll,true);root.removeEventListener('wheel',resizeOnScroll,true);document.removeEventListener('keydown',keys);}}};
 }

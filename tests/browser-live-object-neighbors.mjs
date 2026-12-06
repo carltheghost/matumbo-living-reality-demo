@@ -1,0 +1,542 @@
+// Real app and local Music authority; all user actions use native browser input.
+// Diagnostic globals are read-only except this harness's own evidence/reference bag.
+import assert from 'node:assert/strict';
+import {spawn, execFileSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+import {createInterface} from 'node:readline';
+import {fileURLToPath} from 'node:url';
+import {mkdir, readdir, writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+
+const require = createRequire(process.env.MATUMBO_NODE_DEPENDENCIES ?? new URL('../package.json', import.meta.url));
+const {chromium} = require('playwright');
+const {expect} = require('playwright/test');
+const projectRoot = fileURLToPath(new URL('..', import.meta.url));
+const mode = process.env.MATUMBO_NEIGHBOR_BROWSER_DEVICE;
+const modes = {
+  mouse: {viewport: {width: 1365, height: 900}, isMobile: false, hasTouch: false, reducedMotion: 'no-preference'},
+  keyboard: {viewport: {width: 1365, height: 900}, isMobile: false, hasTouch: false, reducedMotion: 'no-preference'},
+  'touch-reduced-motion': {viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true, reducedMotion: 'reduce'},
+};
+assert.ok(Object.hasOwn(modes, mode), 'Set MATUMBO_NEIGHBOR_BROWSER_DEVICE to mouse, keyboard, or touch-reduced-motion');
+const evidenceDirectory = process.env.MATUMBO_NEIGHBOR_BROWSER_EVIDENCE;
+assert.ok(evidenceDirectory, 'A fresh evidence directory is required');
+await mkdir(evidenceDirectory, {recursive: true});
+assert.deepEqual(await readdir(evidenceDirectory), [], 'Refuse mixed or overwritten browser evidence');
+const source = {
+  commit: execFileSync('git', ['rev-parse', 'HEAD'], {cwd: projectRoot, encoding: 'utf8'}).trim(),
+  tree: execFileSync('git', ['rev-parse', 'HEAD^{tree}'], {cwd: projectRoot, encoding: 'utf8'}).trim(),
+};
+const checks = [];
+const actions = [];
+const errors = [];
+const screenshots = [];
+let stage = 'bootstrap';
+let browser;
+let context;
+let page;
+let cdp;
+let fixture;
+let replies;
+let fixtureErrors = '';
+let browserVersion = null;
+let reachability = null;
+let status = 'FAIL';
+let failure = null;
+let screenshotIndex = 0;
+const device = modes[mode];
+const scrub = value => String(value).replace(/music-ticket=[^\s"'<>]+/g, 'music-ticket=[redacted]');
+const now = () => performance.now();
+
+async function bounded(promise, label, milliseconds = 20000) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(label + ' timed out')), milliseconds);
+    })]);
+  } finally {clearTimeout(timer);}
+}
+async function nextReply() {
+  const result = await bounded(replies.next(), 'Native Music fixture reply');
+  assert.equal(result.done, false, 'Music fixture exited: ' + scrub(fixtureErrors));
+  return JSON.parse(result.value);
+}
+async function fixtureCommand(operation) {
+  fixture.stdin.write(JSON.stringify({operation}) + '\n');
+  return nextReply();
+}
+function begin(name) {
+  stage = name;
+  console.error('[Live neighbors] ' + mode + ': ' + name);
+}
+function pass(name, details = {}) {checks.push({name, status: 'PASS', ...details});}
+async function paint() {
+  await page.evaluate(() => new Promise(resolvePaint => requestAnimationFrame(() => requestAnimationFrame(resolvePaint))));
+}
+async function snapshot() {
+  return page.evaluate(() => {
+    const assembly = window.__TUMBO_REALITY_ASSEMBLY__;
+    const state = assembly.getSnapshot();
+    const chess = window.__TUMBO_CHESS_ARENA__.getSnapshot();
+    const music = window.__TUMBO_MUSIC_SURFACE__.getSnapshot();
+    const describe = id => {
+      const panel = document.getElementById(id);
+      return {connected: Boolean(panel?.isConnected), hidden: panel?.hidden,
+        attached: panel?.dataset.lensSurfaceAttached === 'true', parentClass: panel?.parentElement?.className,
+        rect: panel?.getBoundingClientRect().toJSON()};
+    };
+    const geometry = id => {
+      const object = state.objects.find(item => item.id === id);
+      return object ? {id, position: object.position, shape: object.shape, size: object.size, locked: object.locked} : null;
+    };
+    return {
+      selectedId: state.selectedId, active: state.active, liveSurfaces: state.liveSurfaces,
+      focusIsolated: state.spatial?.focusIsolated, camera: state.camera,
+      chess: {panel: describe('chess-console'), geometry: geometry('chess'), fen: chess.state.fen,
+        mode: chess.mode, difficulty: chess.difficulty, resigned: chess.resigned,
+        dimension: chess.dimension, sanLog: chess.sanLog,
+        disclosureOpen: document.querySelector('#chess-console .chess-arena-moves')?.open},
+      music: {panel: describe('youtube-player-console'), geometry: geometry('youtube'),
+        open: music.open, attached: music.attached, identity: music.identity,
+        queue: music.music.queue, favorites: music.music.favorites, interiorPath: music.interiorPath},
+    };
+  });
+}
+async function assertIdentity() {
+  const continuity = await page.evaluate(() => {
+    const before = window.__NEIGHBOR_REFERENCES__;
+    const assembly = window.__TUMBO_REALITY_ASSEMBLY__;
+    return {
+      renderer: before.renderer === window.__TUMBO_WORLD_RENDERER__,
+      camera: before.camera === window.__TUMBO_WORLD_CAMERA__,
+      controls: before.controls === window.__TUMBO_WORLD_CONTROLS__,
+      assembly: before.assembly === assembly,
+      chessOwner: before.chessOwner === window.__TUMBO_CHESS_ARENA__,
+      musicOwner: before.musicOwner === window.__TUMBO_MUSIC_SURFACE__,
+      chessPanel: before.chessPanel === document.getElementById('chess-console'),
+      musicPanel: before.musicPanel === document.getElementById('youtube-player-console'),
+      chessRoot: before.chessRoot === assembly.getFeatureObject('chess').root,
+      musicRoot: before.musicRoot === assembly.getFeatureObject('youtube').root,
+      noDuplicateChess: document.querySelectorAll('#chess-console').length === 1,
+      noDuplicateMusic: document.querySelectorAll('#youtube-player-console').length === 1,
+    };
+  });
+  assert.ok(Object.values(continuity).every(Boolean), 'Owner/DOM/world identity changed: ' + JSON.stringify(continuity));
+  return continuity;
+}
+async function expectSurface(featureId, panelId, present = true) {
+  await expect.poll(async () => page.evaluate(({featureId, panelId}) => {
+    const state = window.__TUMBO_REALITY_ASSEMBLY__.getSnapshot();
+    const entries = state.liveSurfaces;
+    if (!Array.isArray(entries)) throw new Error('Expected read-only liveSurfaces diagnostic array');
+    const matches = entries.filter(entry => entry.featureId === featureId && entry.panelId === panelId);
+    const panel = document.getElementById(panelId);
+    return {count: matches.length, attached: panel?.dataset.lensSurfaceAttached === 'true', hidden: panel?.hidden};
+  }, {featureId, panelId}), {timeout: 15000}).toEqual(
+    present ? {count: 1, attached: true, hidden: false} : {count: 0, attached: false, hidden: true},
+  );
+}
+async function hit(locator) {
+  if (await locator.count() !== 1) return null;
+  return locator.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    if (!element.isConnected || rect.width < 4 || rect.height < 4 || style.visibility !== 'visible'
+        || style.display === 'none' || element.closest('[hidden]')) return null;
+    for (const yFraction of [.5, .25, .75]) for (const xFraction of [.5, .25, .75]) {
+      const x = rect.left + rect.width * xFraction, y = rect.top + rect.height * yFraction;
+      if (x < 1 || y < 1 || x >= innerWidth - 1 || y >= innerHeight - 1) continue;
+      const actual = document.elementFromPoint(x, y);
+      if (actual === element || element.contains(actual)) {
+        return {x, y, width: rect.width, height: rect.height, rect: rect.toJSON()};
+      }
+    }
+    return null;
+  });
+}
+async function tabsTo(locator) {
+  for (let count = 0; count < 180; count++) {
+    if (await locator.evaluate(element => document.activeElement === element)) return count;
+    await page.keyboard.press('Tab');
+  }
+  throw new Error('Native Tab traversal did not reach ' + await locator.getAttribute('aria-label'));
+}
+async function controlScrollDirection(locator) {
+  return locator.evaluate(element => {
+    const panel = element.closest('#chess-console,#youtube-player-console,.assembly-inspector');
+    if (!panel) return null;
+    let top = 0, current = element;
+    while (current && current !== panel) {top += current.offsetTop; current = current.offsetParent;}
+    if (current !== panel) return null;
+    const bottom = top + element.offsetHeight;
+    return {panelId: panel.id, inspector: panel.classList.contains('assembly-inspector'),
+      direction: top < panel.scrollTop ? -1 : bottom > panel.scrollTop + panel.clientHeight ? 1 : 0};
+  });
+}
+async function nativeControlHit(locator) {
+  let point = await hit(locator);
+  if (point || mode === 'keyboard') return point;
+  // Scroll only through real input on the current skin. An off-camera object
+  // still needs the user-facing viewpoint controls below.
+  for (let attempt = 0; attempt < 8 && !point; attempt++) {
+    const scroll = await controlScrollDirection(locator);
+    if (!scroll?.direction) break;
+    const panel = scroll.inspector ? page.locator('.assembly-inspector') : page.locator('#' + scroll.panelId);
+    if (!await scrollSkin(panel, scroll.direction)) break;
+    point = await hit(locator);
+  }
+  return point;
+}
+async function stableControlHit(locator, label) {
+  await nativeControlHit(locator);
+  let previous = null;
+  const deadline = now() + 10000;
+  while (now() < deadline) {
+    await paint();
+    const point = await hit(locator);
+    if (point && previous && Math.abs(point.x - previous.x) < 1
+        && Math.abs(point.y - previous.y) < 1) return point;
+    previous = point;
+  }
+  throw new Error('Control did not become stably hit-testable: ' + label);
+}
+async function activate(locator, label) {
+  const started = now();
+  if (mode === 'keyboard') await tabsTo(locator);
+  const point = await stableControlHit(locator, label);
+  assert.ok(point, 'Control is not natively hit-testable: ' + label);
+  if (mode === 'keyboard') await page.keyboard.press('Enter');
+  else if (device.hasTouch) await page.touchscreen.tap(point.x, point.y);
+  else await page.mouse.click(point.x, point.y);
+  actions.push({kind: 'activate', label, input: mode, milliseconds: Math.round(now() - started),
+    target: {width: point.width, height: point.height}});
+  await paint();
+}
+async function typeInto(locator, value, label) {
+  if (mode === 'keyboard') await tabsTo(locator);
+  else {
+    const point = await stableControlHit(locator, label);
+    assert.ok(point, 'Text input is not reachable: ' + label);
+    if (device.hasTouch) await page.touchscreen.tap(point.x, point.y);
+    else await page.mouse.click(point.x, point.y);
+  }
+  await page.keyboard.press('Control+A');
+  await page.keyboard.insertText(value);
+  await expect(locator).toHaveValue(value);
+  actions.push({kind: 'type', label, input: mode, characters: value.length});
+}
+async function selectFeature(featureId, query, name) {
+  const assembly = page.locator('#reality-assembly');
+  const directory = assembly.locator('[data-directory-toggle]');
+  if (await directory.getAttribute('aria-expanded') !== 'true') await activate(directory, 'Find an object');
+  await typeInto(assembly.locator('[data-search]'), query, 'Object directory search');
+  await activate(assembly.getByRole('button', {name: 'Select ' + name, exact: true}), 'Select ' + name);
+  await page.waitForFunction(id => window.__TUMBO_REALITY_ASSEMBLY__.getSnapshot().selectedId === id, featureId);
+}
+async function screenshot(label) {
+  const name = String(++screenshotIndex).padStart(2, '0') + '-' + label + '.png';
+  await page.screenshot({path: resolve(evidenceDirectory, name), timeout: 30000,
+    mask: [page.locator('[data-studio-note]'), page.locator('[data-music-invitation]')]});
+  screenshots.push(name);
+}
+async function scrollSkin(panel, direction = 1) {
+  const point = await panel.evaluate((element, direction) => {
+    const rect = element.getBoundingClientRect();
+    // Avoid the chess canvas, embedded player, text fields, and their own
+    // wheel handlers. A real user can scroll the reading skin at its edge.
+    for (const yFraction of direction > 0 ? [.7,.5,.3] : [.3,.5,.7]) {
+      for (const xFraction of [.04,.96,.1,.9]) {
+        const x = rect.left + rect.width * xFraction, y = rect.top + rect.height * yFraction;
+        if (x < 2 || y < 2 || x >= innerWidth - 2 || y >= innerHeight - 2) continue;
+        const actual = document.elementFromPoint(x,y);
+        if (actual && (actual === element || element.contains(actual))
+            && !actual.closest('canvas,iframe,input,textarea,select,[contenteditable="true"]')) {
+          return {x,y};
+        }
+      }
+    }
+    return null;
+  }, direction);
+  if (!point) return false;
+  if (mode === 'keyboard') return false; // Tab focus performs native control scrolling.
+  if (device.hasTouch) {
+    const bounds = await panel.boundingBox();
+    const upper = Math.max(8, bounds.y + 12), lower = Math.min(device.viewport.height - 8, bounds.y + bounds.height - 12);
+    if (lower - upper < 60) return false;
+    const x = point.x, start = point.y;
+    const end = direction > 0 ? Math.max(upper, start - 240) : Math.min(lower, start + 240);
+    if (Math.abs(end - start) < 35) return false;
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y: start, id: 1, radiusX: 4, radiusY: 4, force: 1}]});
+    try {
+      for (let step = 1; step <= 8; step++) {
+        await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x, y: start + (end - start) * step / 8, id: 1, radiusX: 4, radiusY: 4, force: 1}]});
+      }
+    } finally {await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});}
+  } else {
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.wheel(0, direction * 420);
+  }
+  actions.push({kind: 'scroll-skin', panel: await panel.getAttribute('id'), input: mode});
+  await paint();
+  return true;
+}
+
+// Explore through the existing camera controls. This does not alter the scene
+// through a diagnostic API or require a new test-only layout.
+async function revealControl(targets, panel, requiredSelection, label) {
+  const summary = page.locator('.assembly-orbit-options > summary');
+  const options = page.locator('.assembly-orbit-options');
+  if (!await options.evaluate(element => element.open)) await activate(summary, 'Viewpoint controls');
+  const farther = options.getByRole('button', {name: 'Travel farther', exact: true});
+  const turn = options.getByRole('button', {name: 'Turn viewpoint right', exact: true});
+  const attempts = [];
+  let scrollAttempts = 0;
+  for (let ring = 0; ring < 4; ring++) {
+    for (let turnIndex = 0; turnIndex < 24; turnIndex++) {
+      const selectedId = await page.evaluate(() => window.__TUMBO_REALITY_ASSEMBLY__.getSnapshot().selectedId);
+      assert.equal(selectedId, requiredSelection, 'Camera input changed selected object');
+      for (const target of targets) {
+        let point = await hit(target.locator);
+        if (!point && mode === 'keyboard' && await hit(panel) && await target.locator.isVisible()) {
+          // An actual tab sequence may scroll the owning skin to the control.
+          await tabsTo(target.locator);
+          point = await hit(target.locator);
+        }
+        if (point) {
+          reachability = {label, attempts, target: target.name, point};
+          return {...target, point};
+        }
+      }
+      if (scrollAttempts < 6 && await hit(panel)) {
+        scrollAttempts++;
+        const scroll = await controlScrollDirection(targets[0].locator);
+        if (await scrollSkin(panel, scroll?.direction || 1)) continue;
+      }
+      attempts.push({ring, turn: turnIndex, selectedId});
+      await activate(turn, 'Turn viewpoint right');
+    }
+    await activate(farther, 'Travel farther');
+    await activate(farther, 'Travel farther');
+  }
+  reachability = {label, attempts, snapshot: await snapshot()};
+  throw new Error('NATIVE_NEIGHBOR_UNREACHABLE: ' + label + ' after bounded real viewpoint controls');
+}
+
+try {
+  fixture = spawn(process.env.MATUMBO_PYTHON ?? 'python3', ['tests/music-browser-server.py'], {
+    cwd: projectRoot, stdio: ['pipe', 'pipe', 'pipe'],
+    env: {...process.env, YOUTUBE_API_KEY: '', OPENAI_API_KEY: ''},
+  });
+  fixture.stderr.on('data', data => {fixtureErrors = (fixtureErrors + data.toString()).slice(-65536);});
+  fixture.on('error', error => {fixtureErrors += error.message;});
+  replies = createInterface({input: fixture.stdout})[Symbol.asyncIterator]();
+  const {base} = await nextReply();
+  assert.equal(new URL(base).hostname, '127.0.0.1');
+  browser = await chromium.launch({headless: true, chromiumSandbox: true,
+    executablePath: process.env.MATUMBO_CHROMIUM_EXECUTABLE ?? '/opt/google/chrome/chrome',
+    args: ['--enable-unsafe-swiftshader'],
+  });
+  browserVersion = browser.version();
+  context = await browser.newContext(device);
+  context.setDefaultTimeout(15000);
+  page = await context.newPage();
+  if (device.hasTouch) cdp = await context.newCDPSession(page);
+  page.on('pageerror', error => errors.push(scrub(error.message)));
+  await page.route('https://**', route => route.abort());
+  await page.addInitScript(() => {
+    window.__NEIGHBOR_INPUT_EVIDENCE__ = [];
+    for (const kind of ['pointerdown', 'pointerup', 'click', 'keydown', 'touchstart', 'touchend']) {
+      document.addEventListener(kind, event => {
+        const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+        const panel = target?.closest('#chess-console,#youtube-player-console');
+        const control = target?.closest('button,summary,input,select,[role="slider"]');
+        const log = window.__NEIGHBOR_INPUT_EVIDENCE__;
+        log.push({kind, trusted: event.isTrusted, pointerType: event.pointerType ?? null,
+          key: event.key ?? null, panelId: panel?.id ?? null,
+          control: control?.getAttribute('aria-label') ?? control?.textContent?.slice(0,80) ?? null,
+          selectedId: window.__TUMBO_REALITY_ASSEMBLY__?.getSnapshot().selectedId ?? null});
+        if (log.length > 4000) log.shift();
+      }, true);
+    }
+  });
+  const ticket = await fixtureCommand('ticket');
+  begin('authenticated Music bootstrap');
+  await page.goto(ticket.url, {waitUntil: 'domcontentloaded', timeout: 60000});
+  await page.waitForFunction(() => window.__TUMBO_MUSIC_SURFACE__ && window.__TUMBO_CHESS_ARENA__ && window.__TUMBO_REALITY_ASSEMBLY__, null, {timeout: 60000});
+  const musicPanel = page.locator('#youtube-player-console');
+  const chessPanel = page.locator('#chess-console');
+  await expect(musicPanel.getByText('Owner connected · local service', {exact: true})).toBeVisible({timeout: 60000});
+  assert.equal(new URL(page.url()).hash, '', 'Owner ticket fragment was not removed');
+  assert.equal(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), device.reducedMotion === 'reduce');
+  const cookie = (await context.cookies()).find(item => item.name === 'matumbo_music_session');
+  assert.ok(cookie?.httpOnly && cookie.sameSite === 'Strict');
+  await expectSurface('youtube', 'youtube-player-console');
+  pass('authenticated Music bootstrap and device preference');
+  await page.evaluate(() => {
+    const assembly = window.__TUMBO_REALITY_ASSEMBLY__;
+    window.__NEIGHBOR_REFERENCES__ = {assembly, renderer: window.__TUMBO_WORLD_RENDERER__,
+      camera: window.__TUMBO_WORLD_CAMERA__, controls: window.__TUMBO_WORLD_CONTROLS__,
+      chessOwner: window.__TUMBO_CHESS_ARENA__, musicOwner: window.__TUMBO_MUSIC_SURFACE__,
+      chessPanel: document.getElementById('chess-console'), musicPanel: document.getElementById('youtube-player-console'),
+      chessRoot: assembly.getFeatureObject('chess').root, musicRoot: assembly.getFeatureObject('youtube').root};
+  });
+  await activate(musicPanel.locator('[data-music-view="queue"]'), 'Music Queue');
+  await typeInto(musicPanel.getByLabel('Search music or paste a provider link', {exact: true}),
+    'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'Local provider reference');
+  await activate(musicPanel.getByRole('button', {name: 'Find / Add', exact: true}), 'Add local provider reference');
+  await expect(musicPanel.getByRole('heading', {name: 'Queue · 1', exact: true})).toBeVisible();
+  const musicBefore = (await snapshot()).music;
+  pass('Music local queue prepared without playback');
+
+  begin('open Chess through the actual directory');
+  await selectFeature('chess', 'chess', 'Scacci');
+  await expectSurface('chess', 'chess-console');
+  await expectSurface('youtube', 'youtube-player-console');
+  await assertIdentity();
+  pass('open unlocked Music remains attached while Chess opens');
+  const moves = chessPanel.locator('.chess-arena-moves > summary');
+  const firstMoves = await revealControl([{name: 'Chess moves disclosure', locator: moves}], chessPanel, 'chess', 'selected Chess disclosure');
+  await activate(firstMoves.locator, firstMoves.name);
+  await expect(chessPanel.locator('.chess-arena-moves')).toHaveAttribute('open', '');
+  begin('lock Chess with the selected-object inspector');
+  await activate(page.locator('#reality-assembly [data-clean]'), 'Open selected object inspector');
+  await activate(page.locator('#reality-assembly [data-lock-toggle]'), 'Lock Chess');
+  await expect.poll(async () => (await snapshot()).chess.geometry.locked).toBe(true);
+  await activate(page.locator('#reality-assembly [data-clean]'), 'Close selected object inspector');
+  const chessBefore = (await snapshot()).chess;
+  pass('Chess disclosure and geometry lock use actual controls');
+
+  begin('open Music while locked Chess stays live');
+  await selectFeature('youtube', 'youtube', 'YouTube');
+  await expectSurface('youtube', 'youtube-player-console');
+  await expectSurface('chess', 'chess-console');
+  await assertIdentity();
+  const retained = await snapshot();
+  assert.equal(retained.selectedId, 'youtube');
+  assert.deepEqual(retained.chess.geometry, chessBefore.geometry);
+  assert.equal(retained.chess.fen, chessBefore.fen);
+  assert.equal(retained.chess.disclosureOpen, true);
+  assert.deepEqual(retained.music.identity, musicBefore.identity);
+  assert.deepEqual(retained.music.queue, musicBefore.queue);
+  pass('locked Chess retains panel, owner, root, state, geometry and live attachment');
+  await activate(musicPanel.locator('[data-music-view="playlists"]'), 'Music Playlists');
+  await typeInto(musicPanel.getByLabel('Playlist name', {exact: true}), 'Neighbor continuity draft', 'Music playlist draft');
+  await screenshot('music-with-retained-chess');
+
+  begin('native input into nonselected Chess');
+  const neighbor = await revealControl([
+    {name: 'Chess moves disclosure', locator: moves},
+    {name: 'Chess Resign', locator: chessPanel.getByRole('button', {name: 'Resign', exact: true})},
+  ], chessPanel, 'youtube', 'retained nonselected Chess control');
+  await activate(neighbor.locator, neighbor.name);
+  const afterNeighbor = await snapshot();
+  assert.equal(afterNeighbor.selectedId, 'youtube', 'Neighbor input reselected Chess');
+  if (neighbor.name === 'Chess Resign') assert.equal(afterNeighbor.chess.resigned, 'w');
+  else assert.equal(afterNeighbor.chess.disclosureOpen, false);
+  await assertIdentity();
+  const nativeNeighbor = await page.evaluate(() => window.__NEIGHBOR_INPUT_EVIDENCE__.filter(event =>
+    event.panelId === 'chess-console' && event.selectedId === 'youtube' && event.trusted
+    && (event.kind === 'click' || event.kind === 'keydown' && event.key === 'Enter')));
+  assert.ok(nativeNeighbor.length, 'No trusted activation reached nonselected Chess');
+  pass('nonselected Chess accepts native input', {target: neighbor.name, point: neighbor.point, events: nativeNeighbor});
+  await screenshot('nonselected-chess-input');
+
+  begin('Music one-level Back preserves Chess');
+  const back = musicPanel.getByRole('button', {name: 'Back one level', exact: true});
+  await revealControl([{name: 'Music Back', locator: back}], musicPanel, 'youtube', 'Music Back');
+  await expect(musicPanel.getByLabel('Playlist name', {exact: true})).toHaveValue('Neighbor continuity draft');
+  await activate(back, 'Music Back one level');
+  await expect(musicPanel.getByRole('heading', {name: 'Queue · 1', exact: true})).toBeVisible();
+  await expectSurface('youtube', 'youtube-player-console');
+  await expectSurface('chess', 'chess-console');
+  const afterBack = await snapshot();
+  assert.equal(afterBack.chess.fen, afterNeighbor.chess.fen);
+  assert.equal(afterBack.chess.resigned, afterNeighbor.chess.resigned);
+  assert.equal(afterBack.chess.disclosureOpen, afterNeighbor.chess.disclosureOpen);
+  assert.deepEqual(afterBack.chess.geometry, chessBefore.geometry);
+  pass('Music Back returns one level and leaves Chess unchanged');
+
+  begin('Music outer Back closes only Music');
+  await activate(back, 'Music outer Back');
+  await expectSurface('youtube', 'youtube-player-console', false);
+  await expectSurface('chess', 'chess-console');
+  await assertIdentity();
+  pass('Music outer close releases only its own attachment');
+  await screenshot('chess-survives-music-close');
+
+  begin('re-enter retained Chess without owner reset');
+  await selectFeature('chess', 'chess', 'Scacci');
+  await expectSurface('chess', 'chess-console');
+  const reentered = await snapshot();
+  assert.equal(reentered.chess.fen, afterNeighbor.chess.fen);
+  assert.equal(reentered.chess.resigned, afterNeighbor.chess.resigned);
+  assert.equal(reentered.chess.disclosureOpen, afterNeighbor.chess.disclosureOpen);
+  assert.deepEqual(reentered.chess.geometry, chessBefore.geometry);
+  await assertIdentity();
+  pass('retained Chess re-entry preserves its owner and state');
+
+  begin('explicit Chess close leaves reopened Music active');
+  await selectFeature('youtube', 'youtube', 'YouTube');
+  await expectSurface('youtube', 'youtube-player-console');
+  const closeChess = chessPanel.getByRole('button', {name: 'Close Chess', exact: true});
+  await revealControl([{name: 'Close Chess', locator: closeChess}], chessPanel, 'youtube', 'explicit Chess close');
+  await activate(closeChess, 'Close Chess');
+  await expectSurface('chess', 'chess-console', false);
+  await expectSurface('youtube', 'youtube-player-console');
+  assert.deepEqual((await snapshot()).music.queue, musicBefore.queue);
+  await assertIdentity();
+  pass('explicit close affects only Chess');
+
+  begin('Home preserves live contents in the same workspace');
+  await activate(page.locator('#assembly-view-controls [data-home]'), 'Home');
+  await expectSurface('youtube', 'youtube-player-console');
+  assert.deepEqual((await snapshot()).music.queue, musicBefore.queue);
+  assert.equal(new URL(page.url()).searchParams.get('feature'), 'reality-lens');
+  await assertIdentity();
+  pass('Home preserves the live Music owner and queue');
+
+  begin('leaving the assembly releases surface ownership');
+  await selectFeature('person', 'person', 'Persona Ω');
+  await expect.poll(async () => page.evaluate(() => window.__TUMBO_REALITY_ASSEMBLY__.getSnapshot().active)).toBe(false);
+  await expect(page.locator('#person-studio')).toBeVisible();
+  await expect.poll(async () => page.evaluate(() => window.__TUMBO_PERSON_STUDIO__.getSnapshot().opened)).toBe(true);
+  await expect.poll(async () => page.evaluate(() => window.__TUMBO_REALITY_ASSEMBLY__.getSnapshot().liveSurfaces.length)).toBe(0);
+  await expect(page.locator('[data-lens-surface-attached="true"]')).toHaveCount(0);
+  await expect(musicPanel).toBeHidden();
+  await expect(chessPanel).toBeHidden();
+  await assertIdentity();
+  pass('assembly exit releases all live attachments while retaining original owners');
+  assert.deepEqual(errors, [], 'Uncaught application errors');
+  pass('no uncaught application errors');
+  await screenshot('root-after-release');
+  status = 'PASS';
+} catch (error) {
+  failure = {stage, error: scrub(error.stack ?? error)};
+  console.error(failure.stage + '\n' + failure.error);
+  if (page && !page.isClosed()) {
+    failure.snapshot = await snapshot().catch(() => null);
+    await screenshot('failure').catch(screenshotError => {failure.screenshotError = scrub(screenshotError.message);});
+  }
+  process.exitCode = 1;
+} finally {
+  const inputs = page && !page.isClosed()
+    ? await page.evaluate(() => window.__NEIGHBOR_INPUT_EVIDENCE__ ?? []).catch(() => []) : [];
+  const report = {schema: 'matumbo.live-object-neighbors-browser/1', status, device: mode, source,
+    browser: browserVersion, sandbox: true, softwareRendering: 'SwiftShader',
+    transport: 'real-loopback-http-with-native-Music-authority', physicalDevice: false,
+    providerPlayback: false, omegaSecurityProof: false, experimentalProtectedObjectSpaceActivation: false,
+    passedChecks: checks.length, checks, actions, trustedInput: inputs, reachability,
+    screenshots, pageErrors: errors, failure, recordedAt: new Date().toISOString()};
+  await writeFile(resolve(evidenceDirectory, 'receipt.json'), JSON.stringify(report, null, 2) + '\n');
+  console.log(JSON.stringify({status, device: mode, source, passedChecks: checks.length, stage, failure: failure?.error ?? null}));
+  await context?.close().catch(() => {});
+  await browser?.close().catch(() => {});
+  if (fixture) {
+    fixture.stdin.end();
+    try {
+      await bounded(new Promise(resolveExit => {
+        if (fixture.exitCode !== null) resolveExit(); else fixture.once('exit', resolveExit);
+      }), 'Fixture cleanup', 5000);
+    } catch {fixture.kill('SIGKILL');}
+  }
+}

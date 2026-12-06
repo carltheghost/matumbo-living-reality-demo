@@ -1,0 +1,73 @@
+name: Live object neighbors browser acceptance
+on:
+  pull_request:
+    paths:
+      - 'index.html'
+      - 'src/main.js'
+      - 'src/render/reality-assembly*'
+      - 'src/render/reality-25-bridge.js'
+      - 'src/render/original-seal-viewer.js'
+      - 'src/render/chess-arena.js'
+      - 'src/render/music-*.js'
+      - 'src/render/feature-navigator.js'
+      - 'src/domains/music-*.js'
+      - 'tests/browser-live-object-neighbors.mjs'
+      - 'tests/reality-assembly-retained-*.test.mjs'
+      - 'tests/original-seal-world-viewer.test.mjs'
+      - 'tests/music-browser-server.py'
+      - 'scripts/serve_music.py'
+      - 'scripts/music_space_authority.py'
+      - 'requirements-music.txt'
+      - '.github/workflows/object-live-neighbors-browser.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retained-neighbors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [mouse, keyboard, touch-reduced-motion]
+    env:
+      MATUMBO_CHROMIUM_EXECUTABLE: /opt/google/chrome/chrome
+      MATUMBO_NEIGHBOR_BROWSER_DEVICE: ${{ matrix.device }}
+      MATUMBO_NEIGHBOR_BROWSER_EVIDENCE: browser-evidence/live-neighbors/${{ matrix.device }}
+      OPENAI_API_KEY: ''
+      YOUTUBE_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install native authority and test driver
+        run: |
+          python -m pip install -r requirements-music.txt
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.0
+          test -x "$MATUMBO_CHROMIUM_EXECUTABLE"
+          "$MATUMBO_CHROMIUM_EXECUTABLE" --version
+          test -f /etc/apparmor.d/chrome
+      - name: Lifecycle and owner regressions
+        run: |
+          node --check src/main.js
+          node --check tests/browser-live-object-neighbors.mjs
+          node --test tests/reality-assembly-retained-*.test.mjs tests/original-seal-world-viewer.test.mjs tests/reality-25-native-bridge.test.mjs
+      - name: Native input through the existing renderer
+        run: node tests/browser-live-object-neighbors.mjs
+      - name: Preserve scoped browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-object-neighbors-${{ matrix.device }}
+          path: browser-evidence/live-neighbors/${{ matrix.device }}/
+          retention-days: 7
+          if-no-files-found: error
