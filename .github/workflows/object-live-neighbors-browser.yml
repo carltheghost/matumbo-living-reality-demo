@@ -70,6 +70,7 @@ jobs:
           node --check tests/browser-live-object-neighbors.mjs
           node --test tests/reality-assembly-retained-*.test.mjs tests/original-seal-world-viewer.test.mjs tests/reality-25-native-bridge.test.mjs tests/centered-surfaces.test.mjs tests/mobile-panel-manager.test.mjs
       - name: Native input through the existing renderer
+        timeout-minutes: 13
         run: node tests/browser-live-object-neighbors.mjs
       - name: Preserve scoped browser evidence
         if: always()

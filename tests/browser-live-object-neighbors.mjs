@@ -2,6 +2,7 @@
 // Diagnostic globals are read-only except this harness's own evidence/reference bag.
 import assert from 'node:assert/strict';
 import {spawn, execFileSync} from 'node:child_process';
+import {appendFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
@@ -31,6 +32,7 @@ const checks = [];
 const actions = [];
 const errors = [];
 const screenshots = [];
+const evidenceErrors = [];
 let stage = 'bootstrap';
 let browser;
 let context;
@@ -48,6 +50,14 @@ let screenshotIndex = 0;
 const device = modes[mode];
 const scrub = value => String(value).replace(/music-ticket=[^\s"'<>]+/g, 'music-ticket=[redacted]');
 const now = () => performance.now();
+const evidenceStarted = now();
+const evidenceJournal = resolve(evidenceDirectory, 'progress.jsonl');
+function recordEvidence(event) {
+  // Persist already-observed results before a later browser call can stall.
+  appendFileSync(evidenceJournal, JSON.stringify({elapsedMilliseconds:Math.round(now()-evidenceStarted),stage,...event}) + '\n');
+}
+function recordAction(action) { actions.push(action); recordEvidence({kind:'action',...action}); }
+recordEvidence({kind:'started',device:mode,source});
 
 async function bounded(promise, label, milliseconds = 20000) {
   let timer;
@@ -69,10 +79,26 @@ async function fixtureCommand(operation) {
 function begin(name) {
   stage = name;
   console.error('[Live neighbors] ' + mode + ': ' + name);
+  recordEvidence({kind:'stage',name});
 }
-function pass(name, details = {}) {checks.push({name, status: 'PASS', ...details});}
+function pass(name, details = {}) {
+  const check={name,status:'PASS',...details};
+  checks.push(check);recordEvidence({kind:'check',...check});
+}
 async function paint() {
-  await page.evaluate(() => new Promise(resolvePaint => requestAnimationFrame(() => requestAnimationFrame(resolvePaint))));
+  await bounded(page.evaluate(() => new Promise(resolvePaint => requestAnimationFrame(() => requestAnimationFrame(resolvePaint)))), 'Two browser animation frames', 8000);
+}
+async function assertWorldAlignment() {
+  const alignment = await page.evaluate(() => {
+    const world = document.getElementById('reality-assembly');
+    if (!world || world.hidden) return null;
+    const host = world.querySelector('.assembly-css3d-host');
+    const frame = world.getBoundingClientRect(), surface = host.getBoundingClientRect();
+    return {scrollLeft:world.scrollLeft,scrollTop:world.scrollTop,
+      offsetX:surface.left-frame.left,offsetY:surface.top-frame.top};
+  });
+  assert.ok(!alignment || Object.values(alignment).every(value => Math.abs(value)<1),
+    'Native input scrolled the world away from its canvas: ' + JSON.stringify(alignment));
 }
 async function snapshot() {
   return page.evaluate(() => {
@@ -157,15 +183,37 @@ async function hit(locator) {
 }
 async function tabsTo(locator) {
   const deadline = now() + 90000;
-  let key = null, reversed = false;
+  let key = null, reversed = false, visibilitySignature = null, routeScans = 0;
   const visited = new Set();
   for (let count = 0; count < 180 && now() < deadline; count++) {
     // Estimate direction only. Browser Tab/Shift+Tab owns every focus move;
     // in particular, reverse traversal avoids wrapping through quick search
     // merely to reach the preceding button in the same View toolbar.
-    const route = await locator.evaluate(element => {
+    const route = await locator.evaluate((element,cachedSignature) => {
       const active = document.activeElement;
       if (active === element) return {reached:true};
+      const identity=[];
+      for(let node=active;node&&identity.length<8;node=node.parentElement){
+        identity.push(node.id||node.tagName+':'+[...node.parentElement?.children??[]].indexOf(node));
+        if(node.id)break;
+      }
+      // DOM flags are cheap to read. Layout/style scans run only when the
+      // scene's focusable surfaces change, not after every native Tab key.
+      const world=document.getElementById('reality-assembly');
+      const view=document.getElementById('assembly-view-controls');
+      const inspector=world?.querySelector('.assembly-inspector');
+      const signature=JSON.stringify([
+        world?.hidden,world?.className,document.body.className,innerWidth,innerHeight,
+        world?.querySelector('[data-object-id]')?.textContent,
+        view?.hidden,world?.querySelector('.assembly-orbit-options')?.open,
+        inspector?.hidden,world?.querySelector('.assembly-inspector-body')?.hidden,
+        document.getElementById('chess-console')?.hidden,
+        document.querySelector('#chess-console .chess-arena-moves')?.open,
+        document.getElementById('youtube-player-console')?.hidden,
+      ]);
+      const current={reached:false,key:null,identity:identity.join('/'),signature,
+        target:element.id||element.getAttribute('aria-label')||element.tagName};
+      if(signature===cachedSignature)return current;
       const candidates = [...document.querySelectorAll('button,input,select,textarea,a[href],summary,[tabindex],[contenteditable="true"],iframe')]
         .filter(node => {
           if (node.tabIndex < 0 || node.matches(':disabled') || node.closest('[inert]') || !node.getClientRects().length) return false;
@@ -178,22 +226,22 @@ async function tabsTo(locator) {
       const owner=node=>node?.closest('#assembly-view-controls,#chess-console,#youtube-player-console,.assembly-inspector,.assembly-header,.assembly-directory');
       const local=Boolean(owner(active)&&owner(active)===owner(element));
       const reverse=from>=0&&to>=0&&(local?to<from:(from-to+length)%length<(to-from+length)%length);
-      const identity=[];
-      for(let node=active;node&&identity.length<8;node=node.parentElement){
-        identity.push(node.id||node.tagName+':'+[...node.parentElement?.children??[]].indexOf(node));
-        if(node.id)break;
-      }
-      return {reached:false,key:reverse?'Shift+Tab':'Tab',local,identity:identity.join('/')};
-    });
+      return {...current,key:reverse?'Shift+Tab':'Tab',local,candidateCount:candidates.length};
+    },visibilitySignature);
     if (route.reached) {
-      if(count)actions.push({kind:'native-tab-route',key,presses:count,reversed});
+      if(count)recordAction({kind:'native-tab-route',key,presses:count,reversed,routeScans});
       return count;
     }
-    if (key===null || route.local) key=route.key;
+    if(route.signature!==visibilitySignature){
+      key=route.key;visibilitySignature=route.signature;visited.clear();routeScans++;
+      recordEvidence({kind:'tab-route-plan',presses:count,key,routeScans,
+        candidates:route.candidateCount,local:route.local,active:route.identity,target:route.target});
+    }
     if (visited.has(route.identity) && !reversed) {
       key=key==='Tab'?'Shift+Tab':'Tab';reversed=true;visited.clear();
     }
     visited.add(route.identity);
+    if(count%10===0)recordEvidence({kind:'tab-progress',presses:count,key,active:route.identity,target:route.target});
     await page.keyboard.press(key);
   }
   unreachableControl = await controlDiagnostic(locator);
@@ -262,9 +310,10 @@ async function activate(locator, label) {
   if (mode === 'keyboard') await page.keyboard.press('Enter');
   else if (device.hasTouch) await page.touchscreen.tap(point.x, point.y);
   else await page.mouse.click(point.x, point.y);
-  actions.push({kind: 'activate', label, input: mode, milliseconds: Math.round(now() - started),
+  recordAction({kind: 'activate', label, input: mode, milliseconds: Math.round(now() - started),
     target: {width: point.width, height: point.height}});
   await paint();
+  await assertWorldAlignment();
 }
 async function typeInto(locator, value, label) {
   if (mode === 'keyboard') await tabsTo(locator);
@@ -277,7 +326,8 @@ async function typeInto(locator, value, label) {
   await page.keyboard.press('Control+A');
   await page.keyboard.insertText(value);
   await expect(locator).toHaveValue(value);
-  actions.push({kind: 'type', label, input: mode, characters: value.length});
+  await assertWorldAlignment();
+  recordAction({kind: 'type', label, input: mode, characters: value.length});
 }
 async function selectFeature(featureId, query, name) {
   const assembly = page.locator('#reality-assembly');
@@ -298,6 +348,7 @@ async function screenshot(label) {
   screenshots.push(name);
 }
 async function scrollSkin(panel, direction = 1) {
+  const beforeScroll = await panel.evaluate(element => element.scrollTop);
   const point = await panel.evaluate((element, direction) => {
     const rect = element.getBoundingClientRect();
     // Avoid the chess canvas, embedded player, text fields, and their own
@@ -334,17 +385,28 @@ async function scrollSkin(panel, direction = 1) {
     await page.mouse.move(point.x, point.y);
     await page.mouse.wheel(0, direction * 420);
   }
-  actions.push({kind: 'scroll-skin', panel: await panel.getAttribute('id'), input: mode});
   await paint();
-  return true;
+  const afterScroll = await panel.evaluate(element => element.scrollTop);
+  const delta = afterScroll - beforeScroll;
+  recordAction({kind:'scroll-skin',panel:await panel.getAttribute('id'),input:mode,
+    direction,beforeScroll,afterScroll,delta,progressed:direction*delta>.25});
+  // A gesture intercepted by another control, or a panel already at its
+  // boundary, must not trigger eight identical retries at every angle.
+  return direction * delta > .25;
 }
 
 // Explore through the existing camera controls. This does not alter the scene
 // through a diagnostic API or require a new test-only layout.
 async function revealControl(targets, panel, requiredSelection, label) {
+  const deadline = now() + 180000;
+  const attempts = [];
+  reachability = {label,attempts};
+  const checkBudget = () => assert.ok(now()<deadline,
+    'NATIVE_NEIGHBOR_UNREACHABLE: ' + label + ' exceeded its three-minute native navigation budget');
   const viewToggle = page.locator('#reality-assembly [data-view-controls-toggle]');
   async function findTarget() {
     for (const target of targets) {
+      checkBudget();
       let point = await nativeControlHit(target.locator);
       if (!point && mode === 'keyboard' && await hit(panel) && await target.locator.isVisible()) {
         await tabsTo(target.locator);
@@ -362,10 +424,12 @@ async function revealControl(targets, panel, requiredSelection, label) {
   if (!await options.evaluate(element => element.open)) await activate(summary, 'Viewpoint controls');
   const farther = options.getByRole('button', {name: 'Travel farther', exact: true});
   const turn = options.getByRole('button', {name: 'Turn viewpoint right', exact: true});
-  const attempts = [];
   // Leave the close reading distance using the same controls a person uses
   // before looking around for a neighbor. No camera state is assigned.
-  for (let step = 0; step < 6; step++) await activate(farther, 'Travel farther to see neighboring objects');
+  for (let step = 0; step < 6; step++) {
+    checkBudget();
+    await activate(farther, 'Travel farther to see neighboring objects');
+  }
   for (let ring = 0; ring < 4; ring++) {
     if (ring > 0) {
       if (await viewToggle.getAttribute('aria-expanded') !== 'true') await activate(viewToggle, 'Show viewpoint toolbar');
@@ -373,6 +437,7 @@ async function revealControl(targets, panel, requiredSelection, label) {
       await activate(farther, 'Travel farther');
     }
     for (let turnIndex = 0; turnIndex < 24; turnIndex++) {
+      checkBudget();
       const selectedId = await page.evaluate(() => window.__TUMBO_REALITY_ASSEMBLY__.getSnapshot().selectedId);
       assert.equal(selectedId, requiredSelection, 'Camera input changed selected object');
       // A visible neighbor can sit behind the open View sheet. Close the
@@ -577,7 +642,11 @@ try {
   await expect(page.locator('#person-studio')).toBeVisible();
   await expect.poll(async () => page.evaluate(() => window.__TUMBO_PERSON_STUDIO__.getSnapshot().opened)).toBe(true);
   await expect.poll(async () => page.evaluate(() => window.__TUMBO_REALITY_ASSEMBLY__.getSnapshot().liveSurfaces.length)).toBe(0);
-  await expect(page.locator('[data-lens-surface-attached="true"]')).toHaveCount(0);
+  // Other owners (for example the standalone local voice-note surface) use
+  // this attribute too. Verify this assembly and its exact retained owners.
+  await expect(page.locator('#reality-assembly [data-lens-surface-attached="true"]')).toHaveCount(0);
+  await expectSurface('youtube', 'youtube-player-console', false);
+  await expectSurface('chess', 'chess-console', false);
   await expect(musicPanel).toBeHidden();
   await expect(chessPanel).toBeHidden();
   await assertIdentity();
@@ -589,24 +658,27 @@ try {
 } catch (error) {
   failure = {stage, error: scrub(error.stack ?? error)};
   console.error(failure.stage + '\n' + failure.error);
+  recordEvidence({kind:'failure',failure});
   if (page && !page.isClosed()) {
-    failure.snapshot = await snapshot().catch(() => null);
-    await screenshot('failure').catch(screenshotError => {failure.screenshotError = scrub(screenshotError.message);});
+    failure.snapshot = await bounded(snapshot(),'Failure snapshot',8000).catch(error => {evidenceErrors.push(scrub(error.message));return null;});
+    await bounded(screenshot('failure'),'Failure screenshot',12000).catch(screenshotError => {failure.screenshotError = scrub(screenshotError.message);});
   }
   process.exitCode = 1;
 } finally {
   const inputs = page && !page.isClosed()
-    ? await page.evaluate(() => window.__NEIGHBOR_INPUT_EVIDENCE__ ?? []).catch(() => []) : [];
+    ? await bounded(page.evaluate(() => window.__NEIGHBOR_INPUT_EVIDENCE__ ?? []),'Final input evidence',8000).catch(error => {
+      evidenceErrors.push(scrub(error.message));status='FAIL';process.exitCode=1;return [];
+    }) : [];
   const report = {schema: 'matumbo.live-object-neighbors-browser/1', status, device: mode, source,
     browser: browserVersion, sandbox: true, softwareRendering: 'SwiftShader',
     transport: 'real-loopback-http-with-native-Music-authority', physicalDevice: false,
     providerPlayback: false, omegaSecurityProof: false, experimentalProtectedObjectSpaceActivation: false,
     passedChecks: checks.length, checks, actions, trustedInput: inputs, reachability,
-    screenshots, pageErrors: errors, failure, unreachableControl, recordedAt: new Date().toISOString()};
+    screenshots, pageErrors: errors, evidenceErrors, failure, unreachableControl, recordedAt: new Date().toISOString()};
   await writeFile(resolve(evidenceDirectory, 'receipt.json'), JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify({status, device: mode, source, passedChecks: checks.length, stage, failure: failure?.error ?? null}));
-  await context?.close().catch(() => {});
-  await browser?.close().catch(() => {});
+  await bounded(Promise.resolve(context?.close()),'Browser context cleanup',5000).catch(error => recordEvidence({kind:'cleanup-error',error:scrub(error.message)}));
+  await bounded(Promise.resolve(browser?.close()),'Browser process cleanup',5000).catch(error => recordEvidence({kind:'cleanup-error',error:scrub(error.message)}));
   if (fixture) {
     fixture.stdin.end();
     try {

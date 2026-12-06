@@ -67,6 +67,17 @@ def activity_state(page):
       };
     }''')
 
+def assert_world_alignment(page):
+    """Native form focus may scroll its skin, but cannot scroll the world."""
+    alignment = page.evaluate(r'''() => {
+      const world = document.getElementById('reality-assembly');
+      const host = world.querySelector('.assembly-css3d-host');
+      const frame = world.getBoundingClientRect(), surface = host.getBoundingClientRect();
+      return {scrollLeft: world.scrollLeft, scrollTop: world.scrollTop,
+        offsetX: surface.left - frame.left, offsetY: surface.top - frame.top};
+    }''')
+    assert all(abs(value) < 1 for value in alignment.values()), alignment
+
 def assert_activity_owner(page, expected_state, opened=True):
     """Navigation retains the exact owner; only explicit closure hides it."""
     integrity = page.evaluate(r'''opened => {
@@ -122,7 +133,7 @@ def open_manual_rehearsals(page, mobile):
 
 try:
     with sync_playwright() as p, browser_failure_evidence(report, OUT, lambda: page,
-            selectors=['#reality-assembly', '#asset-launch', '#contract-atelier-console',
+            selectors=['#reality-assembly', '#asset-launch', '#tt-replay', '#t402-console', '#contract-atelier-console',
                        '#contract-atelier-console details', '#contract-atelier-create', '#contract-atelier-status'],
             errors=lambda: errors):
         browser = p.chromium.launch(headless=True, args=['--no-sandbox', '--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
@@ -227,8 +238,10 @@ try:
             page.locator('#tt-to').fill('u:unintended-replay-target')
             page.locator('#tt-amount').fill('6.000')
             page.locator('#tt-key').fill('new-form-key-must-not-be-used')
+            assert_world_alignment(page)
             replay = page.locator('#tt-replay')
             replay.tap() if mobile else replay.press('Enter')
+            assert_world_alignment(page)
             assert page.evaluate('__ownerLedger.journalCount()') == transferred
             assert page.evaluate('__ownerLedger.balance("u:unintended-replay-target","TUMBO")') == 0
             assert 'no new journal' in page.locator('#tt-status').inner_text()

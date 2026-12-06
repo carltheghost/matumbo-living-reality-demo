@@ -393,7 +393,10 @@ body.assembly-mode #reality-assembly .reality-lens-feature-panel[data-native-rea
 
 /* Acceptance pass: keep the same spatial field, but make its control status
    explicit and usable when the viewport collapses to a phone. */
-#reality-assembly{overflow:hidden;isolation:isolate}
+/* Clip the world without creating a scroll container. Native focus and
+   scroll-into-view must scroll an object's skin, never offset the CSS3D
+   surfaces and navigation chrome from the fixed WebGL scene. */
+#reality-assembly{overflow:clip;isolation:isolate}
 #reality-assembly .assembly-selection-hint{max-width:calc(100vw - 32px);overflow-wrap:anywhere}
 #reality-assembly .assembly-group-label{opacity:.88;color:#e1cd93!important;border-color:rgba(214,185,112,.42)!important;background:rgba(7,18,24,.62)!important;box-shadow:0 4px 18px rgba(0,0,0,.32)!important;text-shadow:0 1px 8px rgba(0,0,0,.8)}
 #reality-assembly .assembly-node-label{opacity:.76;color:#d6bf83!important;text-shadow:0 1px 8px rgba(0,0,0,.82)!important}
