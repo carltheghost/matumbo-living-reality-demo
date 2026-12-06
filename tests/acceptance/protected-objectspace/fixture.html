@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Protected ObjectSpace browser fixture (synthetic)</title>
+<style>*,*::before,*::after{box-sizing:border-box} body{font:16px system-ui;max-width:720px;margin:20px auto;padding:12px} button{padding:12px;margin:5px;min-height:44px} section{border:1px solid #888;padding:16px;margin:12px 0} #detail{white-space:pre-wrap;overflow-wrap:anywhere} :focus-visible{outline:3px solid #2762ab} @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style>
+<h1>Protected inspection fixture</h1><p>Synthetic records only. Not the full maTumbo renderer or a production identity service.</p>
+<section aria-label="Current object"><h2 id="object">Test object</h2><button id="open">Open protected region</button><div id="entries"></div><button id="back">Back</button><div role="status" id="status">Ready</div><div id="detail" aria-label="Selected private detail" aria-live="polite"></div></section>
+<script type="module">
+import {createProtectedObjectSpaceInspection} from './src/render/protected-objectspace-inspection.js';
+const q=x=>document.querySelector(x); let active; let generation=0; let pending=0;
+function pendingDelta(n){pending+=n;document.body.dataset.pending=String(pending);}pendingDelta(0);
+const events=[]; document.addEventListener('click',e=>events.push({kind:'click',trusted:e.isTrusted,id:e.target.id||null}),true);document.addEventListener('keydown',e=>events.push({kind:'key',trusted:e.isTrusted,key:e.key}),true);document.addEventListener('pointerdown',e=>events.push({kind:'pointer',trusted:e.isTrusted,pointerType:e.pointerType}),true);
+const adapter=createProtectedObjectSpaceInspection({fetchImpl:fetch.bind(window),getActiveContext:()=>active,mountDetail:d=>{q('#detail').textContent=d.value.text;},clearDetail:()=>{q('#detail').textContent='';}});
+const status=s=>q('#status').textContent=s;
+function reset(){generation++;adapter.invalidate();active=null;q('#entries').replaceChildren();status('Back');q('#open').focus();}
+q('#open').onclick=async()=>{const ticket=++generation;pendingDelta(1);adapter.invalidate();q('#entries').replaceChildren();try{const r=await fetch('/fixture/context',{cache:'no-store'});if(!r.ok)throw Error('context unavailable');const context=await r.json();if(ticket!==generation)return;active=context;const index=await adapter.loadRegion();if(ticket!==generation)return;for(const item of index.regions[0].entries){const b=document.createElement('button');b.textContent=item.label;b.id='artifact';b.onclick=async()=>{const readTicket=generation;pendingDelta(1);try{await adapter.inspect(item.id);if(readTicket===generation)status('Read');}catch(e){if(readTicket===generation)status('Denied');}finally{pendingDelta(-1);}};q('#entries').append(b);}status('Opened');}catch(e){if(ticket===generation)status('Denied');}finally{pendingDelta(-1);}};
+q('#back').onclick=reset; document.addEventListener('keydown',e=>{if(e.key==='Escape')reset();});
+// Test-only nonsecret input telemetry. No content, handles or session credentials.
+Object.defineProperty(window,'fixtureInputEvents',{get:()=>events.map(e=>({...e}))});
+document.body.dataset.fixtureReady='true';
+</script></html>
