@@ -204,7 +204,8 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   <div class="assembly-world-label" data-world-label hidden>One quiet point · scroll, pinch, or move Travel to enter</div>
   <aside class="assembly-inspector" aria-label="Selected tab inspector"><header><span class="assembly-eyebrow">Reality Lens · selected tab</span><button data-fold-inspector aria-label="Minimize inspector">−</button></header><div class="assembly-inspector-body"><div class="assembly-object-symbol" aria-hidden="true">◇</div><h2 data-title></h2><p data-description></p><div class="assembly-tags"><span data-mode>Present</span><span>Same feature identity</span></div><dl><dt>Feature</dt><dd data-object-id></dd><dt>Position · x / y / z</dt><dd data-coordinate></dd><dt>State</dt><dd data-open-state></dd><dt>Source refs</dt><dd data-source-count></dd></dl><section class="assembly-tab-controls" data-tab-controls><h3>Tab shape &amp; movement</h3><p data-anchor-note hidden>Block World is the fixed central cube anchor.</p><label>Shape<select data-tab-shape>${shapeOptions}</select></label><label>Size<input data-tab-size type="range" min="${REALITY_TAB_SIZE_MIN}" max="${REALITY_TAB_SIZE_MAX}" step="0.05" value="1" aria-label="Spatial tab size"></label><div class="assembly-lock-row"><button data-lock-toggle>Lock tab</button><span data-lock-state>Mutable</span></div><p>Move by axis · one tap at a time</p><div class="assembly-nudges" aria-label="Move tab in three dimensions"><button data-nudge-axis="x" data-nudge-step="-1">X −</button><button data-nudge-axis="x" data-nudge-step="1">X +</button><button data-nudge-axis="y" data-nudge-step="-1">Y −</button><button data-nudge-axis="y" data-nudge-step="1">Y +</button><button data-nudge-axis="z" data-nudge-step="-1">Z −</button><button data-nudge-axis="z" data-nudge-step="1">Z +</button></div><p class="assembly-note" data-edit-note>Choose Move, then drag a tab; hold Shift while dragging to travel through depth.</p></section><div class="assembly-actions"><button data-open>Expand tab</button><button data-side-reality>Enter side reality</button><button data-focus>Approach</button><button data-enter class="assembly-primary">Enter feature ↗</button></div><h3>Connected source references</h3><div data-sources></div><p class="assembly-note" data-boundary></p><p class="assembly-source-detail" data-source-detail></p></div></aside>
   <div class="assembly-selection-hint" data-hover-label>Hover to peek · click to select · double-click to expand</div>
-  <footer id="assembly-view-controls" class="assembly-toolbar" data-floating-panel="true" data-panel-space-title="View controls" data-panel-space-icon="◇"><div class="assembly-view"><span class="assembly-eyebrow">View</span><button data-view="3d" aria-pressed="true">3D</button><button data-view="4d" aria-pressed="false">4D · time</button></div><div class="assembly-tools"><button data-interaction="orbit" aria-pressed="true">Orbit</button><button data-interaction="move" aria-pressed="false">Move tabs</button><button data-open-secondary>Expand / close</button><button data-home>Overview</button></div><label class="assembly-travel">Travel<input data-travel type="range" min="3" max="220" value="173" step="1" aria-label="Move the viewpoint closer or farther"></label><div class="assembly-timeline"><label>Observed local history<input data-time type="range" min="0" max="0" value="0" step="1" aria-label="Recorded view frame"></label><span data-time-label>No previous observations</span><button data-present>Present</button></div><button data-export>Export history</button></footer>
+  <button type="button" class="assembly-view-toggle" data-view-controls-toggle aria-label="Show or hide viewpoint controls" aria-controls="assembly-view-controls" aria-expanded="false">View</button>
+  <footer id="assembly-view-controls" class="assembly-toolbar" hidden data-controller-owned="reality-toolbar" data-floating-panel="true" data-panel-space-title="View controls" data-panel-space-icon="◇"><div class="assembly-view"><span class="assembly-eyebrow">View</span><button data-view="3d" aria-pressed="true">3D</button><button data-view="4d" aria-pressed="false">4D · time</button></div><div class="assembly-tools"><button data-interaction="orbit" aria-pressed="true">Orbit</button><button data-interaction="move" aria-pressed="false">Move tabs</button><button data-open-secondary>Expand / close</button><button data-home>Overview</button></div><label class="assembly-travel">Travel<input data-travel type="range" min="3" max="220" value="173" step="1" aria-label="Move the viewpoint closer or farther"></label><div class="assembly-timeline"><label>Observed local history<input data-time type="range" min="0" max="0" value="0" step="1" aria-label="Recorded view frame"></label><span data-time-label>No previous observations</span><button data-present>Present</button></div><button data-export>Export history</button></footer>
   <section class="assembly-branches" hidden aria-label="Proposed branches"><div><span class="assembly-eyebrow">4D = space + observed time / proposed states</span><p>History is read-only. Proposed layouts do not change the present.</p></div><form data-branch-form><label class="assembly-sr-only" for="assembly-branch-name">Proposed branch name</label><input id="assembly-branch-name" name="branchName" maxlength="60" required placeholder="Name a proposed branch"><button class="assembly-primary">Create branch</button></form><label>View branch<select data-branch-select><option value="present">Present</option></select></label></section>
   <p class="assembly-status" data-status role="status" aria-live="polite"></p>
 `;
@@ -323,9 +324,18 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   find('[data-lock-toggle]').setAttribute('aria-label','Fige vel libera hoc obiectum');
   find('[data-enter]').setAttribute('aria-label','Ingredere in verum instrumentum');
   find('[data-directory-toggle]').setAttribute('aria-label','Invenire instrumentum');
+  const viewControls=find('#assembly-view-controls'),viewToggle=find('[data-view-controls-toggle]');
+  function setViewControlsVisible(visible){
+    const restoreFocus=!visible&&!root.hidden&&viewControls.contains(document.activeElement);
+    if(visible)setDirectory(false);else orbitNavigation.cancel();
+    viewControls.hidden=!visible;root.classList.toggle('assembly-view-controls-open',visible);
+    viewToggle.setAttribute('aria-expanded',String(visible));
+    if(restoreFocus)viewToggle.focus({preventScroll:true});
+  }
+  viewToggle.onclick=()=>setViewControlsVisible(viewControls.hidden);
   function setDirectory(open,{restoreFocus=false}={}){
     root.classList.toggle('assembly-directory-open',open);directoryToggle.setAttribute('aria-expanded',String(open));
-     if(open){root.classList.remove('assembly-clean','assembly-object-focused');find('[data-search]').focus();}
+     if(open){setViewControlsVisible(false);root.classList.remove('assembly-clean','assembly-object-focused');find('[data-search]').focus();}
     else if(restoreFocus)directoryToggle.focus();
   }
   directoryToggle.onclick=()=>setDirectory(!root.classList.contains('assembly-directory-open'),{restoreFocus:true});directoryClose.onclick=()=>setDirectory(false,{restoreFocus:true});
@@ -777,7 +787,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     focusTarget=position.clone().add(opticalOffset);focusPosition=position.clone().add(outward).add(opticalOffset);spatial.focus(object.id);onFrame?.();
   }
   function overview({updateLocation=false}={}){
-    prepareFeatureNavigation(null);activeLensGroup=null;
+    setViewControlsVisible(false);prepareFeatureNavigation(null);activeLensGroup=null;
     spatial.setActiveGroup(null);
     focusTarget=new THREE.Vector3(...CLEAN_LANDING_CAMERA.target);
     focusPosition=new THREE.Vector3(...CLEAN_LANDING_CAMERA.position);
@@ -921,6 +931,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   const keys=guard(event=>{
     if(active)cancelReadingAnchor();
     if(active&&event.key==='Escape'&&root.classList.contains('assembly-directory-open')){setDirectory(false,{restoreFocus:true});event.preventDefault();return;}
+    if(active&&event.key==='Escape'&&!viewControls.hidden){setViewControlsVisible(false);event.preventDefault();return;}
     if(!active||/input|textarea|select/i.test(event.target?.tagName))return;
     if(event.target?.closest?.('button,a,summary,[contenteditable="true"]')&&event.key==='Enter')return;
     if(event.key==='Escape'){if(insideNavigation.getSnapshot().inside){insideNavigation.exit();event.preventDefault();return;}overview({updateLocation:true});render();return;}
@@ -964,7 +975,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   });
   function open({lensMode=false,featureId=null}={}){
     if(active)return;active=true;saved={position:camera.position.clone(),target:controls.target.clone(),fov:camera.fov,min:controls.minDistance,max:controls.maxDistance,worldVisible:world.visible,fog:scene.fog,environment:scene.environment,background:scene.background};
-    root.hidden=false;onActiveChange(true);
+    root.hidden=false;setViewControlsVisible(false);onActiveChange(true);
     // Panels start CLOSED: the default view is a clean spatial universe.
     // The user materializes the directory / inspector with the header
     // toggles ("Objectum", "Invenire", inspector fold); nothing
@@ -978,7 +989,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   }
   function close(){
     orbitNavigation.cancel();
-    if(!active)return;if(insideNavigation.getSnapshot().inside)insideNavigation.exit();setDirectory(false);active=false;onActiveChange(false);pointer=null;controls.enabled=true;root.hidden=true;spatial.layer.visible=false;document.body.classList.remove('assembly-mode');
+    if(!active)return;if(insideNavigation.getSnapshot().inside)insideNavigation.exit();setDirectory(false);active=false;onActiveChange(false);pointer=null;controls.enabled=true;root.hidden=true;setViewControlsVisible(false);spatial.layer.visible=false;document.body.classList.remove('assembly-mode');
     try{tracking.cancel('assembly-closed');clearAllFeatureSurfaces();}
     finally{
       spatial.setLensMode(false);activeLensMode=false;
@@ -1030,7 +1041,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       }
       onPanelFrame(owner.getSnapshot().selectedId);
       const overlaps=(a,b)=>a.left<b.right+4&&a.right>b.left-4&&a.top<b.bottom+4&&a.bottom>b.top-4;
-      const occupied=[...all('.assembly-header,.assembly-directory,.assembly-inspector,.assembly-toolbar,.assembly-branches,.assembly-selection-hint,.assembly-world-label,.assembly-status'),...document.querySelectorAll('body.assembly-mode #immersive-toolbar')].filter(element=>!element.hidden&&getComputedStyle(element).display!=='none'&&getComputedStyle(element).visibility!=='hidden').map(element=>element.getBoundingClientRect());
+      const occupied=[...all('.assembly-header,.assembly-directory,.assembly-inspector,.assembly-toolbar,.assembly-view-toggle,.assembly-branches,.assembly-selection-hint,.assembly-world-label,.assembly-status'),...document.querySelectorAll('body.assembly-mode #immersive-toolbar')].filter(element=>!element.hidden&&getComputedStyle(element).display!=='none'&&getComputedStyle(element).visibility!=='hidden').map(element=>element.getBoundingClientRect());
     const selectedId=owner.getSnapshot().selectedId;
     const focusedNode=spatial.nodes.get(selectedId),focusedObject=owner.getSnapshot().objects.find(object=>object.id===selectedId);
     if(!selectedSurface.hidden&&focusedNode&&focusedObject){

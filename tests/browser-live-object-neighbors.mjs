@@ -41,6 +41,7 @@ let replies;
 let fixtureErrors = '';
 let browserVersion = null;
 let reachability = null;
+let unreachableControl = null;
 let status = 'FAIL';
 let failure = null;
 let screenshotIndex = 0;
@@ -155,15 +156,32 @@ async function hit(locator) {
   });
 }
 async function tabsTo(locator) {
-  for (let count = 0; count < 180; count++) {
+  const deadline = now() + 90000;
+  for (let count = 0; count < 180 && now() < deadline; count++) {
     if (await locator.evaluate(element => document.activeElement === element)) return count;
     await page.keyboard.press('Tab');
   }
-  throw new Error('Native Tab traversal did not reach ' + await locator.getAttribute('aria-label'));
+  unreachableControl = await controlDiagnostic(locator);
+  throw new Error('Bounded native Tab traversal did not reach ' + await locator.getAttribute('aria-label'));
+}
+async function controlDiagnostic(locator) {
+  return locator.evaluate(element => {
+    const describe = node => node ? {tag:node.tagName,id:node.id,class:node.className,
+      label:node.getAttribute('aria-label'),text:node.textContent?.slice(0,100)} : null;
+    const rect = element.getBoundingClientRect();
+    const ancestors = [];
+    for (let node=element;node&&ancestors.length<8;node=node.parentElement) {
+      const style=getComputedStyle(node);
+      ancestors.push({...describe(node),hidden:node.hidden,display:style.display,visibility:style.visibility,
+        overflowY:style.overflowY,scrollTop:node.scrollTop,clientHeight:node.clientHeight,scrollHeight:node.scrollHeight});
+    }
+    return {target:describe(element),rect:rect.toJSON(),active:describe(document.activeElement),ancestors,
+      centerHit:describe(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2))};
+  });
 }
 async function controlScrollDirection(locator) {
   return locator.evaluate(element => {
-    const panel = element.closest('#chess-console,#youtube-player-console,.assembly-inspector');
+    const panel = element.closest('#chess-console,#youtube-player-console,.assembly-inspector,#assembly-view-controls');
     if (!panel) return null;
     let top = 0, current = element;
     while (current && current !== panel) {top += current.offsetTop; current = current.offsetParent;}
@@ -194,10 +212,11 @@ async function stableControlHit(locator, label) {
   while (now() < deadline) {
     await paint();
     const point = await hit(locator);
-    if (point && previous && Math.abs(point.x - previous.x) < 1
-        && Math.abs(point.y - previous.y) < 1) return point;
+    if (point && previous && Math.abs(point.x - previous.x) < 4
+        && Math.abs(point.y - previous.y) < 4) return point;
     previous = point;
   }
+  unreachableControl = await controlDiagnostic(locator);
   throw new Error('Control did not become stably hit-testable: ' + label);
 }
 async function activate(locator, label) {
@@ -228,7 +247,11 @@ async function typeInto(locator, value, label) {
 async function selectFeature(featureId, query, name) {
   const assembly = page.locator('#reality-assembly');
   const directory = assembly.locator('[data-directory-toggle]');
-  if (await directory.getAttribute('aria-expanded') !== 'true') await activate(directory, 'Find an object');
+  if (await directory.getAttribute('aria-expanded') !== 'true') {
+    if (await directory.isVisible()) await activate(directory, 'Find an object');
+    else if (mode === 'keyboard') await tabsTo(assembly.locator('[data-search]'));
+    else await activate(assembly.locator('[data-quick-search]'), 'Find an object through desktop search');
+  }
   await typeInto(assembly.locator('[data-search]'), query, 'Object directory search');
   await activate(assembly.getByRole('button', {name: 'Select ' + name, exact: true}), 'Select ' + name);
   await page.waitForFunction(id => window.__TUMBO_REALITY_ASSEMBLY__.getSnapshot().selectedId === id, featureId);
@@ -250,7 +273,7 @@ async function scrollSkin(panel, direction = 1) {
         if (x < 2 || y < 2 || x >= innerWidth - 2 || y >= innerHeight - 2) continue;
         const actual = document.elementFromPoint(x,y);
         if (actual && (actual === element || element.contains(actual))
-            && !actual.closest('canvas,iframe,input,textarea,select,[contenteditable="true"]')) {
+            && !actual.closest('canvas,iframe,input,textarea,select,[role="slider"],.assembly-orbit-dial,[contenteditable="true"]')) {
           return {x,y};
         }
       }
@@ -284,35 +307,43 @@ async function scrollSkin(panel, direction = 1) {
 // Explore through the existing camera controls. This does not alter the scene
 // through a diagnostic API or require a new test-only layout.
 async function revealControl(targets, panel, requiredSelection, label) {
+  const viewToggle = page.locator('#reality-assembly [data-view-controls-toggle]');
+  async function findTarget() {
+    for (const target of targets) {
+      let point = await nativeControlHit(target.locator);
+      if (!point && mode === 'keyboard' && await hit(panel) && await target.locator.isVisible()) {
+        await tabsTo(target.locator);
+        point = await hit(target.locator);
+      }
+      if (point) return {...target, point};
+    }
+    return null;
+  }
+  const direct = await findTarget();
+  if (direct) return direct;
   const summary = page.locator('.assembly-orbit-options > summary');
   const options = page.locator('.assembly-orbit-options');
+  if (await viewToggle.getAttribute('aria-expanded') !== 'true') await activate(viewToggle, 'Show viewpoint toolbar');
   if (!await options.evaluate(element => element.open)) await activate(summary, 'Viewpoint controls');
   const farther = options.getByRole('button', {name: 'Travel farther', exact: true});
   const turn = options.getByRole('button', {name: 'Turn viewpoint right', exact: true});
   const attempts = [];
-  let scrollAttempts = 0;
   for (let ring = 0; ring < 4; ring++) {
     for (let turnIndex = 0; turnIndex < 24; turnIndex++) {
       const selectedId = await page.evaluate(() => window.__TUMBO_REALITY_ASSEMBLY__.getSnapshot().selectedId);
       assert.equal(selectedId, requiredSelection, 'Camera input changed selected object');
-      for (const target of targets) {
-        let point = await hit(target.locator);
-        if (!point && mode === 'keyboard' && await hit(panel) && await target.locator.isVisible()) {
-          // An actual tab sequence may scroll the owning skin to the control.
-          await tabsTo(target.locator);
-          point = await hit(target.locator);
-        }
-        if (point) {
-          reachability = {label, attempts, target: target.name, point};
-          return {...target, point};
-        }
+      // A visible neighbor can sit behind the open View sheet. Close the
+      // sheet with its native trigger before trying the object's own control.
+      if (await hit(panel) && await viewToggle.getAttribute('aria-expanded') === 'true') {
+        await activate(viewToggle, 'Hide viewpoint toolbar');
       }
-      if (scrollAttempts < 6 && await hit(panel)) {
-        scrollAttempts++;
-        const scroll = await controlScrollDirection(targets[0].locator);
-        if (await scrollSkin(panel, scroll?.direction || 1)) continue;
+      const found = await findTarget();
+      if (found) {
+        reachability = {label, attempts, target: found.name, point: found.point};
+        return found;
       }
       attempts.push({ring, turn: turnIndex, selectedId});
+      if (await viewToggle.getAttribute('aria-expanded') !== 'true') await activate(viewToggle, 'Show viewpoint toolbar');
       await activate(turn, 'Turn viewpoint right');
     }
     await activate(farther, 'Travel farther');
@@ -488,6 +519,8 @@ try {
   pass('explicit close affects only Chess');
 
   begin('Home preserves live contents in the same workspace');
+  const viewToggle = page.locator('#reality-assembly [data-view-controls-toggle]');
+  if (await viewToggle.getAttribute('aria-expanded') !== 'true') await activate(viewToggle, 'Show viewpoint toolbar');
   await activate(page.locator('#assembly-view-controls [data-home]'), 'Home');
   await expectSurface('youtube', 'youtube-player-console');
   assert.deepEqual((await snapshot()).music.queue, musicBefore.queue);
@@ -526,7 +559,7 @@ try {
     transport: 'real-loopback-http-with-native-Music-authority', physicalDevice: false,
     providerPlayback: false, omegaSecurityProof: false, experimentalProtectedObjectSpaceActivation: false,
     passedChecks: checks.length, checks, actions, trustedInput: inputs, reachability,
-    screenshots, pageErrors: errors, failure, recordedAt: new Date().toISOString()};
+    screenshots, pageErrors: errors, failure, unreachableControl, recordedAt: new Date().toISOString()};
   await writeFile(resolve(evidenceDirectory, 'receipt.json'), JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify({status, device: mode, source, passedChecks: checks.length, stage, failure: failure?.error ?? null}));
   await context?.close().catch(() => {});

@@ -10,6 +10,14 @@ on:
       - 'src/render/chess-arena.js'
       - 'src/render/music-*.js'
       - 'src/render/feature-navigator.js'
+      - 'src/render/centered-surfaces.js'
+      - 'src/render/panel-controller-ownership.js'
+      - 'mobile-layout.css'
+      - 'src/render/orbit-navigation.js'
+      - 'src/render/reality-lens-navigation.js'
+      - 'src/domains/reality-workspace.js'
+      - 'src/domains/reality-lens-engine.js'
+      - 'src/domains/living-surface-layout-engine.js'
       - 'src/domains/music-*.js'
       - 'tests/browser-live-object-neighbors.mjs'
       - 'tests/reality-assembly-retained-*.test.mjs'
@@ -60,7 +68,7 @@ jobs:
         run: |
           node --check src/main.js
           node --check tests/browser-live-object-neighbors.mjs
-          node --test tests/reality-assembly-retained-*.test.mjs tests/original-seal-world-viewer.test.mjs tests/reality-25-native-bridge.test.mjs
+          node --test tests/reality-assembly-retained-*.test.mjs tests/original-seal-world-viewer.test.mjs tests/reality-25-native-bridge.test.mjs tests/centered-surfaces.test.mjs tests/mobile-panel-manager.test.mjs
       - name: Native input through the existing renderer
         run: node tests/browser-live-object-neighbors.mjs
       - name: Preserve scoped browser evidence

@@ -533,7 +533,7 @@ test('explicit floating View controls can close and reopen through the same in-p
   dock.engine.deactivate(toolbar.id);assert.equal(toolbar.hidden,true);dock.engine.activate(toolbar.id);assert.equal(toolbar.hidden,false);assert.equal(toolbar.id,'assembly-view-controls');dock.destroy();
 });
 
-for(const controller of ['voice','reality-inspector']) test(`desktop grips and dock never take over ${controller} panels or their nested controls`,()=>{
+for(const controller of ['voice','reality-inspector','reality-toolbar']) test(`desktop grips and dock never take over ${controller} panels or their nested controls`,()=>{
   const h=makeHarness();
   h.aside1.setAttribute('data-controller-owned',controller);
   h.aside1.setAttribute('data-floating-panel','true');
