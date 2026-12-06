@@ -171,7 +171,12 @@ test("asset market and World Pulse portal routes use existing handlers without a
   assert.match(main, /'asset-market',/);
   assert.match(main, /['"]asset-market['"]:\s*\(\)\s*=>\s*openAssetMarket\('block-portal:asset-market',\s*false\)/);
   assert.match(main, /'world-events':\s*\(\)\s*=>\s*openWorldEvents\('block-portal:world-events',\s*false\)/);
-  assert.match(main, /else if \(feature\.id === 'world-events'\)[\s\S]{0,900}worldEventsConsole\?\.refresh\(`feature:\$\{method\}`\)/);
+  const start = main.indexOf("} else if (feature.id === 'world-events') {");
+  const end = main.indexOf("} else if (feature.id === 'sports-events') {", start);
+  assert.ok(start > 0 && end > start, 'World Pulse remains in its own feature branch');
+  const branch = main.slice(start, end);
+  assert.match(branch, /if \(!genericNoAutoRefresh\) void worldEventsConsole\?\.refresh\(/);
+  assert.equal((branch.match(/worldEventsConsole\?\.refresh\(/g) ?? []).length, 1);
 });
 
 test("portal navigation draft validates the portal source and preserves canonical blocks", () => {

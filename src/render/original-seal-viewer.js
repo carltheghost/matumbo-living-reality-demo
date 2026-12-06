@@ -73,11 +73,37 @@ export function createCanonicalOriginalSealViewer({
   let mounted = false;
   let geometryVerified = false;
   let mountPromise = null;
+  let mountContext = null;
   let destroyed = false;
   let lastError = null;
 
   function notify() {
-    onStateChange(getSnapshot());
+    if (!destroyed) onStateChange(getSnapshot());
+  }
+
+  // Selection may change while a neighbor remains live. Only an actual
+  // surface-context reset invalidates this viewer, including leave-and-return.
+  function readSurfaceContext(host) {
+    const state = host.getSnapshot();
+    return {
+      active: state.active,
+      mode: state.mode,
+      workspaceId: state.reality?.activeId,
+      revision: state.surfaceContextRevision,
+    };
+  }
+
+  function contextIsCurrent(host, expected) {
+    if (destroyed || !expected) return false;
+    const current = readSurfaceContext(host);
+    return current.active === true && current.mode === "present"
+      && current.workspaceId === expected.workspaceId
+      && current.revision === expected.revision;
+  }
+
+  function assertCurrentContext(host, expected) {
+    if (destroyed) throw new Error("ORIGINAL_SEAL_VIEWER_DESTROYED");
+    if (!contextIsCurrent(host, expected)) throw new Error("ORIGINAL_SEAL_VIEWER_CONTEXT_CHANGED");
   }
 
   function setStatus(message) {
@@ -135,6 +161,7 @@ export function createCanonicalOriginalSealViewer({
       button.style.cssText = "border:1px solid #7d6946;border-radius:999px;padding:6px 10px;background:#152b36;color:#f1e6ce;font-size:11px;cursor:pointer";
       button.addEventListener("click", () => {
         enterRegion(region.regionId).catch(error => {
+          if (!contextIsCurrent(assembly, mountContext)) return;
           lastError = String(error?.message ?? error);
           setStatus("Inspection blocked: " + lastError);
           notify();
@@ -150,6 +177,7 @@ export function createCanonicalOriginalSealViewer({
     backButton.style.cssText = "border:1px solid #526c79;border-radius:8px;padding:6px 10px;background:#0b1d28;color:#d8e9ef;cursor:pointer";
     backButton.addEventListener("click", () => {
       back().catch(error => {
+        if (!contextIsCurrent(assembly, mountContext)) return;
         lastError = String(error?.message ?? error);
         setStatus("Navigation blocked: " + lastError);
         notify();
@@ -239,6 +267,7 @@ export function createCanonicalOriginalSealViewer({
 
   async function enterRegion(regionId) {
     if (!mounted || destroyed) throw new Error("ORIGINAL_SEAL_VIEWER_NOT_MOUNTED");
+    assertCurrentContext(assembly, mountContext);
     const region = regionById.get(regionId);
     if (!region) throw new Error("INTERIOR_REGION_NOT_FOUND");
     if (activeRegionId === regionId && currentView) return currentView;
@@ -249,6 +278,7 @@ export function createCanonicalOriginalSealViewer({
       throw new Error("ORIGINAL_SEAL_PARENT_REGION_REQUIRED");
     }
     const view = await runtime.inspectRegion(regionId);
+    assertCurrentContext(assembly, mountContext);
     if (!view?.snapshotAuthentication?.verified || view.contentCount < 1
         || view.regionId !== regionId || view.objectId !== record.identity.objectId) {
       throw new Error("ORIGINAL_SEAL_AUTHENTICATED_REGION_SNAPSHOT_INVALID");
@@ -262,10 +292,13 @@ export function createCanonicalOriginalSealViewer({
   }
 
   async function back() {
+    if (!mounted || destroyed) throw new Error("ORIGINAL_SEAL_VIEWER_NOT_MOUNTED");
+    assertCurrentContext(assembly, mountContext);
     if (!activeRegionId) return Object.freeze({ exited: true, currentRegionId: null });
     const currentRegion = regionById.get(activeRegionId);
     if (currentRegion?.parentRegionId) {
       const parent = await runtime.inspectRegion(currentRegion.parentRegionId);
+      assertCurrentContext(assembly, mountContext);
       if (!parent?.snapshotAuthentication?.verified) throw new Error("ORIGINAL_SEAL_PARENT_SNAPSHOT_NOT_AUTHENTICATED");
       activeRegionId = parent.regionId;
       currentView = parent;
@@ -284,14 +317,24 @@ export function createCanonicalOriginalSealViewer({
   async function mount(realityAssembly) {
     if (destroyed) throw new Error("ORIGINAL_SEAL_VIEWER_DESTROYED");
     if (!realityAssembly || typeof realityAssembly.getFeatureObject !== "function"
-        || typeof realityAssembly.mountFeatureSurface !== "function") {
+        || typeof realityAssembly.mountFeatureSurface !== "function"
+        || typeof realityAssembly.getSnapshot !== "function") {
       throw new TypeError("The existing Reality Assembly surface adapter is required");
     }
-    if (mounted && assembly === realityAssembly) return true;
+    if (mounted && assembly === realityAssembly) {
+      assertCurrentContext(assembly, mountContext);
+      return true;
+    }
     if (mountPromise) return mountPromise;
+    const context = readSurfaceContext(realityAssembly);
+    if (typeof context.workspaceId !== "string" || !Number.isSafeInteger(context.revision)) {
+      throw new Error("ORIGINAL_SEAL_VIEWER_CONTEXT_UNAVAILABLE");
+    }
+    assertCurrentContext(realityAssembly, context);
 
     mountPromise = (async () => {
       const verification = await runtime.verify();
+      assertCurrentContext(realityAssembly, context);
       if (!verification.ok || !verification.geometryVerified) {
         throw new Error("ORIGINAL_SEAL_WORLD_VERIFICATION_FAILED");
       }
@@ -311,6 +354,7 @@ export function createCanonicalOriginalSealViewer({
         positions: Array.from(generated.mesh.positions),
         indices: Array.from(generated.mesh.indices),
       });
+      assertCurrentContext(realityAssembly, context);
       if (topologyHash !== record.geometry.topologyHash
           || generated.generator.family !== record.geometry.family) {
         throw new Error("ORIGINAL_SEAL_VIEWER_GEOMETRY_TOPOLOGY_MISMATCH");
@@ -320,6 +364,7 @@ export function createCanonicalOriginalSealViewer({
       if (!feature?.root) throw new Error("ORIGINAL_SEAL_FEATURE_OBJECT_NOT_FOUND");
       featureRoot = feature.root;
       assembly = realityAssembly;
+      mountContext = context;
 
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute("position", new THREE.BufferAttribute(generated.mesh.positions, 3));
@@ -392,9 +437,11 @@ export function createCanonicalOriginalSealViewer({
       notify();
       return true;
     })().catch(error => {
-      lastError = String(error?.message ?? error);
-      setStatus("Viewer mount failed: " + lastError);
-      notify();
+      if (contextIsCurrent(realityAssembly, context)) {
+        lastError = String(error?.message ?? error);
+        setStatus("Viewer mount failed: " + lastError);
+        notify();
+      }
       throw error;
     }).finally(() => {
       mountPromise = null;
@@ -429,7 +476,7 @@ export function createCanonicalOriginalSealViewer({
   function destroy() {
     if (destroyed) return false;
     destroyed = true;
-    if (assembly?.getSnapshot?.().selectedId === featureId) assembly.clearFeatureSurface?.();
+    assembly?.clearFeatureSurface?.(featureId, {closePanel:false});
     runtime.exitRegion();
     if (coinMesh) {
       const index = targets.indexOf(coinMesh);
@@ -440,6 +487,8 @@ export function createCanonicalOriginalSealViewer({
     presentationGroup?.parent?.remove?.(presentationGroup);
     panel?.remove?.();
     mounted = false;
+    activeRegionId = null;
+    currentView = null;
     return true;
   }
 

@@ -233,7 +233,7 @@ test('tracking controller keeps its camera controls when another mobile owner op
   assert.equal(h.room.hidden,false);assert.equal(h.t402.hidden,false);manager.destroy();
 });
 
-for(const controller of ['voice','reality-inspector']) test(`${controller} controller and nested media remain open when a mobile feature opens`,()=>{
+for(const controller of ['voice','reality-inspector','reality-toolbar']) test(`${controller} controller and nested media remain open when a mobile feature opens`,()=>{
   const h=makeHarness({narrow:true});
   h.room.setAttribute('data-controller-owned',controller);h.room.hidden=false;
   h.camera.parentNode=h.room;h.camera.hidden=false;

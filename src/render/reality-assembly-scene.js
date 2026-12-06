@@ -841,6 +841,10 @@ function applyTabDepthMode(node){
       const stageOpen=[0,.28,.56,.82][node.revealStage]+node.revealProgress*.16;
       node.open+=(Math.max(node.goalOpen,stageOpen)-node.open)*blend;
       const response=realityLensEngine.objectResponse({id,selectedId:focusId,distance:focusDistance,focusScale,baseScale:node.scale??1,size:node.size??1,tabReveal});
+      // A real attached reader remains a live neighboring object. Closed
+      // previews retain the existing focus isolation and distance policy.
+      const liveReader=Boolean(node.surfaceReading&&viewState?.mode==='present');
+      if(liveReader){response.contextHidden=false;response.contextOpacity=1;}
       if(node.lastContextOpacity===undefined||Math.abs(node.lastContextOpacity-response.contextOpacity)>.008){setNodeOpacity(node,response.contextOpacity);node.lastContextOpacity=response.contextOpacity;}
       const groupMatches=activeGroupId==='*'||(node.isTab&&node.lensGroup===activeGroupId);
       // Context remains available while approaching, then genuinely clears so
@@ -851,7 +855,7 @@ function applyTabDepthMode(node){
         // A mounted reader uses the same stable scale as its camera framing.
         // Distance-driven growth otherwise shrank a wide phone surface to
         // ~150px tall even after its reading frame had been calculated.
-        const reading=node.surfaceReading&&response.isSelected;
+        const reading=liveReader;
         const targetScale=reading?node.scale*node.size*realityLensEngine.profile.focus.maxScale:response.scale;
         const stretch=reading?(node.surfaceStretch??[1,1,1]):[1,1,1];
         node.root.scale.lerp(new THREE.Vector3(targetScale*stretch[0],targetScale*stretch[1],targetScale*stretch[2]),blend);

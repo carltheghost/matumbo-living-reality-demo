@@ -30,12 +30,12 @@ function fixture(options={}) {
  const runtime=createObjectSpaceRuntime({
   movement,resolveRecord:async id=>records.find(r=>r.id===id),
   resolveChildren:async id=>records.filter(r=>r.parentObjectId===id),
-  mountInterior:async(record,manifest,context)=>({
+  mountInterior:async(record,manifest,context)=>{await options.onStage?.(record,records);return {
    entry:{x:1,y:0,z:0},inside:{x:0,y:0,z:0},target:{x:0,y:0,z:0},solids:[],occluders:[],
    scale:record.id==="root"?2:1,artifactCount:options.artifactCount??1,durationMs:800,
-   async commit(){committed.push(record.id);options.events?.push("resource-commit");if(options.failCommit||options.failCommitOnId===record.id)throw new Error("STAGE_COMMIT_FAILED");},
+   async commit(){committed.push(record.id);options.events?.push("resource-commit");await options.onCommit?.(record,records);if(options.failCommit||options.failCommitOnId===record.id)throw new Error("STAGE_COMMIT_FAILED");},
    async dispose(){disposed.push(record.id);},
-  }),
+  };},
   worldId:"w",worldVersion:"v1",getSessionContext:()=>({sessionId:"session-1",principalId:"tumbo"}),
   getDeviceCapabilities:()=>options.capabilities??({maxObjectSpaceDepth:4,maxMountedArtifacts:16}),
   maxCacheEntries:options.maxCacheEntries??8,
@@ -249,4 +249,131 @@ test("failed gate resource commit aborts prepared authorization and restores pri
  assert.equal(f.runtime.getInsideSnapshot().objectPath[0].objectId,"root");
  assert.deepEqual(events,["prepare-authorize","camera-move","resource-commit","history-abort","presentation"]);
  assert.ok(f.calls.some(call=>call[0]==="rollback"));
+});
+
+for(const method of ["enterNested","enterInside"])for(const destination of ["different-parent",null]){
+ test(`current-parent guard rejects ${method} after move to ${destination}`,async()=>{
+  const f=fixture();await f.runtime.enterInside("root");
+  const child=f.records.find(record=>record.id==="child");
+  child.parentObjectId=destination;child.revision.aggregate++;
+  await assert.rejects(f.runtime[method]("child"),/NESTED_OBJECT_PARENT_CHANGED/);
+  assert.equal(f.runtime.depth,1);assert.equal(f.selectedObjectId,"root");
+  assert.equal(f.calls.filter(call=>call[0]==="nested-enter").length,0);
+  assert.deepEqual(f.committed,["root"]);
+ });
+}
+
+for(const representation of ["identity","objectSpace","connection"]){
+ test(`current-parent guard supports ${representation} and respects an explicit detach`,async()=>{
+  for(const detached of [false,true]){
+   const f=fixture();await f.runtime.enterInside("root");
+   const child=f.records.find(record=>record.id==="child");
+   delete child.parentObjectId;
+   if(representation==="identity")child.identity={objectId:"child",parentObjectId:"root"};
+   else if(representation==="objectSpace")child.objectSpace={connection:{parentObjectId:"root"}};
+   else child.connection={parentObjectId:"root"};
+   if(detached){
+    child.parentObjectId=null;
+    await assert.rejects(f.runtime.enterNested("child"),/NESTED_OBJECT_PARENT_CHANGED/);
+    assert.equal(f.runtime.depth,1);
+   }else{
+    await f.runtime.enterNested("child");assert.equal(f.runtime.depth,2);
+   }
+  }
+ });
+}
+
+test("current-parent guard rejects a move during staging before camera motion",async()=>{
+ const f=fixture({onStage:record=>{if(record.id==="child")record.parentObjectId="different-parent";}});
+ await f.runtime.enterInside("root");
+ await assert.rejects(f.runtime.enterNested("child"),/NESTED_OBJECT_PARENT_CHANGED/);
+ assert.equal(f.calls.filter(call=>call[0]==="nested-enter").length,0);
+ assert.deepEqual(f.disposed,["child"]);assert.deepEqual(f.committed,["root"]);
+ assert.equal(f.runtime.depth,1);
+});
+
+test("current-parent guard rolls back a move during camera travel",async()=>{
+ const options={},f=fixture(options);await f.runtime.enterInside("root");
+ options.delayEnter=true;
+ const pending=f.runtime.enterNested("child");
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(f.calls.filter(call=>call[0]==="nested-enter").length,1);
+ const child=f.records.find(record=>record.id==="child");
+ child.parentObjectId="different-parent";child.revision.aggregate++;
+ f.emit("nested-interior-entered");
+ await assert.rejects(pending,/NESTED_OBJECT_PARENT_CHANGED/);
+ assert.equal(f.runtime.depth,1);assert.equal(f.selectedObjectId,"root");
+ assert.deepEqual(f.committed,["root"]);assert.deepEqual(f.disposed,["child"]);
+ assert.equal(f.calls.filter(call=>call[0]==="rollback").length,1);
+});
+
+for(const change of ["parent","revision"]){
+ test(`current-parent guard rejects ${change} change during asynchronous resource commit`,async()=>{
+  const f=fixture({onCommit:async record=>{
+   if(record.id!=="child")return;
+   await Promise.resolve();
+   if(change==="parent")record.parentObjectId="different-parent";
+   else record.revision.aggregate++;
+  }});
+  await f.runtime.enterInside("root");
+  await assert.rejects(f.runtime.enterNested("child"),/NESTED_OBJECT_PARENT_CHANGED|REVISION_CHANGED_DURING_ENTRY/);
+  assert.equal(f.runtime.depth,1);assert.equal(f.selectedObjectId,"root");
+  assert.deepEqual(f.disposed,["child"]);
+  assert.equal(f.calls.filter(call=>call[0]==="rollback").length,1);
+ });
+}
+
+test("current-parent guard does not trust caller-supplied gate options",async()=>{
+ const f=fixture();await f.runtime.enterInside("root");
+ f.records.find(record=>record.id==="child").parentObjectId="different-parent";
+ await assert.rejects(f.runtime.enterInside("child",null,{viaGate:{authorized:true}}),/NESTED_OBJECT_PARENT_CHANGED/);
+ await assert.rejects(f.runtime.enterInside("child",null,{gateTransaction:{commit:async()=>{},abort:async()=>{},geometry:{}}}),/AUTHENTICATED_INTERIOR_GATE_TRANSACTION_REQUIRED/);
+ assert.equal(f.runtime.depth,1);assert.equal(f.calls.filter(call=>call[0]==="nested-enter").length,0);
+});
+
+for(const changed of [false,true]){
+ test(`current-parent guard preserves authorized gate travel and ${changed?"rejects changed":"restores unchanged"} rollback`,async()=>{
+  let f,aborts=0;
+  const onEnterGate=async(gate,{enterDestination})=>{
+   const id=gate.gateId==="gate-child"?"child":"root";
+   return {result:await enterDestination({transition:{destination:{objectId:id,regionId:"information"}},
+    geometry:{objectId:id,regionId:"information",worldVersion:"v1",target:{x:0,y:0,z:0}},
+    commit:async()=>{
+     if(id==="root"){
+      if(changed){const child=f.records.find(record=>record.id==="child");child.parentObjectId="third-parent";child.revision.aggregate++;}
+      throw new Error("GATE_HISTORY_REJECTED");
+     }
+     return {historySequence:1};
+    },abort:async()=>{aborts++;return true;}
+   })};
+  };
+  f=fixture({onEnterGate});await f.runtime.enterInside("root");
+  f.records.find(record=>record.id==="child").parentObjectId="different-parent";
+  await f.runtime.enterGate("gate-child");assert.equal(f.runtime.depth,2);
+  await assert.rejects(f.runtime.enterGate("gate-root"),changed?/NESTED_OBJECT_PARENT_CHANGED/:/GATE_HISTORY_REJECTED/);
+  assert.equal(f.runtime.depth,changed?1:2);assert.equal(aborts,1);
+ });
+}
+
+test("current-parent guard allows the fresh parent route after rejecting the old one",async()=>{
+ const f=fixture();await f.runtime.enterInside("root");
+ f.records.push({...structuredClone(f.records[0]),id:"new-parent",name:"New parent"});
+ const child=f.records.find(record=>record.id==="child");child.parentObjectId="new-parent";child.revision.aggregate++;
+ await assert.rejects(f.runtime.enterNested("child"),/NESTED_OBJECT_PARENT_CHANGED/);
+ await f.runtime.exitInside();await f.runtime.enterInside("new-parent");await f.runtime.enterNested("child");
+ assert.deepEqual(f.runtime.getInsideSnapshot().objectPath.map(item=>item.objectId),["new-parent","child"]);
+});
+
+test("current-parent guard keeps revision checks for authorized cross-parent gates",async()=>{
+ let commits=0,aborts=0;
+ const onEnterGate=async(_gate,{enterDestination})=>({result:await enterDestination({
+  transition:{destination:{objectId:"child",regionId:"information"}},
+  geometry:{objectId:"child",regionId:"information",worldVersion:"v1",target:{x:0,y:0,z:0}},
+  commit:async()=>{commits++;},abort:async()=>{aborts++;}
+ })});
+ const f=fixture({onEnterGate,onStage:record=>{if(record.id==="child")record.revision.aggregate++;}});
+ await f.runtime.enterInside("root");f.records.find(record=>record.id==="child").parentObjectId="different-parent";
+ await assert.rejects(f.runtime.enterGate("gate-child"),/REVISION_CHANGED_DURING_ENTRY/);
+ assert.equal(commits,0);assert.equal(aborts,1);assert.equal(f.runtime.depth,1);
+ assert.equal(f.calls.filter(call=>call[0]==="nested-enter").length,0);
 });

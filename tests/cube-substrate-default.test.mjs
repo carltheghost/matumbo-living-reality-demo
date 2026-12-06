@@ -27,9 +27,12 @@ test("cube substrate hides only the round selector rail while route controls rem
 test("Contracts, sports, and Academy keep the shared cube rail reachable beside their consoles", async () => {
   const source = await readFile(new URL("../src/main.js", import.meta.url), "utf8");
   const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const start = source.indexOf("} else if (feature.id === 'contracts') {");
+  const end = source.indexOf("} else if (feature.id === 'paycore') {", start);
+  assert.ok(start > 0 && end > start, 'Contracts retains its own route branch');
   assert.match(
-    source,
-    /feature\.id === 'contracts'[\s\S]{0,500}contractsMarkets\?\.open\(\);[\s\S]{0,500}featureNavigator\?\.close\(\);/,
+    source.slice(start, end),
+    /contractsMarkets\?\.open\(\);[\s\S]*featureNavigator\?\.close\(\);/,
     "Contracts must close the overlapping Mission Control directory after opening its route console",
   );
   assert.match(html, /id="block-world-quick-actions"/);
