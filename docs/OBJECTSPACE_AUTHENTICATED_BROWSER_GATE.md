@@ -86,6 +86,12 @@ CA in that runner's existing user NSS database and removes only that entry after
 the browser closes. It does not repurpose HOME, disable the Chromium sandbox,
 ignore certificate errors or alter browser policy.
 
+The first hosted run passed all 23 HTTP and 7 Node checks, then the downloaded
+Chromium failed to start its sandbox under Ubuntu's existing user-namespace
+policy. CI uses the runner's installed `/opt/google/chrome/chrome`, whose path
+already has Ubuntu's Chrome policy, with `chromium_sandbox=True`. No AppArmor,
+sysctl or sandbox-disabling workaround is used.
+
 Every evidence directory must be empty. Earlier receipts/screenshots are never
 overwritten. The receipt records the checkout commit, exact production source
 blobs, phase statuses and transport scope. HTTP-only completion is
