@@ -18,6 +18,13 @@ const freeze=value=>{
  return value;
 };
 const objectIdOf=record=>record?.identity?.objectId??record?.objectId??record?.id;
+// Match existing canonical/receiver representations, but an explicit detach
+// (null) stops fallback to an older identity or connection parent.
+const parentIdOf=record=>{
+ for(const source of [record,record?.identity,record?.objectSpace?.connection,record?.connection])
+  if(source&&Object.hasOwn(source,"parentObjectId"))return source.parentObjectId;
+ return null;
+};
 const revisionOf=record=>{
  const value=record?.revision?.aggregate??record?.revision??record?.contentRevision??0;
  return Number.isSafeInteger(value)&&value>=0?value:0;
@@ -124,6 +131,7 @@ export function createObjectSpaceRuntime({
  }
  if(typeof resolveRecord!=="function"||typeof mountInterior!=="function")throw new TypeError("canonical record resolver and staged interior resource factory required");
  const stack=[],aborters=new Set(),contentAborters=new Set(),manifestCache=new Map(),resourceLru=new Map();
+ const gateEntryAuthority=Symbol("prepared-gate-entry"),restoreGateAuthority=Symbol("committed-gate-restore");
  let destroyed=false,generation=0,mountedArtifacts=0,transitionBusy=false,resourceClock=0;
  let gatePresentationSuppressed=false;
  const capabilities=getDeviceCapabilities?.()??{};
@@ -247,7 +255,11 @@ export function createObjectSpaceRuntime({
    throw new Error("OBJECT_INTERIOR_CONTEXT_BINDING_MISMATCH");
   if(!seal)cachePut(key,manifest);return manifest;
  }
- async function resolveContext(objectId,controller) {
+ function assertParent(record,expectedParentId){
+  if(expectedParentId!==undefined&&parentIdOf(record)!==expectedParentId)
+   throw new Error("NESTED_OBJECT_PARENT_CHANGED");
+ }
+ async function resolveContext(objectId,controller,expectedParentId) {
   const index=movement.getSnapshot();
   if(index?.worldVersion&&String(index.worldVersion)!==String(worldVersion))throw new Error("MOVEMENT_WORLD_VERSION_MISMATCH");
   const session=await getSessionContext?.()??{};
@@ -257,6 +269,7 @@ export function createObjectSpaceRuntime({
   const raw=await resolveRecord(objectId,{signal:controller.signal,worldId,worldVersion,sessionId});
   if(controller.signal.aborted)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
   const record=recordFor(objectId,raw),objectRevision=revisionOf(record);
+  assertParent(record,expectedParentId);
   const manifest=await manifestFor(record,{signal:controller.signal,sessionId,objectRevision});
   if(controller.signal.aborted)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
   // Elias's #218 adapter contract is absorbed here: when a canonical v1
@@ -268,8 +281,9 @@ export function createObjectSpaceRuntime({
   }
   const latestRaw=await resolveRecord(objectId,{signal:controller.signal,worldId,worldVersion,sessionId});
   if(controller.signal.aborted)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
-  if(revisionOf(recordFor(objectId,latestRaw))!==objectRevision)throw new Error("OBJECT_SPACE_OBJECT_REVISION_CHANGED_DURING_RESOLUTION");
-  return {record,objectRevision,manifest,sessionId,principalId};
+  const latest=recordFor(objectId,latestRaw);assertParent(latest,expectedParentId);
+  if(revisionOf(latest)!==objectRevision)throw new Error("OBJECT_SPACE_OBJECT_REVISION_CHANGED_DURING_RESOLUTION");
+  return {record,objectRevision,manifest,sessionId,principalId,parentObjectId:parentIdOf(latest)};
  }
  function makeController(){const controller=new AbortController();aborters.add(controller);return controller;}
  function cancelContentRequests(){for(const controller of contentAborters)controller.abort();contentAborters.clear();}
@@ -277,9 +291,14 @@ export function createObjectSpaceRuntime({
  function current(){if(!stack.length)throw new Error("OBJECT_SPACE_NOT_INSIDE");return stack.at(-1);}
  function findRegion(manifest,regionId){return manifest.nodes.find(node=>node.id===regionId||node.regionId===regionId)||null;}
  async function waitFor(type,signal){return waitForMovement(movement,type,{timeoutMs:transitionTimeoutMs,signal});}
- async function enterInside(objectId,regionId=null,{signal:externalSignal=null,viaGate=null,gateTransaction=null}={}) {
+ async function enterInside(objectId,regionId=null,{signal:externalSignal=null,viaGate=null,gateTransaction=null}={},routeAuthority=null) {
   if(destroyed)throw new Error("OBJECT_SPACE_CLOSED");
   if(transitionBusy)throw new Error("OBJECT_SPACE_TRANSITION_BUSY");
+  if(gateTransaction&&routeAuthority!==gateEntryAuthority)throw new Error("AUTHENTICATED_INTERIOR_GATE_TRANSACTION_REQUIRED");
+  const entryParent=stack.at(-1)??null;
+  const restoring=routeAuthority?.authority===restoreGateAuthority?routeAuthority.binding:null;
+  const expectedParentId=restoring?restoring.parentObjectId:
+   entryParent&&routeAuthority!==gateEntryAuthority?entryParent.objectId:undefined;
   transitionBusy=true;cancelContentRequests();
   const controller=makeController(),requestId=++generation;
   const evictedResources=[];
@@ -291,7 +310,20 @@ export function createObjectSpaceRuntime({
    if(stack.length>=maxDepth)throw new Error("OBJECT_SPACE_MAX_DEPTH");
    const targetId=String(objectId);
    if(stack.some(item=>item.objectId===targetId))throw new Error("OBJECT_SPACE_NESTED_CYCLE");
-   const context=await resolveContext(targetId,controller);
+   const context=await resolveContext(targetId,controller,expectedParentId);
+   if(restoring&&(context.objectRevision!==restoring.objectRevision||
+      context.manifest.sourceRevision!==restoring.sourceRevision||context.sessionId!==restoring.sessionId))
+    throw new Error("OBJECT_SPACE_GATE_RESTORE_BINDING_CHANGED");
+   const confirmNestedContext=async()=>{
+    // Prepared gates may cross parents; they still require a current target
+    // revision and the same active navigation frame at every async boundary.
+    if(!entryParent&&!restoring)return;
+    const latest=recordFor(targetId,await resolveRecord(targetId,{signal:controller.signal,worldId,worldVersion,sessionId:context.sessionId}));
+    if(controller.signal.aborted||requestId!==generation||stack.at(-1)!==entryParent)
+     throw new Error("OBJECT_SPACE_ENTRY_CANCELLED");
+    assertParent(latest,expectedParentId);
+    if(revisionOf(latest)!==context.objectRevision)throw new Error("OBJECT_SPACE_OBJECT_REVISION_CHANGED_DURING_ENTRY");
+   };
    const selectedRegion=regionId?findRegion(context.manifest,regionId):context.manifest.nodes[0];
    if(!selectedRegion)throw new Error("OBJECT_INTERIOR_REGION_NOT_FOUND");
    if(!Array.isArray(selectedRegion.content)||selectedRegion.content.length===0)throw new Error("EMPTY_OBJECT_INTERIOR_REGION");
@@ -304,6 +336,7 @@ export function createObjectSpaceRuntime({
    if(!staged||!staged.entry||!staged.inside||typeof staged.dispose!=="function"||typeof staged.commit!=="function")throw new Error("OBJECT_INTERIOR_STAGING_INVALID");
    const artifactCount=staged.artifactCount??predictedArtifacts;
    if(artifactCount>predictedArtifacts||mountedArtifacts+artifactCount>maxMountedArtifacts)throw new Error("OBJECT_SPACE_MOUNTED_ARTIFACT_LIMIT");
+   await confirmNestedContext();
    if(gateTransaction){
     if(typeof gateTransaction.commit!=="function"||typeof gateTransaction.abort!=="function"||!gateTransaction.geometry)
      throw new Error("INTERIOR_GATE_TRANSACTION_CONTRACT_REQUIRED");
@@ -326,7 +359,9 @@ export function createObjectSpaceRuntime({
    movementStarted=true;
    await transition;
    if(controller.signal.aborted||requestId!==generation)throw new Error("OBJECT_SPACE_ENTRY_CANCELLED");
+   await confirmNestedContext();
    await staged.commit?.();
+   await confirmNestedContext();
    hierarchy=createObjectInteriorHierarchy({
     movement,objectId:targetId,worldId,worldVersion,objectRevision:context.objectRevision,
     sourceRevision:context.manifest.sourceRevision??context.objectRevision,sessionId:context.sessionId,
@@ -341,11 +376,12 @@ export function createObjectSpaceRuntime({
    // Stage local navigation before the durable history append. If that append
    // rejects, the catch path removes this frame and restores the previous camera.
    stackEntry={objectId:targetId,record:context.record,objectRevision:context.objectRevision,
+    parentObjectId:context.parentObjectId,enteredViaAuthorizedGate:routeAuthority===gateEntryAuthority||!!restoring,
     sourceRevision:context.manifest.sourceRevision??context.objectRevision,sessionId:context.sessionId,
     previousSelectedObjectId,manifest:context.manifest,geometry:staged,hierarchy,scale:staged.scale??1,
     regionId:selectedRegion.id,artifactCount,viaGate};
    stack.push(stackEntry);stackPushed=true;mountedArtifacts+=artifactCount;touchResource(stackEntry);
-   await gateTransaction?.commit?.();gateCommitted=!!gateTransaction;
+   if(gateTransaction){await gateTransaction.commit();gateCommitted=true;}
    committed=true;
    const detail={objectId:targetId,regionId:selectedRegion.id,objectRevision:context.objectRevision};
    return gateTransaction?await publishCommitted(parent?"nested-enter":"enter",detail):publish(parent?"nested-enter":"enter",detail);
@@ -459,15 +495,20 @@ export function createObjectSpaceRuntime({
       throw new Error("INTERIOR_GATE_REGION_MOVEMENT_ADAPTER_REQUIRED");
      const ancestorIndex=stack.findIndex(entry=>entry.objectId===destination.objectId);
      if(ancestorIndex>=0){
-      const savedPath=stack.slice(ancestorIndex+1).map(entry=>({objectId:entry.objectId,regionId:entry.regionId,viaGate:entry.viaGate}));
+      const savedPath=stack.slice(ancestorIndex+1).map(entry=>({objectId:entry.objectId,regionId:entry.regionId,viaGate:entry.viaGate,
+       enteredViaAuthorizedGate:entry.enteredViaAuthorizedGate,objectRevision:entry.objectRevision,
+       sourceRevision:entry.sourceRevision,sessionId:entry.sessionId,parentObjectId:entry.parentObjectId}));
       while(stack.length-1>ancestorIndex){const returned=await exitInside();if(!returned)throw new Error("INTERIOR_GATE_ANCESTOR_RETURN_REJECTED");}
       const ancestor=current(),previousRegion=ancestor.regionId;
       ancestor.hierarchy.selectRegion(destination.regionId);ancestor.regionId=destination.regionId;
       try{await commit();ancestor.viaGate=transition;return await publishCommitted("gate-ancestor-return",{gateId,route:transition});}
       catch(error){
        ancestor.hierarchy.selectRegion(previousRegion);ancestor.regionId=previousRegion;
-       for(const saved of savedPath)await enterInside(saved.objectId,saved.regionId,{viaGate:saved.viaGate});
-       await abort();throw error;
+       try{
+        for(const saved of savedPath)await enterInside(saved.objectId,saved.regionId,{viaGate:saved.viaGate},
+         saved.enteredViaAuthorizedGate?{authority:restoreGateAuthority,binding:saved}:null);
+       }finally{await abort();}
+       throw error;
       }
      }
      if(destination.objectId===item.objectId){
@@ -475,7 +516,7 @@ export function createObjectSpaceRuntime({
       try{await commit();item.viaGate=transition;return await publishCommitted("gate-region-travel",{gateId,route:transition});}
       catch(error){item.hierarchy.selectRegion(previousRegion);item.regionId=previousRegion;await abort();throw error;}
      }
-     return await enterInside(destination.objectId,destination.regionId,{viaGate:transition,gateTransaction:{commit,abort,geometry}});
+     return await enterInside(destination.objectId,destination.regionId,{viaGate:transition,gateTransaction:{commit,abort,geometry}},gateEntryAuthority);
     }catch(error){
      await publishCommitted("gate-rollback",{gateId,error:String(error?.message??error)});throw error;
     }finally{gatePresentationSuppressed=previousSuppression;}
