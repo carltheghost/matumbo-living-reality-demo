@@ -164,8 +164,9 @@ async function expectSurface(featureId, panelId, present = true) {
   );
 }
 async function hit(locator, {requireFocus = false} = {}) {
-  if (await locator.count() !== 1) return null;
-  return locator.evaluate((element,requireFocus) => {
+  return locator.evaluateAll((elements,requireFocus) => {
+    if (elements.length !== 1) return null;
+    const [element] = elements;
     if (requireFocus && (document.activeElement !== element || element.matches(':disabled') || element.closest('[inert]'))) return null;
     const rect = element.getBoundingClientRect();
     const style = getComputedStyle(element);
@@ -182,71 +183,126 @@ async function hit(locator, {requireFocus = false} = {}) {
     return null;
   },requireFocus);
 }
+let tabRouteSequence = 0;
 async function tabsTo(locator) {
-  const deadline = now() + 90000;
-  let key = null, reversed = false, visibilitySignature = null, routeScans = 0;
-  const visited = new Set();
-  for (let count = 0; count < 180 && now() < deadline; count++) {
-    // Estimate direction only. Browser Tab/Shift+Tab owns every focus move;
-    // in particular, reverse traversal avoids wrapping through quick search
-    // merely to reach the preceding button in the same View toolbar.
-    const route = await locator.evaluate((element,cachedSignature) => {
-      const active = document.activeElement;
-      if (active === element) return {reached:true};
-      const identity=[];
-      for(let node=active;node&&identity.length<8;node=node.parentElement){
-        identity.push(node.id||node.tagName+':'+[...node.parentElement?.children??[]].indexOf(node));
-        if(node.id)break;
+  const deadline = now() + 90000, token = ++tabRouteSequence, visited = new Set();
+  let key = null, forcedKey = null, reversed = false, routeScans = 0, presses = 0, shiftHeld = false;
+  let observationMilliseconds = 0, keyMilliseconds = 0;
+  try {
+    while (presses < 180 && now() < deadline) {
+      const observedAt = now();
+      const route = await locator.evaluate((element,{token,forcedKey}) => {
+        const active = document.activeElement;
+        if (active === element) return {reached:true};
+        const identify = current => {
+          const parts=[];
+          for(let node=current;node&&parts.length<8;node=node.parentElement){
+            parts.push(node.id||node.tagName+':'+[...node.parentElement?.children??[]].indexOf(node));
+            if(node.id)break;
+          }
+          return parts.join('/');
+        };
+        const world=document.getElementById('reality-assembly');
+        const view=document.getElementById('assembly-view-controls');
+        const inspector=world?.querySelector('.assembly-inspector');
+        const signature=JSON.stringify([
+          world?.hidden,world?.className,document.body.className,innerWidth,innerHeight,
+          world?.querySelector('[data-object-id]')?.textContent,
+          view?.hidden,world?.querySelector('.assembly-orbit-options')?.open,
+          inspector?.hidden,world?.querySelector('.assembly-inspector-body')?.hidden,
+          document.getElementById('chess-console')?.hidden,
+          document.querySelector('#chess-console .chess-arena-moves')?.open,
+          document.getElementById('youtube-player-console')?.hidden,
+        ]);
+        // This harness-owned bag stores observed DOM references only. It
+        // never assigns focus, input values, camera state or application state.
+        let cache=window.__NEIGHBOR_TAB_ROUTE__;
+        const matchedRoute=cache?.token===token&&cache.target===element;
+        const mismatch=Boolean(matchedRoute&&cache.expected&&cache.expected!==active);
+        const stalled=Boolean(matchedRoute&&cache.start===active);
+        const rescan=!matchedRoute||cache.signature!==signature||mismatch
+          ||!cache.candidates.includes(active)||cache.candidates.some(node=>!node.isConnected);
+        if(rescan){
+          const candidates=[...document.querySelectorAll('button,input,select,textarea,a[href],summary,[tabindex],[contenteditable="true"],iframe')]
+            .filter(node=>{
+              if(node.tabIndex<0||node.matches(':disabled')||node.closest('[inert]')||!node.getClientRects().length)return false;
+              if(getComputedStyle(node).visibility!=='visible')return false;
+              const closed=node.closest('details:not([open])');
+              return !closed||closed.querySelector(':scope > summary')?.contains(node);
+            }).map((node,index)=>({node,index,order:node.tabIndex>0?node.tabIndex:Infinity}))
+            .sort((a,b)=>a.order-b.order||a.index-b.index).map(item=>item.node);
+          const from=candidates.indexOf(active),to=candidates.indexOf(element),length=candidates.length;
+          const owner=node=>node?.closest('#assembly-view-controls,#chess-console,#youtube-player-console,.assembly-inspector,.assembly-header,.assembly-directory');
+          const local=Boolean(owner(active)&&owner(active)===owner(element));
+          const reverse=from>=0&&to>=0&&(local?to<from:(from-to+length)%length<(to-from+length)%length);
+          cache={token,target:element,signature,candidates,key:reverse?'Shift+Tab':'Tab',local,expected:null};
+          window.__NEIGHBOR_TAB_ROUTE__=cache;
+        }
+        if(forcedKey)cache.key=forcedKey;
+        const {candidates}=cache,from=candidates.indexOf(active),to=candidates.indexOf(element),length=candidates.length;
+        const step=cache.key==='Shift+Tab'?-1:1;
+        const distance=from>=0&&to>=0?(step>0?to-from+length:from-to+length)%length:null;
+        const owner=active?.closest('#chess-console,#youtube-player-console');
+        const sensitive=node=>Boolean(node?.shadowRoot||node?.matches('iframe,input[type="radio"],[contenteditable="true"]')
+          ||node?.closest('[data-quick-search],.assembly-directory'));
+        let batch=1;
+        // Native keys remain sequential. Group observations only through a
+        // known same-owner corridor, away from its final four positions.
+        // Owner boundaries, unknown focus and focus-sensitive controls use
+        // single steps. A different actual endpoint invalidates the estimate.
+        if(!mismatch&&owner&&from>=0&&distance>4&&!sensitive(active)){
+          for(let offset=1;offset<=Math.min(4,distance-4);offset++){
+            const next=candidates[(from+step*offset+length)%length];
+            if(next.closest('#chess-console,#youtube-player-console')!==owner||sensitive(next))break;
+            batch=offset;
+          }
+        }
+        cache.start=active;
+        cache.expected=from>=0?candidates[(from+step*batch+length)%length]:null;
+        return {reached:false,key:cache.key,identity:identify(active),target:element.id||element.getAttribute('aria-label')||element.tagName,
+          signature,rescan,mismatch,stalled,local:cache.local,candidateCount:length,distance,batch,expected:identify(cache.expected)};
+      },{token,forcedKey});
+      const observeMs=Math.round(now()-observedAt);observationMilliseconds+=observeMs;
+      if(route.reached){
+        if(presses)recordAction({kind:'native-tab-route',key,presses,reversed,routeScans,observationMilliseconds,keyMilliseconds});
+        return presses;
       }
-      // DOM flags are cheap to read. Layout/style scans run only when the
-      // scene's focusable surfaces change, not after every native Tab key.
-      const world=document.getElementById('reality-assembly');
-      const view=document.getElementById('assembly-view-controls');
-      const inspector=world?.querySelector('.assembly-inspector');
-      const signature=JSON.stringify([
-        world?.hidden,world?.className,document.body.className,innerWidth,innerHeight,
-        world?.querySelector('[data-object-id]')?.textContent,
-        view?.hidden,world?.querySelector('.assembly-orbit-options')?.open,
-        inspector?.hidden,world?.querySelector('.assembly-inspector-body')?.hidden,
-        document.getElementById('chess-console')?.hidden,
-        document.querySelector('#chess-console .chess-arena-moves')?.open,
-        document.getElementById('youtube-player-console')?.hidden,
-      ]);
-      const current={reached:false,key:null,identity:identity.join('/'),signature,
-        target:element.id||element.getAttribute('aria-label')||element.tagName};
-      if(signature===cachedSignature)return current;
-      const candidates = [...document.querySelectorAll('button,input,select,textarea,a[href],summary,[tabindex],[contenteditable="true"],iframe')]
-        .filter(node => {
-          if (node.tabIndex < 0 || node.matches(':disabled') || node.closest('[inert]') || !node.getClientRects().length) return false;
-          if (getComputedStyle(node).visibility !== 'visible') return false;
-          const closed = node.closest('details:not([open])');
-          return !closed || closed.querySelector(':scope > summary')?.contains(node);
-        }).map((node,index) => ({node,index,order:node.tabIndex>0?node.tabIndex:Infinity}))
-        .sort((a,b) => a.order-b.order || a.index-b.index).map(item=>item.node);
-      const from=candidates.indexOf(active),to=candidates.indexOf(element),length=candidates.length;
-      const owner=node=>node?.closest('#assembly-view-controls,#chess-console,#youtube-player-console,.assembly-inspector,.assembly-header,.assembly-directory');
-      const local=Boolean(owner(active)&&owner(active)===owner(element));
-      const reverse=from>=0&&to>=0&&(local?to<from:(from-to+length)%length<(to-from+length)%length);
-      return {...current,key:reverse?'Shift+Tab':'Tab',local,candidateCount:candidates.length};
-    },visibilitySignature);
-    if (route.reached) {
-      if(count)recordAction({kind:'native-tab-route',key,presses:count,reversed,routeScans});
-      return count;
+      const attemptedKey=key;key=route.key;
+      if(route.rescan)routeScans++;
+      // A no-progress mismatch must not erase the existing one-time native
+      // reversal before repeat detection. Changed endpoints still replan.
+      if(route.stalled&&presses&&!reversed){
+        forcedKey=(attemptedKey??key)==='Tab'?'Shift+Tab':'Tab';reversed=true;visited.clear();
+        recordEvidence({kind:'tab-route-reversal',presses,routeScans,fromKey:attemptedKey,toKey:forcedKey,active:route.identity});
+        continue;
+      }
+      if(route.rescan){
+        visited.clear();
+        recordEvidence({kind:'tab-route-plan',presses,key,routeScans,candidates:route.candidateCount,
+          local:route.local,active:route.identity,target:route.target,mismatch:route.mismatch,distance:route.distance});
+      }
+      if(visited.has(route.identity)&&!reversed){
+        forcedKey=key==='Tab'?'Shift+Tab':'Tab';reversed=true;visited.clear();
+        continue;
+      }
+      visited.add(route.identity);
+      const keysAt=now(),before=presses,reverse=key==='Shift+Tab';
+      // Holding native Shift across a reverse walk avoids repeated modifier
+      // dispatches. Release it on direction change and on every exit path.
+      if(shiftHeld&&!reverse){await page.keyboard.up('Shift');shiftHeld=false;}
+      if(reverse&&!shiftHeld){shiftHeld=true;await page.keyboard.down('Shift');}
+      for(let offset=0;offset<route.batch&&presses<180&&now()<deadline;offset++){
+        await page.keyboard.press('Tab');presses++;
+      }
+      const keysMs=Math.round(now()-keysAt);keyMilliseconds+=keysMs;
+      recordEvidence({kind:'native-tab-batch',presses,key,count:presses-before,planned:route.batch,
+        from:route.identity,expected:route.expected,observeMilliseconds:observeMs,keyMilliseconds:keysMs});
     }
-    if(route.signature!==visibilitySignature){
-      key=route.key;visibilitySignature=route.signature;visited.clear();routeScans++;
-      recordEvidence({kind:'tab-route-plan',presses:count,key,routeScans,
-        candidates:route.candidateCount,local:route.local,active:route.identity,target:route.target});
-    }
-    if (visited.has(route.identity) && !reversed) {
-      key=key==='Tab'?'Shift+Tab':'Tab';reversed=true;visited.clear();
-    }
-    visited.add(route.identity);
-    if(count%10===0)recordEvidence({kind:'tab-progress',presses:count,key,active:route.identity,target:route.target});
-    await page.keyboard.press(key);
+    unreachableControl=await controlDiagnostic(locator);
+    throw new Error('Bounded native Tab traversal did not reach '+await locator.getAttribute('aria-label'));
+  } finally {
+    if(shiftHeld)await page.keyboard.up('Shift');
   }
-  unreachableControl = await controlDiagnostic(locator);
-  throw new Error('Bounded native Tab traversal did not reach ' + await locator.getAttribute('aria-label'));
 }
 async function controlDiagnostic(locator) {
   return locator.evaluate(element => {
