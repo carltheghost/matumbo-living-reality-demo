@@ -48,6 +48,59 @@ def select_feature(page, feature, mobile):
     activate(result, mobile)
     page.wait_for_function('(id)=>__TUMBO_REALITY_ASSEMBLY__.getSnapshot().selectedId===id', arg=feature)
 
+def activity_state(page):
+    """Read owner state and authority without invoking economic operations."""
+    return page.evaluate(r'''() => {
+      const economy = __TUMBO_ECONOMIC_RUNTIME__.snapshot();
+      return {
+        activity: __TUMBO_TOKEN_GAMIFICATION__.gamification.snapshot('u:you'),
+        balance: __ownerLedger.balance('u:you', 'TUMBO'),
+        authority: {
+          simulation: economy.simulation, authority: economy.authority,
+          externalSettlement: economy.externalSettlement,
+          adoptionAuthority: economy.adoptionAuthority,
+          publishAuthority: economy.publishAuthority,
+          supplyPolicy: economy.supplyPolicy, commandCount: economy.commandCount,
+          eventRoot: economy.eventRoot, pools: economy.pools,
+          canonicalChainValid: economy.canonicalChainValid
+        }
+      };
+    }''')
+
+def assert_activity_owner(page, expected_state, opened=True):
+    """Navigation retains the exact owner; only explicit closure hides it."""
+    integrity = page.evaluate(r'''opened => {
+      const owner = __TUMBO_TOKEN_GAMIFICATION__;
+      const tools = __TUMBO_TOKEN_ACTIVITY_TOOLS__;
+      const host = document.getElementById('asset-launch');
+      const panel = document.getElementById('tg-console');
+      const button = document.getElementById('asset-token-activity');
+      return {
+        sameOwner: owner === __activityController && tools === __activityToolsOwner,
+        sameEngine: TumboToken.engine === __activityEngine
+          && owner.token.ledger.engine === __activityEngine
+          && __activityEngine.ledger === __ownerLedger,
+        sameRuntime: __TUMBO_ECONOMIC_RUNTIME__ === __activityRuntime,
+        sameDom: host === __activityHost && panel === __activityPanel
+          && panel.parentElement === __activityContent && host.contains(panel)
+          && panel.isConnected && document.querySelectorAll('#tg-console').length === 1,
+        attached: !host.hidden && host.dataset.lensSurfaceAttached === 'true'
+          && Boolean(host.closest('#reality-assembly'))
+          && __TUMBO_REALITY_ASSEMBLY__.getSnapshot().liveSurfaces.filter(surface =>
+            surface.featureId === 'asset-token' && surface.panelId === 'asset-launch').length === 1,
+        ownerState: tools.getSnapshot().account === 'u:you'
+          && tools.getSnapshot().opened === opened && owner.getSnapshot().opened === opened
+          && owner.getSnapshot().visible === opened,
+        visibleState: panel.hidden === !opened
+          && panel.getAttribute('aria-hidden') === String(!opened)
+          && button.getAttribute('aria-expanded') === String(opened),
+        embeddedOnly: !owner.cube.visible && document.getElementById('tg-chip').hidden,
+        checkinPreserved: document.getElementById('tg-checkin-btn').disabled
+      };
+    }''', opened)
+    assert all(integrity.values()), integrity
+    assert activity_state(page) == expected_state, 'Navigation/visibility must preserve activity and economic authority'
+
 def open_token_tools(page):
     root = page.locator('#asset-launch [data-token-owner-tools]')
     root.locator(':scope > summary').click()
@@ -101,27 +154,59 @@ try:
             page.wait_for_function('(count)=>__ownerLedger.journalCount()===count+1', arg=len(activity_before['journals']))
             assert page.evaluate('JSON.parse(__ownerLedger._journals.at(-1).memo).refs.account') == 'u:you'
             assert page.evaluate('__ownerLedger.balance("u:you","TUMBO")') == activity_before['balance']
-            page.evaluate('window.__activityController=__TUMBO_TOKEN_GAMIFICATION__')
+            page.evaluate(r'''() => {
+              window.__activityController = __TUMBO_TOKEN_GAMIFICATION__;
+              window.__activityToolsOwner = __TUMBO_TOKEN_ACTIVITY_TOOLS__;
+              window.__activityEngine = TumboToken.engine;
+              window.__activityRuntime = __TUMBO_ECONOMIC_RUNTIME__;
+              window.__activityHost = document.getElementById('asset-launch');
+              window.__activityPanel = document.getElementById('tg-console');
+              window.__activityContent = document.getElementById('asset-token-activity-content');
+            }''')
+            retained_activity = activity_state(page)
+            assert retained_activity['activity']['presenceToday'] is True
+            assert retained_activity['authority']['simulation'] is True
+            assert retained_activity['authority']['authority'] == 'local-browser-rehearsal'
+            assert retained_activity['authority']['externalSettlement'] is False
+            assert retained_activity['authority']['canonicalChainValid'] is True
+            assert_activity_owner(page, retained_activity)
             navigation_before = page.evaluate('__ownerLedger._journals')
             report['active']['stage'] = 'shared-economic-navigation'
             for feature, host_id, tab in [('paycore', 'paycore-console', 'services'), ('t402', 't402-console', 'services'), ('ledger', 'ledger-proof-console', 'proof')]:
                 select_feature(page, feature, mobile)
                 owner = page.locator('#' + host_id)
                 owner.wait_for(state='visible')
+                assert_activity_owner(page, retained_activity)
                 assert 'Local simulation' in owner.locator('[data-shared-economic-summary]').inner_text()
                 activate(owner.locator('[data-open-shared-economy="' + tab + '"]'), mobile)
                 page.wait_for_function('__TUMBO_REALITY_ASSEMBLY__.getSnapshot().selectedId==="nft-atelier"')
                 page.locator('#nft-atelier-console #ourplace-' + tab).wait_for(state='visible')
                 assert page.locator('#ourplace-economy').count() == 1
+                assert_activity_owner(page, retained_activity)
                 assert page.evaluate('__ownerLedger._journals') == navigation_before, 'Navigation is not economic authorization'
             select_feature(page, 'asset-token', mobile)
             assert page.evaluate('!document.getElementById("asset-launch").hidden && document.getElementById("asset-launch").getAttribute("aria-hidden")!=="true"')
-            assert page.evaluate('__TUMBO_TOKEN_GAMIFICATION__===__activityController && !__TUMBO_TOKEN_ACTIVITY_TOOLS__.getSnapshot().opened')
+            assert_activity_owner(page, retained_activity)
+            expect(page.locator('#asset-token-activity-content #tg-console')).to_be_visible()
+            assert page.evaluate('__ownerLedger._journals') == navigation_before
+            report['active']['stage'] = 'explicit-activity-close-and-reopen'
+            activate(page.locator('#tg-close'), mobile)
+            page.wait_for_function('!__TUMBO_TOKEN_ACTIVITY_TOOLS__.getSnapshot().opened && !__TUMBO_TOKEN_GAMIFICATION__.getSnapshot().opened')
+            assert_activity_owner(page, retained_activity, opened=False)
+            expect(page.locator('#tg-console')).to_be_hidden()
+            expect(page.locator('#asset-token-activity')).to_be_focused()
+            assert page.evaluate('__ownerLedger._journals') == navigation_before, 'Closing activity is not economic authorization'
             activate(page.locator('#asset-token-activity'), mobile)
             page.wait_for_function('__TUMBO_TOKEN_ACTIVITY_TOOLS__.getSnapshot().opened')
-            assert page.evaluate('__ownerLedger._journals') == navigation_before
+            assert_activity_owner(page, retained_activity)
+            expect(page.locator('#asset-token-activity-content #tg-console')).to_be_visible()
+            assert page.evaluate('__ownerLedger._journals') == navigation_before, 'Reopening must reuse the same unfunded owner'
             activate(page.locator('#tg-close'), mobile)
-            assert page.locator('#asset-token-activity').get_attribute('aria-expanded') == 'false'
+            page.wait_for_function('!__TUMBO_TOKEN_ACTIVITY_TOOLS__.getSnapshot().opened')
+            assert_activity_owner(page, retained_activity, opened=False)
+            expect(page.locator('#tg-console')).to_be_hidden()
+            expect(page.locator('#asset-token-activity')).to_be_focused()
+            assert page.evaluate('__ownerLedger._journals') == navigation_before
             report['active']['stage'] = 'token-transfers'
             before = page.evaluate('({count:__ownerLedger.journalCount(),tum:__ownerLedger.balance("u:you","TUMBO"),sm:__ownerLedger.balance("u:you","sMIMAS"),vault:__ownerLedger.balance("sys:vault","TUMBO"),escrow:__ownerLedger.balance("sys:escrow","TUMBO")})')
             root = open_token_tools(page)
@@ -212,7 +297,7 @@ try:
             assert page.evaluate('window.TumboToken.engine.ledger._journals') == token_checkpoint['journals']
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
             page.screenshot(path=str(OUT / ('phone-contract.png' if mobile else 'desktop-contract.png')), timeout=60000)
-            report['checks'].append({'mobile': mobile, 'tokenJournalCount': len(token_checkpoint['journals']), 'sameTokenOwner': True, 'activityExplicitAndUnfunded': True, 'activityUsesCurrentAccount': True, 'nativeEconomicLinks': ['PAYCORE/services', 'T402/services', 'Ledger/proof'], 'navigationDidNotSpend': True, 'replayDidNotSpend': True, 'vaultReloaded': True, 'manualPool': pool, 'backupReloaded': True, 'resetPreservedSharedOutcomes': True, 'pageErrors': errors})
+            report['checks'].append({'mobile': mobile, 'tokenJournalCount': len(token_checkpoint['journals']), 'sameTokenOwner': True, 'activityExplicitAndUnfunded': True, 'activityUsesCurrentAccount': True, 'activityRetainedAcrossNavigation': True, 'activityExactOwnerAndDom': True, 'activityExplicitCloseAndReopen': True, 'navigationPreservedEconomicAuthority': True, 'nativeEconomicLinks': ['PAYCORE/services', 'T402/services', 'Ledger/proof'], 'navigationDidNotSpend': True, 'replayDidNotSpend': True, 'vaultReloaded': True, 'manualPool': pool, 'backupReloaded': True, 'resetPreservedSharedOutcomes': True, 'pageErrors': errors})
             assert not errors
             context.close()
         browser.close()

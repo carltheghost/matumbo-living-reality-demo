@@ -333,9 +333,9 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     if(restoreFocus)viewToggle.focus({preventScroll:true});
   }
   viewToggle.onclick=()=>setViewControlsVisible(viewControls.hidden);
-  function setDirectory(open,{restoreFocus=false}={}){
+  function setDirectory(open,{restoreFocus=false,focusSearch=true}={}){
     root.classList.toggle('assembly-directory-open',open);directoryToggle.setAttribute('aria-expanded',String(open));
-     if(open){setViewControlsVisible(false);root.classList.remove('assembly-clean','assembly-object-focused');find('[data-search]').focus();}
+     if(open){setViewControlsVisible(false);root.classList.remove('assembly-clean','assembly-object-focused');if(focusSearch)find('[data-search]').focus();}
     else if(restoreFocus)directoryToggle.focus();
   }
   directoryToggle.onclick=()=>setDirectory(!root.classList.contains('assembly-directory-open'),{restoreFocus:true});directoryClose.onclick=()=>setDirectory(false,{restoreFocus:true});
@@ -381,7 +381,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   const creatorScene=createCreatorSceneAdapter({getTimeline:()=>owner,shapeProfiles});
   let creatorBackground=null,creatorAppearance=null;
   const orbitOptions=document.createElement('details'),orbitSummary=document.createElement('summary');
-  orbitOptions.className='assembly-orbit-options';orbitSummary.textContent='Viewpoint controls';orbitOptions.append(orbitSummary);find('.assembly-toolbar').append(orbitOptions);
+  orbitOptions.className='assembly-orbit-options';orbitSummary.textContent='Viewpoint controls';orbitOptions.append(orbitSummary);find('.assembly-toolbar').prepend(orbitOptions);
   const orbitNavigation=mountOrbitNavigation({host:orbitOptions,
     readCamera:()=>({position:camera.position.toArray(),target:controls.target.toArray(),
       minDistance:Math.max(.45,Number.isFinite(controls.minDistance)?controls.minDistance:3),
@@ -847,8 +847,10 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     select(first);setDirectory(false);enter(first);return true;
   };
   catalogSearch.oninput=event=>applySearch(event.target.value);
-  quickSearch.onfocus=()=>setDirectory(true);
-  quickSearch.oninput=event=>{setDirectory(true);applySearch(event.target.value);};
+  // Opening results must not steal focus: otherwise forward Tab skips the
+  // remaining header controls every time it reaches this search field.
+  quickSearch.onfocus=()=>setDirectory(true,{focusSearch:false});
+  quickSearch.oninput=event=>{setDirectory(true,{focusSearch:false});applySearch(event.target.value);};
   find('[data-quick-find]').onsubmit=event=>{event.preventDefault();selectSearchResult();};
   all('[data-home]').forEach(button=>button.onclick=()=>{overview({updateLocation:true});render();});find('[data-focus]').onclick=focus;
   all('[data-open],[data-open-secondary]').forEach(button=>button.onclick=guard(toggle));

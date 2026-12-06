@@ -157,9 +157,44 @@ async function hit(locator) {
 }
 async function tabsTo(locator) {
   const deadline = now() + 90000;
+  let key = null, reversed = false;
+  const visited = new Set();
   for (let count = 0; count < 180 && now() < deadline; count++) {
-    if (await locator.evaluate(element => document.activeElement === element)) return count;
-    await page.keyboard.press('Tab');
+    // Estimate direction only. Browser Tab/Shift+Tab owns every focus move;
+    // in particular, reverse traversal avoids wrapping through quick search
+    // merely to reach the preceding button in the same View toolbar.
+    const route = await locator.evaluate(element => {
+      const active = document.activeElement;
+      if (active === element) return {reached:true};
+      const candidates = [...document.querySelectorAll('button,input,select,textarea,a[href],summary,[tabindex],[contenteditable="true"],iframe')]
+        .filter(node => {
+          if (node.tabIndex < 0 || node.matches(':disabled') || node.closest('[inert]') || !node.getClientRects().length) return false;
+          if (getComputedStyle(node).visibility !== 'visible') return false;
+          const closed = node.closest('details:not([open])');
+          return !closed || closed.querySelector(':scope > summary')?.contains(node);
+        }).map((node,index) => ({node,index,order:node.tabIndex>0?node.tabIndex:Infinity}))
+        .sort((a,b) => a.order-b.order || a.index-b.index).map(item=>item.node);
+      const from=candidates.indexOf(active),to=candidates.indexOf(element),length=candidates.length;
+      const owner=node=>node?.closest('#assembly-view-controls,#chess-console,#youtube-player-console,.assembly-inspector,.assembly-header,.assembly-directory');
+      const local=Boolean(owner(active)&&owner(active)===owner(element));
+      const reverse=from>=0&&to>=0&&(local?to<from:(from-to+length)%length<(to-from+length)%length);
+      const identity=[];
+      for(let node=active;node&&identity.length<8;node=node.parentElement){
+        identity.push(node.id||node.tagName+':'+[...node.parentElement?.children??[]].indexOf(node));
+        if(node.id)break;
+      }
+      return {reached:false,key:reverse?'Shift+Tab':'Tab',local,identity:identity.join('/')};
+    });
+    if (route.reached) {
+      if(count)actions.push({kind:'native-tab-route',key,presses:count,reversed});
+      return count;
+    }
+    if (key===null || route.local) key=route.key;
+    if (visited.has(route.identity) && !reversed) {
+      key=key==='Tab'?'Shift+Tab':'Tab';reversed=true;visited.clear();
+    }
+    visited.add(route.identity);
+    await page.keyboard.press(key);
   }
   unreachableControl = await controlDiagnostic(locator);
   throw new Error('Bounded native Tab traversal did not reach ' + await locator.getAttribute('aria-label'));
@@ -328,7 +363,15 @@ async function revealControl(targets, panel, requiredSelection, label) {
   const farther = options.getByRole('button', {name: 'Travel farther', exact: true});
   const turn = options.getByRole('button', {name: 'Turn viewpoint right', exact: true});
   const attempts = [];
+  // Leave the close reading distance using the same controls a person uses
+  // before looking around for a neighbor. No camera state is assigned.
+  for (let step = 0; step < 6; step++) await activate(farther, 'Travel farther to see neighboring objects');
   for (let ring = 0; ring < 4; ring++) {
+    if (ring > 0) {
+      if (await viewToggle.getAttribute('aria-expanded') !== 'true') await activate(viewToggle, 'Show viewpoint toolbar');
+      await activate(farther, 'Travel farther');
+      await activate(farther, 'Travel farther');
+    }
     for (let turnIndex = 0; turnIndex < 24; turnIndex++) {
       const selectedId = await page.evaluate(() => window.__TUMBO_REALITY_ASSEMBLY__.getSnapshot().selectedId);
       assert.equal(selectedId, requiredSelection, 'Camera input changed selected object');
@@ -346,8 +389,6 @@ async function revealControl(targets, panel, requiredSelection, label) {
       if (await viewToggle.getAttribute('aria-expanded') !== 'true') await activate(viewToggle, 'Show viewpoint toolbar');
       await activate(turn, 'Turn viewpoint right');
     }
-    await activate(farther, 'Travel farther');
-    await activate(farther, 'Travel farther');
   }
   reachability = {label, attempts, snapshot: await snapshot()};
   throw new Error('NATIVE_NEIGHBOR_UNREACHABLE: ' + label + ' after bounded real viewpoint controls');
@@ -383,7 +424,7 @@ try {
         const control = target?.closest('button,summary,input,select,[role="slider"]');
         const log = window.__NEIGHBOR_INPUT_EVIDENCE__;
         log.push({kind, trusted: event.isTrusted, pointerType: event.pointerType ?? null,
-          key: event.key ?? null, panelId: panel?.id ?? null,
+          key: event.key ?? null, shiftKey: event.shiftKey ?? false, panelId: panel?.id ?? null,
           control: control?.getAttribute('aria-label') ?? control?.textContent?.slice(0,80) ?? null,
           selectedId: window.__TUMBO_REALITY_ASSEMBLY__?.getSnapshot().selectedId ?? null});
         if (log.length > 4000) log.shift();
@@ -521,6 +562,8 @@ try {
   begin('Home preserves live contents in the same workspace');
   const viewToggle = page.locator('#reality-assembly [data-view-controls-toggle]');
   if (await viewToggle.getAttribute('aria-expanded') !== 'true') await activate(viewToggle, 'Show viewpoint toolbar');
+  const viewpointOptions = page.locator('.assembly-orbit-options');
+  if (await viewpointOptions.evaluate(element => element.open)) await activate(viewpointOptions.locator('summary'), 'Collapse viewpoint controls');
   await activate(page.locator('#assembly-view-controls [data-home]'), 'Home');
   await expectSurface('youtube', 'youtube-player-console');
   assert.deepEqual((await snapshot()).music.queue, musicBefore.queue);
