@@ -17,6 +17,49 @@ function between(start,end){
 }
 const entryFocus=between('  function focusFeatureEntry(','  function hasLiveFeaturePanel(');
 const directoryFocus=between('  function setDirectory(','  directoryToggle.onclick=');
+const quickEntry=between('  const selectSearchResult=()=>{','  catalogSearch.oninput=');
+
+function quickEntryFixture(value,entries,names={}){
+  const calls=[],scope={quickSearch:{value},catalog:new Map(entries),
+    featureMap:new Map(entries.map(([id])=>[id,{label:id,...names[id]}])),labelFor:feature=>feature.localized??feature.label,
+    catalogSearch:{focus(){calls.push('catalog-focus');}},
+    select:id=>calls.push('select:'+id),setDirectory:open=>calls.push('directory:'+open),
+    enter:id=>calls.push('enter:'+id),focusFeatureEntry:id=>calls.push('focus:'+id),say:message=>calls.push('say:'+message)};
+  runInNewContext(quickEntry+'\nglobalThis.submit=selectSearchResult;',scope,{filename:'production-quick-entry.fixture.js'});
+  return {submit:scope.submit,calls};
+}
+
+test('quick-search submit enters the first visible result before the guarded owner focus handoff',()=>{
+  const f=quickEntryFixture('Music',[['hidden',{hidden:true}],['youtube',{hidden:false}],['other',{hidden:false}]]);
+  assert.equal(f.submit(),true);
+  assert.deepEqual(f.calls,['select:youtube','directory:false','enter:youtube','focus:youtube']);
+});
+
+test('quick-search exact feature identity wins over earlier broad description matches',()=>{
+  const f=quickEntryFixture(' YouTube ',[['social-mirror',{hidden:false}],['youtube',{hidden:false}]]);
+  assert.equal(f.submit(),true);
+  assert.deepEqual(f.calls,['select:youtube','directory:false','enter:youtube','focus:youtube']);
+});
+
+test('quick-search exact visible label wins while hidden exact matches remain excluded',()=>{
+  const f=quickEntryFixture('Music',[
+    ['music',{hidden:true}],['social-mirror',{hidden:false}],['youtube',{hidden:false}],
+  ],{youtube:{label:'YouTube',localized:'Music'}});
+  assert.equal(f.submit(),true);
+  assert.deepEqual(f.calls,['select:youtube','directory:false','enter:youtube','focus:youtube']);
+});
+
+test('empty quick search keeps focus in the directory without entering an owner',()=>{
+  const f=quickEntryFixture('   ',[['youtube',{hidden:false}]]);
+  assert.equal(f.submit(),false);
+  assert.deepEqual(f.calls,['directory:true','catalog-focus']);
+});
+
+test('quick search with no result never schedules an unrelated owner focus',()=>{
+  const f=quickEntryFixture('missing',[['youtube',{hidden:true}]]);
+  assert.equal(f.submit(),false);
+  assert.deepEqual(f.calls,['say:Nullum obiectum inventum.']);
+});
 
 // Both production functions execute verbatim. The fixture supplies completed
 // mount records and the real timeline owner; it does not implement navigation

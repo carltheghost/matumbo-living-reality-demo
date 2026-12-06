@@ -21,6 +21,7 @@ on:
       - 'src/domains/music-*.js'
       - 'tests/browser-live-object-neighbors.mjs'
       - 'tests/reality-assembly-retained-*.test.mjs'
+      - 'tests/music-object-surface-draft.test.mjs'
       - 'tests/original-seal-world-viewer.test.mjs'
       - 'tests/music-browser-server.py'
       - 'scripts/serve_music.py'
@@ -68,7 +69,7 @@ jobs:
         run: |
           node --check src/main.js
           node --check tests/browser-live-object-neighbors.mjs
-          node --test tests/reality-assembly-retained-*.test.mjs tests/original-seal-world-viewer.test.mjs tests/reality-25-native-bridge.test.mjs tests/centered-surfaces.test.mjs tests/mobile-panel-manager.test.mjs
+          node --test tests/reality-assembly-retained-*.test.mjs tests/original-seal-world-viewer.test.mjs tests/reality-25-native-bridge.test.mjs tests/centered-surfaces.test.mjs tests/mobile-panel-manager.test.mjs tests/music-object-surface-draft.test.mjs
       - name: Native input through the existing renderer
         timeout-minutes: 13
         run: node tests/browser-live-object-neighbors.mjs

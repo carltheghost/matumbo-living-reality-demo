@@ -163,9 +163,10 @@ async function expectSurface(featureId, panelId, present = true) {
     present ? {count: 1, attached: true, hidden: false} : {count: 0, attached: false, hidden: true},
   );
 }
-async function hit(locator) {
+async function hit(locator, {requireFocus = false} = {}) {
   if (await locator.count() !== 1) return null;
-  return locator.evaluate(element => {
+  return locator.evaluate((element,requireFocus) => {
+    if (requireFocus && (document.activeElement !== element || element.matches(':disabled') || element.closest('[inert]'))) return null;
     const rect = element.getBoundingClientRect();
     const style = getComputedStyle(element);
     if (!element.isConnected || rect.width < 4 || rect.height < 4 || style.visibility !== 'visible'
@@ -179,7 +180,7 @@ async function hit(locator) {
       }
     }
     return null;
-  });
+  },requireFocus);
 }
 async function tabsTo(locator) {
   const deadline = now() + 90000;
@@ -307,7 +308,10 @@ async function stableControlHit(locator, label) {
 async function activate(locator, label) {
   const started = now();
   if (mode === 'keyboard') await tabsTo(locator);
-  const point = await stableControlHit(locator, label);
+  // Enter uses the focused owner, not screen coordinates. Observe focus and
+  // an actual visible hit together; pointer/touch still require two stable
+  // spatial samples before their coordinate-based activation.
+  const point = mode === 'keyboard' ? await hit(locator,{requireFocus:true}) : await stableControlHit(locator, label);
   assert.ok(point, 'Control is not natively hit-testable: ' + label);
   if (mode === 'keyboard') await page.keyboard.press('Enter');
   else if (device.hasTouch) await page.touchscreen.tap(point.x, point.y);
@@ -334,13 +338,21 @@ async function typeInto(locator, value, label) {
 async function selectFeature(featureId, query, name) {
   const assembly = page.locator('#reality-assembly');
   const directory = assembly.locator('[data-directory-toggle]');
-  if (await directory.getAttribute('aria-expanded') !== 'true') {
-    if (await directory.isVisible()) await activate(directory, 'Find an object');
-    else if (mode === 'keyboard') await tabsTo(assembly.locator('[data-search]'));
-    else await activate(assembly.locator('[data-quick-search]'), 'Find an object through desktop search');
+  const quickSearch = assembly.locator('[data-quick-search]');
+  if (mode === 'keyboard' && await quickSearch.isVisible()) {
+    // The desktop search is already visible. Native form submission avoids
+    // walking toward a hidden catalog field before opening its directory.
+    await typeInto(quickSearch,query,'Find an object through desktop search');
+    await activate(quickSearch,'Locate '+name);
+  } else {
+    if (await directory.getAttribute('aria-expanded') !== 'true') {
+      if (await directory.isVisible()) await activate(directory, 'Find an object');
+      else if (mode === 'keyboard') await tabsTo(assembly.locator('[data-search]'));
+      else await activate(quickSearch, 'Find an object through desktop search');
+    }
+    await typeInto(assembly.locator('[data-search]'), query, 'Object directory search');
+    await activate(assembly.getByRole('button', {name: 'Select ' + name, exact: true}), 'Select ' + name);
   }
-  await typeInto(assembly.locator('[data-search]'), query, 'Object directory search');
-  await activate(assembly.getByRole('button', {name: 'Select ' + name, exact: true}), 'Select ' + name);
   await page.waitForFunction(id => window.__TUMBO_REALITY_ASSEMBLY__.getSnapshot().selectedId === id, featureId);
   if(mode==='keyboard'&&['chess','youtube'].includes(featureId)){
     await expect.poll(()=>page.evaluate(id=>{
@@ -570,6 +582,9 @@ try {
   await expect(musicPanel.getByRole('heading', {name: 'Queue · 1', exact: true})).toBeVisible();
   const musicBefore = (await snapshot()).music;
   pass('Music local queue prepared without playback');
+  // Prepare unsaved local text before leaving Music; never refill it on return.
+  await activate(musicPanel.locator('[data-music-view="playlists"]'), 'Music Playlists');
+  await typeInto(musicPanel.getByLabel('Playlist name', {exact: true}), 'Neighbor continuity draft', 'Music playlist draft');
 
   begin('open Chess through the actual directory');
   await selectFeature('chess', 'chess', 'Scacci');
@@ -590,7 +605,23 @@ try {
   pass('Chess disclosure and geometry lock use actual controls');
 
   begin('open Music while locked Chess stays live');
+  // Observe the existing access revalidation, without logging a session body,
+  // ticket, cookie or protected projection. Arm before native re-entry.
+  const refreshObservation = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.origin === new URL(page.url()).origin
+      && url.pathname === '/api/music/spaces/session' && response.request().method() === 'GET';
+  }, {timeout:90000}).then(response => ({method:'GET',path:new URL(response.url()).pathname,status:response.status()}))
+    .catch(error => ({error:scrub(error.message)}));
   await selectFeature('youtube', 'youtube', 'YouTube');
+  const refreshResponse = await refreshObservation;
+  assert.deepEqual(refreshResponse,{method:'GET',path:'/api/music/spaces/session',status:200},
+    'Explicit Music re-entry must refresh current owner access');
+  await page.waitForFunction(() => {
+    const diagnostic = window.__TUMBO_MUSIC_SURFACE__.getSnapshot().interior;
+    return diagnostic.status === 'ready' && diagnostic.role === 'owner';
+  });
+  await expect(musicPanel.getByLabel('Playlist name', {exact:true})).toHaveValue('Neighbor continuity draft');
   await expectSurface('youtube', 'youtube-player-console');
   await expectSurface('chess', 'chess-console');
   await assertIdentity();
@@ -602,8 +633,8 @@ try {
   assert.deepEqual(retained.music.identity, musicBefore.identity);
   assert.deepEqual(retained.music.queue, musicBefore.queue);
   pass('locked Chess retains panel, owner, root, state, geometry and live attachment');
-  await activate(musicPanel.locator('[data-music-view="playlists"]'), 'Music Playlists');
-  await typeInto(musicPanel.getByLabel('Playlist name', {exact: true}), 'Neighbor continuity draft', 'Music playlist draft');
+  pass('Music playlist draft survives explicit re-entry with refreshed owner access',
+    {refresh:refreshResponse,authority:{status:'ready',role:'owner'}});
   await screenshot('music-with-retained-chess');
 
   begin('native input into nonselected Chess');

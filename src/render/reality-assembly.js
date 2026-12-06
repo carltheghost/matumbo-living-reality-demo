@@ -866,9 +866,12 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   };
   const selectSearchResult=()=>{
     if(!quickSearch.value.trim()){setDirectory(true);catalogSearch.focus();return false;}
-    const first=[...catalog].find(([,button])=>!button.hidden)?.[0];
+    const query=quickSearch.value.toLowerCase().trim(),visible=[...catalog].filter(([,button])=>!button.hidden);
+    const first=visible.find(([id])=>id.toLowerCase()===query)?.[0]
+      ??visible.find(([id])=>[featureMap.get(id).label,labelFor(featureMap.get(id))].some(label=>String(label).toLowerCase()===query))?.[0]
+      ??visible[0]?.[0];
     if(!first){say('Nullum obiectum inventum.');return false;}
-    select(first);setDirectory(false);enter(first);return true;
+    select(first);setDirectory(false);enter(first);focusFeatureEntry(first);return true;
   };
   catalogSearch.oninput=event=>applySearch(event.target.value);
   // Opening results must not steal focus: otherwise forward Tab skips the

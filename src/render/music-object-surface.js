@@ -121,7 +121,14 @@ export function createMusicObjectSurface({documentRoot=globalThis.document,windo
   const notice=message=>{find('[data-music-notice]').textContent=message;};
   const spaceClient=providedClient??createMusicSpaceClient({identity:music.getSnapshot().identity,fetchFn,location:windowRoot.location,history:windowRoot.history});
   let connectedOnce=false,lastSpaceRole=null;
+  // Local form text belongs to this live owner. It is never a protected
+  // projection, diagnostic field, saved object facet, receipt, or relic.
+  let playlistNameDraft='';
+  const draftSessionKey=()=>{const session=spaceClient.getSnapshot().session;return session?session.role+':'+(session.objectId??music.getSnapshot().identity.objectId):null;};
+  let lastDraftSession=draftSessionKey();
+  function clearPlaylistNameDraft(){playlistNameDraft='';const field=body.querySelector('[aria-label="Playlist name"]');if(field)field.value='';}
   const interior=createMusicInterior({documentRoot,store:music,client:spaceClient,notice,location:windowRoot.location,navigate:navigateInterior,redraw(){
+    const draftSession=draftSessionKey();if(draftSession!==lastDraftSession){clearPlaylistNameDraft();lastDraftSession=draftSession;}
     const role=spaceClient.getSnapshot().session?.role??null,listener=role==='listener';panel.dataset.musicListener=String(listener);
     if(listener&&lastSpaceRole!=='listener'){cancelSearch();stopPlayback('Read-only shared playlist.');view='interior';interiorPath=['interior','playlist'];}
     lastSpaceRole=role;
@@ -212,7 +219,8 @@ export function createMusicObjectSurface({documentRoot=globalThis.document,windo
       pagination(state.favorites,trackId=>trackRow(state.tracks.find(track=>track.id===trackId)));
     }else if(view==='playlists'){
       const form=element('form'),name=element('input',undefined,{type:'text',maxlength:'80',placeholder:'Playlist name','aria-label':'Playlist name',required:''});
-      form.append(name,element('button','Save queue as playlist',{type:'submit'}));form.addEventListener('submit',safe(event=>{event.preventDefault();playlistId=music.createPlaylist(name.value,{fromQueue:true});renderBody();notice('Playlist saved.');}));body.append(form);
+      name.value=playlistNameDraft;name.addEventListener('input',()=>{if(!destroyed&&!panel.hidden&&attached&&name.isConnected&&name.closest('[data-music-body]')===body)playlistNameDraft=name.value.slice(0,80);});
+      form.append(name,element('button','Save queue as playlist',{type:'submit'}));form.addEventListener('submit',safe(event=>{event.preventDefault();playlistId=music.createPlaylist(name.value,{fromQueue:true});clearPlaylistNameDraft();renderBody();notice('Playlist saved.');}));body.append(form);
       if(!state.playlists.length){body.append(element('p','Save your queue, including an empty one, as a named playlist.',{class:'music-hint'}));return;}
       if(!state.playlists.some(list=>list.id===playlistId))playlistId=state.playlists[0].id;
       const select=element('select',undefined,{'aria-label':'Saved playlist'});for(const list of state.playlists){const option=element('option',list.name,{value:list.id});select.append(option);}select.value=playlistId;select.addEventListener('change',()=>{playlistId=select.value;page=0;renderBody();});body.append(select);
@@ -260,7 +268,7 @@ export function createMusicObjectSurface({documentRoot=globalThis.document,windo
   find('[data-music-previous]').addEventListener('click',safe(()=>music.step(-1)));find('[data-music-next]').addEventListener('click',safe(()=>music.step(1)));
   find('[data-music-favorite]').addEventListener('click',safe(()=>{const track=current();if(track)music.toggleFavorite(track.id);}));
   panel.querySelectorAll('[data-music-view]').forEach(node=>node.addEventListener('click',safe(()=>{if(node.dataset.musicView==='interior'){navigateInterior(['interior']);return;}view=node.dataset.musicView;interiorPath=[];music.navigateInterior([]);page=0;renderBody();})));
-  function close(){cancelSearch();stopPlayback('Music object closed. Your queue is retained.');panel.hidden=true;}
+  function close(){clearPlaylistNameDraft();cancelSearch();stopPlayback('Music object closed. Your queue is retained.');panel.hidden=true;}
   function back(){if(view==='interior'&&interiorPath.length>1){navigateInterior(interiorPath.slice(0,-1));}else if(view==='interior'&&spaceClient.getSnapshot().session?.role!=='listener'){navigateInterior([]);}else if(view!=='queue'&&view!=='interior'){view='queue';page=0;renderBody();}else{close();onClose?.();}}
   find('[data-music-back]').addEventListener('click',back);
   panel.addEventListener('keydown',event=>{event.stopPropagation();if(event.key==='Escape'){event.preventDefault();back();}});
@@ -270,17 +278,17 @@ export function createMusicObjectSurface({documentRoot=globalThis.document,windo
   find('[data-music-reload]').addEventListener('click',()=>windowRoot.location.reload());
   find('[data-music-empty]').addEventListener('click',safe(()=>{if(!emptyArmed){emptyArmed=true;find('[data-music-empty]').textContent='Confirm empty live contents';notice('This clears tracks, queues, favorites, playlists and carried contents. Identity and any sealed relic stay.');return;}stopPlayback();music.empty();emptyArmed=false;find('[data-music-empty]').textContent='Empty live contents';notice('Live contents emptied. Same object identity.');}));
   find('[data-music-delete]').addEventListener('click',safe(()=>{if(!deleteArmed){deleteArmed=true;find('[data-music-delete]').textContent='Confirm delete saved music';notice('This removes this browser’s saved music object, including its relic. Export it first if you want a copy.');return;}stopPlayback();const targetStorage=storage===undefined?windowRoot.localStorage:storage;targetStorage?.removeItem(MUSIC_STORAGE_KEY);windowRoot.location.reload();}));
-  const onAttachment=event=>{if(event.detail?.panelId!==panel.id)return;attached=Boolean(event.detail.attached);if(!attached){cancelSearch();stopPlayback('Playback paused when the object surface was left.');}};
+  const onAttachment=event=>{if(event.detail?.panelId!==panel.id)return;attached=Boolean(event.detail.attached);if(!attached){clearPlaylistNameDraft();cancelSearch();stopPlayback('Playback paused when the object surface was left.');}};
   const onVisibility=()=>{if(documentRoot.hidden)stopPlayback('Playback paused while this page is hidden.');else render();};
   documentRoot.addEventListener('matumbo:reality-lens-surface-attachment',onAttachment);documentRoot.addEventListener('visibilitychange',onVisibility);
   windowRoot.addEventListener('pagehide',captureBookmark);
   render();updateSearchLink();
   const api=Object.freeze({
-    open(){const hasTicket=windowRoot.location?.hash?.startsWith('#music-ticket=');panel.hidden=false;render();if(!connectedOnce||hasTicket){connectedOnce=true;if(hasTicket){view='interior';interiorPath=['interior'];renderBody();}safe(()=>spaceClient.connect())();}else safe(()=>spaceClient.refresh())();},close,
+    open(){const hasTicket=windowRoot.location?.hash?.startsWith('#music-ticket=');if(hasTicket)clearPlaylistNameDraft();panel.hidden=false;render();if(!connectedOnce||hasTicket){connectedOnce=true;if(hasTicket){view='interior';interiorPath=['interior'];renderBody();}safe(()=>spaceClient.connect())();}else safe(()=>spaceClient.refresh())();},close,
     search(query){input.value=String(query??'');updateSearchLink();return safe(doSearch)();},
     getSnapshot(){return Object.freeze({open:!panel.hidden,objectNative:true,attached,featureId:'youtube',identity:music.getSnapshot().identity,music:music.getSnapshot(),interiorPath:[...interiorPath],interior:musicSpaceDiagnosticSnapshot(spaceClient.getSnapshot()),playback:playback.getSnapshot(),query:lastQuery,searchProvider:lastProvider,resultCount,searchInObject:Boolean(searchAdapter||searchProviders.length),autoplayOnlyAfterUserAction:true,apiKeyRequired:false,externalProvider:current()?.provider??null});},
     store:music,
-    destroy(){if(destroyed)return;destroyed=true;cancelSearch();captureBookmark();playback.destroy();unsubscribe();interior.destroy();spaceClient.destroy();if(watch!==null)windowRoot.clearInterval(watch);if(expiryTimer!==null)windowRoot.clearTimeout(expiryTimer);documentRoot.removeEventListener('matumbo:reality-lens-surface-attachment',onAttachment);documentRoot.removeEventListener('visibilitychange',onVisibility);windowRoot.removeEventListener('pagehide',captureBookmark);panel.remove();style.remove();surfaces.delete(documentRoot);},
+    destroy(){if(destroyed)return;destroyed=true;clearPlaylistNameDraft();cancelSearch();captureBookmark();playback.destroy();unsubscribe();interior.destroy();spaceClient.destroy();if(watch!==null)windowRoot.clearInterval(watch);if(expiryTimer!==null)windowRoot.clearTimeout(expiryTimer);documentRoot.removeEventListener('matumbo:reality-lens-surface-attachment',onAttachment);documentRoot.removeEventListener('visibilitychange',onVisibility);windowRoot.removeEventListener('pagehide',captureBookmark);panel.remove();style.remove();surfaces.delete(documentRoot);},
   });
   surfaces.set(documentRoot,api);return api;
 }
