@@ -702,11 +702,20 @@ try {
   pass('explicit close affects only Chess');
 
   begin('Home preserves live contents in the same workspace');
-  const viewToggle = page.locator('#reality-assembly [data-view-controls-toggle]');
-  if (await viewToggle.getAttribute('aria-expanded') !== 'true') await activate(viewToggle, 'Show viewpoint toolbar');
-  const viewpointOptions = page.locator('.assembly-orbit-options');
-  if (await viewpointOptions.evaluate(element => element.open)) await activate(viewpointOptions.locator('summary'), 'Collapse viewpoint controls');
-  await activate(page.locator('#assembly-view-controls [data-home]'), 'Home');
+  const headerHome = page.locator('#reality-assembly .assembly-header [data-home]');
+  if (mode === 'keyboard' && await hit(headerHome)) {
+    // The visible desktop Home control shares the toolbar's production
+    // overview handler. Use its native Tab/Enter route after closing Chess;
+    // walking past it into quick search changes the directory's tab order.
+    // View controls have already been exercised to reach the live neighbor.
+    await activate(headerHome, 'Home through visible Explore navigation');
+  } else {
+    const viewToggle = page.locator('#reality-assembly [data-view-controls-toggle]');
+    if (await viewToggle.getAttribute('aria-expanded') !== 'true') await activate(viewToggle, 'Show viewpoint toolbar');
+    const viewpointOptions = page.locator('.assembly-orbit-options');
+    if (await viewpointOptions.evaluate(element => element.open)) await activate(viewpointOptions.locator('summary'), 'Collapse viewpoint controls');
+    await activate(page.locator('#assembly-view-controls [data-home]'), 'Home');
+  }
   await expectSurface('youtube', 'youtube-player-console');
   assert.deepEqual((await snapshot()).music.queue, musicBefore.queue);
   assert.equal(new URL(page.url()).searchParams.get('feature'), 'reality-lens');
