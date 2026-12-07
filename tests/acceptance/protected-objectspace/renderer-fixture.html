@@ -1,0 +1,70 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Protected ObjectSpace native renderer component fixture</title>
+<style>html,body{margin:0;overflow:hidden;background:#101923;color:#eef;font:14px system-ui}canvas{display:block}#fixture-controls{position:absolute;z-index:110;left:8px;top:8px;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100vw - 16px)}button{min-height:44px}#fixture-status{position:absolute;left:8px;bottom:8px;z-index:110;background:#122536;padding:5px}</style>
+<div id="fixture-controls"><button id="parent">Enter parent</button><button id="neighbor">Neighbor</button><button id="pinned">Pinned</button></div><output id="fixture-status">Starting</output>
+<script type="importmap">{"imports":{"three":"/vendor/three-r179.1/build/three.module.js","three/addons/":"/vendor/three-r179.1/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {createWorldMovement} from '/src/render/world-movement.js';
+import {createObjectSpaceRuntime} from '/src/render/object-space-runtime.js';
+import {createObjectInteriorScene} from '/src/render/object-interior.js';
+import {createProtectedInteriorSurface} from '/src/render/protected-interior-surface.js';
+const q=s=>document.querySelector(s),parentId='obj_'+'b'.repeat(32),childId='obj_'+'a'.repeat(32);
+const records=[{id:parentId,name:'Parent',revision:1,worldVersion:'1',evidence:[{id:'parent-evidence',label:'Parent information',summary:'Synthetic public evidence'}]},
+ {id:childId,parentObjectId:parentId,name:'Protected child',revision:1,sourceRevision:1,worldVersion:'1',protected:true}];
+const renderer=new THREE.WebGLRenderer({antialias:false});renderer.setPixelRatio(1);renderer.setSize(innerWidth,innerHeight);document.body.prepend(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x101923);scene.add(new THREE.HemisphereLight(0xffffff,0x273543,2.6));
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.025,60);camera.position.set(0,.5,4);const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,.5,0);controls.update();
+const initialRenderer=renderer,initialCamera=camera,initialControls=controls,objects=new Map(),surfaces=new Set(),groups=new Map();
+for(const [id,x,y,z,size,color] of [[parentId,0,0,0,2,0x517d81],[childId,0,0,-1,.45,0x937c4b],['neighbor',-1.05,.4,-1.4,.22,0x79a98a],['pinned',1.05,.4,-1.4,.22,0x9b85d5]]){
+ const g=new THREE.Group();g.position.set(x,y,z);g.userData={objectId:id};const mesh=new THREE.Mesh(new THREE.BoxGeometry(size,size,size),new THREE.MeshStandardMaterial({color,transparent:id===parentId||id===childId,opacity:id===parentId||id===childId?.12:1,wireframe:id===parentId||id===childId}));g.add(mesh);scene.add(g);objects.set(id,g);
+}
+let session=null,selected=null,invalidate=()=>{},runtime,neighborCount=0,pinCount=0,publications=[],ready=false;
+const response=await fetch('/fixture/context',{cache:'no-store'});if(response.ok){const c=await response.json();session={sessionId:c.sessionId,principalId:'fixture-owner'};}
+const movement=createWorldMovement({THREE,camera,controls,domElement:renderer.domElement,documentRoot:document,
+ worldId:'fixture-world',worldVersion:'1',sessionId:session?.sessionId??null,presenterId:'fixture-owner',
+ getObjectIndex:()=>({worldVersion:'1',objectIds:new Set(records.map(r=>r.id))}),getSelectedObjectId:()=>selected,onSelectedObjectId:id=>{selected=id;},
+ resolveObjectPosition:id=>objects.get(id)?.position??null});
+runtime=createObjectSpaceRuntime({movement,worldId:'fixture-world',worldVersion:'1',reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches,
+ resolveRecord:id=>records.find(r=>r.id===id),resolveChildren:id=>records.filter(r=>r.parentObjectId===id),
+ getSessionContext:()=>session,
+ protectedInspectionHost:{fetchImpl:fetch.bind(window),subscribeInvalidation(fn){invalidate=fn;return()=>{};}},
+ getPresentationPublisher:()=>({publish(...args){publications.push(args);},clear(){publications.push('clear');}}),
+ mountInterior(record,manifest,{regionId,sessionId,objectRevision,sourceRevision}={}){
+  const obj=objects.get(record.id),position=obj.getWorldPosition(new THREE.Vector3());
+  const index=manifest.protected?manifest.protectedIndex:{schema:'matumbo.interior-content/v1',objectId:record.id,objectRevision,sourceRevision,worldVersion:'1',sessionId,
+    regions:manifest.nodes.filter(n=>n.navigationOnly!==true&&n.content?.length&&!(n.id==='information'&&manifest.nodes.some(c=>c.parentId==='information'))).map(n=>({id:n.id,label:n.label,kind:n.content[0]?.kind??'information',count:n.content.length,entries:n.content}))};
+  const interior=createObjectInteriorScene({THREE,scene,record,position,contentIndex:index,autoMount:false});
+  const g=interior.group,scale=record.id===childId?.45:1;g.scale.setScalar(scale);g.updateMatrixWorld(true);
+  const view=interior.initialView,offset=interior.descriptor.navigation.entryOffset;
+  const wp=p=>g.localToWorld(new THREE.Vector3(p.x,p.y,p.z));
+  const entry=wp(offset),inside=wp(view.position),target=wp(view.target);
+  const solid=interior.colliders.map(c=>{const p=wp(c);return {x:p.x,y:p.y,z:p.z,radius:c.radius*scale};});
+  const surface=createProtectedInteriorSurface({THREE,group:g,camera,canvas:renderer.domElement,anchor:view.target,objectId:record.id,
+    entries:manifest.protected?index.regions[0].entries:[],children:record.id===parentId?[childId]:[],
+    isActive:()=>runtime.getInsideSnapshot().current?.objectId===record.id,
+    onInspect:id=>runtime.inspectProtectedContent(id,{objectId:record.id,regionId:index.regions[0].id,objectRevision,sourceRevision,sessionId}),
+    onEnterChild:id=>runtime.enterNested(id),onBack:()=>runtime.exitInside()});
+  return {entry,inside,target,scale,solids:solid,clearanceRadius:.18,occluders:[obj],durationMs:650,artifactCount:interior.artifactCount,
+   commit(){interior.commit();groups.set(record.id,g);surface.commit();surfaces.add(surface);},
+   dispose(){surfaces.delete(surface);surface.dispose();groups.delete(record.id);interior.dispose();},
+   mountProtectedDetail:surface.mountDetail,clearProtectedDetail:surface.clear};
+ }});
+q('#parent').addEventListener('click',async()=>{try{await runtime.enterInside(parentId);q('#fixture-status').textContent='Parent ready';}catch{q('#fixture-status').textContent='Parent denied';}});
+q('#neighbor').addEventListener('click',()=>{neighborCount++;objects.get('neighbor').rotation.y+=.2;q('#neighbor').textContent='Neighbor '+neighborCount;});
+q('#pinned').addEventListener('click',()=>{pinCount++;objects.get('pinned').rotation.y+=.2;q('#pinned').textContent='Pinned '+pinCount;});
+const events=[];for(const type of ['pointerdown','keydown','click'])document.addEventListener(type,e=>{if(e.isTrusted&&e.target.closest('button'))events.push({type,pointerType:e.pointerType??null,key:e.key??null});},true);
+addEventListener('pagehide',()=>{invalidate();runtime.destroy();movement.destroy();});
+let previous=performance.now();function frame(now){const dt=Math.min(.05,(now-previous)/1000);previous=now;movement.update(dt);camera.updateMatrixWorld(true);for(const s of surfaces)s.update();renderer.render(scene,camera);requestAnimationFrame(frame);}requestAnimationFrame(frame);
+window.protectedRendererFixture=Object.freeze({
+ state:()=>({depth:runtime.depth,protected:runtime.getInsideSnapshot().protected,path:runtime.getInsideSnapshot().objectPath,
+  rendererIdentity:renderer===initialRenderer&&camera===initialCamera&&controls===initialControls,neighborCount,pinCount,
+  neighborVisible:objects.get('neighbor').visible&&objects.get('neighbor').parent===scene,pinnedVisible:objects.get('pinned').visible&&objects.get('pinned').parent===scene,
+  parentMounted:groups.has(parentId),childMounted:groups.has(childId),snapshot:runtime.getInsideSnapshot(),publications,
+  meshMetadata:[...groups.values()].flatMap(g=>{const a=[];g.traverse(n=>a.push(n.userData));return a;}),events:[...events]}),
+ moveChild:away=>{records[1].parentObjectId=away?'obj_'+'c'.repeat(32):parentId;},
+ invalidate:()=>{session=null;invalidate();}
+});
+document.body.dataset.fixtureReady='true';
+</script></html>
