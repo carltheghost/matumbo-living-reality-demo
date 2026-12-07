@@ -142,7 +142,14 @@ def _run_device(server, browser, mode, out, receipt, expect):
     sessions = []
     page = context.new_page()
     page.set_default_timeout(15000)
-    page.on('pageerror', lambda error: run['page_errors'].append(type(error).__name__))
+    def page_error(error):
+        message = str(error)
+        for marker in MARKERS.values():
+            message = message.replace(marker, '[private fixture value]')
+        run['page_errors'].append({'name': type(error).__name__, 'message': message[:500]})
+        record('page-error', **run['page_errors'][-1])
+
+    page.on('pageerror', page_error)
     completed_requests = set()
     page.on('requestfinished', lambda request: completed_requests.add(request))
     page.on('requestfailed', lambda request: completed_requests.add(request))
@@ -179,11 +186,24 @@ def _run_device(server, browser, mode, out, receipt, expect):
     def status(oid):
         return panel(oid).locator('[data-protected-status]')
 
+    def wait_observed(expression, *, arg=None, timeout=15000):
+        # Playwright's wait_for_function compiles its polling predicate using
+        # in-page eval, which this exact gateway CSP intentionally forbids.
+        # Poll only read-only CDP observations; preserve the page's CSP.
+        deadline = time.monotonic() + timeout / 1000
+        while time.monotonic() < deadline:
+            if page.evaluate(expression, arg):
+                return
+            if run['page_errors']:
+                raise AssertionError('Browser reported a page error: ' + run['page_errors'][-1]['message'])
+            page.wait_for_timeout(50)
+        raise AssertionError('Timed out waiting for observed fixture state')
+
     def wait_path(ids):
-        page.wait_for_function(
+        wait_observed(
             'ids => JSON.stringify(window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().runtime.objectPath.map(x=>x.objectId)) === JSON.stringify(ids)',
             arg=ids, timeout=15000)
-        page.wait_for_function('!window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().busy', timeout=15000)
+        wait_observed('!window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().busy', timeout=15000)
 
     def paint():
         # Observation only; two rendered frames flush normal layout/microtasks.
@@ -197,24 +217,49 @@ def _run_device(server, browser, mode, out, receipt, expect):
         }""")
         assert all(abs(value) < 1 for value in observed), 'World and CSS3D surface lost alignment'
 
-    def native_scroll(skin, direction):
-        point = skin.evaluate_all(HIT)
+    def native_scroll(skin, direction, local_center_delta=None):
+        before = skin.evaluate('(el)=>el.scrollTop')
+        point = skin.evaluate("""(el,direction)=>{
+          const r=el.getBoundingClientRect();
+          for(const yf of direction>0?[.7,.5,.3]:[.3,.5,.7])for(const xf of [.04,.96,.1,.9,.2,.8]){
+            const x=r.left+r.width*xf,y=r.top+r.height*yf;
+            if(x<2||y<2||x>=innerWidth-2||y>=innerHeight-2)continue;
+            const hit=document.elementFromPoint(x,y);
+            if(hit&&(hit===el||el.contains(hit))&&
+               !hit.closest('canvas,iframe,input,textarea,select,[role="slider"],.assembly-orbit-dial,[contenteditable="true"]'))
+              return {x,y,upper:Math.max(8,r.top+12),lower:Math.min(innerHeight-8,r.bottom-12)};
+          }
+          return null;
+        }""", direction)
         if point is None:
-            raise AssertionError('Owning surface is not natively reachable for scrolling')
+            return False
         if mobile:
             # Real emulated touch points through CDP, never DOM event dispatch.
             x, y = point['x'], point['y']
-            distance = min(150, max(35, point['height'] * .22))
-            end = max(24, min((844 - 24), y - distance * direction))
+            if point['lower'] - point['upper'] < 60:
+                return False
+            end = (max(point['upper'], y - 240) if direction > 0 else
+                   min(point['lower'], y + 240))
+            if abs(end-y) < 35:
+                return False
             cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y, 'id': 1}]})
-            for fraction in (.2, .4, .6, .8, 1):
-                cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x, 'y': y + (end-y)*fraction, 'id': 1}]})
-                page.wait_for_timeout(25)
-            cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+            try:
+                for fraction in (.2, .4, .6, .8, 1):
+                    cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x, 'y': y + (end-y)*fraction, 'id': 1}]})
+                    page.wait_for_timeout(25)
+            finally:
+                cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
         else:
+            delta = max(-420, min(420, local_center_delta)) if local_center_delta is not None else 320 * direction
+            if abs(delta) < .5:
+                return False
             page.mouse.move(point['x'], point['y'])
-            page.mouse.wheel(0, 320 * direction)
+            page.mouse.wheel(0, delta)
         paint()
+        after = skin.evaluate('(el)=>el.scrollTop')
+        action('scroll', 'Owning surface', native='touch' if mobile else 'mouse',
+               before=before, after=after, direction=direction)
+        return direction * (after-before) > .25
 
     def stable_hit(locator, label):
         deadline = time.monotonic() + 25
@@ -230,13 +275,26 @@ def _run_device(server, browser, mode, out, receipt, expect):
                 paint()
                 continue
             scroll = locator.evaluate_all("""els=>{
-              if(els.length!==1)return null;const el=els[0],skin=el.closest('.fixture-owner,.assembly-directory');
+              if(els.length!==1)return null;const el=els[0],skin=el.closest('.fixture-owner,.assembly-inspector,.assembly-directory');
               if(!skin)return null;const a=el.getBoundingClientRect(),b=skin.getBoundingClientRect();
-              return {id:skin.id,owner:skin.getAttribute('data-fixture-owner'),direction:a.top<b.top?-1:1,
+              let top=0,current=el;
+              while(current&&current!==skin){top+=current.offsetTop;current=current.offsetParent;}
+              const local=current===skin;
+              return {id:skin.id,owner:skin.getAttribute('data-fixture-owner'),
+                inspector:skin.classList.contains('assembly-inspector'),
+                directory:skin.classList.contains('assembly-directory'),
+                direction:local?(top<skin.scrollTop?-1:top+el.offsetHeight>skin.scrollTop+skin.clientHeight?1:0):(a.top<b.top?-1:1),
+                localCenterDelta:local?top+el.offsetHeight/2-(skin.scrollTop+skin.clientHeight/2):null,
                 canScroll:skin.scrollHeight>skin.clientHeight+1};
             }""")
-            if scroll and scroll['canScroll'] and scroll['owner']:
-                native_scroll(panel(scroll['owner']), scroll['direction'])
+            if scroll and scroll['canScroll']:
+                skin = (panel(scroll['owner']) if scroll['owner'] else
+                        page.locator('.assembly-inspector') if scroll['inspector'] else
+                        page.locator('.assembly-directory') if scroll['directory'] else None)
+                if skin is not None:
+                    native_scroll(skin, scroll['direction'], scroll['localCenterDelta'])
+                else:
+                    paint()
             else:
                 paint()
         raise AssertionError('Native control remained unreachable: ' + label)
@@ -299,12 +357,12 @@ def _run_device(server, browser, mode, out, receipt, expect):
                 activate(toggle, 'Open object directory')
             type_text(root.locator('[data-search]'), LABELS[oid], 'Find ' + LABELS[oid])
             activate(root.get_by_role('button', name='Select ' + LABELS[oid], exact=True), 'Select ' + LABELS[oid])
-        page.wait_for_function('id=>window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().assembly.selectedId===id', arg=oid)
+        wait_observed('id=>window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().assembly.selectedId===id', arg=oid)
         expect(panel(oid)).to_have_attribute('data-lens-surface-attached', 'true')
 
     def open_link(source, target):
         activate(panel(source).locator('[data-open-owner="' + target + '"]'), 'Open ' + LABELS[target])
-        page.wait_for_function('id=>window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().assembly.selectedId===id', arg=target)
+        wait_observed('id=>window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().assembly.selectedId===id', arg=target)
         expect(panel(target)).to_have_attribute('data-lens-surface-attached', 'true')
 
     def no_projection_leaks():
@@ -398,7 +456,7 @@ def _run_device(server, browser, mode, out, receipt, expect):
         token, authenticated_session = new_session()
         begin('authenticated existing renderer bootstrap')
         page.goto(server.url + '/', wait_until='domcontentloaded', timeout=60000)
-        page.wait_for_function('Boolean(window.__PROTECTED_RENDERER_FIXTURE__)', timeout=60000)
+        wait_observed('Boolean(window.__PROTECTED_RENDERER_FIXTURE__)', timeout=60000)
         assert page.evaluate('isSecureContext && location.protocol === "https:"')
         assert page.evaluate('matchMedia("(prefers-reduced-motion: reduce)").matches') == mobile
         assert snapshot()['identity']['canvases'] == 1
@@ -439,7 +497,7 @@ def _run_device(server, browser, mode, out, receipt, expect):
 
         begin('late encrypted response after native Back')
         activate(panel(CHILD).locator('[data-refresh]'), 'Refresh child opaque handles')
-        page.wait_for_function('!window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().busy')
+        wait_observed('!window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().busy')
         opaque(CHILD)
         server.pause_read()
         try:
@@ -482,7 +540,7 @@ def _run_device(server, browser, mode, out, receipt, expect):
 
         begin('revocation during a paused encrypted read')
         activate(panel(CHILD).locator('[data-refresh]'), 'Refresh before revocation')
-        page.wait_for_function('!window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().busy')
+        wait_observed('!window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().busy')
         opaque(CHILD)
         server.pause_read()
         try:
@@ -509,7 +567,7 @@ def _run_device(server, browser, mode, out, receipt, expect):
         begin('reload clears details and validates native inputs')
         new_session()
         page.reload(wait_until='domcontentloaded', timeout=60000)
-        page.wait_for_function('Boolean(window.__PROTECTED_RENDERER_FIXTURE__)', timeout=60000)
+        wait_observed('Boolean(window.__PROTECTED_RENDERER_FIXTURE__)', timeout=60000)
         sealed()
         assert path() == [] and snapshot()['bridge']['active'] is False
         assert page.locator('[data-protected-artifact]').count() == 0

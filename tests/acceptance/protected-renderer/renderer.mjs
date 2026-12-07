@@ -267,7 +267,9 @@ renderer.domElement.addEventListener('click',event=>{
   const rect=renderer.domElement.getBoundingClientRect();ndc.set((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);
   raycaster.setFromCamera(ndc,camera);
   const target=raycaster.intersectObjects(publicTargets,false)[0]?.object;
-  if(target?.userData.protected&&target.userData.canonicalObjectId===activeObjectId())runOperation('inspect-artifact',activeObjectId(),()=>bridge.inspect(target.userData.contentId));
+  // Inspection owns its own abort/generation guard. Keep Back and Refresh
+  // available during a pending read, exactly as the object-local HTML button.
+  if(target?.userData.protected&&target.userData.canonicalObjectId===activeObjectId())bridge.inspect(target.userData.contentId).catch(()=>{});
 });
 // Observe native events before the owner-local Escape consumer below stops
 // propagation. Recording remains passive and cannot drive navigation.
