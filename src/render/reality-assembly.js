@@ -874,9 +874,14 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     select(first);setDirectory(false);enter(first);focusFeatureEntry(first);return true;
   };
   catalogSearch.oninput=event=>applySearch(event.target.value);
-  // Opening results must not steal focus: otherwise forward Tab skips the
-  // remaining header controls every time it reaches this search field.
-  quickSearch.onfocus=()=>setDirectory(true,{focusSearch:false});
+  // Tab may pass through search on the way to other object controls. Only
+  // explicit use opens results, and typing or clicking keeps focus in search.
+  quickSearch.onclick=()=>setDirectory(true,{focusSearch:false});
+  quickSearch.onkeydown=event=>{
+    if(event.key==='ArrowDown'&&root.classList.contains('assembly-directory-open')===false){
+      event.preventDefault();setDirectory(true,{focusSearch:false});
+    }
+  };
   quickSearch.oninput=event=>{setDirectory(true,{focusSearch:false});applySearch(event.target.value);};
   find('[data-quick-find]').onsubmit=event=>{event.preventDefault();selectSearchResult();};
   all('[data-home]').forEach(button=>button.onclick=()=>{overview({updateLocation:true});render();});find('[data-focus]').onclick=focus;
