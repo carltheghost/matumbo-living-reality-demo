@@ -35,8 +35,10 @@ function fixture(options={}) {
    scale:record.id==="root"?2:1,artifactCount:options.artifactCount??1,durationMs:800,
    async commit(){committed.push(record.id);options.events?.push("resource-commit");await options.onCommit?.(record,records);if(options.failCommit||options.failCommitOnId===record.id)throw new Error("STAGE_COMMIT_FAILED");},
    async dispose(){disposed.push(record.id);},
+   mountProtectedDetail:options.mountProtectedDetail,clearProtectedDetail:options.clearProtectedDetail,
   };},
-  worldId:"w",worldVersion:"v1",getSessionContext:()=>({sessionId:"session-1",principalId:"tumbo"}),
+  worldId:"w",worldVersion:"v1",getSessionContext:options.getSessionContext??(()=>({sessionId:"session-1",principalId:"tumbo"})),
+  protectedInspectionHost:options.protectedInspectionHost,
   getDeviceCapabilities:()=>options.capabilities??({maxObjectSpaceDepth:4,maxMountedArtifacts:16}),
   maxCacheEntries:options.maxCacheEntries??8,
   resolveContentItem:options.resolveContentItem,
@@ -376,4 +378,62 @@ test("current-parent guard keeps revision checks for authorized cross-parent gat
  await assert.rejects(f.runtime.enterGate("gate-child"),/REVISION_CHANGED_DURING_ENTRY/);
  assert.equal(commits,0);assert.equal(aborts,1);assert.equal(f.runtime.depth,1);
  assert.equal(f.calls.filter(call=>call[0]==="nested-enter").length,0);
+});
+
+const PROTECTED_ID="obj_"+"a".repeat(32), HANDLE="A".repeat(43), PRIVATE="SYNTHETIC_PRIVATE_3D_ONLY";
+function protectedFixture({hold=false,denied=false,host=true}={}){
+ let detail=null,revoked=false,release=null,resolveStarted,sessionId="session-1",invalidate=()=>{};
+ const started=new Promise(r=>resolveStarted=r);
+ const fetchImpl=async(path,opts)=>{
+  const scope=JSON.parse(opts.body);
+  if(path.endsWith("/manifest"))return Response.json({schema:"matumbo.contextual-region/v1",...scope,sessionId,
+   entries:[{id:HANDLE,kind:"information",label:"Artifact 1"}]});
+  if(hold){resolveStarted();await new Promise(r=>release=r);}
+  if(denied||revoked)return new Response(null,{status:403});
+  return Response.json({schema:"matumbo.contextual-content/v1",...scope,sessionId,readOnly:true,
+   content:{id:HANDLE,kind:"information",value:{text:PRIVATE}}});
+ };
+ const publications=[];
+ const f=fixture({protectedInspectionHost:host?{fetchImpl,subscribeInvalidation(fn){invalidate=fn;return()=>{};}}:null,
+  getSessionContext:()=>({sessionId,principalId:"tumbo"}),mountProtectedDetail:d=>{detail=d;},clearProtectedDetail:()=>{detail=null;},
+  getPresentationPublisher:()=>({publish(...args){publications.push(args);},clear(){publications.push("clear");}})});
+ f.records.push({id:PROTECTED_ID,parentObjectId:"root",revision:1,protected:true,name:PRIVATE,information:{private:PRIVATE},worldVersion:"v1"});
+ const binding={objectId:PROTECTED_ID,regionId:"object:contents",objectRevision:1,sourceRevision:1,sessionId:"session-1"};
+ return {...f,binding,publications,started,release:()=>release?.(),revoke(){revoked=true;invalidate();},switchSession(){sessionId="session-2";invalidate();},get detail(){return detail;}};
+}
+test("protected nested interior has opaque manifest and only an authorized local detail",async()=>{
+ const f=protectedFixture();await f.runtime.enterInside("root");await f.runtime.enterNested(PROTECTED_ID);
+ assert.equal(f.runtime.depth,2);assert.equal(f.runtime.getInsideSnapshot().protected,true);
+ assert.ok(!JSON.stringify(f.runtime.getInsideSnapshot()).includes(PRIVATE));
+ assert.equal(f.detail,null);const receipt=await f.runtime.inspectProtectedContent(HANDLE,f.binding);
+ assert.equal(f.detail.value.text,PRIVATE);assert.ok(!JSON.stringify(receipt).includes(PRIVATE));
+ assert.ok(!JSON.stringify(f.publications).includes(PRIVATE));assert.ok(f.publications.includes("clear"));
+ assert.throws(()=>f.runtime.openContent(HANDLE),/AUTHENTICATED_INSPECTION/);
+ await assert.rejects(f.runtime.loadContent(HANDLE),/AUTHENTICATED_INSPECTION/);
+ await f.runtime.exitInside();assert.equal(f.detail,null);assert.equal(f.runtime.depth,1);assert.ok(!f.disposed.includes("root"));
+ f.runtime.destroy();
+});
+test("protected record without authenticated host retains plaintext guard",async()=>{
+ const f=protectedFixture({host:false});await f.runtime.enterInside("root");
+ await assert.rejects(f.runtime.enterNested(PROTECTED_ID),/AUTHENTICATED_INSPECTION/);assert.equal(f.runtime.depth,1);
+});
+test("protected selection rejects revoked late response",async()=>{
+ const f=protectedFixture({hold:true});await f.runtime.enterInside("root");await f.runtime.enterNested(PROTECTED_ID);
+ const p=f.runtime.inspectProtectedContent(HANDLE,f.binding),rejected=assert.rejects(p);
+ await f.started;f.revoke();f.release();await rejected;assert.equal(f.detail,null);f.runtime.destroy();
+});
+test("protected selection rejects a stale current parent and authorization denial",async()=>{
+ const f=protectedFixture();await f.runtime.enterInside("root");f.records.at(-1).parentObjectId="elsewhere";
+ await assert.rejects(f.runtime.enterNested(PROTECTED_ID),/NESTED_OBJECT_PARENT_CHANGED/);
+ f.records.at(-1).parentObjectId="root";await f.runtime.enterNested(PROTECTED_ID);
+ f.records.at(-1).parentObjectId="elsewhere";
+ await assert.rejects(f.runtime.inspectProtectedContent(HANDLE,f.binding),/STALE_PROTECTED_CANONICAL_OBJECT/);
+ assert.equal(f.detail,null);f.runtime.destroy();
+ const denied=protectedFixture({denied:true});await denied.runtime.enterInside("root");await denied.runtime.enterNested(PROTECTED_ID);
+ await assert.rejects(denied.runtime.inspectProtectedContent(HANDLE,denied.binding));assert.equal(denied.detail,null);denied.runtime.destroy();
+});
+test("logout, destroy and Back clear protected detail and reject stale selections",async()=>{
+ const f=protectedFixture();await f.runtime.enterInside("root");await f.runtime.enterNested(PROTECTED_ID);
+ await f.runtime.inspectProtectedContent(HANDLE,f.binding);f.switchSession();assert.equal(f.detail,null);
+ await assert.rejects(f.runtime.inspectProtectedContent(HANDLE,f.binding));f.runtime.destroy();assert.equal(f.detail,null);
 });

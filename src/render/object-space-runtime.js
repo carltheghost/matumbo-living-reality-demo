@@ -4,6 +4,7 @@ import { buildCanonicalObjectInterior } from "../domains/object-interior-content
 import { classifyInteriorContent } from "../domains/interior-content-status.js";
 import { createObjectInteriorHierarchy } from "./object-interior-hierarchy.js";
 import { assertUnprotectedObjectSpaceProjection } from "./protected-objectspace-inspection.js";
+import { isProtectedObjectRecord, protectedSourceRevision, prepareProtectedObjectInterior } from "./protected-objectspace-runtime-bridge.js";
 
 /** Scale-aware transition duration; the movement runtime remains the only camera owner. */
 export function scaleAwareDiveDuration({baseMs=850,fromScale=1,toScale=1,reducedMotion=false}={}) {
@@ -121,7 +122,7 @@ export function createObjectSpaceRuntime({
  reducedMotion=false,resolveSealSnapshot=null,gateRegistry=null,onEnterGate=null,getSessionContext=()=>null,
  resolveConnection=record=>record.objectSpace?.connection??record.connection??null,
  resolveContentItem=null,getDeviceCapabilities=()=>({}),getPresentationPublisher=()=>null,onSnapshot=null,
- maxCacheEntries=24,transitionTimeoutMs=5000,
+ maxCacheEntries=24,transitionTimeoutMs=5000,protectedInspectionHost=null,
 }={}) {
  if(!movement||typeof movement.enterInterior!=="function"||typeof movement.enterNestedInterior!=="function"||
     typeof movement.exitInterior!=="function"||typeof movement.exitNestedInterior!=="function"||
@@ -133,7 +134,10 @@ export function createObjectSpaceRuntime({
  const stack=[],aborters=new Set(),contentAborters=new Set(),manifestCache=new Map(),resourceLru=new Map();
  const gateEntryAuthority=Symbol("prepared-gate-entry"),restoreGateAuthority=Symbol("committed-gate-restore");
  let destroyed=false,generation=0,mountedArtifacts=0,transitionBusy=false,resourceClock=0;
- let gatePresentationSuppressed=false;
+ let gatePresentationSuppressed=false, pendingProtected=null, protectedEpoch=0;
+ if(protectedInspectionHost!==null&&(!protectedInspectionHost||typeof protectedInspectionHost.fetchImpl!=="function"||typeof protectedInspectionHost.subscribeInvalidation!=="function"))throw new TypeError("AUTHENTICATED_PROTECTED_INTERIOR_HOST_REQUIRED");
+ function invalidateProtectedInspection(){protectedEpoch++;pendingProtected?.dispose();pendingProtected=null;for(const item of stack)item.protectedInspection?.dispose();}
+ const unsubscribeProtected=protectedInspectionHost?.subscribeInvalidation(invalidateProtectedInspection);
  const capabilities=getDeviceCapabilities?.()??{};
  const maxDepth=Math.max(1,Math.min(32,capabilities.maxObjectSpaceDepth??8));
  const maxMountedArtifacts=Math.max(8,Math.min(2048,capabilities.maxMountedArtifacts??256));
@@ -142,6 +146,7 @@ export function createObjectSpaceRuntime({
   const publisher=getPresentationPublisher?.();
   if(publisher&&stack.length){
    const current=stack.at(-1);
+   if(current.manifest.protected===true)return publisher.clear?.()??null;
    const region=current.manifest.nodes.find(node=>node.id===current.regionId);
    const regionId=region?.presentation?.region.regionId??current.regionId??"root";
    const content=region?.presentation?.content??normalizeObjectSpacePresentationContent(region?.content??[],{
@@ -270,7 +275,30 @@ export function createObjectSpaceRuntime({
   if(controller.signal.aborted)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
   const record=recordFor(objectId,raw),objectRevision=revisionOf(record);
   assertParent(record,expectedParentId);
-  const manifest=await manifestFor(record,{signal:controller.signal,sessionId,objectRevision});
+  let manifest,protectedInspection=null,presentationRecord=record;
+  if(isProtectedObjectRecord(record)&&protectedInspectionHost){
+   if(!principalId)throw new Error("AUTHENTICATED_PROTECTED_SESSION_REQUIRED");
+   const epoch=protectedEpoch,parentObjectId=parentIdOf(record),sourceRevision=protectedSourceRevision(record,objectRevision);
+   const binding=Object.freeze({worldId,worldVersion,objectId,objectRevision,sourceRevision,regionId:"object:contents",sessionId});
+   const validate=async()=>{
+    const sessionNow=await getSessionContext?.();
+    if(protectedEpoch!==epoch||sessionNow?.sessionId!==sessionId||sessionNow?.principalId!==principalId)
+     throw new Error("STALE_PROTECTED_SESSION");
+    const latest=recordFor(objectId,await resolveRecord(objectId,{worldId,worldVersion,sessionId}));
+    if(protectedEpoch!==epoch||!isProtectedObjectRecord(latest)||parentIdOf(latest)!==parentObjectId||
+     revisionOf(latest)!==objectRevision||protectedSourceRevision(latest,objectRevision)!==sourceRevision)
+     throw new Error("STALE_PROTECTED_CANONICAL_OBJECT");
+   };
+   const privateGeometry=()=>stack.at(-1)?.objectId===objectId?stack.at(-1).geometry:null;
+   protectedInspection=await prepareProtectedObjectInterior({binding,fetchImpl:protectedInspectionHost.fetchImpl,
+    validate,stagingCurrent:()=>protectedEpoch===epoch&&!controller.signal.aborted,signal:controller.signal,
+    mountDetail:detail=>{const g=privateGeometry();if(typeof g?.mountProtectedDetail!=="function")throw new Error("PROTECTED_PRIVATE_SURFACE_REQUIRED");g.mountProtectedDetail(detail);},
+    clearDetail:()=>privateGeometry()?.clearProtectedDetail?.()});
+   pendingProtected=protectedInspection;
+   manifest=protectedInspection.manifest;
+   // Never mount the raw protected record, even if its local projection is populated.
+   presentationRecord={id:objectId,objectId,name:"Protected object",worldVersion,revision:objectRevision,protected:true,type:"object"};
+  }else manifest=await manifestFor(record,{signal:controller.signal,sessionId,objectRevision});
   if(controller.signal.aborted)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
   // Elias's #218 adapter contract is absorbed here: when a canonical v1
   // connection exists, validate it against the same object/content record.
@@ -283,10 +311,11 @@ export function createObjectSpaceRuntime({
   if(controller.signal.aborted)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
   const latest=recordFor(objectId,latestRaw);assertParent(latest,expectedParentId);
   if(revisionOf(latest)!==objectRevision)throw new Error("OBJECT_SPACE_OBJECT_REVISION_CHANGED_DURING_RESOLUTION");
-  return {record,objectRevision,manifest,sessionId,principalId,parentObjectId:parentIdOf(latest)};
+  await protectedInspection?.validate();
+  return {record:presentationRecord,objectRevision,manifest,sessionId,principalId,parentObjectId:parentIdOf(latest),protectedInspection};
  }
  function makeController(){const controller=new AbortController();aborters.add(controller);return controller;}
- function cancelContentRequests(){for(const controller of contentAborters)controller.abort();contentAborters.clear();}
+ function cancelContentRequests(){for(const controller of contentAborters)controller.abort();contentAborters.clear();invalidateProtectedInspection();}
  function releaseController(controller){aborters.delete(controller);}
  function current(){if(!stack.length)throw new Error("OBJECT_SPACE_NOT_INSIDE");return stack.at(-1);}
  function findRegion(manifest,regionId){return manifest.nodes.find(node=>node.id===regionId||node.regionId===regionId)||null;}
@@ -317,6 +346,7 @@ export function createObjectSpaceRuntime({
    const confirmNestedContext=async()=>{
     // Prepared gates may cross parents; they still require a current target
     // revision and the same active navigation frame at every async boundary.
+    await context.protectedInspection?.validate();
     if(!entryParent&&!restoring)return;
     const latest=recordFor(targetId,await resolveRecord(targetId,{signal:controller.signal,worldId,worldVersion,sessionId:context.sessionId}));
     if(controller.signal.aborted||requestId!==generation||stack.at(-1)!==entryParent)
@@ -334,6 +364,7 @@ export function createObjectSpaceRuntime({
     sessionId:context.sessionId,objectRevision:context.objectRevision,sourceRevision:context.manifest.sourceRevision??context.objectRevision});
    if(controller.signal.aborted||requestId!==generation)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
    if(!staged||!staged.entry||!staged.inside||typeof staged.dispose!=="function"||typeof staged.commit!=="function")throw new Error("OBJECT_INTERIOR_STAGING_INVALID");
+   if(context.protectedInspection&&(typeof staged.mountProtectedDetail!=="function"||typeof staged.clearProtectedDetail!=="function"))throw new Error("PROTECTED_PRIVATE_SURFACE_REQUIRED");
    const artifactCount=staged.artifactCount??predictedArtifacts;
    if(artifactCount>predictedArtifacts||mountedArtifacts+artifactCount>maxMountedArtifacts)throw new Error("OBJECT_SPACE_MOUNTED_ARTIFACT_LIMIT");
    await confirmNestedContext();
@@ -379,14 +410,16 @@ export function createObjectSpaceRuntime({
     parentObjectId:context.parentObjectId,enteredViaAuthorizedGate:routeAuthority===gateEntryAuthority||!!restoring,
     sourceRevision:context.manifest.sourceRevision??context.objectRevision,sessionId:context.sessionId,
     previousSelectedObjectId,manifest:context.manifest,geometry:staged,hierarchy,scale:staged.scale??1,
-    regionId:selectedRegion.id,artifactCount,viaGate};
+    regionId:selectedRegion.id,artifactCount,viaGate,protectedInspection:context.protectedInspection};
    stack.push(stackEntry);stackPushed=true;mountedArtifacts+=artifactCount;touchResource(stackEntry);
+   if(context.protectedInspection){context.protectedInspection.activate(()=>!destroyed&&!transitionBusy&&stack.at(-1)===stackEntry);pendingProtected=null;}
    if(gateTransaction){await gateTransaction.commit();gateCommitted=true;}
    committed=true;
    const detail={objectId:targetId,regionId:selectedRegion.id,objectRevision:context.objectRevision};
    return gateTransaction?await publishCommitted(parent?"nested-enter":"enter",detail):publish(parent?"nested-enter":"enter",detail);
   } catch(error) {
    controller.abort();
+   pendingProtected?.dispose();pendingProtected=null;stackEntry?.protectedInspection?.dispose();
    if(gateTransaction&&!gateCommitted){try{await gateTransaction.abort?.();}catch{}}
    if(stackPushed&&!committed){
     const index=stack.lastIndexOf(stackEntry);
@@ -414,12 +447,14 @@ export function createObjectSpaceRuntime({
  function selectRegion(regionId){
   const item=current(),region=findRegion(item.manifest,regionId);
   if(!region)throw new Error("OBJECT_INTERIOR_REGION_NOT_FOUND");
+  if(item.manifest.protected===true){if(region.id!==item.regionId)throw new Error("PROTECTED_REGION_REENTRY_REQUIRED");return getInsideSnapshot();}
   cancelContentRequests();
   item.hierarchy.selectRegion(region.id);item.regionId=region.id;touchResource(item);
   return publish("select-region",{objectId:item.objectId,regionId:region.id,objectRevision:item.objectRevision});
  }
  function openContent(contentId,{regionId=current().regionId,objectRevision=current().objectRevision,sourceRevision=current().sourceRevision??current().manifest.sourceRevision??current().objectRevision,worldVersion:requestedWorldVersion=worldVersion,sessionId:requestedSessionId=current().sessionId}={}) {
   const item=current();
+  if(item.manifest.protected===true)throw new Error("PROTECTED_OBJECT_SPACE_REQUIRES_AUTHENTICATED_INSPECTION");
   const manifestSourceRevision=item.manifest.sourceRevision??item.objectRevision;
   if(objectRevision!==item.objectRevision||sourceRevision!==manifestSourceRevision||requestedWorldVersion!==worldVersion||requestedSessionId!==item.sessionId)
    throw new Error("STALE_INTERIOR_CONTENT_CONTEXT");
@@ -435,6 +470,7 @@ export function createObjectSpaceRuntime({
  }
  async function loadContent(contentId,{regionId=current().regionId,objectRevision=current().objectRevision,sourceRevision=current().manifest.sourceRevision??current().objectRevision,worldVersion:requestedWorldVersion=worldVersion,sessionId:requestedSessionId=current().sessionId}={}) {
   const item=current();
+  if(item.manifest.protected===true)throw new Error("PROTECTED_OBJECT_SPACE_REQUIRES_AUTHENTICATED_INSPECTION");
   if(typeof resolveContentItem!=="function")return openContent(contentId,{regionId,objectRevision,worldVersion:requestedWorldVersion,sessionId:requestedSessionId});
   for(const pending of contentAborters)pending.abort();
   contentAborters.clear();
@@ -463,6 +499,12 @@ export function createObjectSpaceRuntime({
    return result;
   } finally {contentAborters.delete(controller);}
  }
+ async function inspectProtectedContent(contentId,{objectId,regionId,objectRevision,sourceRevision,sessionId}={}) {
+  const item=current();
+  if(!item.protectedInspection||transitionBusy||item.objectId!==objectId||item.regionId!==regionId||item.objectRevision!==objectRevision||item.sourceRevision!==sourceRevision||item.sessionId!==sessionId)
+   throw new Error("STALE_PROTECTED_INTERIOR_SELECTION");
+  return item.protectedInspection.inspect(contentId);
+ }
  async function enterNested(objectId) {
   if(stack.at(-1)?.objectId===objectId)throw new Error("OBJECT_SPACE_NESTED_CYCLE");
   const existing=stack.findIndex(item=>item.objectId===objectId);
@@ -470,7 +512,8 @@ export function createObjectSpaceRuntime({
    while(stack.length-1>existing){const ok=await exitInside();if(!ok)throw new Error("OBJECT_SPACE_ANCESTOR_RETURN_REJECTED");}
    return getInsideSnapshot();
   }
-  const parent=current(),node=parent.manifest.nodes.find(item=>item.objectRef===objectId||item.content?.objectRef===objectId);
+  const parent=current(),node=parent.manifest.nodes.find(item=>item.objectRef===objectId||item.content?.objectRef===objectId||
+   (Array.isArray(item.content)&&item.content.some(c=>c.kind==="object"&&(c.objectRef??c.value?.objectId??c.value?.objectRef)===objectId)));
   if(!node)throw new Error("NESTED_OBJECT_NOT_IN_CANONICAL_INTERIOR");
   return enterInside(objectId);
  }
@@ -552,11 +595,11 @@ export function createObjectSpaceRuntime({
    objectPath:stack.map(item=>({objectId:item.objectId,regionId:item.regionId,objectRevision:item.objectRevision,
     sourceRevision:item.sourceRevision??item.objectRevision})),
    breadcrumbs:stack.map(item=>({objectId:item.objectId,label:item.record.label??item.record.name??item.objectId,regionId:item.regionId,viaGateId:item.viaGate?.destination?.viaGateId??null})),
-   current:stack.at(-1)?.hierarchy.getSnapshot()??null,movementOwner:"world-movement",readOnlyContentProjection:true,
+   protected:stack.at(-1)?.manifest.protected===true,current:stack.at(-1)?.hierarchy.getSnapshot()??null,movementOwner:"world-movement",readOnlyContentProjection:true,
    mountedArtifactCount:mountedArtifacts,maxMountedArtifacts,maxDepth,manifestCacheEntries:manifestCache.size});
  }
  function destroy(){
-  if(destroyed)return;generation++;
+  if(destroyed)return;generation++;invalidateProtectedInspection();if(typeof unsubscribeProtected==="function")unsubscribeProtected();
   for(const controller of aborters)controller.abort();
   for(const controller of contentAborters)controller.abort();
   aborters.clear();contentAborters.clear();transitionBusy=false;
@@ -567,6 +610,6 @@ export function createObjectSpaceRuntime({
   }
   mountedArtifacts=0;manifestCache.clear();resourceLru.clear();destroyed=true;
  }
- return Object.freeze({enterInside,moveInside,selectRegion,openContent,loadContent,enterNested,enterGate,exitInside,getInsideSnapshot,destroy,
+ return Object.freeze({enterInside,moveInside,selectRegion,openContent,loadContent,inspectProtectedContent,invalidateProtectedInspection,enterNested,enterGate,exitInside,getInsideSnapshot,destroy,
   get depth(){return stack.length;},get mountedArtifactCount(){return mountedArtifacts;}});
 }
