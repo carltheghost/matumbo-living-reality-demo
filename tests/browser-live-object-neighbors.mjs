@@ -694,6 +694,28 @@ try {
   await screenshot('music-with-retained-chess');
 
   begin('native input into nonselected Chess');
+  const neighborAssembly = page.locator('#reality-assembly');
+  if (mode === 'keyboard' && await neighborAssembly.evaluate(el => el.classList.contains('assembly-directory-open'))) {
+    // The directory can remain open after desktop quick search. Dismiss it as
+    // a person would before tabbing to View; do not assign focus or camera state.
+    const insideSurface = await page.evaluate(() => Boolean(document.activeElement
+      ?.closest('#youtube-player-console,#chess-console')));
+    if (insideSurface) {
+      await activate(neighborAssembly.locator('[data-directory-close]'), 'Close object directory');
+    } else {
+      const started = now();
+      await page.keyboard.press('Escape');
+      recordAction({kind:'key',label:'Close object directory',input:mode,key:'Escape',
+        milliseconds:Math.round(now()-started)});
+      await paint();
+      await assertWorldAlignment();
+    }
+    await expect(neighborAssembly.locator('[data-directory-toggle]')).toHaveAttribute('aria-expanded','false');
+    assert.equal((await snapshot()).selectedId, 'youtube', 'Closing the directory changed selection');
+    await expectSurface('chess', 'chess-console');
+    await expectSurface('youtube', 'youtube-player-console');
+    await assertIdentity();
+  }
   const neighbor = await revealControl([
     {name: 'Chess moves disclosure', locator: moves},
     {name: 'Chess Resign', locator: chessPanel.getByRole('button', {name: 'Resign', exact: true})},
