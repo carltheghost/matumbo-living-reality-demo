@@ -34,6 +34,20 @@ SOURCES={
  'src/render/contextual-content-client.js':'b6b63c4590b744a5c7432ad3b511e5dd7282606d',
  'src/render/protected-objectspace-inspection.js':'6e16ad8a10b7c0c4fa8752f3f900e106913157f9',
  'src/domains/object-interior-content-contract.js':'6a5050e2458faa47138a8f625754a114cfabf1e7'}
+# Source pins for the additional native component gate; the original gate remains.
+RENDERER_SOURCES={
+ "src/render/world-movement.js": "e759f18b839803bfe8b1929a1d39e7bcd91cf575",
+ "src/render/object-space-runtime.js": "47a50ef837d5a9fe072db033f6423db1e2c68cd5",
+ "src/render/object-space-information.js": "942d05a47fd7722659d46af3d103432ea17da51e",
+ "src/render/object-interior-hierarchy.js": "eb1357bb7f8134bd6011a11d9876748a751eab6c",
+ "src/domains/interior-content-status.js": "12659f15d15811c2be73c35d2ce670203253ca58",
+ "src/domains/object-space.js": "9b63af0bacb247341e9393ceb13fe1b8388a4bbf",
+ "src/domains/view-context.js": "8a26c6dc68c7e1020b6c462c2b79841fa719ada2",
+ "src/domains/object-interior.js": "4ac45efb8f09cca596ab98e604e680e3d1246057",
+ "src/render/protected-objectspace-runtime-bridge.js": "e6a1136986201316ca680320ecd0996885c3b4cb",
+ "src/render/protected-interior-surface.js": "a280fd9359732117caafc4172b276e0d8c83fe2a",
+ "src/render/object-interior.js": "e61bc651a59c4d8f92f75e98f396068f9c60ccee"
+}
 OID='obj_'+'a'*32
 MARKER='SYNTHETIC_PRIVATE_DETAIL_763B'
 class FixtureAuthority:
@@ -131,12 +145,14 @@ class FixtureServer:
   async def index(req):return web.FileResponse(FIXTURE_DIR/'fixture.html',headers={'Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
   async def module(req):
    name='src/'+req.match_info['path']
-   if name not in SOURCES or not name.endswith('.js'):raise web.HTTPNotFound()
+   if name not in SOURCES and name not in RENDERER_SOURCES:raise web.HTTPNotFound()
+   if not name.endswith('.js'):raise web.HTTPNotFound()
    return web.FileResponse(ROOT/name,headers={'Cache-Control':'no-store','Content-Type':'text/javascript'})
   async def tls_metadata(req):
    if not secrets.compare_digest(req.headers.get('x-matumbo-fixture-token',''),self.bridge_token):raise Denied()
    return (req.headers.get('x-matumbo-fixture-protocol'),req.headers.get('x-matumbo-fixture-group'))
-  app.router.add_get('/',index);app.router.add_get('/fixture/context',context);app.router.add_get('/src/{path:.*}',module)
+  async def renderer_index(req):return web.FileResponse(FIXTURE_DIR/'renderer-fixture.html',headers={'Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
+  app.router.add_get('/',index);app.router.add_get('/renderer-fixture',renderer_index);app.router.add_get('/fixture/context',context);app.router.add_get('/src/{path:.*}',module)
   install_contextual_content_routes(app,self.gateway,authenticate=auth,tls_metadata=tls_metadata,allowed_origins=frozenset((self.url,)))
   self.runner=web.AppRunner(app,access_log=None);await self.runner.setup();await web.UnixSite(self.runner,str(self.socket_path)).start()
   self.socket_path.chmod(0o600)
@@ -382,7 +398,97 @@ def browser_checks(server,ca,out,receipt):
      server.release_read()
      for tok,s in sessions:server.revoke(tok,s)
      bc.close()
+   renderer_browser_checks(browser,server,out,receipt)
   finally:browser.close()
+
+def renderer_browser_checks(browser,server,out,receipt):
+ """Real gateway + actual renderer components; not full hosted application.
+ Static vendor JS is fulfilled from exact checkout paths only, because the
+ original protected response cap deliberately remains 256 KiB.
+ The credentialed context/manifest/resolve requests are never intercepted.
+ Neighbor/pinned meshes and controls are synthetic component fixtures."""
+ from playwright.sync_api import expect
+ receipt['renderer_runs']=[]
+ assets={ '/vendor/three-r179.1/build/three.module.js','/vendor/three-r179.1/build/three.core.js','/vendor/three-r179.1/examples/jsm/controls/OrbitControls.js'}
+ for mode in ('desktop-mouse','desktop-keyboard','touch-reduced-motion'):
+  mobile=mode.startswith('touch');keyboard=mode.endswith('keyboard')
+  server.invoke(lambda:server.authority.set_revision(1));server.invoke(lambda:setattr(server.authority,'allowed',True));server.release_read()
+  tok,s=server.session();bc=browser.new_context(viewport={'width':390 if mobile else 1365,'height':844 if mobile else 900},is_mobile=mobile,has_touch=mobile,reduced_motion='reduce' if mobile else 'no-preference',ignore_https_errors=False)
+  checks=[];errors=[]
+  try:
+   bc.add_cookies([{'name':'fixture_session','value':tok,'url':server.url,'httpOnly':True,'secure':True,'sameSite':'Strict'}])
+   pg=bc.new_page();pg.set_default_timeout(12000);pg.on('pageerror',lambda e:errors.append(type(e).__name__))
+   def route_fixture(route):
+    url=route.request.url
+    if not url.startswith(server.url+'/'):route.abort();return
+    path=url[len(server.url):]
+    if path in assets:route.fulfill(status=200,path=str(ROOT/path.lstrip('/')),content_type='text/javascript');return
+    route.continue_()
+   pg.route('**/*',route_fixture)
+   pg.goto(server.url+'/renderer-fixture',timeout=25000);expect(pg.locator('body')).to_have_attribute('data-fixture-ready','true')
+   def act(locator):
+    if mobile:locator.tap()
+    elif keyboard:
+     for _ in range(32):
+      if locator.evaluate('(el)=>el===document.activeElement'):break
+      pg.keyboard.press('Tab')
+     else:raise AssertionError('Native keyboard control unreachable')
+     pg.keyboard.press('Enter')
+    else:locator.click()
+   def state():return pg.evaluate('protectedRendererFixture.state()')
+   def depth(n):pg.wait_for_function('(n)=>protectedRendererFixture.state().depth===n',arg=n)
+   parent=pg.locator('[data-protected-interior-owner="obj_'+'b'*32+'"]')
+   child=pg.locator('[data-protected-interior-owner="'+OID+'"]')
+   def enter_child():
+    try:
+     act(parent.get_by_role('button',name='Enter protected object'));depth(2);expect(child).to_be_visible()
+    except Exception:
+     observed=pg.evaluate('protectedRendererFixture.childEntryDiagnostic()')
+     receipt['renderer_entry_failure']={'mode':mode,'step':'enter-protected-child',**observed}
+     print('Sanitized child entry failure:',json.dumps(receipt['renderer_entry_failure']),flush=True)
+     raise
+   def read():
+    with pg.expect_response(lambda r:r.url.endswith('/resolve')) as rr:act(child.get_by_role('button',name='Artifact 1'))
+    assert rr.value.status==200 and 'no-store' in rr.value.headers['cache-control']
+    expect(child.get_by_label('Private artifact detail')).to_contain_text(MARKER)
+   def back():
+    act(child.get_by_role('button',name='Back'));depth(1);expect(child).to_have_count(0);assert MARKER not in pg.locator('body').inner_text()
+   assert pg.evaluate('window.isSecureContext') and pg.evaluate('matchMedia("(prefers-reduced-motion: reduce)").matches')==mobile
+   act(pg.locator('#parent'));depth(1);expect(parent).to_be_visible()
+   act(pg.locator('#neighbor'));act(pg.locator('#pinned'));enter_child()
+   assert state()['rendererIdentity'] and state()['parentMounted'] and state()['childMounted'];checks.append('native parent to protected child in existing renderer and movement components')
+   assert MARKER not in pg.locator('body').inner_text()
+   read();snapshot=state();assert MARKER not in json.dumps(snapshot) and snapshot['protected'];checks.append('real encrypted gateway read appears only in object-local DOM')
+   act(pg.locator('#neighbor'));act(pg.locator('#pinned'));snapshot=state()
+   assert snapshot['neighborCount']==2 and snapshot['pinCount']==2 and snapshot['neighborVisible'] and snapshot['pinnedVisible'] and snapshot['rendererIdentity'];checks.append('independent synthetic neighboring and pinned mesh controls retained')
+   pg.screenshot(path=str(out/(mode+'-3d-read.png')))
+   back();checks.append('Back removes private surface and retains parent')
+   pg.evaluate('protectedRendererFixture.moveChild(true)');act(parent.get_by_role('button',name='Enter protected object'));expect(parent.get_by_role('status')).to_have_text('Access denied or no longer current');assert state()['depth']==1;checks.append('old parent route rejects changed canonical child')
+   pg.evaluate('protectedRendererFixture.moveChild(false)');enter_child()
+   original=server.authority.sealed
+   server.invoke(lambda:setattr(server.authority,'sealed',replace(original,ciphertext=b'{}')))
+   try:
+    with pg.expect_response(lambda r:r.url.endswith('/resolve')) as rr:act(child.get_by_role('button',name='Artifact 1'))
+    assert rr.value.status==403;expect(child.get_by_role('status')).to_have_text('Access denied or no longer current');expect(child.get_by_label('Private artifact detail')).to_have_text('')
+   finally:server.invoke(lambda:setattr(server.authority,'sealed',original))
+   checks.append('tampered encrypted record rejected through real gateway')
+   read();server.pause_read()
+   try:
+    act(child.get_by_role('button',name='Artifact 1'));assert server.authority.read_started.wait(5)
+    server.revoke(tok,s);pg.evaluate('protectedRendererFixture.invalidate()');expect(child.get_by_label('Private artifact detail')).to_have_text('')
+   finally:server.release_read()
+   expect(child.get_by_role('status')).to_have_text('Access denied or no longer current');expect(child.get_by_label('Private artifact detail')).to_have_text('');checks.append('revocation and host invalidation clear in-flight read')
+   back();act(parent.get_by_role('button',name='Enter protected object'));expect(parent.get_by_role('status')).to_have_text('Access denied or no longer current');assert state()['depth']==1;checks.append('unauthorized session cannot re-enter protected child')
+   events=state()['events'];assert any(e['type']=='click' for e in events)
+   if mobile:assert any(e['pointerType']=='touch' for e in events)
+   elif keyboard:assert any(e['key']=='Enter' for e in events)
+   else:assert any(e['pointerType']=='mouse' for e in events)
+   assert not errors and pg.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+   pg.reload();expect(pg.locator('body')).to_have_attribute('data-fixture-ready','true');assert MARKER not in pg.locator('body').inner_text();assert state()['depth']==0;checks.append('reload and native input evidence; no page errors')
+   receipt['renderer_runs'].append({'mode':mode,'status':'PASS','checks':checks,'scope':'real encrypted HTTPS plus existing Three.js interior/movement components; synthetic neighboring meshes and host invalidation'})
+   print(mode,'3D component PASS',len(checks),flush=True)
+  finally:
+   server.release_read();server.revoke(tok,s);bc.close()
 
 def reserve_output(path):
  out=path.resolve()
@@ -394,10 +500,10 @@ def run():
  parser=argparse.ArgumentParser();parser.add_argument('--mode',choices=('http','browser','all'),default='all');parser.add_argument('--output',type=pathlib.Path,default=ROOT/'browser-evidence/protected-objectspace');args=parser.parse_args()
  if sys.flags.optimize:raise RuntimeError('Acceptance assertions must not be disabled')
  out=reserve_output(args.output)
- receipt={'schema':'matumbo.protected-inspection-ci/3','reviewed_source_commit':REVIEWED_COMMIT,'checkout_commit':None,'scope':'Native encrypted gateway, real hybrid HTTPS, exact client and protected inspection adapter. Synthetic identity/custody; not mounted Three.js placement, physical phone, production activation or a proof of Omega mathematics.','source_blob_sha1':{},'runs':[],'http':{'status':'NOT_RUN'},'node':{'status':'NOT_RUN'},'browser_status':'NOT_RUN','status':'FAIL','mode':args.mode,'tls_metadata_source':'fresh TLS1.3 handshake at single-group Node/OpenSSL terminator; private authenticated Unix channel; client-observed group in HTTP and Node checks'}
+ receipt={'schema':'matumbo.protected-inspection-ci/3','reviewed_source_commit':REVIEWED_COMMIT,'checkout_commit':None,'scope':'Native encrypted gateway, real hybrid HTTPS, exact client and protected inspection adapter. Synthetic identity/custody; additional native Three.js component placement gate, synthetic neighbor meshes; not full application/hosted placement, physical phone, production activation or a proof of Omega mathematics.','source_blob_sha1':{},'runs':[],'http':{'status':'NOT_RUN'},'node':{'status':'NOT_RUN'},'browser_status':'NOT_RUN','status':'FAIL','mode':args.mode,'tls_metadata_source':'fresh TLS1.3 handshake at single-group Node/OpenSSL terminator; private authenticated Unix channel; client-observed group in HTTP and Node checks'}
  try:
   if (ROOT/'.git').exists():receipt['checkout_commit']=subprocess.check_output(['git','-C',str(ROOT),'rev-parse','HEAD'],text=True).strip()
-  for path,expected in SOURCES.items():
+  for path,expected in {**SOURCES,**RENDERER_SOURCES}.items():
    actual=sha_blob(ROOT/path);assert actual==expected,(path,actual,'reviewed source changed');receipt['source_blob_sha1'][path]=actual
   with tempfile.TemporaryDirectory(prefix='matumbo-browser-') as td:
    tmp=pathlib.Path(td);certificates(tmp);server=FixtureServer(tmp)
@@ -406,6 +512,11 @@ def run():
     if args.mode in ('http','all'):
      receipt['http']=http_checks(server,tmp/'ca.pem');print('HTTP PASS',len(receipt['http']['checks']),flush=True)
      receipt['node']=node_checks(server,tmp/'ca.pem');print('Node transport PASS',len(receipt['node']['checks']),flush=True)
+     focused=subprocess.run(['node','--test','tests/object-space-runtime.test.mjs'],cwd=ROOT,text=True,capture_output=True,timeout=90)
+     summary=[line for line in focused.stdout.splitlines() if line.startswith(('# tests ','# pass ','# fail ','# skipped '))]
+     receipt['protected_runtime_node']={'status':'PASS' if focused.returncode==0 else 'FAIL','summary':summary}
+     print('Protected runtime Node',receipt['protected_runtime_node'],flush=True)
+     if focused.returncode:raise RuntimeError('Protected runtime focused regression failed: '+str(focused.returncode))
     if args.mode in ('browser','all'):
      receipt['browser_status']='RUNNING';browser_checks(server,tmp/'ca.pem',out,receipt);receipt['browser_status']='PASS'
    finally:server.stop()
