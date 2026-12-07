@@ -16,6 +16,8 @@ import { mountCenteredSurfaces } from './render/centered-surfaces.js?v=20260923-
 import { createImmersiveSession } from './render/immersive-session.js?v=20261204-vr-first1';
 import { createWorldMovement } from './render/world-movement.js?v=20261204-navigation-clock';
 import { createObjectInteriorScene } from './render/object-interior.js?v=20261204-converged-interior';
+import { isProtectedObjectRecord, protectedChildReference } from './render/protected-objectspace-runtime-bridge.js';
+import { createProtectedInteriorSurface } from './render/protected-interior-surface.js';
 import { createHomeAnchorRegistry, createAuthenticatedHomeAnchorPersistence } from './domains/home-anchor.js?v=20261204-converged-anchor';
 import { createInteriorGateRegistry } from './domains/interior-gates.js?v=20261204-gate-xr-transaction1';
 import { createObjectSpaceRuntime } from './render/object-space-runtime.js?v=20261204-gate-xr-transaction1';
@@ -9072,6 +9074,25 @@ function syncNativeCanonicalSelection(objectId) {
   return true;
 }
 
+// Protected artifact reads must never use the ordinary open-content diagnostic
+// or dispatch plaintext through a global event. Reject hits from another owner.
+function handleProtectedInteriorHit(hitObject) {
+ const item=hitObject?.userData;
+ if(!item||(!item.interiorRegion&&!item.interiorContentItem))return false;
+ const active=objectSpaceRuntime.getInsideSnapshot();
+ if(active.protected||item.protected){
+  if(active.protected&&item.protected&&item.interiorContentItem&&item.canonicalObjectId===active.current?.objectId)
+   objectSpaceRuntime.inspectProtectedContent(item.contentId,{objectId:item.canonicalObjectId,regionId:item.regionId,objectRevision:item.objectRevision,sourceRevision:item.sourceRevision,sessionId:item.sessionId}).catch(()=>{});
+  return true;
+ }
+ if(item.interiorContentItem&&item.canonicalObjectId===active.current?.objectId){
+  const value=item.value,childId=value?.objectRef??value?.objectId??value?.value?.objectId??value?.value?.objectRef;
+  if(childId&&canonicalObjectRecords.some(r=>canonicalObjectIdOf(r)===childId&&isProtectedObjectRecord(r))){
+   objectSpaceRuntime.enterNested(childId).catch(()=>{});return true;
+  }
+ }
+ return false;
+}
 function directPointerMatches(event) {
   if (!directPointerActive) return false;
   if (directPointerId === null || !Number.isInteger(event?.pointerId)) return true;
@@ -9147,6 +9168,7 @@ renderer.domElement.addEventListener('pointerdown',event=>{
   updateMouseFromPointer(event);
   raycaster.setFromCamera(mouse,camera);
   const hitObject = raycastVisibleTargets()?.object;
+  if(worldMovement.isInsideObject&&handleProtectedInteriorHit(hitObject)){event.preventDefault?.();event.stopPropagation?.();return;}
   if (worldMovement.isInsideObject && hitObject?.userData?.interiorRegion) {
     window.__TUMBO_LAST_INTERIOR_REGION__ = objectSpaceRuntime.selectRegion(hitObject.userData.interiorRegion);
     window.dispatchEvent(new CustomEvent("matumbo:object-space-region-selected", { detail:window.__TUMBO_LAST_INTERIOR_REGION__ }));
@@ -9270,6 +9292,7 @@ addEventListener('pointerdown',event=>{
   updateMouseFromPointer(event);
   raycaster.setFromCamera(mouse,camera);
   const hitObject = raycastVisibleTargets()?.object;
+  if(worldMovement.isInsideObject&&handleProtectedInteriorHit(hitObject)){event.preventDefault?.();event.stopPropagation?.();return;}
   if (worldMovement.isInsideObject && hitObject?.userData?.interiorRegion) {
     window.__TUMBO_LAST_INTERIOR_REGION__ = objectSpaceRuntime.selectRegion(hitObject.userData.interiorRegion);
     event.preventDefault?.(); event.stopPropagation?.(); return;
@@ -9670,7 +9693,22 @@ const resolveOriginalSealSnapshot = async (record, context) => {
     throw new Error("ORIGINAL_SEAL_OBJECT_REVISION_MISMATCH");
   return snapshot;
 };
+// No synthetic or anonymous authority is installed by the renderer.
+ // The authenticated hosting boundary must supply transport and revocation.
+const configuredProtectedHost=window.__MATUMBO_PROTECTED_OBJECTSPACE_HOST__;
+const protectedInspectionHost=typeof configuredProtectedHost?.fetchImpl==='function'&&
+ typeof configuredProtectedHost?.subscribeInvalidation==='function'&&typeof window.__MATUMBO_GET_SESSION_CONTEXT__==='function'?{
+ fetchImpl:configuredProtectedHost.fetchImpl.bind(configuredProtectedHost),
+ subscribeInvalidation(fn){
+  const unsubscribe=configuredProtectedHost.subscribeInvalidation(fn);
+  const hide=()=>{if(document.visibilityState==='hidden')fn();};
+  window.addEventListener('pagehide',fn);document.addEventListener('visibilitychange',hide);
+  return()=>{if(typeof unsubscribe==='function')unsubscribe();window.removeEventListener('pagehide',fn);document.removeEventListener('visibilitychange',hide);};
+ },
+}:null;
+const protectedInteriorSurfaces=new Set();
 const objectSpaceRuntime = createObjectSpaceRuntime({
+  protectedInspectionHost,
   movement: worldMovement,
   resolveRecord: id => canonicalObjectRecords.find(record => canonicalObjectIdOf(record) === id) ?? null,
   resolveConnection: record => record.objectSpace?.connection ?? record.connection ?? null,
@@ -9735,10 +9773,10 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
         archetype: record.originalSeal === true || record.originalSeal?.enabled === true || record.seal?.enabled === true || record.type === "original-seal"
           ? "seal-coin" : record.interior?.archetype ?? record.type ?? "object",
       },
-      children: canonicalObjectRecords.filter(item =>
-        (item.parentObjectId ?? item.identity?.parentObjectId) === objectId),
+      children: manifest.protected?[]:canonicalObjectRecords.filter(item =>
+        (item.parentObjectId ?? item.identity?.parentObjectId) === objectId).map(item=>protectedChildReference(item,objectId)),
     };
-    const contentIndex = {
+    const contentIndex = manifest.protected?manifest.protectedIndex:{
       schema: "matumbo.interior-content/v1",
       objectId,
       objectRevision:objectRevision??record.revision?.aggregate??record.revision??record.contentRevision??0,
@@ -9816,15 +9854,26 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
       ? Math.max(.035,Math.min(requestedClearance,chamberRadius*.22))
       : requestedClearance;
     if(Number.isFinite(chamberRadius)&&chamberRadius<.12)throw new Error("INTERIOR_TOO_SMALL_FOR_SAFE_TRAVERSAL");
+    const protectedChildren=protectedInspectionHost&&!manifest.protected?Array.from(new Set(manifest.nodes.flatMap(node=>(node.content??[]).filter(item=>item.kind==="object"||item.kind==="nested-object").map(item=>item.objectRef??item.value?.objectId??item.value?.objectRef)).filter(id=>id&&canonicalObjectRecords.some(r=>canonicalObjectIdOf(r)===id&&isProtectedObjectRecord(r))))):[];
+    const localSurface=(manifest.protected||protectedChildren.length)?createProtectedInteriorSurface({
+      THREE,group:interior.group,camera,canvas:renderer.domElement,anchor:targetOffset,objectId,
+      entries:manifest.protected?manifest.protectedIndex.regions[0].entries:[],children:protectedChildren,
+      isActive:()=>objectSpaceRuntime.getInsideSnapshot().current?.objectId===objectId,
+      onInspect:id=>objectSpaceRuntime.inspectProtectedContent(id,{objectId,regionId:manifest.protectedIndex.regions[0].id,
+        objectRevision:manifest.objectRevision,sourceRevision:manifest.sourceRevision,sessionId:manifest.sessionId}),
+      onEnterChild:id=>objectSpaceRuntime.enterNested(id),onBack:()=>objectSpaceRuntime.exitInside(),
+    }):null;
     return {
       entry,inside,target:targetWorld,solids,occluders:object?[object]:[],clearanceRadius,
       durationMs:descriptor.navigation.transitionMs??900,scale:scaleMagnitude,artifactCount:interior.artifactCount,
-      commit:interior.commit,dispose:interior.dispose,
+      commit(){const result=interior.commit();if(localSurface){localSurface.commit();protectedInteriorSurfaces.add(localSurface);}return result;},
+      dispose(){if(localSurface){protectedInteriorSurfaces.delete(localSurface);localSurface.dispose();}interior.dispose();},
+      ...(manifest.protected&&localSurface?{mountProtectedDetail:localSurface.mountDetail,clearProtectedDetail:localSurface.clear}:{}),
     };
   },
   onSnapshot: ({reason,snapshot}) => { window.__TUMBO_OBJECT_SPACE_SNAPSHOT__ = {reason,...snapshot}; },
 });
-window.__TUMBO_CANONICAL_OBJECT_RECORDS__ = canonicalObjectRecords;
+window.__TUMBO_CANONICAL_OBJECT_RECORDS__ = canonicalObjectRecords.map(record=>protectedChildReference(record,record.parentObjectId??record.identity?.parentObjectId??null));
 window.__TUMBO_WORLD_MOVEMENT__ = worldMovement;
 window.__TUMBO_ORIGINAL_SEAL_SNAPSHOT__ = resolveOriginalSealSnapshot;
 window.__TUMBO_OBJECT_SPACE__ = objectSpaceRuntime;
@@ -9875,6 +9924,7 @@ function animate(){
   assemblyEnvironmentVisibility?.enforce();
   const movementOwnsCamera = worldMovement.isInsideObject || worldMovement.mode !== "orbit";
   if (movementOwnsCamera) worldMovement.update(dt);
+  for(const surface of protectedInteriorSurfaces)surface.update();
   auditAndRestoreHomeAnchors(dt);
   if(realityAssembly?.active && !movementOwnsCamera){
     realityAssembly.update(dt,t);

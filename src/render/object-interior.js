@@ -1,4 +1,6 @@
 import { createObjectInteriorDescriptor, createInteriorContentIndex, SEAL_INTERIOR_SPEC } from "../domains/object-interior.js";
+import { assertProtectedContentIndex } from "./contextual-content-client.js";
+import { isProtectedObjectRecord } from "./protected-objectspace-runtime-bridge.js";
 
 /**
  * Builds disposable interior presentation geometry around an existing
@@ -7,7 +9,9 @@ import { createObjectInteriorDescriptor, createInteriorContentIndex, SEAL_INTERI
 export function createObjectInteriorScene({ THREE, scene, record, position, accent = 0xd7b46a, onContentTarget = null, contentIndex:contentIndexOverride = null, focusContentId = null, autoMount = true } = {}) {
   if (!THREE?.Group || !THREE?.Mesh || !scene?.add) throw new TypeError("Three.js scene and geometry constructors are required");
   const descriptor = createObjectInteriorDescriptor(record);
+  if(isProtectedObjectRecord(record)&&contentIndexOverride?.protected!==true)throw new Error("PROTECTED_OBJECT_SPACE_REQUIRES_AUTHENTICATED_INSPECTION");
   const contentIndex = contentIndexOverride ?? createInteriorContentIndex(record);
+  if(contentIndex.protected===true){assertProtectedContentIndex(contentIndex);if(contentIndex.objectId!==record.id)throw new Error("PROTECTED_INTERIOR_OWNER_MISMATCH");}
   if (!position || ![position.x, position.y, position.z].every(Number.isFinite)) {
     throw new TypeError("canonical object world position is required");
   }
@@ -166,6 +170,7 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
     marker.position.copy(anchor.position);
     marker.userData = {
       ...marker.userData, interiorRegion: region.id, label: region.label, count: region.count,
+      protected:contentIndex.protected===true,
       entries: region.entries, canonicalObjectId: record.id, readOnly: true,
     };
     contentTargets.push(marker);
@@ -199,8 +204,8 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
       artifact.userData = {
         interiorContentItem: true, canonicalObjectId: record.id, regionId: region.id,
         contentId, kind: String(item.kind ?? region.kind), label: String(item.label ?? item.title ?? contentId), present:item.present !== false,
-        value: item.value ?? item.summary ?? item.detail ?? item,
-        sourcePath: item.sourcePath ?? item.source ?? null, readOnly: true,
+        ...(contentIndex.protected===true?{protected:true}:{value:item.value ?? item.summary ?? item.detail ?? item,sourcePath:item.sourcePath ?? item.source ?? null}),readOnly:true,
+        sourceRevision:contentIndex.sourceRevision??null,
         objectRevision: contentIndex.objectRevision ?? null, worldVersion: contentIndex.worldVersion ?? null, sessionId: contentIndex.sessionId ?? null,
       };
       contentRoot.add(artifact);

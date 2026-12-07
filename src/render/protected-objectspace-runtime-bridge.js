@@ -46,3 +46,12 @@ export async function prepareProtectedObjectInterior({binding,fetchImpl,validate
    async inspect(id){if(!activated)throw Error('PROTECTED_INTERIOR_NOT_ACTIVE');try{await check();return await adapter.inspect(id);}catch(error){clearDetail();throw error;}},dispose});
  }catch(error){dispose();throw error;}
 }
+
+/** The parent can know the canonical route, never the protected child's title,
+ * private fields, lineage, payload, or arbitrary projection data. */
+export function protectedChildReference(record,parentObjectId){
+ if(!isProtectedObjectRecord(record))return record;
+ const objectId=record.identity?.objectId??record.objectId??record.id;
+ return {id:objectId,objectId,parentObjectId,name:'Protected object',protected:true,
+  identity:{objectId,parentObjectId,kind:'Protected object'}};
+}

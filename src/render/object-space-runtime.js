@@ -4,7 +4,7 @@ import { buildCanonicalObjectInterior } from "../domains/object-interior-content
 import { classifyInteriorContent } from "../domains/interior-content-status.js";
 import { createObjectInteriorHierarchy } from "./object-interior-hierarchy.js";
 import { assertUnprotectedObjectSpaceProjection } from "./protected-objectspace-inspection.js";
-import { isProtectedObjectRecord, protectedSourceRevision, prepareProtectedObjectInterior } from "./protected-objectspace-runtime-bridge.js";
+import { isProtectedObjectRecord, protectedChildReference, protectedSourceRevision, prepareProtectedObjectInterior } from "./protected-objectspace-runtime-bridge.js";
 
 /** Scale-aware transition duration; the movement runtime remains the only camera owner. */
 export function scaleAwareDiveDuration({baseMs=850,fromScale=1,toScale=1,reducedMotion=false}={}) {
@@ -238,7 +238,8 @@ export function createObjectSpaceRuntime({
    if(!snapshot||snapshot.objectId!==objectIdOf(record))throw new Error("ORIGINAL_SEAL_OBJECT_BINDING_MISMATCH");
    manifest=buildSealManifest(record,snapshot,{worldId,worldVersion,objectRevision,sessionId});
   }else{
-   const children=await resolveChildren(objectIdOf(record),{signal,worldVersion});
+   const resolvedChildren=await resolveChildren(objectIdOf(record),{signal,worldVersion});
+   const children=Array.isArray(resolvedChildren)?resolvedChildren.map(child=>protectedChildReference(child,parentIdOf(child))):resolvedChildren;
    if(signal?.aborted)throw new Error("OBJECT_SPACE_CONTENT_REQUEST_STALE");
    if(record.schema==="matumbo.living-object"&&record.version==="3.1"){
     const canonical=buildCanonicalObjectInterior(record,{resolveChild:()=>children});
@@ -513,7 +514,7 @@ export function createObjectSpaceRuntime({
    return getInsideSnapshot();
   }
   const parent=current(),node=parent.manifest.nodes.find(item=>item.objectRef===objectId||item.content?.objectRef===objectId||
-   (Array.isArray(item.content)&&item.content.some(c=>c.kind==="object"&&(c.objectRef??c.value?.objectId??c.value?.objectRef)===objectId)));
+   (Array.isArray(item.content)&&item.content.some(c=>(c.kind==="object"||c.kind==="nested-object")&&(c.objectRef??c.value?.objectId??c.value?.objectRef)===objectId)));
   if(!node)throw new Error("NESTED_OBJECT_NOT_IN_CANONICAL_INTERIOR");
   return enterInside(objectId);
  }
