@@ -21,6 +21,21 @@ for(const [id,x,y,z,size,color] of [[parentId,0,0,0,2,0x517d81],[childId,0,0,-1,
  const g=new THREE.Group();g.position.set(x,y,z);g.userData={objectId:id};const mesh=new THREE.Mesh(new THREE.BoxGeometry(size,size,size),new THREE.MeshStandardMaterial({color,transparent:id===parentId||id===childId,opacity:id===parentId||id===childId?.12:1,wireframe:id===parentId||id===childId}));g.add(mesh);scene.add(g);objects.set(id,g);
 }
 let session=null,selected=null,invalidate=()=>{},runtime,neighborCount=0,pinCount=0,publications=[],ready=false;
+let childAttempt='not-started';
+const syntheticTransitionErrors=new Set([
+ 'NESTED_OBJECT_NOT_IN_CANONICAL_INTERIOR','NESTED_OBJECT_PARENT_CHANGED',
+ 'WORLD_MOVEMENT_REJECTED_INTERIOR_ENTRY','OBJECT_SPACE_MOUNTED_ARTIFACT_LIMIT',
+ 'OBJECT_SPACE_TRANSITION_BUSY','OBJECT_SPACE_ENTRY_CANCELLED','OBJECT_SPACE_TRANSITION_TIMEOUT',
+ 'OBJECT_INTERIOR_STAGING_INVALID','OBJECT_INTERIOR_CONTEXT_BINDING_MISMATCH',
+ 'AUTHENTICATED_PROTECTED_SESSION_REQUIRED','EMPTY_PROTECTED_INTERIOR','PROTECTED_PRIVATE_SURFACE_REQUIRED',
+ 'STALE_PROTECTED_CANONICAL_OBJECT','STALE_PROTECTED_SESSION','STALE_PROTECTED_INTERIOR',
+]);
+async function observeChildEntry(id){
+ childAttempt='started';
+ try{const result=await runtime.enterNested(id);childAttempt='resolved';return result;}
+ catch(error){childAttempt=syntheticTransitionErrors.has(error?.message)?error.message:
+  error instanceof TypeError?'type-error':error instanceof RangeError?'range-error':'rejected';throw error;}
+}
 const response=await fetch('/fixture/context',{cache:'no-store'});if(response.ok){const c=await response.json();session={sessionId:c.sessionId,principalId:'fixture-owner'};}
 const movement=createWorldMovement({THREE,camera,controls,domElement:renderer.domElement,documentRoot:document,
  worldId:'fixture-world',worldVersion:'1',sessionId:session?.sessionId??null,presenterId:'fixture-owner',
@@ -45,7 +60,7 @@ runtime=createObjectSpaceRuntime({movement,worldId:'fixture-world',worldVersion:
     entries:manifest.protected?index.regions[0].entries:[],children:record.id===parentId?[childId]:[],
     isActive:()=>runtime.getInsideSnapshot().current?.objectId===record.id,
     onInspect:id=>runtime.inspectProtectedContent(id,{objectId:record.id,regionId:index.regions[0].id,objectRevision,sourceRevision,sessionId}),
-    onEnterChild:id=>runtime.enterNested(id),onBack:()=>runtime.exitInside()});
+    onEnterChild:observeChildEntry,onBack:()=>runtime.exitInside()});
   return {entry,inside,target,scale,solids:solid,clearanceRadius:.18,occluders:[obj],durationMs:650,artifactCount:interior.artifactCount,
    commit(){interior.commit();groups.set(record.id,g);surface.commit();surfaces.add(surface);},
    dispose(){surfaces.delete(surface);surface.dispose();groups.delete(record.id);interior.dispose();},
@@ -58,6 +73,7 @@ const events=[];for(const type of ['pointerdown','keydown','click'])document.add
 addEventListener('pagehide',()=>{invalidate();runtime.destroy();movement.destroy();});
 let previous=performance.now();function frame(now){const dt=Math.min(.05,(now-previous)/1000);previous=now;movement.update(dt);camera.updateMatrixWorld(true);for(const s of surfaces)s.update();renderer.render(scene,camera);requestAnimationFrame(frame);}requestAnimationFrame(frame);
 window.protectedRendererFixture=Object.freeze({
+ childEntryDiagnostic:()=>({attempt:childAttempt,depth:runtime.depth,parentMounted:groups.has(parentId),childMounted:groups.has(childId)}),
  state:()=>({depth:runtime.depth,protected:runtime.getInsideSnapshot().protected,path:runtime.getInsideSnapshot().objectPath,
   rendererIdentity:renderer===initialRenderer&&camera===initialCamera&&controls===initialControls,neighborCount,pinCount,
   neighborVisible:objects.get('neighbor').visible&&objects.get('neighbor').parent===scene,pinnedVisible:objects.get('pinned').visible&&objects.get('pinned').parent===scene,

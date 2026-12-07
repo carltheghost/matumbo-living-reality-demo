@@ -440,7 +440,13 @@ def renderer_browser_checks(browser,server,out,receipt):
    parent=pg.locator('[data-protected-interior-owner="obj_'+'b'*32+'"]')
    child=pg.locator('[data-protected-interior-owner="'+OID+'"]')
    def enter_child():
-    act(parent.get_by_role('button',name='Enter protected object'));depth(2);expect(child).to_be_visible()
+    try:
+     act(parent.get_by_role('button',name='Enter protected object'));depth(2);expect(child).to_be_visible()
+    except Exception:
+     observed=pg.evaluate('protectedRendererFixture.childEntryDiagnostic()')
+     receipt['renderer_entry_failure']={'mode':mode,'step':'enter-protected-child',**observed}
+     print('Sanitized child entry failure:',json.dumps(receipt['renderer_entry_failure']),flush=True)
+     raise
    def read():
     with pg.expect_response(lambda r:r.url.endswith('/resolve')) as rr:act(child.get_by_role('button',name='Artifact 1'))
     assert rr.value.status==200 and 'no-store' in rr.value.headers['cache-control']
