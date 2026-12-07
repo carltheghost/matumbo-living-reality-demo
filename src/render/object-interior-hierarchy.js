@@ -11,6 +11,17 @@ const boundedId=(value,label)=>{
  return value;
 };
 
+/** Canonical children may be node references or Object-One content entries.
+ * An arbitrary evidence payload containing an objectId is not a doorway. */
+export function findNestedObjectReference(nodes,targetObjectId){
+ return nodes.find(node=>node.objectRef===targetObjectId||
+  (Array.isArray(node.content)?node.content.some(item=>item&&item.present!==false&&
+   ["object","nested-object"].includes(item.kind)&&
+   (item.objectRef===targetObjectId||item.childObjectId===targetObjectId||
+    (item.kind==="nested-object"&&item.value?.objectId===targetObjectId))):
+   node.content?.objectRef===targetObjectId||node.content?.childObjectId===targetObjectId));
+}
+
 export function validateObjectInteriorManifest(manifest,{objectId,worldId,worldVersion,maxNodes=256}={}) {
  if(!isRecord(manifest)||manifest.schema!==OBJECT_INTERIOR_SCHEMA||manifest.objectId!==objectId||
     manifest.worldId!==worldId||manifest.worldVersion!==worldVersion||!Array.isArray(manifest.nodes)||
@@ -70,7 +81,7 @@ export function createObjectInteriorHierarchy({
  function moveInside(delta){return movement.moveInside(delta);}
  function enterNested(targetObjectId){
   const region=current();
-  const ref=nodes.find(node=>node.objectRef===targetObjectId||node.content?.objectRef===targetObjectId||node.content?.childObjectId===targetObjectId);
+  const ref=findNestedObjectReference(nodes,targetObjectId);
   if(!ref)throw new Error("NESTED_OBJECT_NOT_IN_CANONICAL_INTERIOR");
   if(typeof onEnterNested!=="function")throw new Error("NESTED_OBJECT_HOST_UNAVAILABLE");
   return onEnterNested({sourceObjectId:objectId,targetObjectId,sourceRegionId:region.id,

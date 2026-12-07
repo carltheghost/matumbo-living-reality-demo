@@ -1,4 +1,5 @@
 import { createObjectInteriorDescriptor, createInteriorContentIndex, SEAL_INTERIOR_SPEC } from "../domains/object-interior.js";
+import { assertProtectedContentIndex } from "./contextual-content-client.js";
 
 /**
  * Builds disposable interior presentation geometry around an existing
@@ -8,6 +9,10 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
   if (!THREE?.Group || !THREE?.Mesh || !scene?.add) throw new TypeError("Three.js scene and geometry constructors are required");
   const descriptor = createObjectInteriorDescriptor(record);
   const contentIndex = contentIndexOverride ?? createInteriorContentIndex(record);
+  if(contentIndex.protected===true||record.protected===true||record.contentIndex?.protected===true){
+    assertProtectedContentIndex(contentIndex);
+    if(contentIndex.objectId!==record.id)throw new Error("PROTECTED_INTERIOR_OBJECT_BINDING_MISMATCH");
+  }
   if (!position || ![position.x, position.y, position.z].every(Number.isFinite)) {
     throw new TypeError("canonical object world position is required");
   }
@@ -199,8 +204,7 @@ export function createObjectInteriorScene({ THREE, scene, record, position, acce
       artifact.userData = {
         interiorContentItem: true, canonicalObjectId: record.id, regionId: region.id,
         contentId, kind: String(item.kind ?? region.kind), label: String(item.label ?? item.title ?? contentId), present:item.present !== false,
-        value: item.value ?? item.summary ?? item.detail ?? item,
-        sourcePath: item.sourcePath ?? item.source ?? null, readOnly: true,
+        ...(contentIndex.protected===true?{protected:true}:{value:item.value??item.summary??item.detail??item,sourcePath:item.sourcePath??item.source??null}),readOnly: true,
         objectRevision: contentIndex.objectRevision ?? null, worldVersion: contentIndex.worldVersion ?? null, sessionId: contentIndex.sessionId ?? null,
       };
       contentRoot.add(artifact);

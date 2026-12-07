@@ -2,7 +2,7 @@ import { validateObjectSpaceContent, buildObjectSpaceRecord, OBJECT_SPACE_SCHEMA
 import { projectObjectInformation, projectOriginalSealRegions, projectObjectInformationRegion, normalizeObjectSpacePresentationContent, OBJECT_SPACE_PRESENTATION_REGION_IDS } from "./object-space-information.js";
 import { buildCanonicalObjectInterior } from "../domains/object-interior-content-contract.js";
 import { classifyInteriorContent } from "../domains/interior-content-status.js";
-import { createObjectInteriorHierarchy } from "./object-interior-hierarchy.js";
+import { createObjectInteriorHierarchy, findNestedObjectReference } from "./object-interior-hierarchy.js";
 import { assertUnprotectedObjectSpaceProjection } from "./protected-objectspace-inspection.js";
 
 /** Scale-aware transition duration; the movement runtime remains the only camera owner. */
@@ -130,7 +130,7 @@ export function createObjectSpaceRuntime({
   throw new TypeError("ObjectSpace requires the canonical #205 movement runtime with rollback support");
  }
  if(typeof resolveRecord!=="function"||typeof mountInterior!=="function")throw new TypeError("canonical record resolver and staged interior resource factory required");
- const stack=[],aborters=new Set(),contentAborters=new Set(),manifestCache=new Map(),resourceLru=new Map();
+ const stack=[],aborters=new Set(),contentAborters=new Set(),manifestCache=new Map(),resourceLru=new Map(),invalidationListeners=new Set();
  const gateEntryAuthority=Symbol("prepared-gate-entry"),restoreGateAuthority=Symbol("committed-gate-restore");
  let destroyed=false,generation=0,mountedArtifacts=0,transitionBusy=false,resourceClock=0;
  let gatePresentationSuppressed=false;
@@ -286,7 +286,19 @@ export function createObjectSpaceRuntime({
   return {record,objectRevision,manifest,sessionId,principalId,parentObjectId:parentIdOf(latest)};
  }
  function makeController(){const controller=new AbortController();aborters.add(controller);return controller;}
- function cancelContentRequests(){for(const controller of contentAborters)controller.abort();contentAborters.clear();}
+ // Object-local protected sinks must clear before any entry point changes the
+ // path, including callers that use this runtime directly instead of a UI bridge.
+ function cancelContentRequests(){
+  for(const controller of contentAborters)controller.abort();contentAborters.clear();
+  const errors=[];
+  for(const listener of invalidationListeners)try{listener();}catch(error){errors.push(error);}
+  if(errors.length)throw new AggregateError(errors,"OBJECT_SPACE_CONTENT_INVALIDATION_FAILED");
+ }
+ function subscribeInvalidation(listener){
+  if(typeof listener!=="function")throw new TypeError("OBJECT_SPACE_INVALIDATION_LISTENER_REQUIRED");
+  if(destroyed)throw new Error("OBJECT_SPACE_CLOSED");
+  invalidationListeners.add(listener);return()=>invalidationListeners.delete(listener);
+ }
  function releaseController(controller){aborters.delete(controller);}
  function current(){if(!stack.length)throw new Error("OBJECT_SPACE_NOT_INSIDE");return stack.at(-1);}
  function findRegion(manifest,regionId){return manifest.nodes.find(node=>node.id===regionId||node.regionId===regionId)||null;}
@@ -299,7 +311,7 @@ export function createObjectSpaceRuntime({
   const restoring=routeAuthority?.authority===restoreGateAuthority?routeAuthority.binding:null;
   const expectedParentId=restoring?restoring.parentObjectId:
    entryParent&&routeAuthority!==gateEntryAuthority?entryParent.objectId:undefined;
-  transitionBusy=true;cancelContentRequests();
+  cancelContentRequests();transitionBusy=true;
   const controller=makeController(),requestId=++generation;
   const evictedResources=[];
   const onAbort=()=>controller.abort(externalSignal?.reason);
@@ -470,11 +482,12 @@ export function createObjectSpaceRuntime({
    while(stack.length-1>existing){const ok=await exitInside();if(!ok)throw new Error("OBJECT_SPACE_ANCESTOR_RETURN_REJECTED");}
    return getInsideSnapshot();
   }
-  const parent=current(),node=parent.manifest.nodes.find(item=>item.objectRef===objectId||item.content?.objectRef===objectId);
+  const parent=current(),node=findNestedObjectReference(parent.manifest.nodes,objectId);
   if(!node)throw new Error("NESTED_OBJECT_NOT_IN_CANONICAL_INTERIOR");
   return enterInside(objectId);
  }
  async function enterGate(gateId,sourceContext={}) {
+  cancelContentRequests();
   const item=current(),session=await getSessionContext?.()??{};
   if(typeof onEnterGate!=="function")throw new Error(gateRegistry?"AUTHENTICATED_INTERIOR_GATE_HANDLER_REQUIRED":"AUTHENTICATED_INTERIOR_GATE_REGISTRY_REQUIRED");
   const sourceObjectId=sourceContext.sourceObjectId??item.objectId;
@@ -526,7 +539,7 @@ export function createObjectSpaceRuntime({
  }
  async function exitInside() {
   if(transitionBusy)throw new Error("OBJECT_SPACE_TRANSITION_BUSY");
-  transitionBusy=true;cancelContentRequests();
+  cancelContentRequests();transitionBusy=true;
   const item=current(),nested=stack.length>1;
   const controller=makeController(),requestId=++generation;
   try{
@@ -557,6 +570,9 @@ export function createObjectSpaceRuntime({
  }
  function destroy(){
   if(destroyed)return;generation++;
+  let invalidationError;
+  try{cancelContentRequests();}catch(error){invalidationError=error;}
+  invalidationListeners.clear();
   for(const controller of aborters)controller.abort();
   for(const controller of contentAborters)controller.abort();
   aborters.clear();contentAborters.clear();transitionBusy=false;
@@ -566,7 +582,8 @@ export function createObjectSpaceRuntime({
    const item=stack.pop();item.hierarchy.destroy();item.geometry?.dispose?.();
   }
   mountedArtifacts=0;manifestCache.clear();resourceLru.clear();destroyed=true;
+  if(invalidationError)throw invalidationError;
  }
- return Object.freeze({enterInside,moveInside,selectRegion,openContent,loadContent,enterNested,enterGate,exitInside,getInsideSnapshot,destroy,
+ return Object.freeze({enterInside,moveInside,selectRegion,openContent,loadContent,enterNested,enterGate,exitInside,getInsideSnapshot,subscribeInvalidation,destroy,
   get depth(){return stack.length;},get mountedArtifactCount(){return mountedArtifacts;}});
 }

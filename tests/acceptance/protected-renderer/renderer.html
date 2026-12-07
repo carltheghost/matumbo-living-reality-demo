@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>maTumbo · protected renderer acceptance</title>
+  <script type="importmap">{"imports":{"three":"/vendor/three-r179.1/build/three.module.js","three/addons/":"/vendor/three-r179.1/examples/jsm/"}}</script>
+  <style>
+    :root{color-scheme:dark;background:#030911;color:#dcebf1;font:16px/1.5 system-ui,sans-serif}
+    *{box-sizing:border-box}body{margin:0;overflow:hidden}canvas[data-world-canvas]{position:fixed;inset:0;display:block;touch-action:none}
+    #fixture-loading{position:fixed;inset:20px auto auto 20px;max-width:calc(100vw - 40px);z-index:20;padding:12px;background:#10202b}
+    [hidden]{display:none!important}
+    .fixture-owner{padding:20px;display:flex;flex-direction:column;gap:10px;color:#e8f1f4;overflow:auto}
+    .fixture-owner h2{margin:0}.fixture-owner p{margin:4px 0}.fixture-owner header,.fixture-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+    .fixture-owner button,.fixture-owner input{font:inherit;color:inherit;border:1px solid #7399a6;background:#0d2733;border-radius:6px;padding:10px;min-height:48px}
+    .fixture-owner button:focus-visible,.fixture-owner input:focus-visible{outline:3px solid #a7f1dd;outline-offset:2px}
+    .fixture-owner button:disabled{opacity:.6}.fixture-owner input{width:100%;min-width:0}.fixture-owner label{display:block}
+    .fixture-owner [data-protected-detail]{white-space:pre-wrap;overflow-wrap:anywhere;border-inline-start:3px solid #96ceb4;padding:10px;min-height:1px}
+    .fixture-owner [data-protected-detail]:empty{display:none}
+    .fixture-owner [data-protected-entries]{display:grid;gap:8px}.fixture-owner [data-fixture-state]{font-size:13px;color:#bbd5df}
+    .fixture-owner [data-simulation]{font-size:12px;color:#aec5cf}.fixture-owner [role=status]{min-height:1.5em}
+    @media(prefers-reduced-motion:reduce){.fixture-owner *{animation:none!important;transition:none!important}}
+  </style>
+</head>
+<body>
+  <output id="fixture-loading" role="status">Loading synthetic authorized renderer fixture…</output>
+  <script type="module" src="/renderer.mjs"></script>
+</body>
+</html>

@@ -1,0 +1,67 @@
+name: Protected nested renderer acceptance
+on:
+  push:
+    branches: ['codex/pr243-protected-renderer-acceptance-20261206']
+  pull_request:
+    paths:
+      - 'src/render/protected-objectspace-*.js'
+      - 'src/render/contextual-content-client.js'
+      - 'src/render/object-space-runtime.js'
+      - 'src/render/object-interior*.js'
+      - 'src/render/reality-assembly*'
+      - 'src/render/world-movement.js'
+      - 'tests/acceptance/protected-renderer/**'
+      - 'tests/acceptance/protected-objectspace/**'
+      - 'tests/protected-objectspace-renderer.test.mjs'
+      - 'tests/protected-renderer-fixture.mjs'
+      - 'tests/objectspace-canonical-child-route.test.mjs'
+      - '.github/workflows/protected-renderer-browser.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: protected-renderer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  combined-synthetic-acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      MATUMBO_DISPOSABLE_BROWSER_RUNNER: '1'
+      MATUMBO_CHROMIUM_EXECUTABLE: /opt/google/chrome/chrome
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install test dependencies
+        run: |
+          python -m pip install aiohttp==3.14.5 cryptography==50.0.0 playwright==1.62.0
+          sudo apt-get update
+          sudo apt-get install -y libnss3-tools
+          test -x "$MATUMBO_CHROMIUM_EXECUTABLE"
+          "$MATUMBO_CHROMIUM_EXECUTABLE" --version
+          test -f /etc/apparmor.d/chrome
+      - name: Canonical route, lifecycle and native crypto component regressions
+        run: |
+          node --test --test-concurrency=4 tests/objectspace-canonical-child-route.test.mjs tests/protected-objectspace-renderer.test.mjs tests/acceptance/protected-renderer/native_gateway.test.mjs tests/object-space-runtime.test.mjs tests/reality-assembly-retained-*.test.mjs
+          python -m unittest discover -s tests/acceptance/protected-renderer -p test_harness.py -v
+      - name: Existing renderer with real HTTPS and native input
+        run: python tests/acceptance/protected-renderer/run.py --mode all --output browser-evidence/protected-renderer
+      - name: Preserve exact candidate evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: protected-nested-renderer-acceptance
+          path: browser-evidence/protected-renderer/
+          retention-days: 7
+          if-no-files-found: error
