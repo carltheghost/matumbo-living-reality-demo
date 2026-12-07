@@ -93,7 +93,9 @@ def browser_checks(server, ca, out, receipt):
             raise
         receipt['browser'] = browser.version
         try:
-            for mode in ('desktop-mouse', 'desktop-keyboard', 'touch-reduced-motion'):
+            # Exercise the stricter focus and touch paths first; every mode is
+            # still required for this combined gate to pass.
+            for mode in ('desktop-keyboard', 'touch-reduced-motion', 'desktop-mouse'):
                 _run_device(server, browser, mode, out, receipt, expect)
         finally:
             browser.close()
@@ -323,11 +325,36 @@ def _run_device(server, browser, mode, out, receipt, expect):
                 count += 1
         raise AssertionError('Native keyboard traversal exceeded 180 Tab presses or 90 seconds')
 
+    def keyboard_visible(locator, label):
+        # Native selection starts the existing camera approach. Tab can reach
+        # its real DOM control before that visible approach has settled.
+        # Observe the rendered result without moving the camera or scrolling.
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            assert locator.evaluate('(el)=>el===document.activeElement'), 'Native keyboard target lost focus: ' + label
+            if locator.evaluate_all(HIT) is not None:
+                return
+            paint()
+        diagnostic = locator.evaluate("""el=>{
+          const describe=node=>node?{tag:node.tagName,id:node.id,role:node.getAttribute('role'),
+            owner:node.closest('[data-fixture-owner]')?.getAttribute('data-fixture-owner')??null}:null;
+          const r=el.getBoundingClientRect(),ancestors=[];
+          for(let node=el;node&&ancestors.length<8;node=node.parentElement){
+            const style=getComputedStyle(node);
+            ancestors.push({...describe(node),hidden:node.hidden,display:style.display,visibility:style.visibility,
+              overflowY:style.overflowY,scrollTop:node.scrollTop,clientHeight:node.clientHeight,scrollHeight:node.scrollHeight});
+          }
+          return {target:describe(el),rect:r.toJSON(),active:describe(document.activeElement),ancestors,
+            centerHit:describe(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))};
+        }""")
+        run.setdefault('unreachable_controls', []).append({'label': label, **diagnostic})
+        record('unreachable-control', label=label, **diagnostic)
+        raise AssertionError('Focused control remained visually unreachable: ' + label)
+
     def activate(locator, label):
         if keyboard:
             count = tabs_to(locator)
-            assert locator.evaluate('(el)=>el===document.activeElement'), 'Wrong keyboard endpoint'
-            assert locator.evaluate_all(HIT) is not None, 'Focused control is not visibly reachable'
+            keyboard_visible(locator, label)
             page.keyboard.press('Enter')
             action('activate', label, native='keyboard', tabPresses=count)
         else:
@@ -337,11 +364,13 @@ def _run_device(server, browser, mode, out, receipt, expect):
             else:
                 page.mouse.click(point['x'], point['y'])
             action('activate', label, native='touch' if mobile else 'mouse')
+        paint()
         alignment()
 
     def type_text(locator, text, label):
         if keyboard:
             tabs_to(locator)
+            keyboard_visible(locator, label)
         else:
             point = stable_hit(locator, label)
             if mobile:
@@ -446,6 +475,7 @@ def _run_device(server, browser, mode, out, receipt, expect):
         if keyboard:
             # A real Tab endpoint ensures Escape originates in the exact owner.
             tabs_to(panel(owner).locator('[data-back]'))
+            keyboard_visible(panel(owner).locator('[data-back]'), 'Back one level')
             page.keyboard.press('Escape')
             action('activate', 'Back one level', native='keyboard-Escape')
         else:
