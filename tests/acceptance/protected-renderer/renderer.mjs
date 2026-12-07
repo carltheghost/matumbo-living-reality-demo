@@ -14,6 +14,12 @@ import {createProtectedObjectSpaceRenderer} from '/src/render/protected-objectsp
 
 const IDS=Object.freeze({parentA:'obj_'+'a'.repeat(32),child:'obj_'+'b'.repeat(32),parentB:'obj_'+'c'.repeat(32),neighbor:'fixture-neighbor',pinned:'fixture-pinned'});
 const labels=new Map([[IDS.parentA,'Parent A'],[IDS.child,'Nested child'],[IDS.parentB,'Parent B'],[IDS.neighbor,'Ordinary neighbor'],[IDS.pinned,'Pinned companion']]);
+// Canonical authority IDs and Assembly feature references have independent
+// contracts. Preserve both; only the fixture host maps between the namespaces.
+const featureIds=new Map([...labels.keys()].map(id=>[id,id.replaceAll('_','-')]));
+const objectIds=new Map([...featureIds].map(([id,featureId])=>[featureId,id]));
+const featureIdFor=id=>featureIds.get(id)??null;
+const objectIdFor=featureId=>objectIds.get(featureId)??null;
 const protectedIds=new Set([IDS.parentA,IDS.child,IDS.parentB]);
 const loading=document.getElementById('fixture-loading');
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -93,7 +99,7 @@ function refreshChildren(id){
 function prepareCanonicalNavigation(id){
   // Select the real owner first. The existing Controls start seam cancels the
   // Assembly click approach and resize anchor before #205 takes the camera.
-  if(id&&assembly.getSnapshot().selectedId!==id)assembly.focusFeature(id);
+  if(id&&assembly.getSnapshot().selectedId!==featureIdFor(id))assembly.focusFeature(featureIdFor(id));
   controls.dispatchEvent({type:'start'});
 }
 async function runOperation(name,ownerId,operation){
@@ -125,7 +131,7 @@ function makeSurface(id){
   const header=document.createElement('header'),title=document.createElement('h2');title.textContent=labels.get(id);header.append(title);panel.append(header);
   const note=document.createElement('p');note.dataset.simulation='';note.textContent='Synthetic authorized fixture · local simulation';panel.append(note);
   const status=document.createElement('p');status.setAttribute('role','status');status.dataset.protectedStatus='';status.textContent='Ready';
-  const surface={featureId:id,panel,entries:null,detail:null,status,children:null};panelById.set(id,surface);initialRefs.panels.set(id,panel);
+  const surface={featureId:featureIdFor(id),panel,entries:null,detail:null,status,children:null};panelById.set(id,surface);initialRefs.panels.set(id,panel);
   if(protectedIds.has(id)){
     const path=document.createElement('p');path.dataset.fixtureState='';path.textContent='Outside · select Enter contents';panel.append(path);
     const actions=document.createElement('div');actions.className='fixture-actions';panel.append(actions);
@@ -153,15 +159,15 @@ function makeSurface(id){
   for(const target of [IDS.neighbor,IDS.pinned,IDS.parentA,IDS.parentB])if(target!==id)button(links,'Open '+labels.get(target),()=>openFeature(target),{'data-open-owner':target});
   button(header,'Close',()=>{
     if(protectedIds.has(id)&&activeObjectId()===id)bridge.close();
-    panel.hidden=true;assembly.clearFeatureSurface(id,{closePanel:false});bridge.sync();
+    panel.hidden=true;assembly.clearFeatureSurface(featureIdFor(id),{closePanel:false});bridge.sync();
   },{'aria-label':'Close '+labels.get(id),'data-close-owner':id});
   panel.append(status);document.body.append(panel);refreshChildren(id);return surface;
 }
 function openFeature(id){
   if(!labels.has(id))return false;
-  assembly.focusFeature(id);
+  assembly.focusFeature(featureIdFor(id));
   const surface=makeSurface(id);surface.panel.hidden=false;
-  if(assembly.mountFeatureSurface(id,surface.panel)!==true)throw new Error('FIXTURE_SURFACE_ATTACH_FAILED');
+  if(assembly.mountFeatureSurface(featureIdFor(id),surface.panel)!==true)throw new Error('FIXTURE_SURFACE_ATTACH_FAILED');
   bridge?.sync();renderPath();return true;
 }
 
@@ -169,10 +175,10 @@ function openFeature(id){
 // The fixture chooses a chamber large enough to read the existing owner's face
 // from inside it. This is declared fixture presentation geometry, never a ledger.
 function chamberFor(id){
-  const root=assembly.getFeatureObject(id)?.root;if(!root)throw new Error('FIXTURE_OWNER_ROOT_REQUIRED');
+  const root=assembly.getFeatureObject(featureIdFor(id))?.root;if(!root)throw new Error('FIXTURE_OWNER_ROOT_REQUIRED');
   root.updateWorldMatrix(true,false);
   const position=root.getWorldPosition(new THREE.Vector3());
-  const object=assembly.getSnapshot().objects.find(item=>item.id===id);
+  const object=assembly.getSnapshot().objects.find(item=>item.id===featureIdFor(id));
   const projection=realityObjectSurfaceEngine.readingProjection({shape:object.shape,viewportWidth:innerWidth,viewportHeight:innerHeight});
   const chrome=[...document.querySelectorAll('#reality-assembly .assembly-header,#reality-assembly .assembly-toolbar')]
     .filter(element=>!element.hidden&&getComputedStyle(element).display!=='none').map(element=>element.getBoundingClientRect());
@@ -228,19 +234,20 @@ function mountIndex({index,context}){
 }
 
 await refreshState();
-const features=[...labels].map(([id,label])=>({id,label,description:protectedIds.has(id)?'Inspect authorized synthetic encrypted content in this object.':'A separate live object with its own draft and controls.',
+const features=[...labels].map(([id,label])=>({id:featureIdFor(id),label,description:protectedIds.has(id)?'Inspect authorized synthetic encrypted content in this object.':'A separate live object with its own draft and controls.',
   boundary:'Synthetic acceptance only; no production authority or records.',sources:['synthetic-authorized-fixture'],initialTabShape:'rectangle'}));
 assembly=createRealityAssembly({THREE,renderer,scene,camera,controls,world,targets:[],features,reducedMotion,
-  relationships:{[IDS.parentA]:[IDS.child,IDS.neighbor,IDS.pinned],[IDS.child]:[IDS.parentA],[IDS.parentB]:[IDS.child]},
-  onNavigate:id=>openFeature(id),onSpaceNavigate(){},onSurfaceClose(featureId){const surface=panelById.get(featureId);if(surface)surface.panel.hidden=true;bridge?.sync();},
-  readFeature:id=>({summary:protectedIds.has(id)?'Authorized encrypted fixture':'Independent neighboring owner'}),
+  relationships:Object.fromEntries([[IDS.parentA,[IDS.child,IDS.neighbor,IDS.pinned]],[IDS.child,[IDS.parentA]],[IDS.parentB,[IDS.child]]]
+    .map(([id,neighbors])=>[featureIdFor(id),neighbors.map(featureIdFor)])),
+  onNavigate:id=>openFeature(objectIdFor(id)),onSpaceNavigate(){},onSurfaceClose(featureId){const surface=panelById.get(objectIdFor(featureId));if(surface)surface.panel.hidden=true;bridge?.sync();},
+  readFeature:id=>({summary:protectedIds.has(objectIdFor(id))?'Authorized encrypted fixture':'Independent neighboring owner'}),
 });
-for(const id of labels.keys())initialRefs.roots.set(id,assembly.getFeatureObject(id)?.root);
+for(const id of labels.keys())initialRefs.roots.set(id,assembly.getFeatureObject(featureIdFor(id))?.root);
 movement=createWorldMovement({THREE,camera,controls,domElement:renderer.domElement,documentRoot:document,
   worldId:state.worldId,worldVersion:state.worldVersion,sessionId:session?.sessionId,presenterId:'fixture-presenter',
   getObjectIndex:()=>({worldVersion:state.worldVersion,objectIds:new Set(records.map(recordId))}),
   getSelectedObjectId:()=>selectedId,onSelectedObjectId:id=>{selectedId=id;},
-  resolveObjectPosition:id=>assembly.getFeatureObject(id)?.root.getWorldPosition(new THREE.Vector3())??null,getColliders:()=>[],
+  resolveObjectPosition:id=>assembly.getFeatureObject(featureIdFor(id))?.root.getWorldPosition(new THREE.Vector3())??null,getColliders:()=>[],
 });
 // #205 deliberately defaults tiny interiors to a four-unit orbit maximum.
 // These fixture chambers surround the existing, larger reading surfaces.
@@ -295,11 +302,12 @@ const diagnostic=Object.freeze({
     const sceneState=assembly.getSnapshot();
     return {ready:true,busy,worldId:state.worldId,worldVersion:state.worldVersion,reducedMotion,
       runtime:runtime.getInsideSnapshot(),assembly:sceneState,bridge:bridge.getSnapshot(),operations:structuredClone(operationResults),
-      retained:[...labels.keys()].map(id=>({id,rootStable:initialRefs.roots.get(id)===assembly.getFeatureObject(id)?.root,
-        rootVisible:assembly.getFeatureObject(id)?.root.visible===true,
+      selectedOwnerId:objectIdFor(sceneState.selectedId),
+      retained:[...labels.keys()].map(id=>({id,rootStable:initialRefs.roots.get(id)===assembly.getFeatureObject(featureIdFor(id))?.root,
+        rootVisible:assembly.getFeatureObject(featureIdFor(id))?.root.visible===true,
         panelStable:initialRefs.panels.get(id)===panelById.get(id)?.panel,panelId:panelById.get(id)?.panel.id,
         attached:panelById.get(id)?.panel.dataset.lensSurfaceAttached==='true',hidden:panelById.get(id)?.panel.hidden,
-        geometry:sceneState.objects.find(object=>object.id===id)})),
+        geometry:sceneState.objects.find(object=>object.id===featureIdFor(id))})),
       identity:{renderer:renderer===initialRefs.renderer,camera:camera===initialRefs.camera,controls:controls===initialRefs.controls,
         canvas:renderer.domElement===initialRefs.canvas,canvases:document.querySelectorAll('canvas[data-world-canvas]').length},
       frames,frameMilliseconds:frameTimes.slice(-120),renderInfo:{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles},

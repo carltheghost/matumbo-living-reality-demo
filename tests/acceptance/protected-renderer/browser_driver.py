@@ -357,12 +357,12 @@ def _run_device(server, browser, mode, out, receipt, expect):
                 activate(toggle, 'Open object directory')
             type_text(root.locator('[data-search]'), LABELS[oid], 'Find ' + LABELS[oid])
             activate(root.get_by_role('button', name='Select ' + LABELS[oid], exact=True), 'Select ' + LABELS[oid])
-        wait_observed('id=>window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().assembly.selectedId===id', arg=oid)
+        wait_observed('id=>window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().selectedOwnerId===id', arg=oid)
         expect(panel(oid)).to_have_attribute('data-lens-surface-attached', 'true')
 
     def open_link(source, target):
         activate(panel(source).locator('[data-open-owner="' + target + '"]'), 'Open ' + LABELS[target])
-        wait_observed('id=>window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().assembly.selectedId===id', arg=target)
+        wait_observed('id=>window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().selectedOwnerId===id', arg=target)
         expect(panel(target)).to_have_attribute('data-lens-surface-attached', 'true')
 
     def no_projection_leaks():
@@ -494,6 +494,27 @@ def _run_device(server, browser, mode, out, receipt, expect):
         assert active['cameraRange']['max'] >= active['cameraRange']['readingDistance']
         screenshot('encrypted-child')
         passed('encrypted nested child inspection preserves both neighboring owners and pin')
+
+        begin('interact with neighboring owners while nested')
+        open_link(CHILD, NEIGHBOR)
+        wait_observed('!window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().bridge.active')
+        assert path() == [PARENT_A, CHILD], 'Selecting a neighbor changed the canonical inside path'
+        sealed()
+        ordinary_draft = 'ordinary-active-' + mode
+        type_text(panel(NEIGHBOR).locator('[data-owner-draft]'), ordinary_draft, 'Edit ordinary owner while child remains open')
+        reference[NEIGHBOR]['draft'] = ordinary_draft
+        open_link(NEIGHBOR, PINNED)
+        pinned_draft = 'pinned-active-' + mode
+        type_text(panel(PINNED).locator('[data-owner-draft]'), pinned_draft, 'Edit pinned owner while child remains open')
+        reference[PINNED]['draft'] = pinned_draft
+        neighbors(reference)
+        assert path() == [PARENT_A, CHILD]
+        select_owner(CHILD)
+        activate(panel(CHILD).locator('[data-refresh]'), 'Refresh child after independent owner edits')
+        wait_observed('!window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().busy')
+        inspect(CHILD)
+        neighbors(reference)
+        passed('ordinary and pinned owners remain editable during nesting; child reauthorizes on return')
 
         begin('late encrypted response after native Back')
         activate(panel(CHILD).locator('[data-refresh]'), 'Refresh child opaque handles')
