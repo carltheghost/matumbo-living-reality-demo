@@ -199,6 +199,15 @@ def _run_device(server, browser, mode, out, receipt, expect):
             page.wait_for_timeout(50)
         raise AssertionError('Timed out waiting for observed fixture state')
 
+    def wait_authority(event, label):
+        # A blocking threading.Event.wait would stop sync Playwright from
+        # delivering route.continue_(), leaving the real request upstream of
+        # the gateway. Pump browser events while observing the server signal.
+        deadline = time.monotonic() + 5
+        while not event.is_set() and time.monotonic() < deadline:
+            page.wait_for_timeout(50)
+        assert event.is_set(), label
+
     def wait_path(ids):
         wait_observed(
             'ids => JSON.stringify(window.__PROTECTED_RENDERER_FIXTURE__.getSnapshot().runtime.objectPath.map(x=>x.objectId)) === JSON.stringify(ids)',
@@ -525,11 +534,11 @@ def _run_device(server, browser, mode, out, receipt, expect):
             with page.expect_request(lambda request: request.url.endswith('/resolve')) as request_result:
                 activate(panel(CHILD).locator('[data-protected-artifact]'), 'Start paused child read')
             pending_request = request_result.value
-            assert server.authority.read_started.wait(5), 'Encrypted fixture never began paused read'
+            wait_authority(server.authority.read_started, 'Encrypted fixture never began paused read')
             back(CHILD, [PARENT_A])
         finally:
             server.release_read()
-        assert server.authority.read_finished.wait(5), 'Paused encrypted read did not finish'
+        wait_authority(server.authority.read_finished, 'Paused encrypted read did not finish')
         wait_request_done(pending_request)
         expect(detail(CHILD)).to_have_text('')
         assert path() == [PARENT_A]
@@ -568,7 +577,7 @@ def _run_device(server, browser, mode, out, receipt, expect):
             with page.expect_request(lambda request: request.url.endswith('/resolve')) as request_result:
                 activate(panel(CHILD).locator('[data-protected-artifact]'), 'Start read before revocation')
             revoked_request = request_result.value
-            assert server.authority.read_started.wait(5)
+            wait_authority(server.authority.read_started, 'Encrypted fixture never began read before revocation')
             server.revoke(token, authenticated_session)
             # This fixture has no production push channel. Native Refresh is
             # the explicit event that communicates revocation to the browser.
@@ -578,7 +587,7 @@ def _run_device(server, browser, mode, out, receipt, expect):
             assert snapshot()['bridge']['active'] is False
         finally:
             server.release_read()
-        assert server.authority.read_finished.wait(5)
+        wait_authority(server.authority.read_finished, 'Revoked encrypted read did not finish')
         wait_request_done(revoked_request)
         sealed()
         neighbors(reference)
