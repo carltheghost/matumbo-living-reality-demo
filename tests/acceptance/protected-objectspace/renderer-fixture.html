@@ -17,7 +17,7 @@ const renderer=new THREE.WebGLRenderer({antialias:false});renderer.setPixelRatio
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x101923);scene.add(new THREE.HemisphereLight(0xffffff,0x273543,2.6));
 const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.025,60);camera.position.set(0,.5,4);const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,.5,0);controls.update();
 const initialRenderer=renderer,initialCamera=camera,initialControls=controls,objects=new Map(),surfaces=new Set(),groups=new Map();
-for(const [id,x,y,z,size,color] of [[parentId,0,0,0,2,0x517d81],[childId,0,0,-1,.45,0x937c4b],['neighbor',-1.05,.4,-1.4,.22,0x79a98a],['pinned',1.05,.4,-1.4,.22,0x9b85d5]]){
+for(const [id,x,y,z,size,color] of [[parentId,0,0,0,2,0x517d81],[childId,-1.4,0,.4,.45,0x937c4b],['neighbor',-1.05,.4,-1.4,.22,0x79a98a],['pinned',1.05,.4,-1.4,.22,0x9b85d5]]){
  const g=new THREE.Group();g.position.set(x,y,z);g.userData={objectId:id};const mesh=new THREE.Mesh(new THREE.BoxGeometry(size,size,size),new THREE.MeshStandardMaterial({color,transparent:id===parentId||id===childId,opacity:id===parentId||id===childId?.12:1,wireframe:id===parentId||id===childId}));g.add(mesh);scene.add(g);objects.set(id,g);
 }
 let session=null,selected=null,invalidate=()=>{},runtime,neighborCount=0,pinCount=0,publications=[],ready=false;
@@ -52,7 +52,12 @@ runtime=createObjectSpaceRuntime({movement,worldId:'fixture-world',worldVersion:
     regions:manifest.nodes.filter(n=>n.navigationOnly!==true&&n.content?.length&&!(n.id==='information'&&manifest.nodes.some(c=>c.parentId==='information'))).map(n=>({id:n.id,label:n.label,kind:n.content[0]?.kind??'information',count:n.content.length,entries:n.content}))};
   const interior=createObjectInteriorScene({THREE,scene,record,position,contentIndex:index,autoMount:false});
   const g=interior.group,scale=record.id===childId?.45:1;g.scale.setScalar(scale);g.updateMatrixWorld(true);
-  const view=interior.initialView,offset=interior.descriptor.navigation.entryOffset;
+  const view=interior.initialView;
+  // The generic interior's open doorway is on +X. Keep the existing
+  // sweep and every generated collider when approaching the fixture child.
+  const offset=record.id===childId
+   ?{x:interior.descriptor.geometry.radius+.45,y:view.position.y,z:0}
+   :interior.descriptor.navigation.entryOffset;
   const wp=p=>g.localToWorld(new THREE.Vector3(p.x,p.y,p.z));
   const entry=wp(offset),inside=wp(view.position),target=wp(view.target);
   const solid=interior.colliders.map(c=>{const p=wp(c);return {x:p.x,y:p.y,z:p.z,radius:c.radius*scale};});
