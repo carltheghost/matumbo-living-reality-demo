@@ -78,6 +78,10 @@ with sync_playwright() as p:
     work.locator('input[type=checkbox]').check();work.get_by_role('button',name='Verify one inference').click();page.wait_for_function("accounts.connections[1].status==='execution_verified'")
     page.get_by_role('group',name='Personal',exact=True).get_by_role('button',name='Disconnect this account').click();page.wait_for_function("accounts.connections[0].status==='disconnected'")
     check('disconnect account A leaves B intact',page.evaluate("accounts.connections[1].status==='execution_verified'"))
+    advanced=page.locator('#vivo-ai-accounts .vivo-account-advanced')
+    if advanced.get_attribute('open') is None:
+        advanced.locator('summary').click()
+    check('advanced memory controls reachable through visible disclosure',advanced.get_by_role('button',name='Load synthetic example').is_visible())
     page.get_by_role('button',name='Load synthetic example').click();page.get_by_role('button',name='Compile and save these weights').click();page.wait_for_function('saved.size===1')
     page.get_by_role('button',name='Recall through the network').click();check('existing actual memory inference preserved',json.loads(page.locator('#vivoMemoryResult').inner_text())['value']==7)
     page.get_by_role('button',name='Restore this world’s memory').click();page.get_by_role('button',name='Recall through the network').click()
