@@ -10,7 +10,7 @@ from browser_agent_stop import enter_local, open_agent_panel
 def exercise(page, route, label):
     world_id = "vivo.phone.mission-planner-" + label
     enter_local(page, route, world_id)
-    open_agent_panel(page)
+    open_agent_panel(page, advanced=True)
     page.wait_for_function("Boolean(window.VivaPhoneAgentAdmin?.taskAccess?.previewPlan)")
     page.evaluate("""() => {
       const admin=window.VivaPhoneAgentAdmin;
@@ -123,7 +123,7 @@ def exercise(page, route, label):
     assert completed==before_review,completed
     assert completed["plans"][0]["completed"]==3 and completed["attachments"]==[],completed
     enter_local(page,route,world_id)
-    open_agent_panel(page)
+    open_agent_panel(page, advanced=True)
     restored=page.evaluate("""async()=>{
       const admin=window.VivaPhoneAgentAdmin,e=await window.VivaPhoneEngine.snapshot(),state=await admin.taskAccess.inspect();
       return {branchId:e.branchId,plans:state.plans,tasks:state.tasks,attachments:state.attachments,
