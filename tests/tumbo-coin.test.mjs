@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { FEATURE_DEFINITIONS } from "../src/render/feature-navigator.js";
 import * as THREE from "../vendor/three-r179.1/build/three.module.js";
 import {
   TUMBO_COIN_VISUAL_SOURCE,
@@ -27,6 +28,8 @@ test("TUMBO coin presentation reads exact simulation policy metadata", () => {
   assert.equal(state.intendedMaximum.wholeTumbo, "40000000000000");
   assert.equal(state.intendedMaximum.fluff, "40000000000000000");
   assert.equal(state.receiptCount, 3);
+  assert.match(state.accessibilityLabel, /TUMBO-SIM simulation token\./);
+  assert.doesNotMatch(state.accessibilityLabel, /\bcoin\b/i);
   assert.match(state.accessibilityLabel, /policy maximum 40,000,000,000,000/);
   assert.match(state.accessibilityLabel, /3 local ledger rows observed/);
   assert.doesNotMatch(state.accessibilityLabel, /\$|USD|price|market value/i);
@@ -63,4 +66,13 @@ test("TUMBO coin details expose identity, quiet ledger state, and reduced-motion
   visual.details.materials.forEach((material) => material.dispose());
   visual.body.geometry.dispose();
   visual.bodyMaterial.dispose();
+});
+
+test("Original Seal uses token wording without renaming its stable feature identity", () => {
+  const seal = FEATURE_DEFINITIONS.find((feature) => feature.id === "original-seal");
+  assert.ok(seal);
+  assert.equal(seal.focusOrganId, "asset-token");
+  assert.match(seal.description, /canonical token geometry/);
+  assert.match(seal.boundary, /token mesh/);
+  assert.doesNotMatch(`${seal.description} ${seal.boundary}`, /\bcoin\b/i);
 });
