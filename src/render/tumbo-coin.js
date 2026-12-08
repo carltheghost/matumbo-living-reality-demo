@@ -81,7 +81,7 @@ export function readTumboCoinState(scope = globalThis) {
     ledgerLabel,
     currentIssuedLabel: `${currentIssued} ${policy.asset}`,
     intendedMaximumLabel: `${intendedMaximum} ${policy.asset}`,
-    accessibilityLabel: `${policy.asset} simulation coin. ${currentIssued} issued in the local simulation; policy maximum ${intendedMaximum}; ${fluffPerTumbo} fluff per TUMBO. ${ledgerLabel}. Policy metadata only; this visual does not mint or transfer tokens.`,
+    accessibilityLabel: `${policy.asset} simulation token. ${currentIssued} issued in the local simulation; policy maximum ${intendedMaximum}; ${fluffPerTumbo} fluff per TUMBO. ${ledgerLabel}. Policy metadata only; this visual does not mint or transfer tokens.`,
   });
 }
 
