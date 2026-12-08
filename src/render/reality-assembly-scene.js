@@ -3,6 +3,7 @@ import {REALITY_LENS_GROUPS,realityLensEngine,resolveRealityLensGroup} from '../
 import {createLivingSurfaceMap,surfaceLayout} from '../domains/living-surface-layout-engine.js?v=20261204-reviewed-backlog1';
 import {createTumboCoinVisual,readTumboCoinState} from './tumbo-coin.js';
 import {createRealityNativeFormGeometry} from './reality-native-form-geometry.js';
+import {attachNativeInscription,publicInscription} from './native-object-inscription.js';
 
 /** Shape-changing, image-bearing feature tabs only; the former central cube is
  * now the same status and geometry as every other Reality Lens object. */
@@ -337,6 +338,8 @@ export function buildRealityAssemblyScene({THREE,parent,features,targets=[],rela
     const form=profileLayout?{...profileLayout.bodyBounds,radius:profileLayout.wrapper.cornerRadius}:REALITY_TAB_FORMS[shapeName]??REALITY_TAB_FORMS.rectangle;
     const contour=profileLayout?.wrapper.contour??(shapeName==='sphere'?'circle':shapeName==='cylinder'?'cylinder':shapeName==='wave'?'wave':'rounded-rectangle');
     const centered=profile?Boolean(profile.centered??(contour==='circle'||contour==='cylinder'||shapeName==='cube')):shapeName==='cube';
+    for(const texture of node.inscriptionTextures??[]){textures.delete(texture);texture.dispose();}
+    node.inscriptionTextures=[];
     const oldGeometries=new Set(node.coinVisual?.geometries??[]),oldMaterials=new Set(node.coinVisual?.materials??[]);
     node.formParts?.forEach(part=>{
       part.removeFromParent();
@@ -352,10 +355,10 @@ export function buildRealityAssemblyScene({THREE,parent,features,targets=[],rela
     const width=form.width,height=form.height,depth=form.depth;
     const isTumboCoin=!profile&&node.feature.id==='asset-token'&&shapeName==='cylinder';
     const nativeFacet=!profile&&REALITY_NATIVE_READING_FACETS[shapeName];
-    const curved=contour==='circle'||contour==='cylinder'||Boolean(nativeFacet&&shapeName==='torus'),art=isTumboCoin?null:drawFeatureArtwork(THREE,node.feature,node.accent.color,shapeName);if(art)textures.add(art);
+    const curved=contour==='circle'||contour==='cylinder'||Boolean(nativeFacet&&shapeName==='torus'),art=null; // The physical body carries the public inscription; no competing preview text.
     const sphereForm=contour==='circle';
-    let shell=isTumboCoin?null:makeMaterial(sphereForm?'#a8874c':'#0c1c2c',{metalness:sphereForm?.72:.45,roughness:sphereForm?.24:.3,transparent:true,opacity:sphereForm?.64:curved?.42:.76,emissive:sphereForm?'#715625':'#000000',emissiveIntensity:sphereForm?.38:0,depthWrite:false,side:THREE.DoubleSide});
-    const artMaterial=art?makeMaterial('#b99154',{map:art,metalness:.03,roughness:.52,transparent:true,opacity:.78,depthWrite:false,side:THREE.DoubleSide}):null;
+    let shell=isTumboCoin?null:makeMaterial(sphereForm?'#a8874c':'#0c1c2c',{metalness:sphereForm?.72:.45,roughness:sphereForm?.24:.3,transparent:true,opacity:sphereForm?.88:curved?.82:.92,emissive:sphereForm?'#715625':'#173638',emissiveIntensity:sphereForm?.38:.24,depthWrite:false,side:THREE.DoubleSide});
+    const artMaterial=isTumboCoin?null:makeMaterial('#17383a',{metalness:.15,roughness:.52,transparent:true,opacity:.92,depthWrite:false,side:THREE.DoubleSide});
     const parts=[];
     let bodyGeometry,body,edgeMaterial,coinVisual=null;
     if(isTumboCoin){
@@ -426,6 +429,10 @@ export function buildRealityAssemblyScene({THREE,parent,features,targets=[],rela
     node.indicator.material=node.fadeMap.get(indicatorMaterial)??indicatorMaterial;
     node.coinState=coinVisual?readTumboCoinState():null;
     node.artworkSuppressed=false;
+    const inscription=publicInscription(node.feature.label,shapeName,{token:isTumboCoin});
+    const attach=(mesh,options)=>{const texture=attachNativeInscription(THREE,mesh,inscription,options);if(texture){textures.add(texture);node.inscriptionTextures.push(texture);}};
+    if(coinVisual){attach(coinVisual.details.face,{side:'front'});attach(body,{side:'back'});}
+    else attach(body,{facet:nativeFacet||null});
   }
 function applyTabDepthMode(node){
   for(const part of node.formParts??[]){
@@ -627,6 +634,7 @@ function applyTabDepthMode(node){
     const innerMaterial=new THREE.MeshBasicMaterial({color:'#d4c49a',transparent:true,opacity:.2,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide});materials.add(innerMaterial);
     const core=new THREE.Mesh(groupCoreGeometry,coreMaterial),ring=new THREE.Mesh(groupRingGeometry,ringMaterial),innerRing=new THREE.Mesh(groupInnerRingGeometry,innerMaterial);
     root.add(core,ring,innerRing);root.visible=false;root.frustumCulled=false;
+    const inscription=attachNativeInscription(THREE,core,publicInscription(domain.label,'sphere'));if(inscription)textures.add(inscription);
     const center=new THREE.Vector3();members.forEach(node=>center.add(node.position));center.multiplyScalar(1/members.length);root.position.copy(center);
     groupParents.set(domain.id,{id:domain.id,root,core,ring,innerRing,members,basePosition:center.clone(),transform:{offset:[0,0,0],size:1,rotation:[0,0,0]}});
   }
@@ -869,7 +877,7 @@ function applyTabDepthMode(node){
           if(node.artworkSuppressed!==reading){
             node.artworkSuppressed=reading;
             node.artMaterial.map=reading?null:node.artTexture;
-            node.artMaterial.color.set(reading?'#17383a':'#b99154');
+            node.artMaterial.color.set('#17383a');
             node.artMaterial.needsUpdate=true;
           }
           const base=node.artMaterial.userData?.realityLensBaseOpacity??1;
@@ -945,7 +953,7 @@ function applyTabDepthMode(node){
       const focusAlpha=activeGroupId===null?.9:.58;
       marker.ring.material.opacity=(.2+.18*Math.sin(time*.7+groupIndex)) * approachBlend * focusAlpha;
       marker.innerRing.material.opacity=(.14+.07*Math.sin(time+groupIndex*.5)) * approachBlend * focusAlpha;
-      marker.core.material.opacity=(.2+.08*Math.sin(time*.8+groupIndex)) * approachBlend * focusAlpha;
+      marker.core.material.opacity=(.72+.05*(reducedMotion?0:Math.sin(time*.8+groupIndex))) * approachBlend * focusAlpha;
       marker.ring.rotation.set(.3+Math.sin(time*.13+groupIndex)*.06,time*.08+groupIndex,0);
       marker.innerRing.rotation.set(-.42,time*-.11-groupIndex*.4,0);
       const breathe=1+.035*Math.sin(time*.85+groupIndex);
