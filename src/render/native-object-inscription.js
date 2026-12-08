@@ -48,15 +48,17 @@ export function createInscriptionTexture(THREE,descriptor){
 export function bindInscriptionMaterial(material,texture,bounds,{side='both'}={}){
   if(!material||!texture)return false;
   const prior=material.onBeforeCompile,cacheKey=material.customProgramCacheKey();
+  texture.userData??={};const enabled=texture.userData.nativeInscriptionEnabled??={value:1};
   const mode=side==='front'?1:side==='back'?-1:0;
   material.onBeforeCompile=function(shader,renderer){
     prior.call(this,shader,renderer);
     shader.uniforms.nativeInscriptionMap={value:texture};
+    shader.uniforms.nativeInscriptionEnabled=enabled;
     shader.uniforms.nativeInscriptionBounds={value:[bounds.x,bounds.y,bounds.width,bounds.height]};
     shader.uniforms.nativeInscriptionSide={value:mode};
     shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vNativeInscriptionPosition;\nvarying vec3 vNativeInscriptionNormal;')
       .replace('#include <begin_vertex>','#include <begin_vertex>\nvNativeInscriptionPosition = position;\nvNativeInscriptionNormal = normal;');
-    shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D nativeInscriptionMap;\nuniform vec4 nativeInscriptionBounds;\nuniform float nativeInscriptionSide;\nvarying vec3 vNativeInscriptionPosition;\nvarying vec3 vNativeInscriptionNormal;')
+    shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D nativeInscriptionMap;\nuniform float nativeInscriptionEnabled;\nuniform vec4 nativeInscriptionBounds;\nuniform float nativeInscriptionSide;\nvarying vec3 vNativeInscriptionPosition;\nvarying vec3 vNativeInscriptionNormal;')
       .replace('#include <map_fragment>',`#include <map_fragment>
       float nativeFacing = normalize(vNativeInscriptionNormal).z;
       vec2 nativeUV = (vNativeInscriptionPosition.xy - nativeInscriptionBounds.xy) / nativeInscriptionBounds.zw + 0.5;
@@ -64,7 +66,7 @@ export function bindInscriptionMaterial(material,texture,bounds,{side='both'}={}
       float nativeSideGate = nativeInscriptionSide == 0.0 ? 1.0 : step(0.0, nativeFacing * nativeInscriptionSide);
       float nativeInBounds = step(0.0,nativeUV.x)*step(nativeUV.x,1.0)*step(0.0,nativeUV.y)*step(nativeUV.y,1.0);
       vec4 nativeInk = texture2D(nativeInscriptionMap, clamp(nativeUV,0.0,1.0));
-      float nativeAlpha = nativeInk.a * smoothstep(0.35,0.70,abs(nativeFacing)) * nativeSideGate * nativeInBounds;
+      float nativeAlpha = nativeInscriptionEnabled * nativeInk.a * smoothstep(0.35,0.70,abs(nativeFacing)) * nativeSideGate * nativeInBounds;
       diffuseColor.rgb = mix(diffuseColor.rgb,nativeInk.rgb,nativeAlpha);`);
     shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance += nativeInk.rgb * nativeAlpha * 0.60;');
   };
