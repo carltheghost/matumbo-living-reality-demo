@@ -99,6 +99,7 @@ export function placeAssemblyLabel({ndcX,ndcY,ndcZ,viewportWidth,viewportHeight,
   }
   return {visible:false};
 }
+/** Legacy layout helper for older consumers. Native Lens navigation never calls this. */
 export function assemblySideLabelPoint({position,cameraRight,halfWidth=0,side=1,gap=.48}={}){
   if(!Array.isArray(position)||position.length!==3||position.some(value=>!Number.isFinite(value)))throw Error('A spatial label needs a finite object position');
   if(!Array.isArray(cameraRight)||cameraRight.length!==3||cameraRight.some(value=>!Number.isFinite(value)))throw Error('A spatial label needs the camera side axis');
@@ -106,6 +107,17 @@ export function assemblySideLabelPoint({position,cameraRight,halfWidth=0,side=1,
   const length=Math.hypot(...cameraRight);if(length<1e-8)throw Error('The camera side axis cannot be zero');
   const direction=side<0?-1:1,offset=halfWidth+gap;
   return position.map((value,index)=>Number((value+cameraRight[index]/length*direction*offset).toFixed(4)));
+}
+
+
+// The semantic control stays on its exact projected body. Never move it into
+// an unrelated free screen pocket. The catalog remains the keyboard fallback.
+export function placeAssemblyInscriptionTarget({ndcX,ndcY,ndcZ,viewportWidth,viewportHeight,safeTop=0,safeBottom=viewportHeight,size=44,occupied=[]}={}){
+  if(![ndcX,ndcY,ndcZ,viewportWidth,viewportHeight,safeTop,safeBottom,size].every(Number.isFinite)||size<=0||ndcZ<=-1||ndcZ>=1)return {visible:false};
+  const x=(ndcX*.5+.5)*viewportWidth,y=(-ndcY*.5+.5)*viewportHeight,r=size/2;
+  const bounds={left:x-r,right:x+r,top:y-r,bottom:y+r};
+  if(bounds.left<0||bounds.right>viewportWidth||bounds.top<safeTop||bounds.bottom>safeBottom||occupied.some(b=>bounds.left<b.right+4&&bounds.right>b.left-4&&bounds.top<b.bottom+4&&bounds.bottom>b.top-4))return {visible:false};
+  return {visible:true,x,y,bounds};
 }
 
 // A Lens overview is intentionally hierarchical: the domain object is visible
@@ -334,7 +346,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     if(!focused||![document.body,focused].includes(document.activeElement))return;
     resizeFocusUntil=performance.now()+250;
     if(innerWidth<700&&directory.contains(focused))setDirectory(true);
-    const restore=()=>{if(root.hidden)return;if(focused.classList.contains('assembly-node-label'))focused.hidden=false;focused.focus({preventScroll:true});if(directory.contains(focused))focused.scrollIntoView({block:'nearest'});};
+    const restore=()=>{if(root.hidden)return;if(focused.classList.contains('assembly-inscription-control')&&focused.hidden){directoryToggle.focus({preventScroll:true});return;}focused.focus({preventScroll:true});if(directory.contains(focused))focused.scrollIntoView({block:'nearest'});};
     restore();requestAnimationFrame(restore);
   };
   window.addEventListener('resize',resizeFocus);
@@ -755,17 +767,23 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     }
     enter(id);
   }
+  // Invisible semantic hit targets keep keyboard, gaze and touch routes
+  // attached to the same world entity. A keyboard focus ring is the only
+  // screen-space mark; the name itself is drawn by the mesh material.
+  const nativeControlStyle=document.createElement('style');
+  nativeControlStyle.textContent=`#reality-assembly .assembly-inscription-control{box-sizing:border-box!important;width:44px!important;height:44px!important;min-width:0!important;min-height:0!important;padding:0!important;border:0!important;border-radius:50%!important;background:transparent!important;color:transparent!important;font-size:0!important;text-shadow:none!important;box-shadow:none!important;transform:translate(-50%,-50%)!important;pointer-events:auto}#reality-assembly .assembly-inscription-control::before,#reality-assembly .assembly-inscription-control::after{content:none!important}#reality-assembly .assembly-inscription-control:focus-visible{outline:2px solid #f6df9e!important;outline-offset:2px!important}#reality-assembly .assembly-inscription-control[hidden]{display:none!important}`;
+  root.append(nativeControlStyle);
   const spatialGroupLabels=new Map();
   for(const domain of REALITY_LENS_GROUPS){
     const members=groupMembers.get(domain.id)??[];if(!members.length)continue;
-    const label=document.createElement('button');label.type='button';label.className='assembly-group-label';label.textContent=`${domain.label} · ${members.length}`;label.setAttribute('aria-label',`Explora ${domain.label} · ${members.length} instrumenta`);
+    const label=document.createElement('button');label.type='button';label.className='assembly-group-label assembly-inscription-control';label.hidden=true;label.textContent=`${domain.label} · ${members.length}`;label.setAttribute('aria-label',`Explora ${domain.label} · ${members.length} instrumenta`);
     label.onclick=()=>exploreGroup(domain.id);
     find('.assembly-labels').append(label);spatialGroupLabels.set(domain.id,label);
   }
   for(const feature of ordered){
     const groupId=resolveRealityLensGroup(feature.id),domain=catalogSections.get(groupId);
     const visibleLabel=labelFor(feature),button=document.createElement('button');button.type='button';button.textContent=visibleLabel;button.setAttribute('aria-label',feature.id==='asset-token'?'Select TUMBO Asset Token · simulation only':`Select ${visibleLabel}`);button.onclick=guard(()=>{select(feature.id);if(interaction!=='move')enter(feature.id);if(root.classList.contains('assembly-directory-open'))setDirectory(false,{restoreFocus:true});});(domain?.children??find('.assembly-catalog')).append(button);catalog.set(feature.id,button);
-    const label=document.createElement('button');label.type='button';label.className='assembly-node-label';label.textContent=visibleLabel;label.dataset.group=groupId;label.setAttribute('aria-label',feature.id==='asset-token'?'Focus TUMBO Asset Token · simulation only':`Aperi ${visibleLabel} · instrumentum`);label.onclick=guard(()=>{select(feature.id);if(interaction!=='move')enter(feature.id);});label.onpointerenter=()=>{hovered=feature.id;render();};label.onpointerleave=()=>{hovered=null;render();};find('.assembly-labels').append(label);labels.set(feature.id,label);
+    const label=document.createElement('button');label.type='button';label.className='assembly-node-label assembly-inscription-control';label.hidden=true;label.textContent=visibleLabel;label.dataset.group=groupId;label.setAttribute('aria-label',feature.id==='asset-token'?'Focus TUMBO Asset Token · simulation only':`Aperi ${visibleLabel} · instrumentum`);label.onclick=guard(()=>{select(feature.id);if(interaction!=='move')enter(feature.id);});label.onpointerenter=()=>{hovered=feature.id;render();};label.onpointerleave=()=>{hovered=null;render();};find('.assembly-labels').append(label);labels.set(feature.id,label);
   }
   const catalogSearch=find('[data-search]'),quickSearch=find('[data-quick-search]');
   const applySearch=queryValue=>{
@@ -995,64 +1013,29 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
       selectedSurface.style.maxHeight=`${height}px`;
       selectedSurface.dataset.shape=focusedObject.shape??'cube';
     }
-      if(performance.now()<resizeFocusUntil&&document.activeElement===document.body&&lastAssemblyFocus?.classList.contains('assembly-node-label')){lastAssemblyFocus.hidden=false;lastAssemblyFocus.focus({preventScroll:true});}
-      // A moving projection must not hide the DOM control holding keyboard focus.
-      // Pin its current screen position until blur; other labels yield to it.
-      const focusedLabel=[...labels.values()].find(label=>label===document.activeElement&&!label.hidden);
-      if(focusedLabel){
-        let bounds=focusedLabel.getBoundingClientRect();
-        if(bounds.left<8||bounds.right>innerWidth-8||bounds.top<8||bounds.bottom>innerHeight-8||occupied.some(rect=>overlaps(bounds,rect))){
-          const w=bounds.width,h=bounds.height;
-          let placement=null;
-          for(let y=8;y+h<=innerHeight-8&&!placement;y+=h+8)for(let x=8;x+w<=innerWidth-8;x+=w+8){const candidate={left:x,top:y,right:x+w,bottom:y+h};if(!occupied.some(rect=>overlaps(candidate,rect))){placement=candidate;break;}}
-          if(placement){focusedLabel.style.left=`${placement.left+w/2}px`;focusedLabel.style.top=`${placement.top+h/2}px`;bounds=focusedLabel.getBoundingClientRect();}
-          else if(innerWidth<700){directoryToggle.focus({preventScroll:true});say('No free label space. Use Find a world to inspect the selected object.');focusedLabel.hidden=true;}
-        }
-        occupied.push(bounds);
-      }
       const spatialState=spatial.getSnapshot(),lod=spatialState.lod,worldLabel=find('[data-world-label]');
       worldLabel.hidden=lod!=='nucleus';
-      if(lod==='nucleus'){for(const [,label] of labels)label.hidden=true;for(const [,label] of spatialGroupLabels)label.hidden=true;}
-      else{
-      // Selected and hovered labels get first choice of screen-space slots.
       const {safeTop,safeBottom}=computeLabelSafeBand(occupied,innerHeight);
-      const orderedLabels=[...labels].sort(([a],[b])=>(a===selectedId?-2:a===hovered?-1:0)-(b===selectedId?-2:b===hovered?-1:0)),acceptedLabelBounds=[];
+      const accepted=[];
+      const hide=label=>{if(document.activeElement===label){setDirectory(true);directoryToggle.focus({preventScroll:true});}label.hidden=true;};
+      const place=(label,point)=>{
+        point.project(camera);
+        const placement=placeAssemblyInscriptionTarget({ndcX:point.x,ndcY:point.y,ndcZ:point.z,viewportWidth:innerWidth,viewportHeight:innerHeight,safeTop,safeBottom,occupied:[...occupied,...accepted]});
+        if(!placement.visible){hide(label);return;}
+        label.style.left=placement.x+'px';label.style.top=placement.y+'px';label.hidden=false;accepted.push(placement.bounds);
+      };
+      const orderedLabels=[...labels].sort(([a],[b])=>(a===selectedId?-2:a===hovered?-1:0)-(b===selectedId?-2:b===hovered?-1:0));
       for(const [id,label] of orderedLabels){
-        if(label===focusedLabel)continue;
-        // Labels are quiet navigation affordances, not captions floating in
-        // front of a living object. The object surface owns its name in focus.
-        if(spatialState.focusIsolated){label.hidden=true;continue;}
-        const node=spatial.nodes.get(id);if(!node){label.hidden=true;continue;}
-        if(!shouldShowRealityObjectLabel({node,activeGroupId:activeLensGroup,focusIsolated:spatialState.focusIsolated,selectedId,objectId:id})){label.hidden=true;continue;}
-        labelRight.setFromMatrixColumn(camera.matrixWorld,0).normalize();
-        const form=node.profileLayout?.bodyBounds??REALITY_TAB_FORMS[node.shape],side=node.revealOrder%2===0?1:-1;
-        const labelPosition=assemblySideLabelPoint({position:node.root.position.toArray(),cameraRight:labelRight.toArray(),halfWidth:node.isTab?((form?.width??1.2)*(node.root.scale.x||node.size||1))/2:Math.max(.7,node.scale*.55),side,gap:node.isTab?.58:.46});
-        screenPoint.set(...labelPosition).project(camera);
-        label.hidden=false;
-        const measured=label.getBoundingClientRect();
-        const placement=placeAssemblyLabel({ndcX:screenPoint.x,ndcY:screenPoint.y,ndcZ:screenPoint.z,viewportWidth:innerWidth,viewportHeight:innerHeight,safeTop,safeBottom,labelWidth:measured.width,labelHeight:measured.height,occupied:[...occupied,...acceptedLabelBounds]});
-        if(!placement.visible){label.hidden=true;continue;}
-        label.style.left=`${placement.x}px`;label.style.top=`${placement.y}px`;
-        const bounds=label.getBoundingClientRect();
-        if(occupied.some(rect=>overlaps(bounds,rect))||acceptedLabelBounds.some(rect=>overlaps(bounds,rect))){label.hidden=true;continue;}
-        acceptedLabelBounds.push(bounds);
-        label.style.zIndex=id===selectedId?'3':id===hovered?'2':'1';
+        const node=spatial.nodes.get(id);
+        if(lod==='nucleus'||!shouldShowRealityObjectLabel({node,activeGroupId:activeLensGroup,focusIsolated:spatialState.focusIsolated,selectedId,objectId:id})){hide(label);continue;}
+        const facet=!node.profileLayout&&REALITY_NATIVE_READING_FACETS[node.shape];
+        const local=new THREE.Vector3(facet?.x??0,facet?.y??0,facet?.z??0);
+        place(label,node.root.localToWorld(local));
       }
       for(const [groupId,label] of spatialGroupLabels){
-        if(spatialState.focusIsolated){label.hidden=true;continue;}
-        const groupPosition=spatial.getGroupPosition(groupId),marker=spatial.groupParents.get(groupId);
-        if(!groupPosition||!marker?.root.visible||activeLensGroup===groupId){label.hidden=true;continue;}
-        labelRight.setFromMatrixColumn(camera.matrixWorld,0).normalize();
-        const groupIndex=REALITY_LENS_GROUPS.findIndex(group=>group.id===groupId),groupSide=groupIndex%2===0?-1:1;
-        screenPoint.set(...assemblySideLabelPoint({position:groupPosition.toArray(),cameraRight:labelRight.toArray(),halfWidth:2.7,side:groupSide,gap:.55})).project(camera);
-        label.hidden=false;const measured=label.getBoundingClientRect();
-        const placement=placeAssemblyLabel({ndcX:screenPoint.x,ndcY:screenPoint.y,ndcZ:screenPoint.z,viewportWidth:innerWidth,viewportHeight:innerHeight,safeTop,safeBottom,labelWidth:measured.width,labelHeight:measured.height,occupied:[...occupied,...acceptedLabelBounds]});
-        if(!placement.visible){label.hidden=true;continue;}
-        label.style.left=`${placement.x}px`;label.style.top=`${placement.y}px`;
-        const bounds=label.getBoundingClientRect();
-        if(occupied.some(rect=>overlaps(bounds,rect))||acceptedLabelBounds.some(rect=>overlaps(bounds,rect))){label.hidden=true;continue;}
-        acceptedLabelBounds.push(bounds);label.style.zIndex='1';
-      }
+        const marker=spatial.groupParents.get(groupId);
+        if(lod==='nucleus'||spatialState.focusIsolated||!marker?.root.visible||activeLensGroup===groupId){hide(label);continue;}
+        place(label,marker.core.getWorldPosition(new THREE.Vector3()));
       }
     },
     destroy(){close();controls.removeEventListener('start',cancelCameraApproach);orbitNavigation.destroy();tracking.destroy();destroyed=true;clearFeatureSurface();globalThis.removeEventListener?.('pointerdown',inputPointer,true);window.removeEventListener('resize',resizeCss3d);window.removeEventListener('resize',resizeFocus);selectionObserver.disconnect();spatial.destroy();root.remove();stylesheet.remove();cssSurfaceHost.removeEventListener('pointerdown',downOnObjectSurface,true);cssSurfaceHost.removeEventListener('pointermove',move);cssSurfaceHost.removeEventListener('pointerup',release);cssSurfaceHost.removeEventListener('pointercancel',release);canvas.removeEventListener('pointerdown',down,true);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',release);canvas.removeEventListener('pointercancel',release);canvas.removeEventListener('wheel',resizeOnScroll,true);root.removeEventListener('wheel',resizeOnScroll,true);document.removeEventListener('keydown',keys);}};
