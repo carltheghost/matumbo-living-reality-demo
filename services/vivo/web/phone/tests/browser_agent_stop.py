@@ -11,7 +11,7 @@ import json
 import shutil
 import sys
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 def open_world_controls(page) -> None:
@@ -55,6 +55,30 @@ def open_agent_panel(page) -> None:
     page.wait_for_function(
         "() => document.querySelectorAll('[data-local-cap]:checked').length >= 2"
     )
+
+
+def open_saved_tasks(page, *, activation='click', expect_default=False):
+    """Open the existing native disclosure, never grant or resume a task."""
+    panel = page.locator('#vivo-ai-accounts')
+    disclosure = panel.locator('.vivo-account-advanced')
+    refresh = disclosure.get_by_role('button', name='Refresh saved tasks', exact=True)
+    expect(disclosure).to_be_visible()
+    if expect_default:
+        compact = page.evaluate("matchMedia('(max-width: 700px), (pointer: coarse)').matches")
+        expect(disclosure).to_have_js_property('open', not compact)
+        if compact:
+            expect(refresh).to_be_hidden()
+    if not disclosure.evaluate('node => node.open'):
+        summary = disclosure.locator('summary')
+        if activation == 'keyboard':
+            summary.press('Enter')
+        elif activation == 'touch':
+            summary.tap()
+        else:
+            summary.click()
+    expect(disclosure).to_have_js_property('open', True)
+    expect(refresh).to_be_visible()
+    return panel
 
 
 def snapshot(page) -> dict:
