@@ -10,7 +10,7 @@ from browser_agent_stop import enter_local, open_agent_panel
 def exercise(page, route, label):
     world_id = "vivo.phone.mission-graph-" + label
     enter_local(page, route, world_id)
-    open_agent_panel(page)
+    open_agent_panel(page, advanced=True)
     page.wait_for_function("Boolean(window.VivaPhoneAgentAdmin?.taskAccess)")
     registered = page.evaluate("""async () => {
       const admin=window.VivaPhoneAgentAdmin;
@@ -62,7 +62,7 @@ def exercise(page, route, label):
     built=page.evaluate(edit,{"agent":registered["b"],"operationId":"graph:build","amount":0.12})
     assert built["result"]["status"]=="accepted",built
     enter_local(page,route,world_id)
-    open_agent_panel(page)
+    open_agent_panel(page, advanced=True)
     restored=page.evaluate("""async ({taskId,branchId})=>{
       const admin=window.VivaPhoneAgentAdmin,e=await window.VivaPhoneEngine.snapshot();
       const agent=admin.register({sourceId:'mission-builder',capabilities:['world.read','world.edit']});
