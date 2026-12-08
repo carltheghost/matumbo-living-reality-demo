@@ -13,7 +13,7 @@ from browser_agent_stop import enter_local, open_agent_panel
 def exercise(page, route, label):
     world_id = "vivo.phone.task-handoff-" + label
     enter_local(page, route, world_id)
-    open_agent_panel(page)
+    open_agent_panel(page, advanced=True)
     page.wait_for_function("Boolean(window.VivaPhoneAgentAdmin?.taskAccess)")
     registered = page.evaluate("""async () => {
       const admin=window.VivaPhoneAgentAdmin;
@@ -57,7 +57,7 @@ def exercise(page, route, label):
     assert task["steps"][1]["changed"] is True,task
     assert task["handoffs"]==[{"from":"mission-a","to":"mission-b","epoch":task["epoch"]}],task
     enter_local(page,route,world_id)
-    open_agent_panel(page)
+    open_agent_panel(page, advanced=True)
     restored=page.evaluate("""async ({taskId,branchId})=>{
       const admin=window.VivaPhoneAgentAdmin,e=await window.VivaPhoneEngine.snapshot();
       const agent=admin.register({sourceId:'mission-b',capabilities:['world.read','world.edit']});
