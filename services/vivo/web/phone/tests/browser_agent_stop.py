@@ -47,7 +47,7 @@ def enter_local(page, route: str, world_id: str) -> None:
     install_pointer_shim(page)
 
 
-def open_agent_panel(page) -> None:
+def open_agent_panel(page, *, advanced: bool = False) -> None:
     page.locator("#phonePanelButton").click()
     page.wait_for_selector("#phoneAgentSource")
     for capability in ("world.read", "world.edit"):
@@ -55,6 +55,14 @@ def open_agent_panel(page) -> None:
     page.wait_for_function(
         "() => document.querySelectorAll('[data-local-cap]:checked').length >= 2"
     )
+    if advanced:
+        # Exercise the real disclosure instead of forcing hidden controls.
+        group = page.locator("#vivo-ai-accounts .vivo-account-advanced")
+        group.wait_for(state="attached")
+        if not group.evaluate("node => node.open"):
+            group.locator(":scope > summary").click()
+        assert group.evaluate("node => node.open")
+
 
 
 def snapshot(page) -> dict:
