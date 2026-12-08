@@ -860,6 +860,7 @@ function applyTabDepthMode(node){
         // Distance-driven growth otherwise shrank a wide phone surface to
         // ~150px tall even after its reading frame had been calculated.
         const reading=node.surfaceReading&&response.isSelected;
+        for(const texture of node.inscriptionTextures??[]){const enabled=texture.userData.nativeInscriptionEnabled;if(enabled)enabled.value=reading?0:1;}
         const targetScale=reading?node.scale*node.size*realityLensEngine.profile.focus.maxScale:response.scale;
         const stretch=reading?(node.surfaceStretch??[1,1,1]):[1,1,1];
         node.root.scale.lerp(new THREE.Vector3(targetScale*stretch[0],targetScale*stretch[1],targetScale*stretch[2]),blend);
