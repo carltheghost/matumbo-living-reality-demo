@@ -48,11 +48,25 @@ with sync_playwright() as p:
     page.get_by_role('group',name='Personal').get_by_role('button',name='Disconnect this account').click()
     page.wait_for_function('accounts.connections[0].status === "disconnected"');assert page.evaluate('accounts.connections[1].status')=='execution_verified'
     print('passed stage',len(checks)+1,flush=True);checks.append('disconnect A leaves B and project DOM intact')
+    advanced=page.locator('#vivo-ai-accounts .vivo-account-advanced')
+    disclosure=advanced.locator(':scope > summary')
+    assert not advanced.evaluate('node => node.open'), 'Advanced controls must start folded on phone'
+    disclosure.click()
+    assert advanced.evaluate('node => node.open')
     page.get_by_role('button',name='Load synthetic example').click();page.get_by_role('button',name='Compile and save these weights').click()
     page.wait_for_function('saved.size===1');page.get_by_role('button',name='Recall through the network').click()
     assert json.loads(page.locator('#vivoMemoryResult').inner_text())['value']==7
     page.get_by_role('button',name='Restore this world’s memory').click();page.get_by_role('button',name='Recall through the network').click()
     assert json.loads(page.locator('#vivoMemoryResult').inner_text())['value']==7;print('passed stage',len(checks)+1,flush=True);checks.append('actual explicit-weight inference and detached restore in browser component')
+    disclosure.click()
+    assert not advanced.evaluate('node => node.open')
+    assert not page.get_by_role('button',name='Recall through the network').is_visible()
+    disclosure.click()
+    assert advanced.evaluate('node => node.open')
+    page.get_by_role('button',name='Recall through the network').click()
+    assert json.loads(page.locator('#vivoMemoryResult').inner_text())['value']==7
+    assert page.evaluate('saved.size')==1
+    print('passed stage',len(checks)+1,flush=True);checks.append('phone disclosure closes and reopens without losing scoped memory')
     page.evaluate('scope={worldId:"other",projectId:"branch"}')
     page.get_by_role('button',name='Recall through the network').click();assert 'first' in page.locator('#vivoMemoryResult').inner_text()
     print('passed stage',len(checks)+1,flush=True);checks.append('world switch cannot recall the previous scope')
