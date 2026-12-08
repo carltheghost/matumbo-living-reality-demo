@@ -10,7 +10,7 @@ from browser_agent_stop import enter_local, open_agent_panel
 def exercise(page, route, label):
     world_id = "vivo.phone.mission-recovery-" + label
     enter_local(page, route, world_id)
-    open_agent_panel(page)
+    open_agent_panel(page, advanced=True)
     page.wait_for_function("Boolean(window.VivaPhoneAgentAdmin?.taskAccess?.diagnose)")
     setup=page.evaluate("""async()=>{
       const admin=window.VivaPhoneAgentAdmin;
@@ -142,7 +142,7 @@ def exercise(page, route, label):
     completed=page.evaluate("()=>window.VivaPhoneAgentAdmin.taskAccess.inspect()")
     assert len(completed["missionRecallGrants"])==1,completed
     enter_local(page,route,world_id)
-    open_agent_panel(page)
+    open_agent_panel(page, advanced=True)
     restored=page.evaluate("""async()=>{
       const state=await window.VivaPhoneAgentAdmin.taskAccess.inspect(),e=await window.VivaPhoneEngine.snapshot();
       return {tasks:state.tasks,experience:state.experience,attachments:state.attachments,grants:state.missionRecallGrants,branchId:e.branchId,
@@ -156,7 +156,7 @@ def exercise(page, route, label):
     # Never retry an uncertain journaled operation or weaken native CAS.
     forecast_world=world_id+"-forecast"
     enter_local(page,route,forecast_world)
-    open_agent_panel(page)
+    open_agent_panel(page, advanced=True)
     forecast_agents=page.evaluate("""async()=>{
       const admin=window.VivaPhoneAgentAdmin;
       const source=admin.register({sourceId:'forecast-source',capabilities:['world.read','world.edit']});
@@ -219,7 +219,7 @@ def exercise(page, route, label):
     assert registered["forecast"]["suggestion"]["supportingTasks"]==3,registered
     assert not any(task_id in json.dumps(registered) for task_id in sources),registered
     enter_local(page,route,forecast_world)
-    open_agent_panel(page)
+    open_agent_panel(page, advanced=True)
     forecast_restored=page.evaluate("""async()=>{
       const state=await window.VivaPhoneAgentAdmin.taskAccess.inspect(),e=await window.VivaPhoneEngine.snapshot();
       return {tasks:state.tasks,experience:state.experience,experiments:state.experiments,policyReview:state.policyReview,attachments:state.attachments,grants:state.missionRecallGrants,
@@ -260,7 +260,7 @@ def exercise(page, route, label):
     assert "baseline/1 · 0 correct · 1 incorrect" in policy_text and "selective/1 · 0 correct · 0 incorrect · 1 abstained" in policy_text,policy_text
     assert "insufficient-evaluated-trials" in policy_text,policy_text
     enter_local(page,route,forecast_world)
-    open_agent_panel(page)
+    open_agent_panel(page, advanced=True)
     final_state=page.evaluate("()=>window.VivaPhoneAgentAdmin.taskAccess.inspect()")
     assert final_state["tasks"]==evaluated["tasks"] and final_state["experiments"]==evaluated["experiments"],final_state
     assert final_state["attachments"]==[] and final_state["missionRecallGrants"]==[],final_state
