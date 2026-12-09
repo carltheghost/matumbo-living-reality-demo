@@ -335,40 +335,64 @@ test("host selects a canonical object, opens its real information and publishes 
 });
 
 
-test("Google Cast sender performs one selected receiver session and publishes its independent snapshot",async()=>{
-  const sent=[],session={getSessionId:()=>"cast-session-7",async sendMessage(namespace,payload){sent.push({namespace,payload});}};
-  const context={setOptions(options){this.options=options;},async requestSession(){},getCurrentSession:()=>session,async endCurrentSession(){}};
-  const castRoot={framework:{CastContext:{getInstance:()=>context},AutoJoinPolicy:{ORIGIN_SCOPED:"origin-scoped"}}};
+test("Google Cast sender waits for its independent snapshot application receipt",async()=>{
+  const sent=[],messages=new Set(),stateListeners=new Set(),states={NO_SESSION:'NO_SESSION',SESSION_STARTING:'SESSION_STARTING',SESSION_STARTED:'SESSION_STARTED',SESSION_START_FAILED:'SESSION_START_FAILED',SESSION_ENDING:'SESSION_ENDING',SESSION_ENDED:'SESSION_ENDED',SESSION_RESUMED:'SESSION_RESUMED'};
+  let state=states.SESSION_STARTED;
+  const session={getSessionId:()=>"cast-session-7",getSessionState:()=>state,
+    addMessageListener(_namespace,listener){messages.add(listener);},removeMessageListener(_namespace,listener){messages.delete(listener);},
+    async sendMessage(namespace,payload){
+      sent.push({namespace,payload});
+      const snapshot=payload.snapshot;
+      queueMicrotask(()=>{for(const listener of [...messages])listener(namespace,JSON.stringify({
+        type:"matumbo:presentation-applied",sessionId:snapshot.sessionId,receiverId:snapshot.receiverId,
+        presenterId:snapshot.presenterId,viewRevision:snapshot.viewRevision,contentDigest:snapshot.contentDigest,
+      }));});
+    },
+    endSession(){state=states.SESSION_ENDED;for(const listener of [...stateListeners])listener({session,sessionState:state});},
+  };
+  const context={setOptions(options){this.options=options;},async requestSession(){},getCurrentSession:()=>session,
+    getSessionState:()=>state,addEventListener(_type,listener){stateListeners.add(listener);},removeEventListener(_type,listener){stateListeners.delete(listener);},
+    endCurrentSession(){session.endSession();}};
+  const castRoot={framework:{CastContext:{getInstance:()=>context},AutoJoinPolicy:{ORIGIN_SCOPED:"origin-scoped"},
+    CastContextEventType:{SESSION_STATE_CHANGED:"SESSION_STATE_CHANGED"},SessionState:states}};
   const adapter=createGoogleCastSenderAdapter({applicationId:"registered-app-id",castRoot});
   await adapter.connect();
-  const bound=await adapter.bindSnapshot({worldId:"world-1",worldVersion:"v1",viewRevision:7,interior:{objectId,regionId:"seal:ring:inner"}});
+  const bound=await adapter.bindSnapshot({worldId:"world-1",worldVersion:"v1",viewRevision:7,contentDigest:"a".repeat(64),
+    presenterId:"phone",viewContext:{sessionId:"phone",receiverId:"phone",presenterId:"phone"},interior:{objectId,regionId:"seal:ring:inner"}});
   assert.equal(await adapter.verifyBinding({sessionId:"phone"},{...bound,receiverId:"cast-receiver"}),true);
-  await adapter.publishSnapshot(bound);
+  const receipt=await adapter.publishSnapshot(bound);
+  assert.equal(receipt.applied,true);assert.equal(receipt.viewRevision,7);assert.equal(adapter.getSnapshot().worldSynced,true);
   assert.equal(sent[0].payload.type,"snapshot");
   assert.equal(sent[0].payload.snapshot.interior.regionId,"seal:ring:inner");
+  await adapter.disconnect();assert.equal(messages.size,0);assert.equal(stateListeners.size,0);
 });
+
 
 test("Google Cast receiver authenticates and pins the actual sender session before rendering",async()=>{
   let listener=null,started=false,accepted=null,metadata=null;
+  const replies=[];
   const receiverContext={
     addCustomMessageListener(namespace,fn){listener=fn;},
     getSenders(){return [{senderId:"sender-1"}];},
+    sendCustomMessage(namespace,senderId,message){replies.push({senderId,message});},
     start(){started=true;},
     removeCustomMessageListener(){},
   };
   const adapter=createGoogleCastReceiverAdapter({
     receiverContext,
     validateSnapshot:async(value,transport)=>{assert.equal(transport.senderId,"sender-1");return value;},
-    onSnapshot:async(value,transport)=>{accepted=value;metadata=transport;},
+    onSnapshot:async(value,transport)=>{accepted=value;metadata=transport;return {applied:true,viewRevision:value.viewRevision,contentDigest:value.contentDigest};},
   });
   adapter.start();
-  const snapshot={viewRevision:7,worldId:"world-1",sessionId:"cast-session-1",presenterId:"phone",
+  const snapshot={viewRevision:7,contentDigest:"digest:7",worldId:"world-1",sessionId:"cast-session-1",presenterId:"phone",
     receiverId:"cast-receiver",viewContext:{sessionId:"cast-session-1",presenterId:"phone",receiverId:"cast-receiver"}};
   await listener({data:{type:"snapshot",snapshot},senderId:"sender-1"});
   assert.equal(started,true);
   assert.equal(accepted.viewRevision,7);
   assert.equal(metadata.authenticated,true);
   assert.equal(metadata.sessionId,"cast-session-1");
+  assert.deepEqual(replies,[{senderId:"sender-1",message:{type:"matumbo:presentation-applied",sessionId:"cast-session-1",
+    receiverId:"cast-receiver",presenterId:"phone",viewRevision:7,contentDigest:"digest:7"}}]);
   await listener({data:{type:"update",snapshot:{...snapshot,sessionId:"different-session",
     viewContext:{...snapshot.viewContext,sessionId:"different-session"}}},senderId:"sender-1"});
   assert.equal(adapter.getSnapshot().sessionId,"cast-session-1");

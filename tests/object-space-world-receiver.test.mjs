@@ -648,7 +648,8 @@ for (const transport of ["cast", "presentation"]) {
     assert.equal(joined.receiver.getSnapshot().appliedRevision, 12);
     assert.equal(joined.bridge.getSnapshot().fallbackVisible, false);
 
-    joined.deliverParent(initialEnvelope);
+    const olderRevision = await receiverBridgeRevision(fixture, 11);
+    joined.deliverParent({ ...initialEnvelope, snapshot: olderRevision });
     await joined.waitFor(() => joined.childToParent.some(message => message.reason === "OBJECT_SPACE_PRESENTATION_STALE_OR_INVALID_REVISION"));
     assert.equal(joined.receiver.getSnapshot().appliedRevision, 12);
     const validThirteen = await receiverBridgeRevision(fixture, 13);

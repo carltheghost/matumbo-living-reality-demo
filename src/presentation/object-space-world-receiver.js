@@ -373,6 +373,7 @@ export function installObjectSpaceWorldReceiver({
   let disposed = false;
   let worldReady = false;
   let appliedRevision = -1;
+  let appliedReceipt = null;
   let latestReceivedRevision = -1;
   let applyChain = Promise.resolve();
   let dragStartTransform = null;
@@ -381,6 +382,7 @@ export function installObjectSpaceWorldReceiver({
   let unsubscribeMovementSelection = null;
 
   function postParent(message) {
+    if (disposed) return;
     globalRoot.parent?.postMessage({
       ...message,
       receiverId: receiverSession.receiverId,
@@ -603,13 +605,59 @@ export function installObjectSpaceWorldReceiver({
     if (before) commitTransform(before);
   }
 
+  function receiverViewIdentity(selection = selectedObjectId) {
+    if (!worldContext) return null;
+    const view = worldContext.movement.getSnapshot();
+    return {
+      state: stableSerialize({
+        viewRevision: view.viewRevision ?? view.viewContext?.viewRevision ?? null,
+        movementSelection: view.viewContext?.selectedObjectId ?? null,
+        selectedObjectId: selection,
+        path: currentObjectPath(worldContext.runtime),
+        region: currentRegionId(worldContext.runtime),
+      }),
+      camera: captureCameraPose(worldContext.camera, worldContext.orbitControls),
+    };
+  }
+
+  function sameReceiverView(left, right) {
+    if (!left || !right || left.state !== right.state) return false;
+    // Idle OrbitControls updates can differ by floating-point roundoff. Only
+    // camera components allow this bounded arithmetic tolerance; the complete
+    // envelope and revision, selection, path and region remain exact.
+    return [["position", ["x", "y", "z"]], ["quaternion", ["x", "y", "z", "w"]],
+      ["target", ["x", "y", "z"]]].every(([part, axes]) => axes.every(axis => {
+      const a = left.camera[part][axis], b = right.camera[part][axis];
+      const tolerance = Math.min(1e-12, 8 * Number.EPSILON * Math.max(1, Math.abs(a), Math.abs(b)));
+      return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= tolerance;
+    }));
+  }
+
+  function replayAppliedReceipt(message) {
+    const revision = message.snapshot?.viewRevision;
+    if (!worldReady || !appliedReceipt || revision !== appliedRevision || revision !== latestReceivedRevision) return false;
+    try {
+      const incomingSession = validateObjectSpaceReceiverSession(message.session, receiverSession.receiverId);
+      if (!sameSession(incomingSession, receiverSession)
+        || stableSerialize(message.snapshot) !== appliedReceipt.snapshotIdentity
+        || !sameReceiverView(receiverViewIdentity(), appliedReceipt.viewIdentity)) return false;
+    } catch { return false; }
+    // Lost outer transport ACKs may retry the identical already-applied view.
+    // Re-acknowledge it without applying or rolling back the canonical world.
+    postParent({ type: "matumbo:receiver-snapshot-applied", revision,
+      contentDigest: appliedReceipt.contentDigest });
+    return true;
+  }
+
   async function applyMessage(message) {
+    if (disposed) return;
     if (!worldReady || !worldContext) {
       queuedMessage = message;
       return;
     }
     const incomingSession = validateObjectSpaceReceiverSession(message.session, receiverSession.receiverId);
     if (!sameSession(incomingSession, receiverSession)) throw new Error("RECEIVER_TRANSPORT_SESSION_CHANGED");
+    const snapshotIdentity = stableSerialize(message.snapshot);
     const result = await applyObjectSpaceReceiverSnapshot({
       snapshot: message.snapshot,
       receiverSession,
@@ -619,9 +667,16 @@ export function installObjectSpaceWorldReceiver({
       controls: worldContext.orbitControls,
       records: worldContext.records,
     });
+    if (disposed) return;
+    const appliedViewIdentity = receiverViewIdentity(result.objectId);
     adoptSelection(result.objectId, { authorize: false });
     await refreshTransformAuthorization();
+    if (disposed) return;
     appliedRevision = result.viewRevision;
+    appliedReceipt = snapshotIdentity === stableSerialize(message.snapshot)
+      && sameReceiverView(appliedViewIdentity, receiverViewIdentity()) ? {
+      snapshotIdentity, viewIdentity: appliedViewIdentity, contentDigest: result.contentDigest,
+    } : null;
     postParent({
       type: "matumbo:receiver-snapshot-applied",
       revision: result.viewRevision,
@@ -632,6 +687,8 @@ export function installObjectSpaceWorldReceiver({
 
   function enqueueMessage(message) {
     applyChain = applyChain.then(() => applyMessage(message)).catch(error => {
+      if (disposed) return;
+      appliedReceipt = null;
       postParent({
         type: "matumbo:receiver-snapshot-rejected",
         revision: message.snapshot?.viewRevision ?? null,
@@ -649,6 +706,7 @@ export function installObjectSpaceWorldReceiver({
       || message.receiverId !== receiverSession.receiverId
       || message.sessionId !== receiverSession.sessionId) return;
     const revision = message.snapshot?.viewRevision;
+    if (replayAppliedReceipt(message)) return;
     if (!Number.isSafeInteger(revision) || revision <= latestReceivedRevision || revision <= appliedRevision) {
       postParent({
         type: "matumbo:receiver-snapshot-rejected",
@@ -658,6 +716,7 @@ export function installObjectSpaceWorldReceiver({
       return;
     }
     latestReceivedRevision = revision;
+    appliedReceipt = null;
     enqueueMessage(message);
   }
 
@@ -776,6 +835,7 @@ export function installObjectSpaceWorldReceiver({
     destroy() {
       if (disposed) return;
       disposed = true;
+      appliedReceipt = null;
       unsubscribeMovementSelection?.();
       unsubscribeMovementSelection = null;
       globalRoot.removeEventListener("message", onParentMessage);

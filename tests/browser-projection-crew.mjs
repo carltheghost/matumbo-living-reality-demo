@@ -19,7 +19,7 @@ const evidenceDir=resolve(process.env.MATUMBO_PROJECTION_EVIDENCE??"artifacts/pr
 await mkdir(evidenceDir,{recursive:true});
 const result={schema:"matumbo.projection-crew-browser/1",base:base.href,
   transport:"explicit PresentationRequest and applied-ACK fixtures",
-  canonicalSelection:"API-seeded existing public object; Back uses trusted native input",
+  canonicalSelection:"Recognized hand-event fixtures through the production arbiter, controller and host; Back uses trusted native input",
   assemblyState:"bounded mounted draft and pinned TabEngine fixtures",
   physicalHardwareTested:false,cameraInferenceTested:false,passed:false,cases:[]};
 const save=()=>writeFile(resolve(evidenceDir,"result.json"),JSON.stringify(result,null,2)+"\n");
@@ -187,6 +187,107 @@ function assertAssemblyRetention(state,{paused}){
     "pinnedPreserved","objectsAndInsidePreserved","rendererSame","cameraSame"])assert.equal(state[key],true,"Assembly state changed: "+key);
 }
 
+async function exerciseCanonicalHandPath() {
+async function findCanonicalHandTarget() {
+  const THREE = await import(new URL("./vendor/three-r179.1/build/three.module.js", location.href).href);
+  const native = window.__TUMBO_BLOCK_WORLD__;
+  const camera = window.__TUMBO_WORLD_CAMERA__;
+  const canvas = window.__TUMBO_WORLD_RENDERER__?.domElement;
+  const world = window.__TUMBO_WORLD__;
+  const scene = world?.parent ?? world;
+  const records = new Map((window.__TUMBO_CANONICAL_OBJECT_RECORDS__ ?? []).map(record => [
+    record.identity?.objectId ?? record.objectId ?? record.id, record,
+  ]));
+  if (!native?.layer || !camera || !canvas || !scene) return { candidate: null, reason: "production-world-unavailable" };
+  const bounds = canvas.getBoundingClientRect();
+  if (!bounds.width || !bounds.height) return { candidate: null, reason: "canvas-has-no-viewport" };
+  const visible = object => {
+    for (let node = object; node; node = node.parent) if (node.visible === false) return false;
+    return true;
+  };
+  scene.updateMatrixWorld(true);
+  camera.updateMatrixWorld(true);
+  const meshes = [], candidates = [], visited = new Set();
+  scene.traverse(node => { if (node.isMesh && visible(node)) meshes.push(node); });
+  native.layer.traverse(node => {
+    if (!node.isMesh || !visible(node) || node.userData.blockWorldLid
+      || node.userData.blockWorldContentSelectable) return;
+    const block = native.resolveTarget(node);
+    const record = records.get(block?.id);
+    // A real authored block with own contents also exercises local ObjectSpace
+    // entry after the native pointer selection, independent of the sender ID.
+    if (!block || visited.has(block.id) || record?.kind !== "semantic-block"
+      || !Array.isArray(record.contents) || record.contents.length === 0) return;
+    visited.add(block.id);
+    candidates.push({ id: block.id, mesh: node });
+  });
+  const raycaster = new THREE.Raycaster();
+  const point = new THREE.Vector3(), pointer = new THREE.Vector2();
+  let visiblePoints = 0, unobstructedPoints = 0;
+  for (const candidate of candidates) for (const y of [-0.14, 0, 0.14]) {
+    candidate.mesh.localToWorld(point.set(0, y, 0));
+    point.project(camera);
+    if (point.z < -1 || point.z > 1 || Math.abs(point.x) > 0.92 || Math.abs(point.y) > 0.92) continue;
+    visiblePoints++;
+    const u = (point.x + 1) / 2, v = (1 - point.y) / 2;
+    const x = bounds.left + u * bounds.width, screenY = bounds.top + v * bounds.height;
+    if (document.elementFromPoint(x, screenY) !== canvas) continue;
+    unobstructedPoints++;
+    raycaster.setFromCamera(pointer.set(point.x, point.y), camera);
+    // A conservative ray through all visible geometry prevents selecting
+    // through a nearer object or decorative cover. The native resolver must
+    // identify the exact whole block, not a nested content target.
+    const hit = raycaster.intersectObjects(meshes, false)[0];
+    if (!hit || native.resolveContentTarget(hit.object) || native.resolveTarget(hit.object)?.id !== candidate.id) continue;
+    const target = window.__TUMBO_OBJECT_SPACE_HAND_CONTROLLER__.handleTrackingInput({type:'hover',x:u,y:v}).target;
+    if (target?.kind !== 'object' || target.objectId !== candidate.id) continue;
+    return { candidate: { id: candidate.id, u, v, hitDistance: hit.distance },
+      diagnostics: { nativeCandidates: candidates.length, visiblePoints, unobstructedPoints } };
+  }
+  return { candidate: null, reason: "no-unobstructed-canonical-block-point",
+    diagnostics: { nativeCandidates: candidates.length, visiblePoints, unobstructedPoints } };
+}
+  const check=(condition,message)=>{if(!condition)throw new Error(message);};
+  const controller=window.__TUMBO_OBJECT_SPACE_HAND_CONTROLLER__;
+  const host=window.__TUMBO_OBJECT_SPACE_PRESENTATION__;
+  check(controller?.active===true,'HAND_CONTROLLER_NOT_ACTIVE');
+  check(host.snapshot().runtime.inside===false,'HAND_PROOF_EXPECTS_CANONICAL_EXTERIOR');
+  const target=await findCanonicalHandTarget();
+  check(target.candidate,JSON.stringify(target));
+  const {id,u,v}=target.candidate;
+  const recordsBefore=JSON.stringify(window.__TUMBO_CANONICAL_OBJECT_RECORDS__);
+  const {createTrackingInteraction}=await import(new URL('./src/domains/tracking-interaction.js',location.href).href);
+  const forwarded=[];
+  const interaction=createTrackingInteraction({isActive:()=>controller.active,
+    dispatch:input=>{forwarded.push(structuredClone(input));return controller.handleTrackingInput(input);}});
+  interaction.configure({enabled:true,arrange:true});
+  const frame=(events=[],point={x:u,y:v})=>interaction.handleHands({
+    source:{id:'fixture:recognized-hand-events'},timestamp:performance.now(),
+    hands:[{handedness:'Left',landmarks:Array.from({length:21},()=>({...point,z:0}))}],lensEvents:events});
+  const event=(type,x=u,y=v)=>({type,hand:'Left',x,y});
+  try {
+    frame();frame([event('pinchstart')]);
+    const releaseX=u>.8?u-.1:u+.1;
+    frame([event('pinchend',releaseX,v)],{x:releaseX,y:v});
+    await controller.whenIdle();
+    check(host.snapshot().runtime.inside===false,'DROPPED_MOVE_OPENED_PRIOR_TARGET');
+    const negativeUp=forwarded.find(input=>input.type==='up');
+    check(negativeUp?.x===releaseX&&negativeUp?.y===v,'RELEASE_COORDINATE_DISCARDED');
+    frame();frame([event('pinchstart')]);frame([event('pinchend')]);
+    await controller.whenIdle();
+    const after=host.snapshot().runtime;
+    check(after.inside===true&&after.objectPath.at(-1).objectId===id,'STATIONARY_PINCH_DID_NOT_OPEN_OWN_OBJECT');
+    check(JSON.stringify(window.__TUMBO_CANONICAL_OBJECT_RECORDS__)===recordsBefore,'HAND_NAVIGATION_MUTATED_CANONICAL_RECORDS');
+    check(window.__PROJECTION_QA__.cameraAttempts()===0,'HAND_FIXTURE_STARTED_CAMERA');
+    check([...document.querySelectorAll('video')].every(video=>!video.srcObject),'HAND_FIXTURE_CREATED_STREAM');
+    return {objectId:id,target:target.candidate,diagnostics:target.diagnostics,
+      sensor:'explicit recognized hand-event fixture; not actual camera inference',
+      chain:'test instance of production arbiter → existing controller/raycast → host/runtime → publisher',
+      droppedMoveSuppressed:true,stationaryPinchEntered:true,recordsUnchanged:true,
+      forwardedUp:negativeUp,rawCameraFrames:false,physicalHardwareTested:false};
+  } finally { interaction.cancel('browser-hand-proof-finished'); }
+}
+
 try{
   await save();
   if(process.env.MATUMBO_TEST_SERVE_ROOT){
@@ -287,17 +388,9 @@ try{
       assert.ok(entry.handsCloseHit.width>=44&&entry.handsCloseHit.height>=44,'Close needs a 44px touch target');
       assert.equal(await page.locator('#hands-eyes-panel').evaluate(panel=>panel.matches(':popover-open')),false);
       assert.equal(await page.evaluate(()=>document.activeElement?.id),"hands-eyes-trigger","Closing the panel must return focus to the visible existing trigger");
-      entry.stage="canonical-host-and-native-back";await save();
-      entry.canonicalObject=await page.evaluate(async()=>{
-        const records=window.__TUMBO_CANONICAL_OBJECT_RECORDS__??[];
-        const candidates=window.__TUMBO_OBJECT_SPACE_SMOKE_CANDIDATES__??[];
-        const objectId=candidates.find(id=>{
-          const record=records.find(record=>(record.identity?.objectId??record.objectId??record.id)===id);
-          return record?.kind==="semantic-block"&&!record.parentObjectId&&!record.identity?.parentObjectId;
-        });
-        if(!objectId)throw new Error("NO_PUBLIC_CANONICAL_OBJECT_FOR_PROJECTION_QA");
-        await window.__TUMBO_OBJECT_SPACE_PRESENTATION__.enterSelected(objectId);return objectId;
-      });
+      entry.stage="canonical-hand-path-and-native-back";await save();
+      entry.handPath=await page.evaluate(exerciseCanonicalHandPath);
+      entry.canonicalObject=entry.handPath.objectId;
       await page.waitForFunction(()=>window.__PROJECTION_QA__.sent.some(snapshot=>!snapshot.clearInterior));
       entry.reopenAfterPauseHit=await reopenExistingControls();
       assert.equal(await status.innerText(),"World synchronized on display");

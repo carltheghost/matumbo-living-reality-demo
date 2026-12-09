@@ -92,14 +92,17 @@ export function createObjectSpaceHandController({
     if (!enabled() || pending) return false;
     const generation = epoch;
     const token = {};
+    const isCurrent = () => enabled() && generation === epoch && expectedPath === pathKey();
     pending = token;
     const completion = Promise.resolve().then(async () => {
-      if (!enabled() || generation !== epoch || expectedPath !== pathKey()) return false;
+      if (!isCurrent()) return false;
       report('navigating', { action });
-      const result = await work();
+      if (!isCurrent()) return false;
+      const result = await work(isCurrent);
       // Navigation already accepted by the existing host is never undone by
       // a stale UI completion. Only its active owner may commit/roll back it.
       if (!enabled() || generation !== epoch) return false;
+      if (result === false) { report('navigation-blocked', { action }); return false; }
       report('navigation-complete', { action });
       return result;
     }).catch(error => {
@@ -112,13 +115,15 @@ export function createObjectSpaceHandController({
   function openTarget(target) {
     if (!target || !records().has(target.objectId)) return false;
     const expectedPath = pathKey();
-    return schedule('open', async () => {
+    return schedule('open', async isCurrent => {
       if (!records().has(target.objectId)) return false;
       if (target.kind === 'region') return host.selectRegion(target.regionId);
       if (target.kind === 'content') {
         // openContent is the canonical item's own verification path. A nested
         // reference must then pass the existing host's parent-reference gate.
         const inspected = await host.openContent(target.contentId);
+        // Cancellation or a new native path cannot initiate another host action.
+        if (!isCurrent()) return false;
         const nested = target.objectRef ?? inspected?.content?.objectRef ?? inspected?.content?.value?.objectId;
         if (typeof nested === 'string' && records().has(nested)) return host.enterNested(nested);
         return inspected;
@@ -165,7 +170,8 @@ export function createObjectSpaceHandController({
     }
     if (input.type === 'up') {
       const previous = held; held = null;
-      if (previous && !previous.moved && previous.path === pathKey() && previous.key === targetKey(target)) openTarget(target);
+      if (previous && !previous.moved && Math.hypot(input.x - previous.startX, input.y - previous.startY) <= .025
+        && previous.path === pathKey() && previous.key === targetKey(target)) openTarget(target);
       return { handled: true, target };
     }
     if (input.type === 'scale' && held && Number.isFinite(input.factor) && input.factor > 0) {

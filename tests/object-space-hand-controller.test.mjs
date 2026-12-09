@@ -14,7 +14,7 @@ import { canonicalProjectionControllerUrl } from '../services/vivo/web/phone/can
 // Real Three.js geometry + real tracking arbitration, movement, ObjectSpace,
 // host, publisher and receiver applier. Transport and hand samples are in-process
 // fixtures. This suite makes no physical camera/phone/TV acceptance claim.
-function fixture(t, { publish = true } = {}) {
+function fixture(t, { publish = true, onInspect } = {}) {
   const records = ['outside', 'parent', 'child'].map(id => ({
     id, identity: { objectId: id, parentObjectId: id === 'child' ? 'parent' : null },
     worldId: 'world-1', worldVersion: 'v1', revision: { aggregate: 3 },
@@ -68,7 +68,7 @@ function fixture(t, { publish = true } = {}) {
     publish: (...args) => track(publisher.publish(...args)), clear: () => track(publisher.clear()) } : null;
   const host = createObjectSpacePresentationHost({ runtime, movement, THREE,
     resolveRecord: id => records.find(record => record.id === id),
-    resolveChildren: id => records.filter(record => record.identity.parentObjectId === id), publisher: canonicalPublisher,
+    resolveChildren: id => records.filter(record => record.identity.parentObjectId === id), publisher: canonicalPublisher, onInspect,
     sceneAdapter: { mount: group => scene.add(group), unmount: group => group.parent?.remove(group) } });
   const material = new THREE.MeshBasicMaterial({ color: 0xffcc33 });
   const geometry = new THREE.BoxGeometry(.08, .08, .08);
@@ -216,4 +216,53 @@ test('phone handoff retains the known deployment prefix and refuses unconfigured
   assert.equal(canonicalProjectionControllerUrl({ pageUrl: 'https://example.test/phone/', configuredUrl: '/foundry/index.html' }),
     'https://example.test/foundry/index.html?feature=reality-lens&projection-controller=1');
   assert.equal(canonicalProjectionControllerUrl({ pageUrl: 'https://example.test/phone/', configuredUrl: 'https://foreign.test/' }), null);
+});
+
+for (const [name, action] of [
+  ['Stop', controller => controller.setActive(false)],
+  ['cancel', controller => controller.handleTrackingInput({ type: 'cancel', reason: 'hand-lost' })],
+]) {
+  test(`real canonical host onInspect ${name} does not enter child afterward`, async t => {
+    let f, inspected = 0;
+    f = fixture(t, { onInspect() { inspected++; action(f.controller); } });
+    f.placeTarget({ canonicalObjectId: 'parent' }); await f.pinch();
+    assert.deepEqual(f.runtime.getInsideSnapshot().objectPath.map(item => item.objectId), ['parent']);
+    f.placeTarget({ canonicalObjectId: 'parent', objectSpaceArtifact: true, contentId: 'object:child', objectRef: 'child' });
+    await f.pinch();
+    assert.equal(inspected, 1);
+    assert.deepEqual(f.runtime.getInsideSnapshot().objectPath.map(item => item.objectId), ['parent']);
+    assert.equal(f.movement.getSnapshot().viewContext.selectedObjectId, 'parent');
+    f.assertPreserved();
+  });
+}
+
+test('real canonical content pinch still enters child once when inspection is current', async t => {
+  let inspected = 0;
+  const f = fixture(t, { onInspect() { inspected++; } });
+  f.placeTarget({ canonicalObjectId: 'parent' }); await f.pinch();
+  f.placeTarget({ canonicalObjectId: 'parent', objectSpaceArtifact: true, contentId: 'object:child', objectRef: 'child' });
+  await f.pinch();
+  assert.equal(inspected, 1);
+  assert.deepEqual(f.runtime.getInsideSnapshot().objectPath.map(item => item.objectId), ['parent', 'child']);
+  assert.equal(f.movement.getSnapshot().viewContext.selectedObjectId, 'child');
+  f.assertPreserved();
+});
+
+test('production hand routing rejects a large release when no intermediate move was observed', async t => {
+  const f = fixture(t);
+  f.placeTarget({ canonicalObjectId: 'parent' });
+  f.frame(); f.frame([{ type: 'pinchstart', hand: 'Left', x: .5, y: .5 }]);
+  f.frame([{ type: 'pinchend', hand: 'Left', x: .65, y: .5 }]);
+  await f.controller.whenIdle();
+  assert.equal(f.runtime.getInsideSnapshot().inside, false);
+  assert.equal(f.controller.getTrackingSnapshot().pending, false);
+  f.assertPreserved();
+});
+
+test('Back without an accepted interior does not report completed navigation', async t => {
+  const f = fixture(t);
+  assert.equal(await f.controller.back(), false);
+  assert.equal(f.controller.getTrackingSnapshot().state, 'navigation-blocked');
+  assert.equal(f.runtime.getInsideSnapshot().inside, false);
+  f.assertPreserved();
 });

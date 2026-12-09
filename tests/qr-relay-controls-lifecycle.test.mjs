@@ -32,17 +32,30 @@ function endpointFixture(kind, { heldConnect = false, heldClose = false, failFir
   const connectGate = deferred(), closeGate = deferred(), reachedClose = deferred();
   if (!heldConnect) connectGate.resolve();
   if (!heldClose) closeGate.resolve();
-  const sent = []; let current = null, connectCalls = 0, physicalConnected = false, closeCalls = 0, closed = 0;
+  const sent = [], castMessages = new Set(), castEvents = new Set();
+  const castStates = {NO_SESSION:'NO_SESSION',SESSION_STARTING:'SESSION_STARTING',SESSION_STARTED:'SESSION_STARTED',SESSION_START_FAILED:'SESSION_START_FAILED',SESSION_ENDING:'SESSION_ENDING',SESSION_ENDED:'SESSION_ENDED',SESSION_RESUMED:'SESSION_RESUMED'};
+  let current = null, connectCalls = 0, physicalConnected = false, closeCalls = 0, closed = 0;
+  const emitCastState = () => { for (const listener of [...castEvents]) listener({ session: current, sessionState: physicalConnected ? castStates.SESSION_STARTED : castStates.NO_SESSION }); };
   const sessionId = kind + ':fixture-session', receiverId = kind === 'cast' ? 'cast-receiver' : 'qr-browser-receiver';
   async function closeSession() {
     if (!physicalConnected) return;
     closeCalls++; reachedClose.resolve();
     if (failFirstClose && closeCalls === 1) throw new Error('fixture platform refused close');
-    await closeGate.promise; physicalConnected = false; current = null; closed++;
+    await closeGate.promise; physicalConnected = false; current = null; closed++; emitCastState();
   }
   const session = {
     getSessionId: () => sessionId,
-    async sendMessage(_namespace, payload) { sent.push(payload.snapshot); },
+    getSessionState: () => physicalConnected ? castStates.SESSION_STARTED : castStates.SESSION_ENDED,
+    addMessageListener(_namespace, listener) { castMessages.add(listener); },
+    removeMessageListener(_namespace, listener) { castMessages.delete(listener); },
+    endSession: closeSession,
+    async sendMessage(namespace, payload) {
+      const snapshot = payload.snapshot; sent.push(snapshot);
+      queueMicrotask(() => { if (physicalConnected && current === session) for (const listener of [...castMessages]) listener(namespace, JSON.stringify({
+        type: 'matumbo:presentation-applied', sessionId: snapshot.sessionId, receiverId: snapshot.receiverId,
+        presenterId: snapshot.presenterId, viewRevision: snapshot.viewRevision, contentDigest: snapshot.contentDigest,
+      })); });
+    },
     async bind(snapshot) { return { ...snapshot, sessionId, receiverId,
       viewContext: { ...snapshot.viewContext, sessionId, receiverId } }; },
     async verifyBinding(snapshot) { return physicalConnected && snapshot.sessionId === sessionId && snapshot.receiverId === receiverId; },
@@ -51,10 +64,14 @@ function endpointFixture(kind, { heldConnect = false, heldClose = false, failFir
   let adapter;
   if (kind === 'cast') {
     const context = { setOptions() {}, getCurrentSession: () => current,
-      async requestSession() { connectCalls++; await connectGate.promise; current = session; physicalConnected = true; },
+      getSessionState: () => physicalConnected ? castStates.SESSION_STARTED : castStates.NO_SESSION,
+      addEventListener(_type, listener) { castEvents.add(listener); },
+      removeEventListener(_type, listener) { castEvents.delete(listener); },
+      async requestSession() { connectCalls++; await connectGate.promise; current = session; physicalConnected = true; emitCastState(); },
       endCurrentSession: closeSession };
     adapter = createGoogleCastSenderAdapter({ applicationId: 'fixture-registered-id',
-      castRoot: { framework: { CastContext: { getInstance: () => context }, AutoJoinPolicy: { ORIGIN_SCOPED: 'origin' } } } });
+      castRoot: { framework: { CastContext: { getInstance: () => context }, AutoJoinPolicy: { ORIGIN_SCOPED: 'origin' },
+        CastContextEventType: { SESSION_STATE_CHANGED: 'SESSION_STATE_CHANGED' }, SessionState: castStates } } });
   } else {
     const ticket = 'fixture-only-private-pairing-ticket';
     const relayClient = {

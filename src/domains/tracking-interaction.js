@@ -19,6 +19,12 @@ export function createTrackingInteraction({ dispatch, isActive = () => true, onF
     if (id !== sourceId) { cancel('source-changed'); sourceId = id; gaze = null; firedTarget = null; }
   }
   function freshGaze(now) { return gaze?.valid && finitePoint(gaze.point) && now >= gaze.timestamp && now - gaze.timestamp < 350; }
+  function heldPoint(sample) {
+    return held.gazeAnchor ? {
+      x: Math.max(0, Math.min(1, held.gazeAnchor.x + sample.x - held.handAnchor.x)),
+      y: Math.max(0, Math.min(1, held.gazeAnchor.y + sample.y - held.handAnchor.y)),
+    } : { x: sample.x, y: sample.y };
+  }
   function handleHands(frame = {}) {
     if (!enabled) { cancel('controls-suspended'); return true; }
     if (!isActive()) { cancel('assembly-inactive'); return false; }
@@ -52,10 +58,7 @@ export function createTrackingInteraction({ dispatch, isActive = () => true, onF
         if (held?.hand === event.hand && finitePoint(event)) {
           // Gaze selects once; hand displacement then owns the drag. Looking
           // elsewhere while pinching cannot teleport a held object.
-          point = held.gazeAnchor ? {
-            x: Math.max(0, Math.min(1, held.gazeAnchor.x + event.x - held.handAnchor.x)),
-            y: Math.max(0, Math.min(1, held.gazeAnchor.y + event.y - held.handAnchor.y)),
-          } : { x: event.x, y: event.y };
+          point = heldPoint(event);
           focus(send({ type: 'move', ...point, source: 'hand' }), point, 'hand');
         }
       } else if (event.type === 'pinchend') {
@@ -65,6 +68,10 @@ export function createTrackingInteraction({ dispatch, isActive = () => true, onF
         if (present.has(event.hand)) armedHands.add(event.hand);
         pair = null;
         if (held?.hand === event.hand) {
+          // A release may be the first sample after a dropped move frame.
+          // Invalid final samples cancel; they cannot reuse a prior target.
+          if (!finitePoint(event)) { cancel('invalid-release-point'); return true; }
+          point = heldPoint(event);
           focus(send({ type: 'up', ...point, source: 'hand' }), point, 'hand');
           held = null;
         }

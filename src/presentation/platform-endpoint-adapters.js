@@ -5,7 +5,6 @@
  * opened and this module deliberately does not invent a relay service.
  */
 const freeze=v=>Object.freeze(v);
-function createEndpointIdentity(id){return {id,sessionId:null,receiverId:id};}
 
 function bindSnapshotToReceiver(snapshot, sessionId, receiverId) {
   const presenterId = snapshot.presenterId ?? snapshot.viewContext?.presenterId ?? "phone";
@@ -16,43 +15,193 @@ function bindSnapshotToReceiver(snapshot, sessionId, receiverId) {
 }
 
 export function createGoogleCastSenderAdapter({
-  applicationId,namespace="urn:x-cast:com.matumbo.objectspace.v1",
-  castRoot=globalThis.cast,onStatus=()=>{},receiverId="cast-receiver",
-}={}) {
-  if(typeof applicationId!=="string"||!applicationId.trim())throw new TypeError("Registered Google Cast application ID required");
-  const framework=castRoot?.framework;
-  if(!framework?.CastContext)throw new Error("GOOGLE_CAST_SDK_UNAVAILABLE");
-  const context=framework.CastContext.getInstance();
-  context.setOptions({receiverApplicationId:applicationId,autoJoinPolicy:framework.AutoJoinPolicy?.ORIGIN_SCOPED});
-  let session=null,sessionId=null,connected=false;
-  const identity=createEndpointIdentity(receiverId);
-  async function connect(){
-    if(connected&&session)return true;
-    session=context.getCurrentSession();
-    if(!session){await context.requestSession();session=context.getCurrentSession();}
-    if(!session)throw new Error("GOOGLE_CAST_SESSION_NOT_ESTABLISHED");
-    sessionId=String(session.getSessionId?.()??"");
-    if(!sessionId)throw new Error("GOOGLE_CAST_SESSION_ID_MISSING");
-    connected=true;onStatus({state:"connected",sessionId});return true;
+  applicationId, namespace = 'urn:x-cast:com.matumbo.objectspace.v1',
+  castRoot = globalThis.cast, onStatus = () => {}, receiverId = 'cast-receiver',
+  acknowledgementTimeoutMs = 60000, connectTimeoutMs = 15000, disconnectTimeoutMs = 15000,
+} = {}) {
+  if (typeof applicationId !== 'string' || !applicationId.trim()) throw new TypeError('Registered Google Cast application ID required');
+  const framework = castRoot?.framework, context = framework?.CastContext?.getInstance?.();
+  const eventType = framework?.CastContextEventType?.SESSION_STATE_CHANGED;
+  if (!context || !eventType || typeof context.addEventListener !== 'function' || typeof context.removeEventListener !== 'function') {
+    throw new Error('GOOGLE_CAST_SDK_LIFECYCLE_UNAVAILABLE');
   }
-  async function send(payload){
-    if(!connected||!session)throw new Error("GOOGLE_CAST_DISCONNECTED");
-    await session.sendMessage(namespace,payload);
+  if (![acknowledgementTimeoutMs, connectTimeoutMs, disconnectTimeoutMs].every(value => Number.isFinite(value) && value > 0)) {
+    throw new TypeError('GOOGLE_CAST_TIMEOUT_INVALID');
   }
-  return Object.freeze({
-    id:identity.id,
-    requiresExplicitConnection:true,
-    async bindSnapshot(snapshot){
-      if(!connected)throw new Error("GOOGLE_CAST_DISCONNECTED");
-      return bindSnapshotToReceiver(snapshot,sessionId,receiverId);
+  context.setOptions({ receiverApplicationId: applicationId, autoJoinPolicy: framework.AutoJoinPolicy?.ORIGIN_SCOPED });
+  const states = framework.SessionState;
+  if (!states?.SESSION_STARTED || !states?.SESSION_RESUMED || !states?.SESSION_ENDED || !states?.NO_SESSION) {
+    throw new Error('GOOGLE_CAST_SESSION_STATES_UNAVAILABLE');
+  }
+  let session = null, sessionId = null, generation = 0, pending = null, pendingAck = null;
+  let phase = 'idle', worldSynced = false, appliedRevision = null, appliedDigest = null;
+  let removeListeners = null, cancelConnectWait = null, stoppingSession = null, closing = null, stopUnconfirmed = false, ambiguousStop = false;
+  const observers = new Set();
+  const activeState = target => [states.SESSION_STARTED, states.SESSION_RESUMED].includes(target?.getSessionState?.());
+  const connected = () => Boolean(session && sessionId && context.getCurrentSession() === session
+    && activeState(session) && String(session.getSessionId?.() ?? '') === sessionId);
+  const getSnapshot = () => freeze({ connected: connected(), sessionId: connected() ? sessionId : null, receiverId,
+    phase, worldSynced: connected() && worldSynced, appliedRevision, appliedDigest,
+    pending: Boolean(pending || pendingAck), stopUnconfirmed });
+  function report(value) {
+    phase = value.state;
+    const status = freeze({ ...getSnapshot(), ...value });
+    for (const observer of [onStatus, ...observers]) try { observer(status); } catch {}
+  }
+  function finishAck(error) {
+    const waiting = pendingAck; if (!waiting) return;
+    pendingAck = null; clearTimeout(waiting.timer); worldSynced = !error;
+    if (error) { report({ state: 'sync-failed', reason: error.message }); waiting.reject(error); return; }
+    appliedRevision = waiting.snapshot.viewRevision; appliedDigest = waiting.snapshot.contentDigest;
+    const receipt = freeze({ applied: true, sessionId, receiverId, presenterId: waiting.snapshot.presenterId,
+      viewRevision: appliedRevision, contentDigest: appliedDigest });
+    report({ state: 'world-synced', viewRevision: appliedRevision }); waiting.resolve(receipt);
+  }
+  function clear() {
+    finishAck(new Error('GOOGLE_CAST_RECEIVER_DISCONNECTED'));
+    try { removeListeners?.(); } catch {} removeListeners = null;
+    session = null; sessionId = null; worldSynced = false; appliedRevision = null; appliedDigest = null;
+  }
+  function receive(messageNamespace, data, target, attempt) {
+    if (messageNamespace !== namespace || session !== target || attempt !== generation || !connected() || !pendingAck) return;
+    let message;
+    try { if (typeof data === 'string' && data.length > 4096) return; message = typeof data === 'string' ? JSON.parse(data) : data; } catch { return; }
+    const snapshot = pendingAck.snapshot;
+    if (!message || !['matumbo:presentation-applied', 'matumbo:presentation-rejected'].includes(message.type)
+      || message.sessionId !== sessionId || message.receiverId !== receiverId || message.presenterId !== snapshot.presenterId
+      || message.viewRevision !== snapshot.viewRevision || message.contentDigest !== snapshot.contentDigest) return;
+    finishAck(message.type === 'matumbo:presentation-applied' ? null : new Error('GOOGLE_CAST_WORLD_APPLICATION_REJECTED'));
+  }
+  function attach(target, attempt) {
+    if (!target || !['getSessionId', 'getSessionState', 'addMessageListener', 'removeMessageListener', 'sendMessage'].every(name => typeof target[name] === 'function')) {
+      throw new Error('GOOGLE_CAST_SESSION_UNUSABLE');
+    }
+    const id = String(target.getSessionId() ?? '');
+    if (!id || !activeState(target) || context.getCurrentSession() !== target) throw new Error('GOOGLE_CAST_SESSION_NOT_ESTABLISHED');
+    session = target; sessionId = id;
+    const message = (channel, data) => receive(channel, data, target, attempt);
+    const changed = () => {
+      if (session !== target || attempt !== generation || connected()) return;
+      clear(); report({ state: 'disconnected' });
+    };
+    removeListeners = () => { target.removeMessageListener(namespace, message); context.removeEventListener(eventType, changed); };
+    target.addMessageListener(namespace, message); context.addEventListener(eventType, changed);
+    report({ state: 'connected', sessionId });
+  }
+  async function closeTarget(target) {
+    if (!target) return;
+    if (closing?.target === target) return closing.promise;
+    stoppingSession = target;
+    const ended = () => context.getCurrentSession() !== target
+      || [states.SESSION_ENDED, states.NO_SESSION].includes(target.getSessionState?.());
+    if (ended()) { stoppingSession = null; stopUnconfirmed = false; return; }
+    const closingTask = new Promise((resolve, reject) => {
+      let timer, done = false;
+      const finish = error => { if (done) return; done = true; clearTimeout(timer); context.removeEventListener(eventType, changed); error ? reject(error) : resolve(); };
+      const changed = () => { if (ended()) finish(); };
+      context.addEventListener(eventType, changed);
+      timer = setTimeout(() => finish(new Error('GOOGLE_CAST_STOP_UNCONFIRMED')), disconnectTimeoutMs);
+      try {
+        const stopping = typeof target.endSession === 'function' ? target.endSession(true)
+          : context.getCurrentSession() === target && typeof context.endCurrentSession === 'function' ? context.endCurrentSession(true)
+          : Promise.reject(new Error('GOOGLE_CAST_STOP_UNAVAILABLE'));
+        Promise.resolve(stopping).then(changed, finish); changed();
+      } catch (error) { finish(error); }
+    });
+    const closingToken = { target, promise: closingTask }; closing = closingToken;
+    try { await closingTask; if (stoppingSession === target) stoppingSession = null; stopUnconfirmed = false; }
+    catch (error) { stopUnconfirmed = true; report({ state: 'stop-unconfirmed', reason: 'GOOGLE_CAST_STOP_UNCONFIRMED' }); throw error; }
+    finally { if (closing === closingToken) closing = null; }
+  }
+  function connect() {
+    if (stopUnconfirmed || stoppingSession) return Promise.reject(new Error('GOOGLE_CAST_STOP_UNCONFIRMED'));
+    if (connected()) return Promise.resolve(true);
+    if (pending) return pending;
+    clear(); const attempt = ++generation;
+    let requested, ownedTarget = context.getCurrentSession();
+    // Capture the SDK event's exact session while the chooser is pending.
+    // A later current session can belong to another platform interaction.
+    const observed = event => {
+      const candidate = event?.session;
+      if (!ownedTarget && candidate && [states.SESSION_STARTING, states.SESSION_STARTED, states.SESSION_RESUMED]
+        .includes(event.sessionState ?? candidate.getSessionState?.())) ownedTarget = candidate;
+    };
+    context.addEventListener(eventType, observed);
+    // The real chooser starts in the explicit user-activation turn.
+    try { requested = ownedTarget ?? context.requestSession(); }
+    catch (error) { context.removeEventListener(eventType, observed); report({ state: 'failed', reason: 'GOOGLE_CAST_SESSION_REQUEST_FAILED' }); return Promise.reject(error); }
+    let target = ownedTarget;
+    const task = Promise.resolve(requested).then(async () => {
+      target = ownedTarget ?? (attempt === generation ? context.getCurrentSession() : null);
+      if (attempt !== generation) {
+        if (!target && context.getCurrentSession()) {
+          ambiguousStop = true; stopUnconfirmed = true;
+          report({ state: 'stop-unconfirmed', reason: 'GOOGLE_CAST_CANCELED_SESSION_NOT_IDENTIFIED' });
+        }
+        throw new Error('GOOGLE_CAST_CONNECT_CANCELED');
+      }
+      if (target && context.getCurrentSession() !== target) throw new Error('GOOGLE_CAST_SESSION_REPLACED');
+      if (!activeState(target)) await new Promise((resolve, reject) => {
+        let timer, done = false;
+        const finish = error => { if (done) return; done = true; clearTimeout(timer); context.removeEventListener(eventType, changed); if (cancelConnectWait === finish) cancelConnectWait = null; error ? reject(error) : resolve(); };
+        const changed = () => {
+          const current = context.getCurrentSession();
+          if (!target) target = ownedTarget ?? current;
+          if (target && current !== target) { finish(new Error('GOOGLE_CAST_SESSION_REPLACED')); return; }
+          if (attempt !== generation) finish(new Error('GOOGLE_CAST_CONNECT_CANCELED'));
+          else if (activeState(target)) finish();
+          else if ([states.SESSION_ENDED, states.SESSION_START_FAILED, states.NO_SESSION].includes(context.getSessionState?.())) finish(new Error('GOOGLE_CAST_SESSION_NOT_ESTABLISHED'));
+        };
+        cancelConnectWait = finish; context.addEventListener(eventType, changed);
+        timer = setTimeout(() => finish(new Error('GOOGLE_CAST_CONNECT_TIMEOUT')), connectTimeoutMs); changed();
+      });
+      if (attempt !== generation) throw new Error('GOOGLE_CAST_CONNECT_CANCELED');
+      attach(target, attempt);
+      if (attempt !== generation || !connected()) throw new Error('GOOGLE_CAST_RECEIVER_DISCONNECTED');
+      return true;
+    }).catch(async error => {
+      if (session === target) clear();
+      try { await closeTarget(target); } catch (closeError) { error.cleanupError = String(closeError?.message ?? closeError); }
+      if (attempt === generation) report({ state: stopUnconfirmed ? 'stop-unconfirmed' : 'failed', reason: error.message });
+      throw error;
+    }).finally(() => { context.removeEventListener(eventType, observed); if (pending === task) { pending = null; report({ state: phase }); } });
+    pending = task; report({ state: 'connecting' }); return task;
+  }
+  async function send(snapshot, type) {
+    if (!connected()) throw new Error('GOOGLE_CAST_RECEIVER_DISCONNECTED');
+    if (snapshot?.sessionId !== sessionId || snapshot.receiverId !== receiverId
+      || snapshot.viewContext?.sessionId !== sessionId || snapshot.viewContext?.receiverId !== receiverId
+      || snapshot.viewContext?.presenterId !== snapshot.presenterId) throw new Error('GOOGLE_CAST_RECEIVER_BINDING_MISMATCH');
+    if (!Number.isSafeInteger(snapshot.viewRevision) || snapshot.viewRevision < 0 || typeof snapshot.contentDigest !== 'string' || !snapshot.contentDigest) {
+      throw new Error('GOOGLE_CAST_SNAPSHOT_IDENTITY_REQUIRED');
+    }
+    if (pendingAck) throw new Error('GOOGLE_CAST_UPDATE_PENDING');
+    worldSynced = false; const target = session, attempt = generation;
+    return new Promise((resolve, reject) => {
+      const waiting = { snapshot, resolve, reject, timer: null }; pendingAck = waiting;
+      waiting.timer = setTimeout(() => { if (pendingAck === waiting) finishAck(new Error('GOOGLE_CAST_ACKNOWLEDGEMENT_TIMEOUT')); }, acknowledgementTimeoutMs);
+      report({ state: 'synchronizing', viewRevision: snapshot.viewRevision });
+      if (pendingAck !== waiting) return;
+      if (attempt !== generation || session !== target || !connected()) { finishAck(new Error('GOOGLE_CAST_RECEIVER_DISCONNECTED')); return; }
+      try { Promise.resolve(target.sendMessage(namespace, { type, snapshot })).catch(() => { if (pendingAck === waiting && attempt === generation && session === target) finishAck(new Error('GOOGLE_CAST_SNAPSHOT_SEND_FAILED')); }); }
+      catch { if (pendingAck === waiting && attempt === generation && session === target) finishAck(new Error('GOOGLE_CAST_SNAPSHOT_SEND_FAILED')); }
+    });
+  }
+  return freeze({ id: receiverId, requiresExplicitConnection: true,
+    async bindSnapshot(snapshot) { if (!connected()) throw new Error('GOOGLE_CAST_RECEIVER_DISCONNECTED'); return bindSnapshotToReceiver(snapshot, sessionId, receiverId); },
+    async verifyBinding(_base, bound) { return Boolean(connected() && sessionId === bound?.sessionId && bound.receiverId === receiverId); },
+    publishSnapshot: snapshot => send(snapshot, 'snapshot'), publishUpdate: snapshot => send(snapshot, 'update'),
+    async disconnect() {
+      ++generation; cancelConnectWait?.(new Error('GOOGLE_CAST_CONNECT_CANCELED'));
+      const target = session ?? stoppingSession; clear(); report({ state: 'disconnecting' });
+      try {
+        if (ambiguousStop && context.getCurrentSession()) throw new Error('GOOGLE_CAST_STOP_UNCONFIRMED');
+        await closeTarget(target); ambiguousStop = false; stopUnconfirmed = false; report({ state: 'disconnected' });
+      }
+      catch (error) { stopUnconfirmed = true; report({ state: 'stop-unconfirmed', reason: 'GOOGLE_CAST_STOP_UNCONFIRMED' }); throw error; }
     },
-    async verifyBinding(_base,bound){return Boolean(connected&&session&&String(session.getSessionId?.()??"")===bound.sessionId&&bound.receiverId===receiverId);},
-    publishSnapshot:snapshot=>send({type:"snapshot",snapshot}),
-    publishUpdate:snapshot=>send({type:"update",snapshot}),
-    async disconnect(){connected=false;session=null;sessionId=null;await context.endCurrentSession?.(true);onStatus({state:"disconnected"});},
-    async reconnect(){return connect();},
-    connect,
-    getSnapshot:()=>freeze({connected,sessionId,receiverId}),
+    reconnect: connect, connect, getSnapshot,
+    subscribeStatus(listener) { if (typeof listener !== 'function') throw new TypeError('GOOGLE_CAST_STATUS_LISTENER_REQUIRED'); observers.add(listener); return () => observers.delete(listener); },
   });
 }
 
@@ -60,52 +209,94 @@ export function createGoogleCastReceiverAdapter({
   receiverContext=globalThis.cast?.framework?.CastReceiverContext?.getInstance?.(),
   namespace="urn:x-cast:com.matumbo.objectspace.v1",validateSnapshot,onSnapshot=()=>{},onStatus=()=>{},
 }={}) {
-  if(!receiverContext||typeof receiverContext.addCustomMessageListener!=="function"||typeof validateSnapshot!=="function") {
-    throw new TypeError("Google Cast receiver context and snapshot validator required");
+  if(!receiverContext||typeof receiverContext.addCustomMessageListener!=="function"
+    ||typeof receiverContext.sendCustomMessage!=="function"||typeof validateSnapshot!=="function") {
+    throw new TypeError("Google Cast receiver context, message sender and snapshot validator required");
   }
-  let started=false,closed=false,pinnedSenderId=null,pinnedSessionId=null;
-  const listener=async event=>{
-    if(closed)return;
+  let started=false,closed=false,pinnedSenderId=null,pinnedSessionId=null,messageQueue=Promise.resolve();
+  const report=value=>{if(!closed)try{onStatus(value);}catch{}};
+  function authenticatedSender(senderId){
+    if(!senderId)throw new Error("CAST_AUTHENTICATED_SENDER_ID_REQUIRED");
+    if(typeof receiverContext.getSenders!=="function")throw new Error("CAST_RECEIVER_SENDER_DIRECTORY_UNAVAILABLE");
+    const senders=receiverContext.getSenders();
+    if(!Array.isArray(senders))throw new Error("CAST_RECEIVER_SENDER_DIRECTORY_UNAVAILABLE");
+    const sender=senders.find(value=>(value?.senderId??value?.id)===senderId);
+    if(!sender)throw new Error("CAST_SENDER_NOT_IN_AUTHENTICATED_RECEIVER_SESSION");
+    return sender;
+  }
+  function canReply(senderId,sessionId){
+    if(closed||pinnedSenderId!==senderId||pinnedSessionId!==sessionId)return false;
+    try{return Boolean(authenticatedSender(senderId));}catch{return false;}
+  }
+  function reply(type,snapshot,senderId){
+    receiverContext.sendCustomMessage(namespace,senderId,{type,sessionId:snapshot.sessionId,
+      receiverId:snapshot.receiverId,presenterId:snapshot.presenterId,
+      viewRevision:snapshot.viewRevision,contentDigest:snapshot.contentDigest});
+  }
+  async function receive(event){
+    if(closed)return false;
     const message=event?.data;
-    if(!message||!["snapshot","update"].includes(message.type))return;
+    if(!message||!["snapshot","update"].includes(message.type))return false;
+    const senderId=typeof event?.senderId==="string"?event.senderId:"";
+    let boundSnapshot=null;
     try {
-      const senderId=typeof event?.senderId==="string"?event.senderId:"";
-      if(!senderId)throw new Error("CAST_AUTHENTICATED_SENDER_ID_REQUIRED");
-      if(typeof receiverContext.getSenders!=="function")throw new Error("CAST_RECEIVER_SENDER_DIRECTORY_UNAVAILABLE");
-      const senders=receiverContext.getSenders();
-      if(!Array.isArray(senders))throw new Error("CAST_RECEIVER_SENDER_DIRECTORY_UNAVAILABLE");
-      const authenticatedSender=senders.find(sender=>(sender?.senderId??sender?.id)===senderId);
-      if(!authenticatedSender)throw new Error("CAST_SENDER_NOT_IN_AUTHENTICATED_RECEIVER_SESSION");
+      const sender=authenticatedSender(senderId);
       const sessionId=typeof message.snapshot?.sessionId==="string"?message.snapshot.sessionId:"";
       if(!sessionId)throw new Error("CAST_PRESENTATION_SESSION_ID_REQUIRED");
       if(pinnedSenderId&&(pinnedSenderId!==senderId||pinnedSessionId!==sessionId)) {
         throw new Error("CAST_RECEIVER_SESSION_REBIND_REQUIRES_NEW_RECEIVER");
       }
       const snapshot=await validateSnapshot(message.snapshot,{
-        transport:"cast",senderId,sessionId,authenticatedSender,receiverContext,
+        transport:"cast",senderId,sessionId,authenticatedSender:sender,receiverContext,
       });
+      if(closed)return false;
+      authenticatedSender(senderId);
       if(snapshot?.sessionId!==sessionId||snapshot?.receiverId!=="cast-receiver"
         ||snapshot?.viewContext?.sessionId!==sessionId
-        ||snapshot?.viewContext?.receiverId!=="cast-receiver") {
+        ||snapshot?.viewContext?.receiverId!=="cast-receiver"
+        ||snapshot?.viewContext?.presenterId!==snapshot?.presenterId) {
         throw new Error("CAST_RECEIVER_SNAPSHOT_SESSION_BINDING_MISMATCH");
       }
-      pinnedSenderId=senderId;
-      pinnedSessionId=sessionId;
-      await onSnapshot(snapshot,{senderId,sessionId,transport:"cast",authenticated:true,type:message.type});
-      onStatus({state:"snapshot-accepted",revision:snapshot.viewRevision,senderId,sessionId});
+      if(typeof snapshot.presenterId!=="string"||!snapshot.presenterId
+        ||!Number.isSafeInteger(snapshot.viewRevision)||snapshot.viewRevision<0
+        ||typeof snapshot.contentDigest!=="string"||!snapshot.contentDigest) {
+        throw new Error("CAST_SNAPSHOT_IDENTITY_REQUIRED");
+      }
+      pinnedSenderId=senderId;pinnedSessionId=sessionId;boundSnapshot=snapshot;
+      const receipt=await onSnapshot(snapshot,{senderId,sessionId,transport:"cast",authenticated:true,type:message.type});
+      if(!canReply(senderId,sessionId))return false;
+      // A transport send or fallback render is not an application receipt.
+      if(receipt?.applied!==true||receipt.viewRevision!==snapshot.viewRevision||receipt.contentDigest!==snapshot.contentDigest) {
+        throw new Error("CAST_WORLD_APPLICATION_NOT_CONFIRMED");
+      }
+      reply("matumbo:presentation-applied",snapshot,senderId);
+      report({state:"snapshot-accepted",revision:snapshot.viewRevision,senderId,sessionId});
+      report({state:"world-applied",revision:snapshot.viewRevision,senderId,sessionId});
+      return true;
     } catch(error) {
-      onStatus({state:"rejected",reason:String(error?.message??error)});
+      report({state:"rejected",reason:String(error?.message??error)});
+      if(boundSnapshot&&canReply(senderId,boundSnapshot.sessionId))try{
+        reply("matumbo:presentation-rejected",boundSnapshot,senderId);
+      }catch{}
+      return false;
     }
+  }
+  // Serial validation/application keeps the original sender/session pin stable
+  // and prevents a newer view from superseding an unacknowledged frame request.
+  const listener=event=>{
+    if(closed)return Promise.resolve(false);
+    messageQueue=messageQueue.then(()=>receive(event)).catch(()=>false);
+    return messageQueue;
   };
   function start(){
-    if(started)return;
+    if(started||closed)return;
     receiverContext.addCustomMessageListener(namespace,listener);
-    receiverContext.start();started=true;onStatus({state:"receiver-ready"});
+    receiverContext.start();started=true;report({state:"receiver-ready"});
   }
   function destroy(){
     if(closed)return;closed=true;
-    receiverContext.removeCustomMessageListener?.(namespace);
-    receiverContext.stop?.();
+    try{receiverContext.removeCustomMessageListener?.(namespace,listener);}catch{}
+    try{receiverContext.stop?.();}catch{}
     pinnedSenderId=null;pinnedSessionId=null;
   }
   return Object.freeze({
@@ -453,6 +644,17 @@ export function mountOneTapPresentationControl({
       for(const element of elements)element.remove();
       nextContainer.append(...elements);container=nextContainer;return true;
     },
-    destroy(){if(disposed)return;disposed=true;++epoch;stopHands();for(const unsubscribe of unsubscribers)unsubscribe();for(const element of elements)element.remove();},
+    destroy(){
+      if(disposed)return;disposed=true;++epoch;stopHands();
+      // Invalidate a queued activation before the publisher can drain it, or
+      // settle an activation already waiting for its application receipt.
+      // Completed sessions may belong to the existing runtime handoff owner.
+      const request=activation;
+      if(request)try{
+        Promise.resolve(onDisconnected(request.name,request.adapter)).catch(()=>failedStop(request.name));
+      }catch{failedStop(request.name);}
+      for(const unsubscribe of unsubscribers)unsubscribe();
+      for(const element of elements)element.remove();
+    },
   });
 }
