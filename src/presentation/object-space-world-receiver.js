@@ -230,6 +230,8 @@ export async function applyObjectSpaceReceiverSnapshot({
       movement.setSelectedObjectId?.(verified.viewContext.selectedObjectId,{publishChange:false});
       applyCameraPose(camera,controls,verified.viewContext.camera);
       movement.syncFromRenderer("presentation-receiver-clear");
+      // Commit the final pose silently, consuming its coalesced camera event.
+      movement.setSelectedObjectId?.(verified.viewContext.selectedObjectId,{publishChange:false});
       return freeze({objectId:null,regionId:null,objectPath:[],viewRevision:verified.viewRevision,
         contentDigest:verified.contentDigest,runtimeSnapshot:runtime.getInsideSnapshot()});
     } catch(error) {
@@ -299,9 +301,11 @@ export async function applyObjectSpaceReceiverSnapshot({
       expectedPresentationContent,
     );
 
-    movement.setSelectedObjectId?.(targetObjectId);
     applyCameraPose(camera, controls, verified.viewContext.camera);
     movement.syncFromRenderer("presentation-receiver-snapshot");
+    // Selection forces the movement owner's final pose publication and clears
+    // camera events queued by its 80 ms coalescing window before receipt capture.
+    movement.setSelectedObjectId?.(targetObjectId);
 
     return freeze({
       objectId: targetObjectId,

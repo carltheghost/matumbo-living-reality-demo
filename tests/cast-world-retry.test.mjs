@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createWorldMovement } from "../src/render/world-movement.js";
 import * as THREE from "../vendor/three-r179.1/build/three.module.js";
 import {
   createObjectSpacePresentationSnapshot,
@@ -319,3 +320,51 @@ test('nonfinite receiver camera components cannot replay a receipt', async t => 
     assert.ok(Object.is(component[axis], value), 'rejected retry must not reapply the saved pose');
   }
 });
+
+
+for (const clear of [false, true]) {
+  test(`real movement finishes ${clear ? 'clear' : 'interior'} publication before receipt capture`, async t => {
+    // Keep the actual movement coalescing clock and OrbitControls callbacks.
+    // Exercise both sides of the owner's 80 ms publication interval.
+    for (const applicationDelay of [0, 160]) {
+      const f = await realControlsFixture(t), events = [], selectionAssignments = [];
+      let now = 1000, selected = null;
+      const movement = createWorldMovement({ THREE, camera: f.camera, controls: f.controls,
+        worldId, worldVersion, now: () => now,
+        documentRoot: { addEventListener() {}, removeEventListener() {} },
+        getSelectedObjectId: () => selected,
+        onSelectedObjectId: id => { selected = id; selectionAssignments.push(id); },
+        getObjectIndex: () => ({ worldVersion, objectIds: [objectId, neighborId] }),
+        onViewContext: context => events.push({ reason: context.reason, selected: context.viewContext.selectedObjectId }),
+      });
+      t.after(() => movement.destroy());
+      f.child.__TUMBO_WORLD_MOVEMENT__ = movement;
+      if (clear) movement.setSelectedObjectId(objectId);
+      const eventsBeforeApplication = events.length, assignmentsBeforeApplication = selectionAssignments.length;
+      now += applicationDelay;
+      const clearValue = clear ? await f.bound(12, { clear: true }) : null;
+      const snapshot = clear ? { ...clearValue, viewContext: { ...clearValue.viewContext,
+        camera: f.snapshot.viewContext.camera } } : f.snapshot;
+      await f.send(snapshot);
+      assert.equal(f.castReplies.at(-1).message.type, 'matumbo:presentation-applied');
+      const revision = movement.getSnapshot().viewRevision, path = [...f.local.path];
+      const eventsAfterApplication = events.length;
+      now += 96;
+      movement.update(0.096);
+      f.controls.update();
+      assert.equal(movement.getSnapshot().viewRevision, revision,
+        'idle frame must not finish publication of an already acknowledged application');
+      assert.equal(events.length, eventsAfterApplication, 'no application camera event may remain queued');
+      await f.send(snapshot);
+      assert.equal(f.castReplies.at(-1).message.type, 'matumbo:presentation-applied');
+      assert.equal(movement.getSnapshot().viewRevision, revision, 'receipt replay must not reapply the world');
+      assert.deepEqual(f.local.path, path);
+      assert.equal(movement.getSnapshot().viewContext.selectedObjectId, clear ? null : objectId);
+      if (clear) {
+        assert.equal(events.length, eventsBeforeApplication, 'clear retains silent publication without stale selection events');
+        assert.ok(selectionAssignments.slice(assignmentsBeforeApplication).every(id => id === null),
+          'clear callbacks may only assign the accepted empty selection');
+      }
+    }
+  });
+}
