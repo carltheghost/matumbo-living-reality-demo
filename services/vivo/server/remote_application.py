@@ -29,6 +29,7 @@ from .local_application import LocalBridge
 from .application.adaptive_host import AdaptiveApplicationHost
 from .authority.module_routes import install_module_routes
 from .conversation import ConversationAdapter, attach_conversation_routes
+from .free_ai_gateway import FreeAIGateway, attach_free_ai_routes
 from .council_memory import EvidenceVault, attach_memory_routes
 from .geometry import Geometry
 
@@ -443,10 +444,11 @@ def remote_index():
     return source
 
 
-async def make_remote_app(data_dir, owner_token, origin, *, store="posix", conversation_adapter=None):
+async def make_remote_app(data_dir, owner_token, origin, *, store="posix", conversation_adapter=None, free_ai_gateway=None):
     gateway = RemoteGateway(Path(data_dir), owner_token, origin, store=store)
     conversation = conversation_adapter or ConversationAdapter.from_env()
     memory = EvidenceVault(gateway.data_dir / "neural-memory.sqlite")
+    free_ai = free_ai_gateway if free_ai_gateway is not None else FreeAIGateway(gateway.data_dir / "free-ai-usage.sqlite")
 
     @web.middleware
     async def security(request, handler):
@@ -468,6 +470,7 @@ async def make_remote_app(data_dir, owner_token, origin, *, store="posix", conve
     app["gateway"] = gateway
     app["conversation"] = conversation
     app["neural_memory"] = memory
+    app["free_ai_gateway"] = free_ai
     install_module_routes(app, REPOSITORY)
     grids = {d: Geometry("flat", d).sample_grid() for d in (4, 11)}
 
@@ -515,6 +518,7 @@ async def make_remote_app(data_dir, owner_token, origin, *, store="posix", conve
         identity_for_token=conversation_identity,
     )
 
+    attach_free_ai_routes(app, gateway=free_ai, origin=origin, authenticate=gateway.authenticate)
     attach_memory_routes(app, vault=memory, origin=origin, authenticate=gateway.authenticate,
                          invitations=gateway.invites.list)
 
@@ -549,6 +553,11 @@ async def make_remote_app(data_dir, owner_token, origin, *, store="posix", conve
         memory.close()
 
     app.on_cleanup.append(close_memory)
+
+    async def close_free_ai(_app):
+        free_ai.close()
+
+    app.on_cleanup.append(close_free_ai)
     return app
 
 

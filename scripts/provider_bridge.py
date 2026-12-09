@@ -28,6 +28,9 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 _gpt_spec = importlib.util.spec_from_file_location("matumbo_gpt_bridge", Path(__file__).with_name("gpt_bridge.py"))
 gpt_bridge = importlib.util.module_from_spec(_gpt_spec)
 _gpt_spec.loader.exec_module(gpt_bridge)
+_task_spec = importlib.util.spec_from_file_location("matumbo_nvidia_tasks", Path(__file__).with_name("nvidia_task_adapters.py"))
+nvidia_tasks = importlib.util.module_from_spec(_task_spec)
+_task_spec.loader.exec_module(nvidia_tasks)
 
 UPSTREAM = "https://integrate.api.nvidia.com/v1/chat/completions"
 DEFAULT_MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
@@ -210,7 +213,13 @@ def nvidia_request(prompt, api_key, model):
     }
     if model == DEFAULT_MODEL:
         payload["reasoning_budget"] = 256
-    request = Request(UPSTREAM, data=json.dumps(payload).encode("utf-8"), headers={
+    return _nvidia_post(UPSTREAM, payload, api_key)
+
+
+def _nvidia_post(endpoint, payload, api_key):
+    if endpoint not in (UPSTREAM, nvidia_tasks.EMBED):
+        raise BridgeError(400, "task_transport_unavailable", "Unapproved NVIDIA endpoint.")
+    request = Request(endpoint, data=json.dumps(payload).encode("utf-8"), headers={
         "Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
         "Accept": "application/json", "User-Agent": "maTumbo-RealityLens-Prototype/1.0",
     }, method="POST")
@@ -305,12 +314,17 @@ class PublicMarketState:
 
 
 class ProviderState:
-    def __init__(self, api_key="", model=DEFAULT_MODEL, requester=nvidia_request, clock=time.monotonic):
+    def __init__(self, api_key="", model=DEFAULT_MODEL, requester=nvidia_request, clock=time.monotonic, *, task_requester=_nvidia_post, enabled_tasks=None):
         self.api_key = api_key.strip()
         self.model = model.strip()
         if not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", self.model):
             raise ValueError("NVIDIA_MODEL must be a catalog model id, for example vendor/model-name.")
         self.requester, self.clock = requester, clock
+        if {model: info[0] for model, info in nvidia_tasks.MODELS.items()} != NVIDIA_SPECIALIZED_TASKS:
+            raise ValueError("NVIDIA specialist registry mismatch.")
+        self.task_requester = task_requester
+        self.enabled_tasks = frozenset(enabled_tasks if enabled_tasks is not None else os.environ.get("NVIDIA_ENABLED_TASK_MODELS", "").split(","))
+        self.task_verified = {}
         self.lock = threading.Lock()
         self.requests = deque()
         self.in_flight = False
@@ -328,6 +342,9 @@ class ProviderState:
             return {
                 "service": "matumbo-provider-bridge", "version": 1,
                 "checkedAt": utc_now(), "credentialsInBrowser": False,
+                "specialistTasks": [{**entry, "enabled": entry["adapterState"] == "wire_ready" and entry["model"] in self.enabled_tasks,
+                    "liveVerified": entry["model"] in self.task_verified,
+                    "verifiedAt": self.task_verified.get(entry["model"])} for entry in nvidia_tasks.catalog()],
                 "providers": [{"id": "nvidia", "label": "NVIDIA NIM", "state": state,
                     "configured": bool(self.api_key), "model": self.model,
                     **nvidia_task_capability(self.model),
@@ -344,21 +361,7 @@ class ProviderState:
         prompt = value.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > MAX_PROMPT_LENGTH:
             raise BridgeError(400, "invalid_prompt", "Enter a prompt of 1 to 4000 characters.")
-        with self.lock:
-            if not self.api_key:
-                raise BridgeError(503, "key_needed", "Set NVIDIA_API_KEY in the server environment and restart the bridge.")
-            require_nvidia_general_chat(self.model)
-            if self.in_flight:
-                raise BridgeError(409, "request_in_progress", "One NVIDIA request is already in progress.")
-            now = self.clock()
-            if now < self.retry_until:
-                raise BridgeError(429, "provider_cooldown", "NVIDIA requested a cooldown. Try again later.", max(1, int(self.retry_until - now + 0.999)))
-            while self.requests and now - self.requests[0] >= 60:
-                self.requests.popleft()
-            if len(self.requests) >= LOCAL_LIMIT_PER_MINUTE:
-                raise BridgeError(429, "local_rate_limit", "The local bridge permits six requests per minute.", max(1, int(60 - (now - self.requests[0]) + 0.999)))
-            self.requests.append(now)
-            self.in_flight = True
+        self._admit(chat=True)
         try:
             response = self.requester(prompt.strip(), self.api_key, self.model)
             if not isinstance(response, dict):
@@ -388,6 +391,59 @@ class ProviderState:
             with self.lock:
                 self.last_error = {"code": "provider_error", "message": "NVIDIA returned an unexpected response."}
             raise BridgeError(502, "provider_error", "NVIDIA returned an unexpected response.") from None
+        finally:
+            with self.lock:
+                self.in_flight = False
+
+
+    def _admit(self, *, chat=False):
+        with self.lock:
+            if not self.api_key:
+                raise BridgeError(503, "key_needed", "Set NVIDIA_API_KEY in the server environment and restart the bridge.")
+            if chat:
+                require_nvidia_general_chat(self.model)
+            if self.in_flight:
+                raise BridgeError(409, "request_in_progress", "One NVIDIA request is already in progress.")
+            now = self.clock()
+            if now < self.retry_until:
+                raise BridgeError(429, "provider_cooldown", "NVIDIA requested a cooldown. Try again later.", max(1, int(self.retry_until - now + 0.999)))
+            while self.requests and now - self.requests[0] >= 60:
+                self.requests.popleft()
+            if len(self.requests) >= LOCAL_LIMIT_PER_MINUTE:
+                raise BridgeError(429, "local_rate_limit", "The local bridge permits six requests per minute.", max(1, int(60 - (now - self.requests[0]) + 0.999)))
+            self.requests.append(now)
+            self.in_flight = True
+
+    def specialist_task(self, value):
+        try:
+            endpoint, payload = nvidia_tasks.prepare(value, self.enabled_tasks)
+        except nvidia_tasks.TaskError as error:
+            raise BridgeError(error.status, error.code, error.message) from None
+        # Refuse to send the server credential even if it appears in the input.
+        if self.api_key and self.api_key in json.dumps(payload, ensure_ascii=False):
+            raise BridgeError(400, "sensitive_task_input", "Credential-like input cannot be sent.")
+        self._admit()
+        model = value["model"]
+        try:
+            raw = self.task_requester(endpoint, payload, self.api_key)
+            try:
+                result = nvidia_tasks.normalize(model, payload, raw)
+            except nvidia_tasks.TaskError as error:
+                raise BridgeError(error.status, error.code, error.message) from None
+            if self.api_key in json.dumps(result, ensure_ascii=False):
+                raise BridgeError(502, "sensitive_task_response", "Specialist result was withheld.")
+            verified = utc_now()
+            with self.lock:
+                self.task_verified[model] = verified
+            return {"provider": "nvidia", "model": model, "task": value["task"],
+                "result": result, "verifiedAt": verified, "advisory": True}
+        except BridgeError as error:
+            with self.lock:
+                if error.retry_after:
+                    self.retry_until = self.clock() + error.retry_after
+            raise
+        except Exception:
+            raise BridgeError(502, "provider_error", "NVIDIA returned an unexpected specialist response.") from None
         finally:
             with self.lock:
                 self.in_flight = False
