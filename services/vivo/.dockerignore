@@ -1,9 +1,0 @@
-.git
-.venv
-**/__pycache__
-data
-reports
-legacy
-tests
-*.zip
-.env

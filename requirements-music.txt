@@ -1,2 +1,0 @@
-# Native NIST ML-DSA-65 signatures and authenticated local storage.
-cryptography==50.0.0

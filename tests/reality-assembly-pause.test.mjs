@@ -83,7 +83,7 @@ function fixture() {
     active: false, saved: null, pausedView: null, destroyed: false, activeLensMode: false,
     setViewControlsVisible: visible => { scope.viewControlsVisible = Boolean(visible); },
     pointer: null, focusPosition: null, focusTarget: null, viewMode: '3d', interaction: 'orbit', activeLensGroup: 'worlds',
-    mountedSurface: null, mountClears: 0, overviews: 0, paints: 0, directoryClosed: 0, orbitCancels: 0, approaches: 0,
+    mountedSurface: null, mountedSurfaces: new Map(), surfaceContextRevision: 0, mountClears: 0, overviews: 0, paints: 0, directoryClosed: 0, orbitCancels: 0, approaches: 0,
     selectedSurface: { hidden: true }, featureMap: new Map([['rooms', { label: 'Rooms' }], ['agent', { label: 'Agent' }]]),
     environmentTexture: new THREE.Texture(), initialLayout: { diagnostics: {} },
     CLEAN_LANDING_CAMERA: { fov: 60 },
@@ -99,7 +99,8 @@ function fixture() {
       setArrange(value) { scope.interaction = value ? 'move' : 'orbit'; },
       resetHome() { scope.homeResets++; } },
     setDirectory: value => { if (!value) scope.directoryClosed++; },
-    clearFeatureSurface: () => { scope.mountClears++; scope.mountedSurface = null; },
+    clearFeatureSurface: () => { scope.mountClears++; scope.mountedSurface = null; scope.mountedSurfaces.clear(); },
+    clearAllFeatureSurfaces: () => { scope.mountClears++; scope.mountedSurface = null; scope.mountedSurfaces.clear(); scope.surfaceContextRevision++; },
     render: () => { scope.paints++; },
     overview: () => { scope.overviews++; scope.clearFeatureSurface(); scope.focusPosition = new THREE.Vector3(36, 25, 110); scope.focusTarget = new THREE.Vector3(0, 2, 0); },
     labelFor: feature => feature.label, say() {},
@@ -122,7 +123,7 @@ function fixture() {
     + source.slice(focusStart, focusEnd) + ',' + source.slice(inspectorStart, inspectorEnd) + '};', scope);
   return { camera, controls, scene, world, root, scope, workspace, owner, insideNavigation, cleanToggle,
     rooms, pinned, canvas, changes, trackingReasons, ...scope.lifecycle,
-    mount() { const front = { draft: 'Preserve this unfinished note' }; const record = { front, featureId: 'rooms' }; scope.mountedSurface = record; return record; },
+    mount() { const front = { draft: 'Preserve this unfinished note' }; const record = { front, featureId: 'rooms' }; scope.mountedSurface = record; scope.mountedSurfaces.set('rooms', record); return record; },
     destroy() { controls.dispose(); rooms.geometry.dispose(); rooms.material.dispose(); pinned.geometry.dispose(); pinned.material.dispose(); } };
 }
 
@@ -297,7 +298,7 @@ test('intentional focusFeature while paused resumes then selects the requested e
     assert.equal(f.owner.getSnapshot().selectedId, 'agent');
     assert.equal(f.scope.spatial.getSnapshot().focusedId, 'agent'); assert.equal(f.scope.approaches, 1);
     assert.equal(f.scope.overviews, overviews); assert.equal(f.scope.mountClears, clears);
-    assert.equal(f.scope.mountedSurface, surface);
+    assert.equal(f.scope.mountedSurfaces.get('rooms'), surface, 'the previously mounted neighbor remains registered');
     assert.deepEqual(f.owner.getSnapshot().objects, before.objects);
     assert.deepEqual(f.owner.getSnapshot().frames, before.frames);
     assert.equal(f.owner.getSnapshot().revision, before.revision);
@@ -333,7 +334,7 @@ test('explicit main-compatible open feature navigation resumes and selects only 
     assert.equal(f.owner.getSnapshot().selectedId, 'agent');
     assert.equal(f.scope.spatial.getSnapshot().focusedId, 'agent'); assert.equal(f.scope.approaches, 1);
     assert.equal(f.scope.overviews, overviews); assert.equal(f.scope.mountClears, clears);
-    assert.equal(f.scope.mountedSurface, surface); assert.equal(f.pinned.parent, pinnedParent);
+    assert.equal(f.scope.mountedSurfaces.get('rooms'), surface, 'explicit navigation does not discard the neighboring surface'); assert.equal(f.pinned.parent, pinnedParent);
     assert.deepEqual(f.owner.getSnapshot().objects, before.objects);
     assert.deepEqual(f.owner.getSnapshot().frames, before.frames);
     assert.equal(f.owner.getSnapshot().revision, before.revision);
