@@ -17,7 +17,7 @@ function eventTarget() {
     },
   };
 }
-function makeDocument() {
+function makeDocument({popover=true}={}) {
   const doc={...eventTarget(),hidden:false,activeElement:null};
   const view={...eventTarget(),innerWidth:390,innerHeight:844,intervals:new Map(),serial:0,
     setInterval(fn){const id=++this.serial;this.intervals.set(id,fn);return id;},clearInterval(id){this.intervals.delete(id);}};
@@ -39,11 +39,17 @@ function makeDocument() {
       remove(){if(this.parentElement){this.parentElement.children=this.parentElement.children.filter(child=>child!==this);this.parentElement=null;}},
       setAttribute(name,value){this.attributes[name]=String(value);if(name==='id')this.id=String(value);if(name==='class')this.className=String(value);if(name==='value')this.value=String(value);if(['hidden','checked','disabled'].includes(name))this[name]=true;if(name.startsWith('data-'))this.dataset[name.slice(5).replace(/-([a-z])/g,(_,letter)=>letter.toUpperCase())]=String(value);},
       getAttribute(name){return this.attributes[name]??null;},
+      matches(selector){return selector===':popover-open'?this.popoverVisible===true:matches(this,selector);},
       closest(selector){for(let current=this;current;current=current.parentElement)if(matches(current,selector))return current;return null;},
       querySelector(selector){return this.querySelectorAll(selector)[0]??null;},
       querySelectorAll(selector){const result=[];const visit=node=>{for(const child of node.children){if(matches(child,selector))result.push(child);visit(child);}};visit(this);return result;},
       focus(){doc.activeElement=this;},click(){if(!this.disabled)this.dispatch('click');},
     };
+    if(popover){
+      el.popoverVisible=false;el.popoverShows=0;el.popoverHides=0;
+      el.showPopover=function(){assert.equal(this.getAttribute('popover'),'manual');assert.equal(this.isConnected,true);this.popoverVisible=true;this.popoverShows++;};
+      el.hidePopover=function(){this.popoverVisible=false;this.popoverHides++;};
+    }
     Object.defineProperty(el,'innerHTML',{set(html){
       for(const child of [...el.children])child.remove();const stack=[el],voids=new Set(['INPUT','LINK','BR','HR','IMG']);
       for(const match of html.matchAll(/<\/?[a-z][^>]*>/gi)){
@@ -62,8 +68,8 @@ function makeDocument() {
   doc.getElementById=id=>doc.body.querySelector(`#${id}`)??doc.head.querySelector(`#${id}`);
   return doc;
 }
-function fixture() {
-  const doc=makeDocument(),calls=[],stats={cameraEnabled:0,cameraDisabled:0,eyeEnabled:0,eyeDisabled:0,eyeDestroyed:0,calibrationCleared:0,processedFrames:[],captures:[],detection:[]};
+function fixture({popover=true}={}) {
+  const doc=makeDocument({popover}),calls=[],stats={cameraEnabled:0,cameraDisabled:0,eyeEnabled:0,eyeDisabled:0,eyeDestroyed:0,calibrationCleared:0,processedFrames:[],captures:[],detection:[]};
   let now=0,state='idle',source={kind:'camera',id:'camera-a',mirrored:true,width:640,height:480},handDetection=true;
   let interactionHandler=null,openHandler=null,eyeCallbacks;
   const stateSubscribers=new Set(),frameSubscribers=new Set();
@@ -257,4 +263,56 @@ test('the shared stop control releases both models, clears held input and teardo
   assert.equal(f.sourcePanel.parentElement,f.doc.body,'unmount restores the same source owner instead of deleting its controls');
   assert.equal(f.sourcePanel.hidden,true);assert.equal(f.sourcePanel.querySelector('video'),f.video);
   assert.equal(f.stats.eyeDestroyed,1);assert.equal(f.doc.defaultView.intervals.size,0);assert.equal(f.doc.getElementById('hands-eyes-panel'),null);
+});
+
+
+test('the same Hands drawer enters the native top layer once, and close/Escape release it without media acquisition',()=>{
+  const f=fixture(),panel=f.doc.getElementById('hands-eyes-panel');
+  try{
+    assert.equal(panel.getAttribute('popover'),'manual');
+    const source=f.sourcePanel,video=f.video;
+    f.controls.open();f.controls.open();
+    assert.equal(panel.popoverVisible,true);assert.equal(panel.popoverShows,1);
+    assert.equal(f.q('camera').children[0],source);assert.equal(source.querySelector('video'),video);
+    assert.equal(f.doc.activeElement,f.q('close'));
+    f.q('close').click();f.controls.close();
+    assert.equal(panel.popoverVisible,false);assert.equal(panel.popoverHides,1);assert.equal(panel.hidden,true);
+    f.controls.open();f.doc.dispatch('keydown',{key:'Escape'});
+    assert.equal(panel.popoverVisible,false);assert.equal(panel.popoverHides,2);
+    assert.equal(f.controls.getSnapshot().opened,false);assert.equal(f.doc.activeElement.id,'hands-eyes-trigger');
+    assert.equal(f.stats.cameraEnabled,0);assert.equal(f.stats.eyeEnabled,0);
+  }finally{f.controls.destroy();}
+});
+
+test('calibration and teardown release the native drawer layer while retaining the original shared source',()=>{
+  const f=fixture(),panel=f.doc.getElementById('hands-eyes-panel');
+  f.camera.publish({state:'running'});f.change('eyes',true);f.controls.open();
+  f.q('calibrate').click();
+  assert.equal(panel.popoverVisible,false);assert.equal(f.controls.getSnapshot().calibrating,true);
+  f.doc.dispatch('keydown',{key:'Escape'});
+  assert.equal(panel.popoverVisible,true);assert.equal(f.controls.getSnapshot().calibrating,false);
+  assert.equal(f.q('camera').children[0],f.sourcePanel);
+  f.controls.destroy();
+  assert.equal(panel.popoverVisible,false);assert.equal(panel.isConnected,false);
+  assert.equal(f.sourcePanel.parentElement,f.doc.body);assert.equal(f.stats.cameraEnabled,0);
+  const shows=panel.popoverShows;f.controls.open();assert.equal(panel.popoverShows,shows);
+});
+
+test('engines without the native popover API retain the existing panel lifecycle',()=>{
+  const f=fixture({popover:false}),panel=f.doc.getElementById('hands-eyes-panel');
+  try{
+    assert.equal(panel.getAttribute('popover'),null);
+    f.controls.open();assert.equal(panel.hidden,false);assert.equal(f.controls.getSnapshot().opened,true);
+    f.controls.close();assert.equal(panel.hidden,true);assert.equal(f.stats.cameraEnabled,0);
+  }finally{f.controls.destroy();}
+});
+
+test('destroying during calibration cannot reopen the native drawer through cancellation',()=>{
+  const f=fixture(),panel=f.doc.getElementById('hands-eyes-panel');
+  f.camera.publish({state:'running'});f.change('eyes',true);f.controls.open();f.q('calibrate').click();
+  assert.equal(panel.popoverVisible,false);const shows=panel.popoverShows;
+  f.controls.destroy();
+  assert.equal(panel.popoverShows,shows);assert.equal(panel.popoverVisible,false);
+  assert.equal(f.controls.getSnapshot().opened,false);assert.equal(f.controls.getSnapshot().calibrating,false);
+  assert.equal(f.doc.getElementById('hands-eyes-calibration'),null);
 });

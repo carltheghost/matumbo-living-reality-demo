@@ -85,6 +85,10 @@ function receiverPlatformFixture({ transport, receiverId, sessionId, objectId })
     return;
   }
   window.__TV_TEST_MESSAGES__ = [];
+  window.__TV_TEST_PLATFORM_ACKS__ = [];
+  const recordAck = (data, delivery) => window.__TV_TEST_PLATFORM_ACKS__.push({
+    ...delivery, message: typeof data === 'string' ? JSON.parse(data) : structuredClone(data),
+  });
   window.addEventListener("message", event => {
     const frame = document.querySelector("#full-world");
     if (event.origin !== location.origin || event.source !== frame?.contentWindow ||
@@ -100,6 +104,7 @@ function receiverPlatformFixture({ transport, receiverId, sessionId, objectId })
         window.__TV_TEST_RECEIVE__ = snapshot => handler({ data: { type: "snapshot", snapshot }, senderId: "fixture:cast-sender" });
       },
       getSenders: () => [{ senderId: "fixture:cast-sender" }],
+      sendCustomMessage(namespace, senderId, data) { recordAck(data, { namespace, senderId }); },
       removeCustomMessageListener() {}, start() {}, stop() {},
     };
     window.cast = { framework: { CastReceiverContext: { getInstance: () => context } } };
@@ -108,6 +113,7 @@ function receiverPlatformFixture({ transport, receiverId, sessionId, objectId })
       addEventListener(type, handler) {
         if (type === "message") window.__TV_TEST_RECEIVE__ = snapshot => handler({ data: JSON.stringify(snapshot) });
       },
+      send(data) { recordAck(data, { connectionId: this.id }); },
       terminate() { this.state = "closed"; },
     };
     Object.defineProperty(navigator, "presentation", { configurable: true, value: {
@@ -187,6 +193,7 @@ async function receiverDiagnostics(page) {
       fallbackVisible: document.querySelector("#fallback") ? !document.querySelector("#fallback").hidden : null,
       frameUrl: frame?.src ?? null, frameVisibility: frame?.style?.visibility ?? null,
       messages: window.__TV_TEST_MESSAGES__ ?? [],
+      platformAcknowledgements: window.__TV_TEST_PLATFORM_ACKS__ ?? [],
       receiver: child?.__MATUMBO_OBJECT_SPACE_WORLD_RECEIVER__?.getSnapshot?.() ?? null,
       runtime: inside ? { inside: inside.inside, depth: inside.depth, objectPath: inside.objectPath,
         regionId: inside.current?.regionId ?? inside.current?.region?.id ?? null } : null,
@@ -201,6 +208,22 @@ async function receiverDiagnostics(page) {
         activeId: child?.document?.activeElement?.id ?? null,
         keys: child?.__TV_TEST_KEYS__ ?? [], pointer: child?.__TV_TEST_POINTER__ ?? null } };
   }).catch(error => ({ diagnosticError: String(error.message) }));
+}
+
+function assertPlatformAcknowledgement(diagnostics, snapshot, transport, expectedCount = 1) {
+  const matches = diagnostics.platformAcknowledgements.filter(({ message }) =>
+    message.type === 'matumbo:presentation-applied' && message.viewRevision === snapshot.viewRevision);
+  assert.equal(matches.length, expectedCount, 'Receiver must acknowledge each exact application or retry');
+  for (const receipt of matches) {
+    assert.deepEqual(receipt.message, { type: 'matumbo:presentation-applied', sessionId: snapshot.sessionId,
+      receiverId: snapshot.receiverId, presenterId: snapshot.presenterId,
+      viewRevision: snapshot.viewRevision, contentDigest: snapshot.contentDigest });
+    if (transport === 'cast') {
+      assert.equal(receipt.senderId, 'fixture:cast-sender', 'Cast receipt must target the authenticated sender');
+      assert.equal(receipt.namespace, 'urn:x-cast:com.matumbo.objectspace.v1');
+    } else assert.equal(receipt.connectionId, snapshot.sessionId);
+  }
+  return matches.at(-1);
 }
 
 try {
@@ -311,6 +334,7 @@ try {
         JSON.stringify(entry.applied.messages.filter(message => message.revision === snapshot.viewRevision)));
       assert.equal(acknowledgement.sessionId, sessionId); assert.equal(acknowledgement.receiverId, receiverId);
       assert.equal(acknowledgement.contentDigest, snapshot.contentDigest);
+      entry.appliedPlatformAcknowledgement = assertPlatformAcknowledgement(entry.applied, snapshot, transport);
       assert.equal(acknowledgement.fallbackHiddenBeforeDelivery, false, "fallback cleared before its exact digest was acknowledged");
       assert.equal(entry.applied.fallbackVisible, false); assert.equal(entry.applied.receiver.transformEnabled, false);
       const child = receiver.frames().find(frame => frame.url().includes("object-space-receiver=1"));
@@ -395,6 +419,20 @@ try {
       assert.ok(entry.visibleInterior.presentCanonicalContent.some(item => item.artifactVisible && item.labelVisible && item.artifactUnobstructed && item.labelUnobstructed),
         "the actual camera must show present canonical content and its complete world-anchored label: " + JSON.stringify(entry.visibleInterior));
 
+      entry.stage = "exact-applied-revision-retry"; await save();
+      const beforeRetry = await receiverDiagnostics(receiver);
+      // A sender that lost its outer transport receipt retries the retained
+      // canonical envelope. Re-acknowledge actual prior application without
+      // replaying navigation, changing contents, or hiding the visible world.
+      await receiver.evaluate(snapshot => window.__TV_TEST_RECEIVE__(snapshot), snapshot);
+      entry.retry = await receiverDiagnostics(receiver); await save();
+      entry.retryPlatformAcknowledgement = assertPlatformAcknowledgement(entry.retry, snapshot, transport, 2);
+      assert.equal(entry.retry.fallbackVisible, false);
+      assert.deepEqual(entry.retry.runtime, beforeRetry.runtime);
+      assert.deepEqual(entry.retry.movementEvents, beforeRetry.movementEvents, "Exact retry must not replay world navigation");
+      assert.equal(entry.retry.messages.some(message => message.type === "matumbo:receiver-snapshot-rejected"
+        && message.revision === snapshot.viewRevision), false, "Exact applied retry was rejected as stale");
+
       entry.stage = "sender-exit-and-receiver-clear"; await save();
       await sender.evaluate(() => window.__TUMBO_OBJECT_SPACE_PRESENTATION__.exit());
       await sender.waitForFunction(revision => window.__TV_TEST_PUBLISHED__?.some(snapshot => snapshot.clearInterior &&
@@ -408,7 +446,10 @@ try {
       }, clear.viewRevision, { timeout: 20000 });
       entry.clear = await receiverDiagnostics(receiver); await save();
       const clearAck = entry.clear.messages.find(message => message.type === "matumbo:receiver-snapshot-applied" && message.revision === clear.viewRevision);
-      assert.equal(clearAck?.contentDigest, clear.contentDigest); assert.equal(clearAck?.fallbackHiddenBeforeDelivery, false);
+      assert.equal(clearAck?.contentDigest, clear.contentDigest);
+      entry.clearPlatformAcknowledgement = assertPlatformAcknowledgement(entry.clear, clear, transport);
+      assert.equal(clearAck?.fallbackHiddenBeforeDelivery, true,
+        "the previously acknowledged world remains visible while the clear revision applies");
       assert.equal(entry.clear.receiver.selectedObjectId, null); assert.equal(entry.clear.receiver.transformEnabled, false);
 
       entry.stage = "receiver-local-input"; await save();

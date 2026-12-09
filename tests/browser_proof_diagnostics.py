@@ -25,7 +25,12 @@ def browser_failure_evidence(report, output, get_page, *, selectors, errors=lamb
                       open:element.open,disabled:element.disabled,
                       display:style.display,visibility:style.visibility,opacity:style.opacity,
                       contentVisibility:style.contentVisibility,pointerEvents:style.pointerEvents,
-                      overflow:style.overflow,rect:rect.toJSON(),
+                      overflow:style.overflow,clipPath:style.clipPath,zIndex:style.zIndex,
+                      transform:style.transform,scrollLeft:element.scrollLeft,scrollTop:element.scrollTop,
+                      clientWidth:element.clientWidth,clientHeight:element.clientHeight,
+                      scrollWidth:element.scrollWidth,scrollHeight:element.scrollHeight,
+                      centerHit:document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)?.id??null,
+                      rect:rect.toJSON(),
                       summary:element.tagName==='DETAILS'?element.querySelector(':scope > summary')?.textContent:null};
                   };
                   return {url:location.href,runtime:window.__MATUMBO_RUNTIME__?.getState?.(),

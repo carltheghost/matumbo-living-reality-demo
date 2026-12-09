@@ -4,7 +4,7 @@ import json
 import shutil
 import sys
 from playwright.sync_api import sync_playwright
-from browser_agent_stop import enter_local, open_agent_panel
+from browser_agent_stop import enter_local, open_agent_panel, open_saved_tasks
 
 
 def exercise(page, route, label):
@@ -16,7 +16,7 @@ def exercise(page, route, label):
       const admin=window.VivaPhoneAgentAdmin;
       for(const sourceId of ['planner-a','planner-b','planner-c'])admin.register({sourceId,capabilities:['world.read','world.edit']});
     }""")
-    panel=page.locator("#vivo-ai-accounts")
+    panel=open_saved_tasks(page,expect_default=True)
     def idle():
         page.wait_for_function("document.querySelector('#vivo-ai-accounts')?.dataset.taskBusy==='false'")
     panel.get_by_role("textbox",name="Mission objective").fill("Prepare and assemble")

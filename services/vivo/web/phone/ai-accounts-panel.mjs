@@ -74,6 +74,21 @@ export function mountIntelligence({root,request=globalThis.fetch.bind(globalThis
     #vivo-ai-accounts .provider-detail button{border:1px solid #d5b77d;border-radius:10px;background:#dac18d;color:#172620;font-weight:600}
     #vivo-ai-accounts .provider-detail h4{margin:6px 0 12px}
     #vivo-ai-accounts .provider-note{font-size:13px;color:#c2d1cb}
+    #vivo-ai-accounts .vivo-account-advanced{margin:12px 0;border:1px solid #38514e;border-radius:12px;min-width:0;padding:0 10px 10px}
+    #vivo-ai-accounts .vivo-account-advanced:not([open]){padding-bottom:0}
+    #vivo-ai-accounts .vivo-account-advanced > summary{cursor:pointer;min-height:44px;padding:12px 4px;font-weight:650}
+    @media (max-width:700px), (pointer:coarse){
+      #vivo-ai-accounts{min-width:0;max-width:100%;overflow:visible;line-height:1.4}
+      #vivo-ai-accounts .provider-group{margin:8px 0}
+      #vivo-ai-accounts .provider-row{grid-template-columns:22px minmax(0,1fr) 14px;gap:7px;min-height:60px;padding:9px 10px}
+      #vivo-ai-accounts .provider-name{font-size:15px}
+      #vivo-ai-accounts .provider-meta{margin-top:3px;font-size:12px;line-height:1.35}
+      #vivo-ai-accounts .provider-detail{padding:10px;margin:10px 0;min-width:0}
+      #vivo-ai-accounts button,#vivo-ai-accounts input,#vivo-ai-accounts select,#vivo-ai-accounts textarea{max-width:100%;min-width:0}
+      #vivo-ai-accounts button{min-height:44px;padding:8px 10px}
+      #vivo-ai-accounts pre{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
+      #vivo-ai-accounts :is(button,input,select,textarea,summary,a){scroll-margin-block:56px}
+    }
   `;section.append(style);
   const state=node('p','Choose a service to see its connection options. Nothing connects automatically.');state.setAttribute('role','status');state.id='vivoAccountStatus';
   const rows=node('div'),picker=node('div');picker.id='vivoProviderPicker';
@@ -309,7 +324,13 @@ export function mountIntelligence({root,request=globalThis.fetch.bind(globalThis
     button('Add another account',()=>{clearSelection();search.value='';renderProviders();search.focus();picker.scrollIntoView({block:'start'});}),
     button('Refresh account status',run(render)),rows);
   section.append(node('p','Saved service names and management links are notes, not authentication. Your existing subscription records remain unchanged.'));
-  section.append(node('hr'),node('h3','Explicit-weight memory lab'),node('p','Four relation banks and a recurrent readout. Exact numeric graph recall, not a trained language model. This does not replace the existing reciprocal model or authorize actions.'));
+  // Preserve every original control and its state while giving phone users
+  // a short account-first view. The existing panel remains the scroll owner.
+  const advanced=node('details');advanced.className='vivo-account-advanced';
+  advanced.open=!globalThis.matchMedia?.('(max-width: 700px), (pointer: coarse)').matches;
+  advanced.append(node('summary','Advanced memory & agent tasks'));
+  section.append(advanced);
+  advanced.append(node('h3','Explicit-weight memory lab'),node('p','Four relation banks and a recurrent readout. Exact numeric graph recall, not a trained language model. This does not replace the existing reciprocal model or authorize actions.'));
   const records=node('textarea');records.id='vivoMemoryRecords';records.rows=6;records.maxLength=150000;records.setAttribute('aria-label','Exact authorized graph records JSON');
   const start=node('input');start.id='vivoMemoryStart';start.type='number';start.min='0';start.max='65535';start.value='17';start.setAttribute('aria-label','Starting numeric address');
   const path=node('input');path.id='vivoMemoryPath';path.value='0,1,2,3';path.setAttribute('aria-label','Bank sequence');
@@ -348,7 +369,7 @@ export function mountIntelligence({root,request=globalThis.fetch.bind(globalThis
     memoryAccess()?.publish(candidate);memory=candidate;refreshMemoryAgents();
   };
   const ensureScope=()=>{const scope=getScope();if(memory&&JSON.stringify(memory.summary().scope)!==JSON.stringify(scope))memory=null;return scope;};
-  section.append(records,button('Load synthetic example',memrun(()=>{
+  advanced.append(records,button('Load synthetic example',memrun(()=>{
     const scope=ensureScope();records.value=JSON.stringify(exampleMemory(scope).checkpoint().records,null,2);out.textContent='Synthetic example loaded into editor, not saved.';
   })),button('Compile and save these weights',memrun(async()=>{
     const scope=ensureScope(),candidate=new ConstructiveMemory({scope,records:JSON.parse(records.value),revision:Date.now()});
@@ -654,7 +675,7 @@ export function mountIntelligence({root,request=globalThis.fetch.bind(globalThis
     await taskAdmin().complete(selectedAgent(),{taskId:id,epoch:task.epoch});await refreshTasks(id);
   }));
   const closeTaskButton=button('Close attached task journal',taskRun(async()=>{await taskAdmin().finish(selectedAgent());await refreshTasks();}));
-  section.append(node('h4','Persistent agent task journal'),node('p','Use the active agent selector above. Only attached native world edits are journaled. Review receipts before handoff. An explicit handoff replaces the chosen agent’s task attachment without changing native grants. Unresolved object edits block other attached tasks. Detaching does not revoke native action permissions. No automatic replay or cloud sync. Prerequisites must be explicitly completed with confirmed native receipts. Closing a task without completion does not unblock its dependents.'),
+  advanced.append(node('h4','Persistent agent task journal'),node('p','Use the active agent selector above. Only attached native world edits are journaled. Review receipts before handoff. An explicit handoff replaces the chosen agent’s task attachment without changing native grants. Unresolved object edits block other attached tasks. Detaching does not revoke native action permissions. No automatic replay or cloud sync. Prerequisites must be explicitly completed with confirmed native receipts. Closing a task without completion does not unblock its dependents.'),
     taskTitle,node('p','Optional prerequisites for a new task (select saved tasks first).'),prerequisitePicker,createTaskButton,taskPicker,refreshTaskButton,resumeTaskButton,handoffTaskButton,reconcileTaskButton,pauseTaskButton,completeTaskButton,closeTaskButton,taskStatus,taskDetail,node('h4','Mission agent recommendation'),node('p','Advisory only. Uses active native grants, local workload, task continuity, distinct related completed tasks, distinct related changed tasks and optional memory availability. Receipt volume is descriptive, not a ranking bonus. Approval attaches a task without granting action permissions.'),recommendTaskButton,approveTaskButton,recommendationDetail,node('h4','Mission scenario comparison'),node('p','Compare all tasks in the selected saved mission (or one standalone task). Select agent sources to hypothetically exclude; actual permissions, active tasks and unresolved evidence stay unchanged. This is a read-only assignment-capacity comparison, not a completion forecast.'),scenarioSources,compareScenarioButton,compareStrategyButton,reviewStrategyButton,scenarioDetail,node('h4','Collective mission experience'),node('p','Derived from recorded operations in this world and branch. Counts distinguish owner-completed contributions, unchanged receipts, unresolved outcomes and non-dispatch. These observations are not intelligence ratings or provider identity verification.'),experienceDetail,node('h4','Collective Neural Memory'),node('p','Select the current attached task and its active agent, then explicitly share completed source tasks. Exact object recall uses the existing four-bank numeric circuit; no model call, new permission or restored grant.'),evidencePicker,grantRecallButton,revokeRecallButton,recallSpace,recallEntity,queryRecallButton,node('p','Optional destination for association tracing. The result links recorded object observations and task prerequisites, not causes or instructions to repeat.'),traceSpace,traceEntity,queryTraceButton,node('p','Forecast next object uses the recall object as a cue. Requires at least three distinct completed tasks supporting the same next observation and a strict majority. Historical patterns are not predictions of successful actions.'),queryForecastButton,recallDetail,node('h4','Mission experiments'),node('p','Register two to four distinct exact next-object hypotheses before any journaled operation. The first line is the primary hypothesis. The optional forecast capture requires a current evidence grant and stores only its explicitly shared aggregate summary. Registrations cannot be replaced; results appear after explicit task completion.'),experimentCueSpace,experimentCueEntity,experimentHypotheses,experimentCaptureLabel,policyCaptureLabel,registerExperimentButton,experimentDetail,node('h4','Adaptive forecasting review'),node('p','Compare preregistered baseline, exploratory and selective thresholds on the same completed tasks. A review candidate does not replace the active forecast rule.'),policyDetail,node('h4','Adaptive mission recovery'),node('p','Review the root causes blocking this task. Only an incomplete archive with no unresolved receipts can be reopened. The original task ID, prerequisites, receipts and source history remain intact. Review assignment separately after reopening.'),diagnoseTaskButton,recoveryDetail,recoveryReason,reopenTaskButton,node('h4','Shared mission plan'),node('p','One line per subtask: key | title | registered source ID | comma-separated prerequisite keys. Leave source blank to use the selected active agent. The example is a native-edit template, not AI-generated task decomposition. Review and save creates detached tasks only; each still uses the existing recommendation and receipt gates.'),planObjective,planLines,examplePlanButton,previewPlanButton,savePlanButton,planDetail,planSummary);
   for(const event of ['vivo:phone-statechange','vivo:phone-local-ready'])worldEvents?.addEventListener?.(event,invalidateTaskScope);
   invalidateTaskScope();

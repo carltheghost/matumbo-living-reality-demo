@@ -48,7 +48,24 @@ with sync_playwright() as p:
     page.get_by_role('group',name='Personal').get_by_role('button',name='Disconnect this account').click()
     page.wait_for_function('accounts.connections[0].status === "disconnected"');assert page.evaluate('accounts.connections[1].status')=='execution_verified'
     print('passed stage',len(checks)+1,flush=True);checks.append('disconnect A leaves B and project DOM intact')
-    page.get_by_role('button',name='Load synthetic example').click();page.get_by_role('button',name='Compile and save these weights').click()
+    advanced=page.locator('#vivo-ai-accounts .vivo-account-advanced')
+    summary=advanced.locator('summary')
+    assert advanced.get_attribute('open') is None
+    assert not advanced.get_by_role('button',name='Load synthetic example').is_visible()
+    summary.click()
+    assert advanced.get_attribute('open') is not None
+    advanced.get_by_role('button',name='Load synthetic example').click()
+    draft=page.locator('#vivoMemoryRecords').input_value()
+    assert draft
+    summary.click()
+    assert advanced.get_attribute('open') is None
+    assert not page.locator('#vivoMemoryRecords').is_visible()
+    summary.press('Enter')
+    assert advanced.get_attribute('open') is not None
+    assert page.locator('#vivoMemoryRecords').input_value()==draft
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    checks.append('mobile advanced disclosure opens by pointer and keyboard; preserves draft on collapse')
+    page.get_by_role('button',name='Compile and save these weights').click()
     page.wait_for_function('saved.size===1');page.get_by_role('button',name='Recall through the network').click()
     assert json.loads(page.locator('#vivoMemoryResult').inner_text())['value']==7
     page.get_by_role('button',name='Restore this world’s memory').click();page.get_by_role('button',name='Recall through the network').click()

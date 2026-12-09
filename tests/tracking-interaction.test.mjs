@@ -73,3 +73,30 @@ test('invalid eyes, a hand, or controls suspension interrupts dwell',()=>{
   assert(!s.calls.some(c=>c.type==='activate'));s.hands();s.setNow(2300);s.gaze();assert(!s.calls.some(c=>c.type==='activate'));
   s.input.configure({enabled:false});s.setNow(10000);s.gaze();assert(!s.calls.some(c=>c.type==='activate'));
 });
+
+test('release forwards the final hand sample when an intermediate move is absent',()=>{
+  const s=setup();s.hands();s.hands([s.pinch('pinchstart','Left',.4,.4)]);
+  s.hands([s.pinch('pinchend','Left',.64,.57)]);
+  const up=s.calls.find(c=>c.type==='up');
+  assert.deepEqual({x:up?.x,y:up?.y},{x:.64,y:.57});
+});
+
+test('gaze-anchored release retains the original anchor and bounds final hand displacement',()=>{
+  for(const [x,y,wantX,wantY] of [[.5,.55,.8,.75],[1,1,1,1],[0,0,.3,.2]]){
+    const s=setup();s.input.configure({gazePinch:true});s.hands();s.gaze({x:.7,y:.6});
+    s.hands([s.pinch('pinchstart','Left',.4,.4)]);s.gaze({x:.1,y:.1});
+    s.hands([s.pinch('pinchend','Left',x,y)]);
+    const up=s.calls.find(c=>c.type==='up');
+    assert.ok(Math.abs(up.x-wantX)<1e-10);assert.ok(Math.abs(up.y-wantY)<1e-10);
+  }
+});
+
+test('invalid final release samples cancel without reusing the previous target',()=>{
+  for(const point of [{},{x:NaN,y:.5},{x:.5,y:Infinity},{x:-.01,y:.5},{x:.5,y:1.01}]){
+    const s=setup();s.hands();s.hands([s.pinch('pinchstart')]);
+    s.hands([{type:'pinchend',hand:'Left',...point}]);
+    assert.equal(s.calls.some(c=>c.type==='up'),false);
+    assert.equal(s.calls.at(-1).reason,'invalid-release-point');
+    assert.equal(s.input.snapshot().held,null);
+  }
+});

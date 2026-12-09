@@ -16,6 +16,8 @@ import { mountCenteredSurfaces } from './render/centered-surfaces.js?v=20260923-
 import { createImmersiveSession } from './render/immersive-session.js?v=20261204-vr-first1';
 import { createWorldMovement } from './render/world-movement.js?v=20261204-navigation-clock';
 import { createObjectInteriorScene } from './render/object-interior.js?v=20261204-converged-interior';
+import { isProtectedObjectRecord, protectedChildReference } from './render/protected-objectspace-runtime-bridge.js';
+import { createProtectedInteriorSurface } from './render/protected-interior-surface.js';
 import { createHomeAnchorRegistry, createAuthenticatedHomeAnchorPersistence } from './domains/home-anchor.js?v=20261204-converged-anchor';
 import { createInteriorGateRegistry } from './domains/interior-gates.js?v=20261204-gate-xr-transaction1';
 import { createObjectSpaceRuntime } from './render/object-space-runtime.js?v=20261204-gate-xr-transaction1';
@@ -6866,37 +6868,88 @@ if (gestureRouteQuery.get('panel') === 'gesture'
 // Mission Control turns the domain vocabulary into explicit, openable views.
 // The navigator never owns state; it asks this renderer to focus a nearby
 // organ while its DOM detail card reads from the canonical projection.
+// Ordinary navigation preserves live object owners. Explicit user close and
+// a workspace/history/renderer exit still use the owner's original close path.
+function closeUnretainedFeaturePanel(panelId, close) {
+  if (realityAssembly?.hasLiveFeaturePanel?.(panelId)) return false;
+  close();
+  return true;
+}
+function closeRealityAssemblyFeaturePanel(featureId, panelId) {
+  if (featureId === 'original-seal') {
+    try { originalSealViewer?.destroy(); }
+    finally { originalSealViewer = null; window.__MATUMBO_ORIGINAL_SEAL_VIEWER__ = null; }
+    return;
+  }
+  const closers = {
+    'launch-console': () => launchConsole?.close(),
+    'social-explorer-console': () => socialExplorer?.close(),
+    'social-mirror-console': () => socialMirrorConsole?.close(),
+    'youtube-player-console': () => youtubeSurface?.close(),
+    'room-console': () => roomSpaces?.close(),
+    'block-world-console': () => blockWorld?.close(),
+    'block-migration-console': () => blockMigration?.close(),
+    'arena-games-console': () => arenaGames?.close(),
+    'contracts-markets-console': () => contractsMarkets?.close(),
+    'paycore-console': () => paycoreConsole?.close(),
+    't402-console': () => t402Console?.close(),
+    'bot-plaza-console': () => botPlazaConsole?.close(),
+    'neural-mesh-console': () => neuralMeshConsole?.close(),
+    'picture-matter-console': () => pictureMatterConsole?.close(),
+    'nft-atelier-console': () => nftAtelierConsole?.close(),
+    'muse-agent-console': () => museAgentConsole?.close(),
+    'contract-atelier-console': () => contractAtelierConsole?.close(),
+    'luna-companion-console': () => lunaCompanionConsole?.close(),
+    'wardrobe-atelier-console': () => wardrobeAtelierConsole?.close(),
+    'white-paper-console': () => whitePaperConsole?.close(),
+    'gesture-lens-console': () => gestureLensConsole?.close(),
+    'ledger-proof-console': () => ledgerProofConsole?.close(),
+    'live-gateway-console': () => liveGatewayConsole?.close(),
+    'world-events-console': () => worldEventsConsole?.close(),
+    'sports-events-console': () => sportsEventsConsole?.close(),
+    'multi-sport-events-console': () => multiSportEventsConsole?.close(),
+    'asset-market-console': () => assetMarketConsole?.close(),
+    'device-projection-console': () => deviceProjectionConsole?.close(),
+    'web-ai-console': () => webAiConsole?.close(),
+    'chess-console': () => chessConsole?.close(),
+    'academy-console': () => academyConsole?.close(),
+    'block-world-runtime-sync-console': () => blockWorldRuntimeSync?.close(),
+    'asset-launch': () => tokenActivityTools?.close(),
+  };
+  closers[panelId]?.();
+}
+
 function closeFeatureConsolesExcept(featureId) {
   const surfaces = [
-    ['launch-distribution', () => launchConsole?.close()],
-    ['social-explorer', () => socialExplorer?.close()],
-    ['social-mirror', () => socialMirrorConsole?.close()],
-    ['youtube', () => youtubeSurface?.close()],
-    ['rooms', () => roomSpaces?.close()],
-    ['block-world', () => blockWorld?.close()],
-    ['migration', () => blockMigration?.close()],
-    ['arena', () => arenaGames?.close()],
-    ['contracts', () => contractsMarkets?.close()],
-    ['paycore', () => paycoreConsole?.close()],
-    ['t402', () => t402Console?.close()],
-    ['agent', () => botPlazaConsole?.close()],
-    ['agent-graph', () => neuralMeshConsole?.close()],
-    ['picture-matter', () => pictureMatterConsole?.close()],
-    ['nft-atelier', () => nftAtelierConsole?.close()],
-    ['muse-agent', () => museAgentConsole?.close()],
-    ['contract-atelier', () => contractAtelierConsole?.close()],
-    ['luna-companion', () => lunaCompanionConsole?.close()],
-    ['wardrobe-atelier', () => wardrobeAtelierConsole?.close()],
-    ['white-paper', () => whitePaperConsole?.close()],
-    ['gesture-lens', () => gestureLensConsole?.close()],
-    ['ledger', () => ledgerProofConsole?.close()],
-    ['gateway', () => liveGatewayConsole?.close()],
-    ['world-events', () => worldEventsConsole?.close()],
-    ['sports-events', () => sportsEventsConsole?.close()],
-    ['multi-sport-events', () => multiSportEventsConsole?.close()],
-    ['asset-market', () => assetMarketConsole?.close()],
-    ['projections', () => deviceProjectionConsole?.close()],
-    ['web-ai', () => webAiConsole?.close()],
+    ['launch-distribution', () => closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close())],
+    ['social-explorer', () => closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close())],
+    ['social-mirror', () => closeUnretainedFeaturePanel('social-mirror-console', () => socialMirrorConsole?.close())],
+    ['youtube', () => closeUnretainedFeaturePanel('youtube-player-console', () => youtubeSurface?.close())],
+    ['rooms', () => closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close())],
+    ['block-world', () => closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close())],
+    ['migration', () => closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close())],
+    ['arena', () => closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close())],
+    ['contracts', () => closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close())],
+    ['paycore', () => closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close())],
+    ['t402', () => closeUnretainedFeaturePanel('t402-console', () => t402Console?.close())],
+    ['agent', () => closeUnretainedFeaturePanel('bot-plaza-console', () => botPlazaConsole?.close())],
+    ['agent-graph', () => closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close())],
+    ['picture-matter', () => closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close())],
+    ['nft-atelier', () => closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close())],
+    ['muse-agent', () => closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close())],
+    ['contract-atelier', () => closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close())],
+    ['luna-companion', () => closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close())],
+    ['wardrobe-atelier', () => closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close())],
+    ['white-paper', () => closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close())],
+    ['gesture-lens', () => closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close())],
+    ['ledger', () => closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close())],
+    ['gateway', () => closeUnretainedFeaturePanel('live-gateway-console', () => liveGatewayConsole?.close())],
+    ['world-events', () => closeUnretainedFeaturePanel('world-events-console', () => worldEventsConsole?.close())],
+    ['sports-events', () => closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close())],
+    ['multi-sport-events', () => closeUnretainedFeaturePanel('multi-sport-events-console', () => multiSportEventsConsole?.close())],
+    ['asset-market', () => closeUnretainedFeaturePanel('asset-market-console', () => assetMarketConsole?.close())],
+    ['projections', () => closeUnretainedFeaturePanel('device-projection-console', () => deviceProjectionConsole?.close())],
+    ['web-ai', () => closeUnretainedFeaturePanel('web-ai-console', () => webAiConsole?.close())],
   ];
   surfaces.forEach(([id, close]) => {
     if (id !== featureId) close();
@@ -6952,8 +7005,10 @@ featureNavigator = createFeatureNavigator({
   deviceProjection,
   onFocus: (feature, method) => {
     personStudio?.close();
-    realityAssembly?.clearFeatureSurface?.();
-    document.querySelectorAll('.reality-lens-feature-panel').forEach((panel) => panel.classList.remove('reality-lens-feature-panel'));
+    realityAssembly?.prepareFeatureNavigation?.(feature?.id);
+    document.querySelectorAll('.reality-lens-feature-panel').forEach((panel) => {
+      if (!realityAssembly?.hasLiveFeaturePanel?.(panel.id)) panel.classList.remove('reality-lens-feature-panel');
+    });
     // Every feature route is the same spatial surface: its existing local UI
     // lives inside that feature's movable tab instead of reviving the legacy
     // pile of colored cubes. Direct URL selection is replayed again below once
@@ -6967,12 +7022,12 @@ featureNavigator = createFeatureNavigator({
     }
     const enteredFromRealityAssembly = Boolean(feature?.id && realityAssembly?.active);
     if (!enteredFromRealityAssembly) realityAssembly?.close();
-    if (feature?.id !== 'youtube') youtubeSurface?.close();
+    if (feature?.id !== 'youtube') closeUnretainedFeaturePanel('youtube-player-console', () => youtubeSurface?.close());
     try { botPlazaRuntime?.publishWorldEvent('feature.entered', { featureId: feature?.id ?? null, method: String(method ?? '') }); } catch {}
-    if (!['bot-plaza', 'agent'].includes(feature?.id)) botPlazaConsole?.close();
-    if (feature?.id !== 'social-mirror') socialMirrorConsole?.close();
-    if (feature?.id !== 'web-ai') webAiConsole?.close();
-    if (feature?.id !== 'asset-token') tokenActivityTools.close();
+    if (!['bot-plaza', 'agent'].includes(feature?.id)) closeUnretainedFeaturePanel('bot-plaza-console', () => botPlazaConsole?.close());
+    if (feature?.id !== 'social-mirror') closeUnretainedFeaturePanel('social-mirror-console', () => socialMirrorConsole?.close());
+    if (feature?.id !== 'web-ai') closeUnretainedFeaturePanel('web-ai-console', () => webAiConsole?.close());
+    if (feature?.id !== 'asset-token') closeUnretainedFeaturePanel('asset-launch', () => tokenActivityTools.close());
     if (['asset-token', 'agent', 'social-mirror', 'web-ai'].includes(feature?.id)) {
       closeFeatureConsolesExcept(feature.id);
     }
@@ -6996,21 +7051,21 @@ featureNavigator = createFeatureNavigator({
     }
     // Every feature selection starts by dismissing the gateway evidence layer;
     // its dedicated branch below reopens it after the world focus is updated.
-    liveGatewayConsole?.close();
-    deviceProjectionConsole?.close();
+    closeUnretainedFeaturePanel('live-gateway-console', () => liveGatewayConsole?.close());
+    closeUnretainedFeaturePanel('device-projection-console', () => deviceProjectionConsole?.close());
     portalReturn?.close('feature-select');
     migrationSnapshot?.close();
     blockWorldSnapshot?.close();
-    blockWorldRuntimeSync?.close();
+    closeUnretainedFeaturePanel('block-world-runtime-sync-console', () => blockWorldRuntimeSync?.close());
     launchReceipt?.close();
     launchKitConsole?.close();
     cameraInput?.close();
     gestureInput?.close();
-    sportsEventsConsole?.close();
-    multiSportEventsConsole?.close();
-    assetMarketConsole?.close();
-    chessConsole?.close();
-    if (feature.id !== 'academy') academyConsole?.close('feature-select');
+    closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
+    closeUnretainedFeaturePanel('multi-sport-events-console', () => multiSportEventsConsole?.close());
+    closeUnretainedFeaturePanel('asset-market-console', () => assetMarketConsole?.close());
+    closeUnretainedFeaturePanel('chess-console', () => chessConsole?.close());
+    if (feature.id !== 'academy') closeUnretainedFeaturePanel('academy-console', () => academyConsole?.close('feature-select'));
     if (feature.id !== 'world-events' && feature.id !== 'gateway') worldEvidenceLayer && (worldEvidenceLayer.visible = false);
     if (feature.id !== 'sports-events') sportsEvidenceLayer && (sportsEvidenceLayer.visible = false);
     // World Gateway 3D views: the tentacles materialize only while the gateway
@@ -7038,7 +7093,7 @@ featureNavigator = createFeatureNavigator({
     // selected route console remain the only active panels in that view.
     assetLaunchPanel?.classList.toggle(
       'asset-route-hidden',
-      feature.id !== 'asset-token',
+      feature.id !== 'asset-token' && !realityAssembly?.hasLiveFeaturePanel?.('asset-launch'),
     );
     // Every normal route now projects the cube field as its visual substrate;
     // only the explicit Block World/Portal routes collapse legacy DOM rails.
@@ -7059,27 +7114,37 @@ featureNavigator = createFeatureNavigator({
     // cubes receive the available screen area; OPEN FEATURES / F can reopen
     // it whenever navigation is needed.
     if (feature.id === 'block-world' && !portalMethod) featureNavigator?.close();
+    // Re-enter the exact live owner without reopening/refetching its contents.
+    // Shared panel aliases transfer their one attachment in mountFeatureSurface.
+    const existingPanelId = REALITY_ASSEMBLY_FEATURE_PANEL_IDS[feature.id];
+    // Music retains its existing session/ticket refresh on every explicit entry.
+    if (enteredFromRealityAssembly && feature.id !== 'youtube' && genericNoAutoRefresh
+        && existingPanelId && realityAssembly.hasLiveFeaturePanel(existingPanelId)) {
+      exposeRealityAssemblyFeaturePanel(feature.id);
+      realityAssembly.setInspectorVisible(false);
+      return;
+    }
     if (feature.id === 'reality-lens') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
       setRealityLens('world', `feature:${method}`);
       realityAssembly?.open({lensMode:true});
       realityAssembly?.overview();
@@ -7091,26 +7156,26 @@ featureNavigator = createFeatureNavigator({
       return;
     }
     if (feature.id === 'person') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
       setRealityLens('detail', `feature:${method}`);
       if (!new URLSearchParams(location.search).has('person')) {
         realityAssembly?.close();
@@ -7140,92 +7205,92 @@ featureNavigator = createFeatureNavigator({
       // Keep the right-side consoles mutually exclusive so a feature click
       // never leaves two opaque panels stacked over the world.  The feature
       // navigator stays open as the stable way back to every other surface.
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
       launchConsole?.open();
     } else if (feature.id === 'social-explorer') {
       // Social Explorer and the launch registry are alternate local views;
       // close the previous console before opening the requested one.
-      launchConsole?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
       socialExplorer?.open();
     } else if (feature.id === 'rooms') {
       // Rooms are a third mutually exclusive local surface.  The portal layer
       // remains in the world while its enter/leave console is open.
-      launchConsole?.close();
-      socialExplorer?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
       roomSpaces?.open();
     } else if (feature.id === 'block-world') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
       blockWorld?.open();
       const target = blockWorld?.getFocusTarget();
       if (target) {
@@ -7243,551 +7308,551 @@ featureNavigator = createFeatureNavigator({
       // panel is still the existing explicit loopback bridge. Open it through
       // the low-level helper so this onFocus callback cannot recurse back into
       // Mission Control or stack a duplicate console.
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
       openBlockWorldRuntimeSync(`feature:${method}`, { selectFeature: false });
       featureNavigator?.close();
       return;
     } else if (feature.id === 'asset-market') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
       migrationSnapshot?.close();
       blockWorldSnapshot?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      liveGatewayConsole?.close();
-      worldEventsConsole?.close();
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('live-gateway-console', () => liveGatewayConsole?.close());
+      closeUnretainedFeaturePanel('world-events-console', () => worldEventsConsole?.close());
       worldEvidenceLayer && (worldEvidenceLayer.visible = false);
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
       sportsEvidenceLayer && (sportsEvidenceLayer.visible = false);
-      deviceProjectionConsole?.close();
+      closeUnretainedFeaturePanel('device-projection-console', () => deviceProjectionConsole?.close());
       featureNavigator?.close();
       assetMarketConsole?.open();
       if (!genericNoAutoRefresh) void assetMarketConsole?.refresh(`feature:${method}`);
     } else if (feature.id === 'migration') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
       blockMigration?.open();
     } else if (feature.id === 'chess') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
-      multiSportEventsConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
+      closeUnretainedFeaturePanel('multi-sport-events-console', () => multiSportEventsConsole?.close());
       featureNavigator?.close();
       chessConsole?.open('feature');
     } else if (feature.id === 'arena') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
       arenaGames?.open();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
     } else if (feature.id === 'academy') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
       featureNavigator?.close();
       academyConsole?.open(`feature:${method}`);
     } else if (feature.id === 'contracts') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
       contractsMarkets?.open();
       // Mission Control is a navigation directory, not a second surface.
       // Leaving it open here covers the left half of the canvas and prevents
       // pointer/touch cube drags from reaching the shared Block World layer.
       // The always-visible feature toggle remains the return path.
       featureNavigator?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
     } else if (feature.id === 'paycore') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
       paycoreConsole?.open();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
     } else if (feature.id === 't402') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
       t402Console?.open();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
     } else if (feature.id === 'neural-mesh') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
       neuralMeshConsole?.open();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
     } else if (feature.id === 'picture-matter') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
       pictureMatterConsole?.open();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
     } else if (feature.id === 'nft-atelier') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
       nftAtelierConsole?.open();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
     } else if (feature.id === 'muse-agent') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
       museAgentConsole?.open();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
-      botPlazaConsole?.close();
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
+      closeUnretainedFeaturePanel('bot-plaza-console', () => botPlazaConsole?.close());
     } else if (feature.id === 'bot-plaza') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
       botPlazaConsole?.open();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
     } else if (feature.id === 'contract-atelier') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
       contractAtelierConsole?.open();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
     } else if (feature.id === 'luna-companion') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
       lunaCompanionConsole?.open();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
     } else if (feature.id === 'wardrobe-atelier') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
       wardrobeAtelierConsole?.open();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
     } else if (feature.id === 'white-paper') {
       // White Paper is a read-only document console: it composes the live
       // feature registry, neural mesh, contracts and ledger state from the
       // local projection. Zero WebGL, zero network, zero writes.
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
       whitePaperConsole?.open();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
     } else if (feature.id === 'gesture-lens') {
       // Gesture Lens is a local hand-proxy rehearsal surface: pointer/touch
       // gestures steer the 3D world through the manipulation host. Camera is
       // off by default; the separate shared tracking controls require an
       // explicit camera start and retain ownership of their local pipeline.
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
       gestureLensConsole?.open();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
     } else if (feature.id === 'ledger') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
       ledgerProofConsole?.open();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
     } else if (feature.id === 'gateway') {
       openLivePublicStatus(`feature-gateway:${method}`, !genericNoAutoRefresh && featureNavigator !== null);
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
       // World Gateway / Evidence is public-read-first. The old local gateway
       // fixture remains mounted only for compatibility tests and is hidden by
       // the public-status-only presentation. The bootstrap guard above prevents
       // duplicate provider requests during navigator construction.
     } else if (feature.id === 'world-events') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      liveGatewayConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('live-gateway-console', () => liveGatewayConsole?.close());
       featureNavigator?.close();
       worldEventsConsole?.open();
       if (!genericNoAutoRefresh) void worldEventsConsole?.refresh(`feature:${method}`);
     } else if (feature.id === 'sports-events') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      liveGatewayConsole?.close();
-      worldEventsConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('live-gateway-console', () => liveGatewayConsole?.close());
+      closeUnretainedFeaturePanel('world-events-console', () => worldEventsConsole?.close());
       featureNavigator?.close();
       sportsEvidenceLayer && (sportsEvidenceLayer.visible = true);
       sportsEventsConsole?.open();
       if (!genericNoAutoRefresh) void sportsEventsConsole?.refresh(`feature:${method}`);
     } else if (feature.id === 'multi-sport-events') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      liveGatewayConsole?.close();
-      worldEventsConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('live-gateway-console', () => liveGatewayConsole?.close());
+      closeUnretainedFeaturePanel('world-events-console', () => worldEventsConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
       featureNavigator?.close();
       // Multi-sport evidence is a cube-backed readout; keep the legacy round
       // semantic layers hidden while this panel is open.
@@ -7795,51 +7860,51 @@ featureNavigator = createFeatureNavigator({
       multiSportEventsConsole?.open();
       if (!genericNoAutoRefresh) void multiSportEventsConsole?.refresh(`feature:${method}`);
     } else if (feature.id === 'projections') {
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      liveGatewayConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('live-gateway-console', () => liveGatewayConsole?.close());
       deviceProjectionConsole?.open();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
     } else {
       // Returning to any other feature should dismiss a prior right-side
       // console so it cannot obscure the selected organ or the navigator.
-      launchConsole?.close();
-      socialExplorer?.close();
-      roomSpaces?.close();
-      blockWorld?.close();
-      blockMigration?.close();
-      arenaGames?.close();
-      contractsMarkets?.close();
-      paycoreConsole?.close();
-      t402Console?.close();
-      neuralMeshConsole?.close();
-      pictureMatterConsole?.close();
-      nftAtelierConsole?.close();
-      museAgentConsole?.close();
-      contractAtelierConsole?.close();
-      lunaCompanionConsole?.close();
-      wardrobeAtelierConsole?.close();
-      whitePaperConsole?.close();
-      gestureLensConsole?.close();
-      ledgerProofConsole?.close();
-      sportsEventsConsole?.close();
+      closeUnretainedFeaturePanel('launch-console', () => launchConsole?.close());
+      closeUnretainedFeaturePanel('social-explorer-console', () => socialExplorer?.close());
+      closeUnretainedFeaturePanel('room-console', () => roomSpaces?.close());
+      closeUnretainedFeaturePanel('block-world-console', () => blockWorld?.close());
+      closeUnretainedFeaturePanel('block-migration-console', () => blockMigration?.close());
+      closeUnretainedFeaturePanel('arena-games-console', () => arenaGames?.close());
+      closeUnretainedFeaturePanel('contracts-markets-console', () => contractsMarkets?.close());
+      closeUnretainedFeaturePanel('paycore-console', () => paycoreConsole?.close());
+      closeUnretainedFeaturePanel('t402-console', () => t402Console?.close());
+      closeUnretainedFeaturePanel('neural-mesh-console', () => neuralMeshConsole?.close());
+      closeUnretainedFeaturePanel('picture-matter-console', () => pictureMatterConsole?.close());
+      closeUnretainedFeaturePanel('nft-atelier-console', () => nftAtelierConsole?.close());
+      closeUnretainedFeaturePanel('muse-agent-console', () => museAgentConsole?.close());
+      closeUnretainedFeaturePanel('contract-atelier-console', () => contractAtelierConsole?.close());
+      closeUnretainedFeaturePanel('luna-companion-console', () => lunaCompanionConsole?.close());
+      closeUnretainedFeaturePanel('wardrobe-atelier-console', () => wardrobeAtelierConsole?.close());
+      closeUnretainedFeaturePanel('white-paper-console', () => whitePaperConsole?.close());
+      closeUnretainedFeaturePanel('gesture-lens-console', () => gestureLensConsole?.close());
+      closeUnretainedFeaturePanel('ledger-proof-console', () => ledgerProofConsole?.close());
+      closeUnretainedFeaturePanel('sports-events-console', () => sportsEventsConsole?.close());
     }
     if (preserveCubeSubstrate && !enteredFromRealityAssembly) {
       // The destination console is open, but the cube substrate is the visual
@@ -9009,6 +9074,25 @@ function syncNativeCanonicalSelection(objectId) {
   return true;
 }
 
+// Protected artifact reads must never use the ordinary open-content diagnostic
+// or dispatch plaintext through a global event. Reject hits from another owner.
+function handleProtectedInteriorHit(hitObject) {
+ const item=hitObject?.userData;
+ if(!item||(!item.interiorRegion&&!item.interiorContentItem))return false;
+ const active=objectSpaceRuntime.getInsideSnapshot();
+ if(active.protected||item.protected){
+  if(active.protected&&item.protected&&item.interiorContentItem&&item.canonicalObjectId===active.current?.objectId)
+   objectSpaceRuntime.inspectProtectedContent(item.contentId,{objectId:item.canonicalObjectId,regionId:item.regionId,objectRevision:item.objectRevision,sourceRevision:item.sourceRevision,sessionId:item.sessionId}).catch(()=>{});
+  return true;
+ }
+ if(item.interiorContentItem&&item.canonicalObjectId===active.current?.objectId){
+  const value=item.value,childId=value?.objectRef??value?.objectId??value?.value?.objectId??value?.value?.objectRef;
+  if(childId&&canonicalObjectRecords.some(r=>canonicalObjectIdOf(r)===childId&&isProtectedObjectRecord(r))){
+   objectSpaceRuntime.enterNested(childId).catch(()=>{});return true;
+  }
+ }
+ return false;
+}
 function directPointerMatches(event) {
   if (!directPointerActive) return false;
   if (directPointerId === null || !Number.isInteger(event?.pointerId)) return true;
@@ -9084,6 +9168,7 @@ renderer.domElement.addEventListener('pointerdown',event=>{
   updateMouseFromPointer(event);
   raycaster.setFromCamera(mouse,camera);
   const hitObject = raycastVisibleTargets()?.object;
+  if(worldMovement.isInsideObject&&handleProtectedInteriorHit(hitObject)){event.preventDefault?.();event.stopPropagation?.();return;}
   if (worldMovement.isInsideObject && hitObject?.userData?.interiorRegion) {
     window.__TUMBO_LAST_INTERIOR_REGION__ = objectSpaceRuntime.selectRegion(hitObject.userData.interiorRegion);
     window.dispatchEvent(new CustomEvent("matumbo:object-space-region-selected", { detail:window.__TUMBO_LAST_INTERIOR_REGION__ }));
@@ -9207,6 +9292,7 @@ addEventListener('pointerdown',event=>{
   updateMouseFromPointer(event);
   raycaster.setFromCamera(mouse,camera);
   const hitObject = raycastVisibleTargets()?.object;
+  if(worldMovement.isInsideObject&&handleProtectedInteriorHit(hitObject)){event.preventDefault?.();event.stopPropagation?.();return;}
   if (worldMovement.isInsideObject && hitObject?.userData?.interiorRegion) {
     window.__TUMBO_LAST_INTERIOR_REGION__ = objectSpaceRuntime.selectRegion(hitObject.userData.interiorRegion);
     event.preventDefault?.(); event.stopPropagation?.(); return;
@@ -9607,7 +9693,22 @@ const resolveOriginalSealSnapshot = async (record, context) => {
     throw new Error("ORIGINAL_SEAL_OBJECT_REVISION_MISMATCH");
   return snapshot;
 };
+// No synthetic or anonymous authority is installed by the renderer.
+ // The authenticated hosting boundary must supply transport and revocation.
+const configuredProtectedHost=window.__MATUMBO_PROTECTED_OBJECTSPACE_HOST__;
+const protectedInspectionHost=typeof configuredProtectedHost?.fetchImpl==='function'&&
+ typeof configuredProtectedHost?.subscribeInvalidation==='function'&&typeof window.__MATUMBO_GET_SESSION_CONTEXT__==='function'?{
+ fetchImpl:configuredProtectedHost.fetchImpl.bind(configuredProtectedHost),
+ subscribeInvalidation(fn){
+  const unsubscribe=configuredProtectedHost.subscribeInvalidation(fn);
+  const hide=()=>{if(document.visibilityState==='hidden')fn();};
+  window.addEventListener('pagehide',fn);document.addEventListener('visibilitychange',hide);
+  return()=>{if(typeof unsubscribe==='function')unsubscribe();window.removeEventListener('pagehide',fn);document.removeEventListener('visibilitychange',hide);};
+ },
+}:null;
+const protectedInteriorSurfaces=new Set();
 const objectSpaceRuntime = createObjectSpaceRuntime({
+  protectedInspectionHost,
   movement: worldMovement,
   resolveRecord: id => canonicalObjectRecords.find(record => canonicalObjectIdOf(record) === id) ?? null,
   resolveConnection: record => record.objectSpace?.connection ?? record.connection ?? null,
@@ -9672,10 +9773,10 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
         archetype: record.originalSeal === true || record.originalSeal?.enabled === true || record.seal?.enabled === true || record.type === "original-seal"
           ? "seal-coin" : record.interior?.archetype ?? record.type ?? "object",
       },
-      children: canonicalObjectRecords.filter(item =>
-        (item.parentObjectId ?? item.identity?.parentObjectId) === objectId),
+      children: manifest.protected?[]:canonicalObjectRecords.filter(item =>
+        (item.parentObjectId ?? item.identity?.parentObjectId) === objectId).map(item=>protectedChildReference(item,objectId)),
     };
-    const contentIndex = {
+    const contentIndex = manifest.protected?manifest.protectedIndex:{
       schema: "matumbo.interior-content/v1",
       objectId,
       objectRevision:objectRevision??record.revision?.aggregate??record.revision??record.contentRevision??0,
@@ -9753,15 +9854,26 @@ const objectSpaceRuntime = createObjectSpaceRuntime({
       ? Math.max(.035,Math.min(requestedClearance,chamberRadius*.22))
       : requestedClearance;
     if(Number.isFinite(chamberRadius)&&chamberRadius<.12)throw new Error("INTERIOR_TOO_SMALL_FOR_SAFE_TRAVERSAL");
+    const protectedChildren=protectedInspectionHost&&!manifest.protected?Array.from(new Set(manifest.nodes.flatMap(node=>(node.content??[]).filter(item=>item.kind==="object"||item.kind==="nested-object").map(item=>item.objectRef??item.value?.objectId??item.value?.objectRef)).filter(id=>id&&canonicalObjectRecords.some(r=>canonicalObjectIdOf(r)===id&&isProtectedObjectRecord(r))))):[];
+    const localSurface=(manifest.protected||protectedChildren.length)?createProtectedInteriorSurface({
+      THREE,group:interior.group,camera,canvas:renderer.domElement,anchor:targetOffset,objectId,
+      entries:manifest.protected?manifest.protectedIndex.regions[0].entries:[],children:protectedChildren,
+      isActive:()=>objectSpaceRuntime.getInsideSnapshot().current?.objectId===objectId,
+      onInspect:id=>objectSpaceRuntime.inspectProtectedContent(id,{objectId,regionId:manifest.protectedIndex.regions[0].id,
+        objectRevision:manifest.objectRevision,sourceRevision:manifest.sourceRevision,sessionId:manifest.sessionId}),
+      onEnterChild:id=>objectSpaceRuntime.enterNested(id),onBack:()=>objectSpaceRuntime.exitInside(),
+    }):null;
     return {
       entry,inside,target:targetWorld,solids,occluders:object?[object]:[],clearanceRadius,
       durationMs:descriptor.navigation.transitionMs??900,scale:scaleMagnitude,artifactCount:interior.artifactCount,
-      commit:interior.commit,dispose:interior.dispose,
+      commit(){const result=interior.commit();if(localSurface){localSurface.commit();protectedInteriorSurfaces.add(localSurface);}return result;},
+      dispose(){if(localSurface){protectedInteriorSurfaces.delete(localSurface);localSurface.dispose();}interior.dispose();},
+      ...(manifest.protected&&localSurface?{mountProtectedDetail:localSurface.mountDetail,clearProtectedDetail:localSurface.clear}:{}),
     };
   },
   onSnapshot: ({reason,snapshot}) => { window.__TUMBO_OBJECT_SPACE_SNAPSHOT__ = {reason,...snapshot}; },
 });
-window.__TUMBO_CANONICAL_OBJECT_RECORDS__ = canonicalObjectRecords;
+window.__TUMBO_CANONICAL_OBJECT_RECORDS__ = canonicalObjectRecords.map(record=>protectedChildReference(record,record.parentObjectId??record.identity?.parentObjectId??null));
 window.__TUMBO_WORLD_MOVEMENT__ = worldMovement;
 window.__TUMBO_ORIGINAL_SEAL_SNAPSHOT__ = resolveOriginalSealSnapshot;
 window.__TUMBO_OBJECT_SPACE__ = objectSpaceRuntime;
@@ -9812,6 +9924,7 @@ function animate(){
   assemblyEnvironmentVisibility?.enforce();
   const movementOwnsCamera = worldMovement.isInsideObject || worldMovement.mode !== "orbit";
   if (movementOwnsCamera) worldMovement.update(dt);
+  for(const surface of protectedInteriorSurfaces)surface.update();
   auditAndRestoreHomeAnchors(dt);
   if(realityAssembly?.active && !movementOwnsCamera){
     realityAssembly.update(dt,t);
@@ -9970,6 +10083,7 @@ realityLensNavigation=createRealityLensNavigation({getAssembly:()=>realityAssemb
 realityAssembly=createRealityAssembly({THREE,renderer,scene,camera,controls,world,targets:raycastTargets,features:FEATURE_DEFINITIONS,relationships:FEATURE_HANDOFF_LINKS,reducedMotion,environmentTexture:personStudio.getEnvironmentTexture(),
   onNavigate:(id)=>{featureNavigator.select(id,'reality-assembly',{updateLocation:false});featureNavigator.close();if(id==='original-seal')attachOriginalSealViewer();},
   onSpaceNavigate:space=>realityLensNavigation.navigateSpace(space),
+  onSurfaceClose:closeRealityAssemblyFeaturePanel,
   onFrame:()=>{cameraTween=0;cameraPositionTween=0;},
   // The Lens owns the visual field while a feature is being inspected. Bot
   // presences remain registered and return on exit; they do not float over a

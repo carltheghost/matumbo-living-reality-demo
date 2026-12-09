@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assemblyInputGuidance,assemblySideLabelPoint,placeAssemblyLabel,shouldShowRealityObjectLabel} from '../src/render/reality-assembly.js';
+import {assemblyInputGuidance,placeAssemblyInscriptionTarget,placeAssemblyLabel,shouldShowRealityObjectLabel} from '../src/render/reality-assembly.js';
 
 test('input guidance names the active pointer and the other supported paths',()=>{
   assert.equal(assemblyInputGuidance('mouse').mode,'mouse');
@@ -10,14 +10,15 @@ test('input guidance names the active pointer and the other supported paths',()=
   assert.doesNotMatch(assemblyInputGuidance('touch').moveText,/Shift/i);
 });
 
-test('object labels sit a consistent margin beside either side of the object',()=>{
-  assert.deepEqual(assemblySideLabelPoint({position:[3,4,5],cameraRight:[1,0,0],halfWidth:1.2,side:1}),[4.68,4,5]);
-  assert.deepEqual(assemblySideLabelPoint({position:[3,4,5],cameraRight:[0,2,0],halfWidth:1.2,side:-1}),[3,2.32,5]);
+const onBody=(overrides={})=>placeAssemblyInscriptionTarget({ndcX:0,ndcY:0,ndcZ:0,viewportWidth:400,viewportHeight:300,safeTop:8,safeBottom:292,...overrides});
+test('semantic navigation is centered on the projected body, not beside it',()=>{
+  assert.deepEqual(onBody(),{visible:true,x:200,y:150,bounds:{left:178,right:222,top:128,bottom:172}});
+  assert.equal(onBody({ndcX:.4}).x,280);
 });
-
-test('side labels reject invalid projection inputs instead of drifting away',()=>{
-  assert.throws(()=>assemblySideLabelPoint({position:[0,NaN,0],cameraRight:[1,0,0]}),/position/);
-  assert.throws(()=>assemblySideLabelPoint({position:[0,0,0],cameraRight:[0,0,0]}),/axis/);
+test('an occluded native target yields instead of drifting to another object',()=>{
+  assert.deepEqual(onBody({occupied:[{left:180,right:220,top:130,bottom:170}]}),{visible:false});
+  assert.deepEqual(onBody({ndcX:1}),{visible:false});
+  assert.deepEqual(onBody({ndcZ:NaN}),{visible:false});
 });
 
 const project=(overrides={})=>placeAssemblyLabel({

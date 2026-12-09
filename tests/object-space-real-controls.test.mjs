@@ -46,7 +46,7 @@ function fixture(t, frameMs) {
     documentRoot: { addEventListener() {}, removeEventListener() {} },
     getObjectIndex: () => ({ worldVersion: "real-controls-test", objectIds: new Set(world.entities.map(item => item.id)) }) });
   movement.subscribe("*", event => { events.push(event.type); eventTimes.set(event.type, now); });
-  const mount = runInNewContext("({" + mountSource + "})", { THREE, scene,
+  const mount = runInNewContext("({" + mountSource + "})", { THREE, scene, protectedInspectionHost: null,
     canonicalObjectIdOf: value => value.id, canonicalObjectRecords: world.entities, raycastTargets: [object],
     resolveMovementObjectPosition: () => position.clone(), resolveCanonicalSceneObject: () => object,
     objectSpaceWorldVersion: "real-controls-test", worldMovement: movement, createObjectInteriorScene });

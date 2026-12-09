@@ -1,0 +1,62 @@
+name: Protected ObjectSpace authenticated browser gate
+on:
+  pull_request:
+    paths:
+      - 'services/vivo/server/contextual_content.py'
+      - 'src/render/contextual-content-client.js'
+      - 'src/render/protected-objectspace-inspection.js'
+      - 'src/domains/object-interior-content-contract.js'
+      - 'crypto_lab/production_crypto.py'
+      - 'services/vivo/server/production_crypto_policy.py'
+      - 'tests/acceptance/protected-objectspace/**'
+      - '.github/workflows/protected-objectspace-authenticated-browser.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  protected-inspection-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      MATUMBO_DISPOSABLE_BROWSER_RUNNER: '1'
+      # Ubuntu already permits this installed browser's sandbox. Do not weaken
+      # AppArmor or launch the downloaded developer binary without a sandbox.
+      MATUMBO_CHROMIUM_EXECUTABLE: /opt/google/chrome/chrome
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install isolated test dependencies
+        run: |
+          python -m pip install aiohttp==3.14.5 cryptography==50.0.0 playwright==1.62.0
+          sudo apt-get update
+          sudo apt-get install -y libnss3-tools
+          test -x "$MATUMBO_CHROMIUM_EXECUTABLE"
+          "$MATUMBO_CHROMIUM_EXECUTABLE" --version
+          test -f /etc/apparmor.d/chrome
+      - name: Native crypto gateway and acceptance regression properties
+        run: |
+          python -m unittest discover -s tests -p 'test_quantum_gateway_composition.py' -v
+          python -m unittest discover -s tests -p 'test_protected_objectspace_gateway.py' -v
+          python -m unittest discover -s tests/acceptance/protected-objectspace -p 'test_harness.py' -v
+      - name: Real HTTPS and Node transport preflight
+        run: python tests/acceptance/protected-objectspace/run.py --mode http --output browser-evidence/protected-objectspace/preflight
+      - name: Native desktop mouse, keyboard and mobile touch inspection fixture
+        run: python tests/acceptance/protected-objectspace/run.py --mode browser --output browser-evidence/protected-objectspace/native
+      - name: Preserve scoped evidence (no credentials or production records)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: protected-objectspace-authenticated-inspection
+          path: browser-evidence/protected-objectspace/
+          retention-days: 7
+          if-no-files-found: error

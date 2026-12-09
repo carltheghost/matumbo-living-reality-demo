@@ -197,7 +197,7 @@ export function createImmersiveSession({
   }
 
   function selectFromController(controller) {
-    if (!controller || !Array.isArray(targets)) return null;
+    if (!session || starting || destroyed || !controller || !Array.isArray(targets)) return null;
     controller.updateWorldMatrix?.(true, false);
     rotation.identity().extractRotation(controller.matrixWorld);
 
@@ -237,13 +237,12 @@ export function createImmersiveSession({
     scene.add(controller);
     controllerRigs.push(controller);
 
-    const onSelectStart = () => selectFromController(controller);
+    // selectstart also fires for a later-cancelled action. Activate once, only
+    // on the runtime's completed primary action (controller or tracked hand).
     const onSelect = () => selectFromController(controller);
-    controller.addEventListener("selectstart", onSelectStart);
     controller.addEventListener("select", onSelect);
 
     controller._maTumboCleanup = () => {
-      controller.removeEventListener("selectstart", onSelectStart);
       controller.removeEventListener("select", onSelect);
       controller.parent?.remove(controller);
       geometry.dispose?.();

@@ -116,7 +116,7 @@ async function optionalPresentationFixture(t,{href,endpointId="cast-receiver",ex
   const target=new EventTarget(),THREE=fakeThree(),{runtime,movement}=fakeRuntime(),statuses=[];
   const document={createElement:()=>({setAttribute(){},addEventListener(){},remove(){}})};
   const container={ownerDocument:document,append(){}};
-  document.body=container;document.querySelector=()=>container;
+  document.body=container;document.querySelector=selector=>selector==="#hud"?container:null;
   target.document=document;target.location={href};target.PresentationRequest=class {};
   const suppliedEndpoint={id:endpointId,async connect(){return true;}};
   target.__TUMBO_CANONICAL_OBJECT_RECORDS__=[record()];

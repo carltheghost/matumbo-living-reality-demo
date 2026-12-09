@@ -55,12 +55,12 @@ function acceptSnapshot(snapshot,transport){
     authenticated:true,readOnly:true,
   };
   render(snapshot);
-  frameBridge.present(snapshot,session);
+  return frameBridge.presentAndWait(snapshot,session);
 }
 
 const receiverContext=window.cast?.framework?.CastReceiverContext?.getInstance?.();
-if(!receiverContext){
-  status.textContent="Google Cast receiver framework unavailable · information fallback remains available";
+if(!receiverContext||typeof receiverContext.sendCustomMessage!=="function"){
+  status.textContent="Google Cast receiver framework or acknowledgement channel unavailable · information fallback remains available";
 }else{
   const receiver=createGoogleCastReceiverAdapter({
     receiverContext,

@@ -9,12 +9,50 @@ import {
   mountOneTapPresentationControl,
 } from "./platform-endpoint-adapters.js";
 import {createMultiEndpointObjectSpacePublisher} from "./object-space-presentation.js";
+import {createObjectSpaceHandController} from "./object-space-hand-controller.js";
 
 export function installObjectSpacePresentationBootstrap({
   globalRoot=globalThis.window,THREE,scene,onStatus=()=>{},onInspect=null,
 }={}) {
   if(!globalRoot?.addEventListener||!scene||!THREE)throw new TypeError("Browser world bootstrap dependencies required");
-  let host=null,hostRuntime=null,disposed=false,castControl=null;
+  let host=null,hostRuntime=null,disposed=false,castControl=null,handController=null;
+  let displaySurface=null,controllerRouteOpened=false;
+  const controllerRouteRequested=(()=>{try{return new URL(globalRoot.location?.href).searchParams.get("projection-controller")==="1";}catch{return false;}})();
+  function releasePresentationControl(){
+    castControl?.destroy?.();castControl=null;
+    const section=displaySurface?.displayContainer?.closest?.('[data-he-display]');
+    if(section)section.hidden=true;
+  }
+  function attachPresentationSurface(surface){
+    const container=surface?.displayContainer;
+    if(disposed||!container?.ownerDocument||typeof container.append!=="function"||container.isConnected===false)return false;
+    const previous=displaySurface?.displayContainer;
+    displaySurface=surface;
+    if(!castControl)return true;
+    if(previous&&previous!==container){const oldSection=previous.closest?.('[data-he-display]');if(oldSection)oldSection.hidden=true;}
+    castControl.attachTo(container);
+    const section=container.closest?.('[data-he-display]');if(section)section.hidden=false;
+    // Main initially places this trigger in Assembly. Reuse it in the existing
+    // toolbar so closing the panel remains recoverable while Assembly pauses.
+    const document=globalRoot.document,trigger=document?.getElementById?.('hands-eyes-trigger');
+    const toolbar=document?.getElementById?.('immersive-toolbar');
+    if(trigger&&toolbar&&trigger.parentNode!==toolbar)toolbar.append(trigger);
+    if(controllerRouteRequested&&!controllerRouteOpened&&typeof surface.open==="function"){
+      surface.open();castControl.element.focus?.();controllerRouteOpened=true;
+    }
+    return true;
+  }
+  const onDisplaySurfaceReady=event=>attachPresentationSurface(event?.detail);
+  globalRoot.addEventListener('matumbo:hands-eyes-controls-ready',onDisplaySurfaceReady);
+  function releaseHandController(){
+    handController?.destroy();
+    if(globalRoot.__TUMBO_OBJECT_SPACE_HAND_CONTROLLER__===handController){
+      globalRoot.__TUMBO_OBJECT_SPACE_HAND_CONTROLLER__=null;
+      globalRoot.__TUMBO_OBJECT_SPACE_HAND_STATUS__=null;
+    }
+    handController=null;
+    globalRoot.__TUMBO_HANDS_EYES__?.refreshInputSurface?.();
+  }
   const priorDescriptor=Object.getOwnPropertyDescriptor(globalRoot,"__TUMBO_OBJECT_SPACE__");
   let runtimeValue=globalRoot.__TUMBO_OBJECT_SPACE__??null;
   const dispatchRuntimeReady=runtime=>{
@@ -56,7 +94,7 @@ export function installObjectSpacePresentationBootstrap({
       const resolveRecord=detail.resolveRecord??(id=>canonicalRecords().find(record=>recordId(record)===id)??null);
       const resolveChildren=detail.resolveChildren??(id=>canonicalRecords().filter(record=>(record.parentObjectId??record.identity?.parentObjectId)===id));
       if(host&&runtime===hostRuntime)return;
-      if(host){await host.destroy();castControl?.destroy?.();castControl=null;}
+      if(host){releaseHandController();releasePresentationControl();await host.destroy();}
       if(typeof resolveRecord!=="function")throw new Error("CANONICAL_OBJECT_RECORD_RESOLVER_NOT_EXPOSED_BY_RUNTIME_BOOTSTRAP");
       const staging=new THREE.Group();
       const findContentRoot=objectId=>{
@@ -112,16 +150,50 @@ export function installObjectSpacePresentationBootstrap({
       });
       hostRuntime=runtime;
       globalRoot.__TUMBO_OBJECT_SPACE_PRESENTATION__=host;
+      const camera=globalRoot.__TUMBO_WORLD_CAMERA__,canvas=globalRoot.__TUMBO_WORLD_RENDERER__?.domElement;
+      if(camera&&canvas&&THREE.Raycaster&&THREE.Vector2&&typeof movement.orbit==="function"){
+        handController=createObjectSpaceHandController({THREE,scene,camera,canvas,movement,host,
+          getRecords:canonicalRecords,isAvailable:()=>globalRoot.__TUMBO_REALITY_ASSEMBLY__?.active!==true,
+          onStatus:state=>{globalRoot.__TUMBO_OBJECT_SPACE_HAND_STATUS__=state;}});
+        globalRoot.__TUMBO_OBJECT_SPACE_HAND_CONTROLLER__=handController;
+      }
       if(publisher&&endpoints.some(x=>x.id==="cast-receiver"||x.id==="presentation-projector"||x.id==="qr-browser-receiver")) {
-        const container=globalRoot.document?.querySelector?.("#hud")??globalRoot.document?.body;
+        const document=globalRoot.document;
+        const surface=displaySurface??globalRoot.__TUMBO_HANDS_EYES__;
+        const handsExpected=Boolean(surface?.displayContainer||document?.querySelector?.('#hands-eyes-panel')||globalRoot.__TUMBO_HAND_LENS__);
+        // A late Hands panel receives these same nodes through attachTo().
+        // Standalone consumers retain their existing HUD/body host.
+        const container=surface?.displayContainer??(handsExpected?document.createElement('div'):document?.querySelector?.("#hud")??document?.body);
         castControl=mountOneTapPresentationControl({
           container,
           castAdapter:endpoints.find(x=>x.id==="cast-receiver"),
           presentationAdapter:endpoints.find(x=>x.id==="presentation-projector"),
           qrAdapter:endpoints.find(x=>x.id==="qr-browser-receiver"),
-          onConnected:()=>host.snapshot().runtime.inside?host.publishCurrent():null,
+          onConnected:async(_path,adapter)=>{
+            const hadSnapshot=(publisher.getSnapshot?.().lastRevision??-1)>=0;
+            // Rebind cached canonical state after an explicit connection. A
+            // previous failed delivery must not suppress the first TV frame.
+            await publisher.reconnect?.(adapter.id,{alreadyConnected:true});
+            if(!hadSnapshot&&host.snapshot().runtime.inside)return host.publishCurrent();
+          },
+          onDisconnected:async(_path,adapter)=>{
+            if(typeof publisher.disconnect==="function")await publisher.disconnect(adapter.id);
+            else await adapter.disconnect?.();
+          },
+          onControlHands:handController?enabled=>{
+            const assembly=globalRoot.__TUMBO_REALITY_ASSEMBLY__;
+            if(enabled&&assembly?.active&&assembly.pauseForCanonicalWorld?.()!==true)return false;
+            if(enabled)movement.syncFromRenderer?.({source:"presentation-controller"});
+            handController.setActive(enabled);
+            const controls=globalRoot.__TUMBO_HANDS_EYES__;
+            controls?.refreshInputSurface?.();
+            if(enabled)controls?.open?.();
+            return handController.active;
+          }:null,
+          onBack:()=>handController?.active?handController.back():host.exit(),
           onStatus:detail.onEndpointStatus,
         });
+        attachPresentationSurface(surface);
       }
       globalRoot.__TUMBO_OPEN_OBJECT_INFORMATION__=(objectId,options)=>host.enterSelected(objectId,options);
       globalRoot.__TUMBO_ENTER_NESTED_INFORMATION__=(objectId,options)=>host.enterNested(objectId,options);
@@ -129,9 +201,11 @@ export function installObjectSpacePresentationBootstrap({
       globalRoot.__TUMBO_SELECT_INFORMATION_REGION__=regionId=>host.selectRegion(regionId);
       globalRoot.__TUMBO_EXIT_INFORMATION__=()=>host.exit();
       globalRoot.dispatchEvent(new CustomEvent("matumbo:object-space-presentation-ready",{detail:{host}}));
+      if(controllerRouteRequested&&!displaySurface&&!globalRoot.__TUMBO_HAND_LENS__)castControl?.element?.focus?.();
       onStatus({state:"ready",runtime:"object-space-runtime",movement:"world-movement"});
     } catch(error) {
-      castControl?.destroy?.();castControl=null;
+      releaseHandController();
+      releasePresentationControl();
       globalRoot.__TUMBO_OBJECT_SPACE_PRESENTATION__=null;
       globalRoot.__TUMBO_OPEN_OBJECT_INFORMATION__=null;
       globalRoot.__TUMBO_ENTER_NESTED_INFORMATION__=null;
@@ -146,7 +220,9 @@ export function installObjectSpacePresentationBootstrap({
     async destroy(options={}){
       if(disposed)return;disposed=true;
       globalRoot.removeEventListener("matumbo:object-space-runtime-ready",mountEvent);
-      castControl?.destroy?.();castControl=null;
+      globalRoot.removeEventListener('matumbo:hands-eyes-controls-ready',onDisplaySurfaceReady);
+      releaseHandController();
+      releasePresentationControl();
       await host?.destroy?.(options);host=null;hostRuntime=null;
       globalRoot.__TUMBO_OBJECT_SPACE_PRESENTATION__=null;
       globalRoot.__TUMBO_OPEN_OBJECT_INFORMATION__=null;

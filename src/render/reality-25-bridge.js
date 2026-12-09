@@ -122,7 +122,7 @@ export function mountReality25Bridge({ documentRoot = globalThis.document, windo
       return true;
     } catch (failure) {
       panel.hidden = true;
-      if (attached()) host.clearFeatureSurface?.();
+      if (attached()) host.clearFeatureSurface?.(OWNER, {closePanel:false});
       attachedHost = null; opened = false; state = 'unavailable';
       report(failure.message); return false;
     }
@@ -137,7 +137,7 @@ export function mountReality25Bridge({ documentRoot = globalThis.document, windo
     const host = attachedHost, wasOpen = opened;
     attachedHost = null; opened = false; state = disposed ? 'destroyed' : field ? 'closed' : 'idle';
     launcher.setAttribute('aria-expanded', 'false');
-    if (panel) { panel.hidden = true; if (host && attached()) host.clearFeatureSurface?.(); }
+    if (panel) { panel.hidden = true; if (host && attached()) host.clearFeatureSurface?.(OWNER, {closePanel:false}); }
     if (wasOpen) {
       const root = assemblyRoot();
       const focusTarget = [returnFocus, root?.querySelector('[data-directory-toggle]'), root?.querySelector('[data-quick-search]')]

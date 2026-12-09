@@ -4,7 +4,7 @@ import json
 import shutil
 import sys
 from playwright.sync_api import sync_playwright
-from browser_agent_stop import enter_local, open_agent_panel
+from browser_agent_stop import enter_local, open_agent_panel, open_saved_tasks
 
 
 def exercise(page, route, label):
@@ -19,7 +19,8 @@ def exercise(page, route, label):
       const first=await admin.taskAccess.create(a,'Prepare object');
       return {a,b,first};
     }""")
-    panel=page.locator("#vivo-ai-accounts")
+    panel=open_saved_tasks(page,activation="touch" if label=="mobile" else "click",expect_default=True)
+    open_saved_tasks(page)  # Already open: do not accidentally toggle it closed.
     panel.get_by_role("button",name="Refresh saved tasks").click()
     page.wait_for_function("document.querySelector('#vivo-ai-accounts')?.dataset.taskBusy==='false'")
     prereq=panel.get_by_role("listbox",name="Prerequisite tasks for new task")
@@ -86,7 +87,7 @@ def exercise(page, route, label):
       return {builder,other,plan,before:window.VivaAgentTools.listFor(builder).some(t=>t.name==='task.progress')};
     }""",second["id"])
     assert state["plan"]["recommended"]["sourceId"]=="mission-builder" and not state["before"],state
-    panel=page.locator("#vivo-ai-accounts")
+    panel=open_saved_tasks(page,activation="keyboard",expect_default=True)
     panel.get_by_role("button",name="Refresh saved tasks").click()
     page.wait_for_function("document.querySelector('#vivo-ai-accounts')?.dataset.taskBusy==='false'")
     panel.get_by_role("combobox",name="Saved task in this world and branch").select_option(second["id"])
@@ -109,7 +110,34 @@ def exercise(page, route, label):
     assert assigned["p"]["task"]["sourceId"]=="mission-reviewer",assigned
     assert assigned["p"]["task"]["steps"][0]["sourceId"]=="mission-builder",assigned
     assert sorted(assigned["receipts"])==["graph:build","graph:prepare"],assigned
-    return {"blockedBeforeCompletion":True,"receiptEvidenceShared":True,"confirmedOperations":2,"reloaded":True,"autoGrant":False,"advisoryAssignment":True,"staleRecommendationRejected":True}
+    # Complete the dependent through the owner UI, then verify its durable
+    # receipt chain without restoring the reviewer attachment or replaying edits.
+    panel.get_by_role("button",name="Refresh saved tasks").click()
+    page.wait_for_function("document.querySelector('#vivo-ai-accounts')?.dataset.taskBusy==='false'")
+    panel.get_by_role("combobox",name="Saved task in this world and branch").select_option(second["id"])
+    panel.locator("#vivoMemoryAgent").select_option(state["other"]["sessionId"])
+    panel.get_by_role("button",name="Complete selected task with confirmed receipts").click()
+    page.wait_for_function("document.querySelector('#vivo-ai-accounts')?.dataset.taskBusy==='false'")
+    completed=page.evaluate("()=>window.VivaPhoneAgentAdmin.taskAccess.inspect()")
+    assert len(completed["tasks"])==2 and all(t.get("completed") is True for t in completed["tasks"]),completed
+    assert completed["attachments"]==[],completed
+    enter_local(page,route,world_id)
+    open_agent_panel(page)
+    panel=open_saved_tasks(page,activation="keyboard",expect_default=True)
+    panel.get_by_role("button",name="Refresh saved tasks").click()
+    page.wait_for_function("document.querySelector('#vivo-ai-accounts')?.dataset.taskBusy==='false'")
+    picker=panel.get_by_role("combobox",name="Saved task in this world and branch")
+    picker.select_option(second["id"])
+    assert "completed" in picker.locator("option:checked").inner_text()
+    final=page.evaluate("""async()=>{
+      const state=await window.VivaPhoneAgentAdmin.taskAccess.inspect(),e=await window.VivaPhoneEngine.snapshot();
+      return {tasks:state.tasks,attachments:state.attachments,grants:state.missionRecallGrants,branchId:e.branchId,
+        receipts:e.snapshot.localOperationResults.filter(r=>r.operationId.startsWith('graph:')).map(r=>r.operationId)};
+    }""")
+    assert final["tasks"]==completed["tasks"] and final["branchId"]==built["args"]["branchId"],final
+    assert final["attachments"]==[] and final["grants"]==[],final
+    assert sorted(final["receipts"])==["graph:build","graph:prepare"],final
+    return {"dependentCompletedAndPersisted":True,"nativeDisclosureNavigation":True,"blockedBeforeCompletion":True,"receiptEvidenceShared":True,"confirmedOperations":2,"reloaded":True,"autoGrant":False,"advisoryAssignment":True,"staleRecommendationRejected":True}
 
 
 def main(base):
@@ -118,7 +146,7 @@ def main(base):
         browser=p.chromium.launch(headless=True,executable_path=shutil.which("chromium") or shutil.which("chromium-browser"),args=["--no-sandbox","--disable-gpu"])
         result={}
         for label,viewport in [("desktop",{"width":1000,"height":900}),("mobile",{"width":390,"height":844})]:
-            context=browser.new_context(viewport=viewport)
+            context=browser.new_context(viewport=viewport,has_touch=label=="mobile")
             page=context.new_page();page.set_default_timeout(15000);errors=[]
             page.on("pageerror",lambda error:errors.append(str(error)))
             result[label]=exercise(page,route,label)
