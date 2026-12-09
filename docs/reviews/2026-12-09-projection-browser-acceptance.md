@@ -19,9 +19,19 @@ The same receipt measured 10,828 ms for combined cold boot and application, expo
 
 The [Vivo phone workflow](https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/48249599998) passed its real offline upgrade through v47 and its 559 Node plus 108 Station Python tests. Its Android job was blocked by Maven HTTP 429 responses before compilation. [Canonical ObjectSpace browser smoke](https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/48249600337) also passed on desktop and reduced-motion phone. These separate browser receipts must not be used to claim that the focused projection script or physical device journey passed.
 
+## Second hosted revision and remaining rendered gate
+
+At `75aa06017ac1f2a433fbe30e23a3946fe484cc4a`, [Universal run 48252393589](https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/48252393589) passed desktop/phone Reality Lens, all four full-world receiver cases and Contract handoff. Each receiver case used production rendering and independent storage, exact applied and clear revision/digest receipts, trusted canvas/keyboard interaction and unchanged canonical records without page errors. Cold boot plus application took 5.288–12.342 seconds; the separated timeout budget worked.
+
+The newly executed projection-controls case retained every checked Assembly mount, draft, pinned object and camera field without accessing a camera. It failed when a floating-panel close control obscured the Hands Close button; the phone case had not yet run. This was a real usability failure, not a passing browser gate. The artifact recorded the occluder class but no ancestor ID or screenshot, so its exact owner cannot be recovered.
+
+The follow-up uses the native top layer for the same existing Hands drawer through a feature-detected manual popover. Its own focus, close/Escape, calibration, camera and teardown lifecycle remain in control. It does not close neighboring surfaces or make them inert. The responsive right/top geometry is retained, and Close has a 44px target. Engines without the API retain the ordinary-panel fallback; that fallback has lifecycle tests, not a rendered overlap pass. New failure-only screenshots and ancestor/rect/z-index diagnostics preserve enough evidence for another concrete correction if needed. The gate still requires trusted native input, unobstructed controls, no page errors and zero camera calls.
+
+This correction needs a new hosted desktop and phone run. The successful receiver cases at the prior head must not be presented as a passing result for the still-failing controls journey or a later untested build.
+
 ## Focused script
 
-`tests/browser-projection-crew.mjs` is integrated, locally unexecuted, and was skipped on the first hosted revision after the earlier receiver assertion failed. The follow-up workflow permits this independent step whenever the staged server starts successfully. It uses the actual phone and canonical controller pages, production renderer, host, publisher, sender adapter, hands panel, Reality Assembly, and TabEngine. It uses an explicit `PresentationRequest` connection and matching applied-ACK fixture. Those fixtures do not certify a physical receiver or actual remote object interaction.
+`tests/browser-projection-crew.mjs` is integrated and locally unexecuted. It was skipped on the first hosted revision, then exposed the drawer overlap on the second. The workflow permits this independent step whenever the staged server starts successfully. It uses the actual phone and canonical controller pages, production renderer, host, publisher, sender adapter, hands panel, Reality Assembly, and TabEngine. It uses an explicit `PresentationRequest` connection and matching applied-ACK fixture. Those fixtures do not certify a physical receiver or actual remote object interaction.
 
 The script covers desktop 1365×900 with native keyboard activation and phone 390×844 with native touch and reduced motion:
 

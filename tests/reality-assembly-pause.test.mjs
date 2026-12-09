@@ -9,7 +9,7 @@ import { createInsideNavigation } from '../src/render/inside-navigation.js';
 // Execute the actual Assembly lifecycle functions with its real Three camera,
 // OrbitControls, workspace and inside-navigation owners. DOM presentation and
 // feature mounts are in-process fixtures; this is not a rendered/device test.
-const source = await readFile(new URL('../src/render/reality-assembly.js', import.meta.url), 'utf8');
+const source = (await readFile(new URL('../src/render/reality-assembly.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
 const controlsSource = await readFile(new URL('../vendor/three-r179.1/examples/jsm/controls/OrbitControls.js', import.meta.url), 'utf8');
 const threeUrl = new URL('../vendor/three-r179.1/build/three.module.js', import.meta.url).href;
 const { OrbitControls } = await import('data:text/javascript;base64,' + Buffer.from(

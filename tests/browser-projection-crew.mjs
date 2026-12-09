@@ -93,9 +93,24 @@ async function activate(locator,{touch=false,keyboard=false}={}){
   const hit=await locator.evaluate(node=>{
     const r=node.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
     const top=document.elementFromPoint(x,y);
+    const describe=element=>{
+      if(!element)return null;
+      const bounds=element.getBoundingClientRect(),style=getComputedStyle(element);
+      const owner=element.closest('[data-panel-space]'),controller=element.closest('[data-controller-owned]');
+      return {tag:element.tagName,id:element.id,className:String(element.className??''),
+        rect:{x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height},
+        position:style.position,zIndex:style.zIndex,pointerEvents:style.pointerEvents,
+        managedOwner:owner?{id:owner.id,space:owner.getAttribute('data-panel-space'),zIndex:getComputedStyle(owner).zIndex}:null,
+        controllerOwner:controller?{id:controller.id,kind:controller.getAttribute('data-controller-owned')}:null};
+    };
+    const unobstructed=top===node||node.contains(top);
+    const ancestors=[];
+    if(!unobstructed)for(let current=top;current&&ancestors.length<6;current=current.parentElement)ancestors.push(describe(current));
     return {inside:x>=0&&y>=0&&x<innerWidth&&y<innerHeight,width:r.width,height:r.height,
-      pointerEvents:getComputedStyle(node).pointerEvents,unobstructed:top===node||node.contains(top),
-      occluder:top?.id||top?.className||top?.tagName||null};
+      pointerEvents:getComputedStyle(node).pointerEvents,unobstructed,
+      occluder:top?.id||top?.className||top?.tagName||null,
+      ...(!unobstructed?{target:describe(node),front:describe(top),ancestors,
+        hitStack:document.elementsFromPoint(x,y).slice(0,6).map(describe)}:{})};
   });
   assert.ok(hit.inside&&hit.width>0&&hit.height>0,"Control falls outside the viewport: "+JSON.stringify(hit));
   assert.notEqual(hit.pointerEvents,"none","HUD control cannot receive pointer/touch input");
@@ -263,7 +278,14 @@ try{
       assert.equal(await page.evaluate(()=>window.__TUMBO_OBJECT_SPACE_HAND_CONTROLLER__.active),true);
       entry.assemblyPaused=await page.evaluate(readAssemblyRetention);assertAssemblyRetention(entry.assemblyPaused,{paused:true});
       entry.cameraAfterHandsPanel=await assertCameraOff(page);
-      await activate(page.locator("#hands-eyes-panel [data-he-close]"),interaction);
+      entry.handsPanelLayer=await page.locator('#hands-eyes-panel').evaluate(panel=>({
+        nativePopover:typeof panel.showPopover==='function',open:panel.matches(':popover-open'),
+        mode:panel.getAttribute('popover'),sameCameraPanel:panel.querySelectorAll('#hand-lens-panel').length===1,
+      }));
+      assert.deepEqual(entry.handsPanelLayer,{nativePopover:true,open:true,mode:'manual',sameCameraPanel:true});
+      entry.handsCloseHit=await activate(page.locator("#hands-eyes-panel [data-he-close]"),interaction);
+      assert.ok(entry.handsCloseHit.width>=44&&entry.handsCloseHit.height>=44,'Close needs a 44px touch target');
+      assert.equal(await page.locator('#hands-eyes-panel').evaluate(panel=>panel.matches(':popover-open')),false);
       assert.equal(await page.evaluate(()=>document.activeElement?.id),"hands-eyes-trigger","Closing the panel must return focus to the visible existing trigger");
       entry.stage="canonical-host-and-native-back";await save();
       entry.canonicalObject=await page.evaluate(async()=>{
@@ -305,7 +327,12 @@ try{
       assert.ok(relevant.some(input=>device.hasTouch?input.pointerType==="touch":input.type==="keydown"&&input.key==="Enter"));
       assert.deepEqual(entry.pageErrors,[],"Projection journey raised uncaught page errors");
       entry.stage="complete";entry.passed=true;await save();
-    }catch(error){entry.error=String(error?.stack??error);throw error;}finally{await context.close();await save();}
+    }catch(error){
+      entry.error=String(error?.stack??error);
+      try{entry.failureScreenshot=device.name+'-failure.png';await page.screenshot({path:resolve(evidenceDir,entry.failureScreenshot),timeout:5000});}
+      catch(captureError){entry.screenshotError=String(captureError?.message??captureError);}
+      throw error;
+    }finally{await context.close();await save();}
   }
   result.stage="complete";result.passed=true;
 }catch(error){result.error=String(error?.stack??error);process.exitCode=1;}

@@ -48,6 +48,12 @@ export function mountHandsEyesControls({ session, getAssembly, getInteractionSur
   trigger.setAttribute('aria-expanded','false');trigger.setAttribute('aria-controls','hands-eyes-panel');
   const panel=doc.createElement('aside');panel.id='hands-eyes-panel';panel.hidden=true;panel.setAttribute('aria-label','Hands and eyes controls');
   panel.setAttribute('data-controller-owned','tracking');
+  // Keep this same non-modal drawer above ordinary managed panels. A manual
+  // popover uses the native top layer without dismissing neighboring surfaces.
+  const panelPopover=typeof panel.showPopover==='function'&&typeof panel.hidePopover==='function';
+  if(panelPopover)panel.setAttribute('popover','manual');
+  const showPanel=()=>{panel.hidden=false;if(panelPopover&&!panel.matches(':popover-open'))panel.showPopover();};
+  const hidePanel=()=>{if(panelPopover&&panel.matches(':popover-open'))panel.hidePopover();panel.hidden=true;};
   panel.innerHTML=`<header><div><span class="he-eyebrow">Move naturally</span><h2>Hands &amp; eyes</h2></div><button data-he-close aria-label="Close Hands and eyes controls">×</button></header>
     <p class="he-intro">Your ordinary camera. Your objects. One shared view.</p>
     <section data-he-display hidden aria-label="Display connection"><h3><span>Display</span></h3><div class="he-buttons" data-he-display-actions></div></section>
@@ -144,8 +150,8 @@ export function mountHandsEyesControls({ session, getAssembly, getInteractionSur
       : '');
     if(calibrating)renderTarget();
   }
-  function close(){if(destroyed)return;opened=false;panel.hidden=true;camera.setPanelOpen(false);trigger.setAttribute('aria-expanded','false');configure();(previousFocus?.isConnected&&!previousFocus.closest?.('[hidden]')?previousFocus:trigger).focus?.();}
-  function open(){if(destroyed||calibrating)return;previousFocus=doc.activeElement?.closest?.('#hands-eyes-calibration')?trigger:doc.activeElement;onOpen();opened=true;panel.hidden=false;camera.setPanelOpen(true);trigger.setAttribute('aria-expanded','true');configure();q('[data-he-close]').focus();render();}
+  function close(){if(destroyed)return;opened=false;hidePanel();camera.setPanelOpen(false);trigger.setAttribute('aria-expanded','false');configure();(previousFocus?.isConnected&&!previousFocus.closest?.('[hidden]')?previousFocus:trigger).focus?.();}
+  function open(){if(destroyed||calibrating)return;previousFocus=doc.activeElement?.closest?.('#hands-eyes-calibration')?trigger:doc.activeElement;onOpen();opened=true;showPanel();camera.setPanelOpen(true);trigger.setAttribute('aria-expanded','true');configure();q('[data-he-close]').focus();render();}
   function stop(){if(calibrating)cancelCalibration();interaction.reset();camera.disable();eye.disable();calibrationResult=null;render();}
   function cancelCalibration(){calibrating=false;calibration.hidden=true;eye.clearCalibration();captureNote='';calibrationResult=null;open();}
   function renderTarget(){
@@ -225,7 +231,7 @@ export function mountHandsEyesControls({ session, getAssembly, getInteractionSur
   });
   return {open,close,stop,refreshInputSurface,displayContainer,
     getSnapshot:()=>({available:true,opened,calibrating,targetIndex,observedHands,camera:camera.getSnapshot(),eyes:eye.getSnapshot(),interaction:interaction.snapshot()}),
-    destroy(){if(destroyed)return;stop();destroyed=true;view.clearInterval(timer);for(const unsubscribe of unsubscribers)unsubscribe?.();for(const remove of events)remove();session.setInteractionHandler(null);session.setOpenHandler(null);eye.destroy();
+    destroy(){if(destroyed)return;destroyed=true;opened=false;hidePanel();stop();view.clearInterval(timer);for(const unsubscribe of unsubscribers)unsubscribe?.();for(const remove of events)remove();session.setInteractionHandler(null);session.setOpenHandler(null);eye.destroy();
       if(sourcePanel&&sourceParent){if(sourceNext?.parentNode===sourceParent&&sourceParent.insertBefore)sourceParent.insertBefore(sourcePanel,sourceNext);else sourceParent.append(sourcePanel);camera.setPanelOpen(false);}
       for(const el of [trigger,panel,cursor,indicator,calibration,style,phoneEntry])el?.remove();},
   };
