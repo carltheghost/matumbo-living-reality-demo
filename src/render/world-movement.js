@@ -519,24 +519,36 @@ export function createWorldMovement({
   }
 
   function orbit({ azimuth = 0, elevation = 0, zoom = 0, panX = 0, panY = 0 } = {}) {
-    if (destroyed || activeInteriorId || interiorFlight) return false;
+    if (destroyed || interiorFlight || ![azimuth, elevation, zoom, panX, panY].every(Number.isFinite)) return false;
     camera.updateMatrixWorld?.(true);
-    const sphericalOffset = camera.position.clone().sub(controls.target);
+    const from = point(camera.position);
+    const nextTarget = controls.target.clone();
+    const sphericalOffset = camera.position.clone().sub(nextTarget);
     const spherical = new THREE.Spherical().setFromVector3(sphericalOffset);
     spherical.theta += finite(azimuth);
     spherical.phi = clamp(spherical.phi + finite(elevation), 0.08, Math.PI - 0.08);
     spherical.radius = clamp(spherical.radius + finite(zoom), controls.minDistance ?? 0.1, controls.maxDistance ?? 1000);
     sphericalOffset.setFromSpherical(spherical);
-    camera.position.copy(controls.target).add(sphericalOffset);
+    const nextPosition = nextTarget.clone().add(sphericalOffset);
     if (panX || panY) {
       const pan = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0).multiplyScalar(finite(panX))
         .add(new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1).multiplyScalar(finite(panY)));
-      camera.position.add(pan);
-      controls.target.add(pan);
+      nextPosition.add(pan);
+      nextTarget.add(pan);
     }
+    // Hand/view input follows the same swept interior collision gate as the
+    // existing OrbitControls change handler. Compute before changing either
+    // camera or target so a blocked orbit cannot leave a partial view update.
+    if (activeInteriorId && !isInteriorPathClear(from, point(nextPosition), interiorSolids, interiorClearanceRadius)) {
+      emit("interior-collision", freeze({ objectId: activeInteriorId, blocked: true }));
+      return false;
+    }
+    camera.position.copy(nextPosition);
+    controls.target.copy(nextTarget);
+    if (activeInteriorId) priorInteriorCameraPosition = point(nextPosition);
     avatarPosition.copy(camera.position);
     controls.update?.();
-    publish("orbit");
+    publish(activeInteriorId ? "interior-orbit" : "orbit");
     return true;
   }
 

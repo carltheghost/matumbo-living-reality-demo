@@ -338,7 +338,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     restore();requestAnimationFrame(restore);
   };
   window.addEventListener('resize',resizeFocus);
-  let active=false,saved=null,viewMode='3d',interaction='orbit',hovered=null,pointer=null,focusTarget=null,focusPosition=null,inspectorFolded=false,activeLensGroup=null;
+  let active=false,saved=null,pausedView=null,viewMode='3d',interaction='orbit',hovered=null,pointer=null,focusTarget=null,focusPosition=null,inspectorFolded=false,activeLensGroup=null;
   // Native wheel, drag and pinch own the camera as soon as the user acts.
   // A pending click-to-approach must not pull it back on the next frame.
   const cancelCameraApproach=()=>{
@@ -388,7 +388,7 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     if(active&&activeLensMode)scene.background=creatorBackground??spatial.backdrop;
   }
   const currentObject=()=>owner.getSnapshot().objects.find(object=>object.id===owner.getSnapshot().selectedId);
-  function snapshot(){return {...owner.getSnapshot(),active,viewMode,interaction,spaceId:activeLensGroup,spaceView:activeLensGroup&&activeLensGroup!=='*'?'space':spatial.getSnapshot().focusedId?'feature':'gateway',camera:{position:camera.position.toArray(),target:controls.target.toArray()},spatial:spatial.getSnapshot(),layoutDiagnostics:initialLayout.diagnostics,reality:workspace.getSnapshot()};}
+  function snapshot(){return {...owner.getSnapshot(),active,paused:Boolean(pausedView),viewMode,interaction,spaceId:activeLensGroup,spaceView:activeLensGroup&&activeLensGroup!=='*'?'space':spatial.getSnapshot().focusedId?'feature':'gateway',camera:{position:camera.position.toArray(),target:controls.target.toArray()},spatial:spatial.getSnapshot(),layoutDiagnostics:initialLayout.diagnostics,reality:workspace.getSnapshot()};}
   function faceText(face,feature,surface,detail){
     if(face==='back')return {eyebrow:'CONTINUATIO · IDEM INSTRUMENTUM',title:surface.label,body:surface.description||surface.summary,detail:surface.boundary};
     if(face==='left')return {eyebrow:'STATUS · LOCALIS',title:surface.state,body:detail?.summary||'Status ex instrumento locali, non ex titulo decorativo.',detail:`Forma ${latinShapes[surface.shape]??surface.shape} · ${surface.size.toFixed(1)}×`};
@@ -915,8 +915,61 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
     },
     onChange:(event)=>{say(event.state==="inside"?`Inside ${event.objectId}. Press Escape to leave the object.`:`Returned outside ${event.objectId}.`);render();},
   });
+  function captureAssemblyView(){
+    return {position:camera.position.clone(),target:controls.target.clone(),up:camera.up.clone(),
+      fov:camera.fov,near:camera.near,far:camera.far,zoom:camera.zoom,
+      min:controls.minDistance,max:controls.maxDistance,enabled:controls.enabled,
+      worldVisible:world.visible,fog:scene.fog,environment:scene.environment,background:scene.background};
+  }
+  function restoreAssemblyView(view){
+    // Drain the prior view's orbit momentum through the public controls API.
+    // Otherwise its next animation frame can move the newly restored camera.
+    const damping=controls.enableDamping,autoRotate=controls.autoRotate;
+    controls.enableDamping=false;controls.autoRotate=false;controls.update();
+    camera.position.copy(view.position);controls.target.copy(view.target);camera.up.copy(view.up);
+    camera.fov=view.fov;camera.near=view.near;camera.far=view.far;camera.zoom=view.zoom;
+    controls.minDistance=view.min;controls.maxDistance=view.max;controls.enabled=view.enabled;
+    world.visible=view.worldVisible;scene.fog=view.fog;scene.environment=view.environment;scene.background=view.background;
+    camera.updateProjectionMatrix();controls.update();
+    controls.enableDamping=damping;controls.autoRotate=autoRotate;
+  }
+  function handleTrackingInput(input){
+    if(pausedView)return {handled:false,...tracking.snapshot(),reason:'assembly-paused'};
+    return tracking.handle(input);
+  }
+  function setTrackingArrange(value){return pausedView?false:tracking.setArrange(value);}
+  function resetTrackingHomeLayout(){return pausedView?false:tracking.resetHome();}
+  function pauseForCanonicalWorld(){
+    if(destroyed)return false;
+    if(pausedView)return true;
+    if(!active||!saved)return false;
+    orbitNavigation.cancel();tracking.cancel('canonical-world-control');
+    if(pointer){
+      for(const surface of [canvas,cssSurfaceHost]){
+        try{if(surface.hasPointerCapture?.(pointer.id))surface.releasePointerCapture(pointer.id);}catch{}
+      }
+      if(pointer.move)render();
+      pointer=null;controls.enabled=true;
+    }
+    // Only the presentation/input layer sleeps. Keep the same feature mounts,
+    // owner, workspace, inside-navigation state and pinned neighbors alive.
+    pausedView=captureAssemblyView();active=false;
+    root.hidden=true;spatial.layer.visible=false;document.body.classList.remove('assembly-mode');
+    onActiveChange(false);restoreAssemblyView(saved);saved=null;
+    return true;
+  }
   function open({lensMode=false,featureId=null}={}){
-    if(active)return;active=true;saved={position:camera.position.clone(),target:controls.target.clone(),fov:camera.fov,min:controls.minDistance,max:controls.maxDistance,worldVisible:world.visible,fog:scene.fog,environment:scene.environment,background:scene.background};
+    if(destroyed||active)return;
+    if(pausedView){
+      saved=captureAssemblyView();const resumeView=pausedView;pausedView=null;active=true;
+      root.hidden=false;spatial.layer.visible=true;document.body.classList.add('assembly-mode');
+      onActiveChange(true);restoreAssemblyView(resumeView);
+      // Plain open resumes the preserved view; an explicit existing feature
+      // keeps the navigation contract used by the main feature navigator.
+      if(featureId&&featureMap.has(featureId))select(featureId);else render();
+      return;
+    }
+    active=true;saved=captureAssemblyView();
     root.hidden=false;onActiveChange(true);
     // Panels start CLOSED: the default view is a clean spatial universe.
     // The user materializes the directory / inspector with the header
@@ -931,14 +984,17 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   }
   function close(){
     orbitNavigation.cancel();
+    // An explicit close still disposes surfaces; a pause never does. Resuming
+    // synchronously captures the current canonical pose for the normal restore.
+    if(pausedView)open();
     if(!active)return;if(insideNavigation.getSnapshot().inside)insideNavigation.exit();setDirectory(false);active=false;onActiveChange(false);pointer=null;controls.enabled=true;root.hidden=true;spatial.layer.visible=false;document.body.classList.remove('assembly-mode');
     tracking.cancel('assembly-closed');clearFeatureSurface();
     spatial.setLensMode(false);activeLensMode=false;
-    if(saved){camera.position.copy(saved.position);controls.target.copy(saved.target);camera.fov=saved.fov;camera.updateProjectionMatrix();controls.minDistance=saved.min;controls.maxDistance=saved.max;world.visible=saved.worldVisible;scene.fog=saved.fog;scene.environment=saved.environment;scene.background=saved.background;saved=null;}
+    if(saved){restoreAssemblyView(saved);saved=null;}
   }
   render();
   const selectionObserver=new MutationObserver(()=>{compactSelection.textContent=find('[data-title]').textContent;});selectionObserver.observe(find('[data-title]'),{childList:true});
-  return {open,close,openSpace:exploreGroup,overview,get active(){return active;},getSnapshot:snapshot,handleTrackingInput:input=>tracking.handle(input),setTrackingArrange:value=>tracking.setArrange(value),getTrackingSnapshot:()=>tracking.snapshot(),resetTrackingHomeLayout:()=>tracking.resetHome(),resolve:spatial.resolve,enterInside(id,options={}){if(!active)throw new Error('Open Reality Assembly before entering an object.');return insideNavigation.enter(id,options);},exitInside(){return insideNavigation.exit();},getInsideSnapshot(){return insideNavigation.getSnapshot();},focusFeature(id){if(!featureMap.has(id))return false;if(!active)open({lensMode:true,featureId:id});else select(id);return true;},mountFeatureSurface,clearFeatureSurface,setInspectorVisible(visible){selectedSurface.hidden=!visible;root.classList.toggle('assembly-object-focused',Boolean(visible));root.classList.toggle('assembly-clean',!visible);find('[data-clean]').textContent=visible?'Celare':'Objectum';find('[data-clean]').setAttribute('aria-pressed',String(Boolean(visible)));if(visible)render();},
+  return {open,close,pauseForCanonicalWorld,openSpace:exploreGroup,overview,get active(){return active;},get paused(){return Boolean(pausedView);},getSnapshot:snapshot,handleTrackingInput,setTrackingArrange,getTrackingSnapshot:()=>tracking.snapshot(),resetTrackingHomeLayout,resolve:spatial.resolve,enterInside(id,options={}){if(!active)throw new Error('Open Reality Assembly before entering an object.');return insideNavigation.enter(id,options);},exitInside(){return insideNavigation.exit();},getInsideSnapshot(){return insideNavigation.getSnapshot();},focusFeature(id){if(!featureMap.has(id))return false;if(pausedView)open();if(!active)open({lensMode:true,featureId:id});else select(id);return true;},mountFeatureSurface,clearFeatureSurface,setInspectorVisible(visible){if(pausedView)return false;selectedSurface.hidden=!visible;root.classList.toggle('assembly-object-focused',Boolean(visible));root.classList.toggle('assembly-clean',!visible);find('[data-clean]').textContent=visible?'Celare':'Objectum';find('[data-clean]').setAttribute('aria-pressed',String(Boolean(visible)));if(visible)render();},
     getFeatureObject(id){const node=spatial.nodes.get(id);return node?{root:node.root,feature:featureMap.get(id),get shape(){return node.shape;}}:null;},
     applyCreatorDesign(input){
       const receipt=creatorScene.apply(input);syncActiveReality();render();

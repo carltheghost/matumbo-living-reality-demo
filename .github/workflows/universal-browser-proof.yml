@@ -33,6 +33,14 @@ on:
       - 'tests/browser-console-policy.test.mjs'
       - 'tests/universal-feed-provenance.test.mjs'
       - 'tests/browser-objectspace-receiver.mjs'
+      - 'tests/browser-projection-crew.mjs'
+      - 'src/render/hands-eyes-controls.js'
+      - 'src/render/hands-eyes-controls.css'
+      - 'src/render/reality-assembly.js'
+      - 'services/vivo/web/phone/bootstrap.mjs'
+      - 'services/vivo/web/phone/projection.mjs'
+      - 'services/vivo/web/phone/canonical-projection-route.mjs'
+      - 'services/vivo/web/vivo-sw.js'
       - 'tests/browser-contract-workflow.mjs'
       - '.github/workflows/universal-browser-proof.yml'
       - '.github/workflows/deploy-pages.yml'
@@ -86,6 +94,12 @@ jobs:
           MATUMBO_NODE_DEPENDENCIES: ${{ github.workspace }}/package.json
           MATUMBO_PREVIEW_URL: http://127.0.0.1:4184/
         run: node tests/browser-contract-workflow.mjs
+      - name: Verify phone projection controls and preserved Assembly state
+        env:
+          MATUMBO_NODE_DEPENDENCIES: ${{ github.workspace }}/package.json
+          MATUMBO_PREVIEW_URL: http://127.0.0.1:4184/
+          MATUMBO_EXPECTED_BUILD: ${{ github.sha }}
+        run: npm run test:projection:browser
       - name: Upload browser evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -95,5 +109,6 @@ jobs:
             artifacts/universal-browser
             artifacts/receiver-world
             artifacts/contract-browser
+            artifacts/projection-crew-browser
           if-no-files-found: warn
           retention-days: 14

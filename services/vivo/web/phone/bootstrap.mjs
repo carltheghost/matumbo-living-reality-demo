@@ -3,7 +3,8 @@ import { projectForRenderer, detectPhoneCapabilities } from './engine.mjs';
 import { AndroidPhoneBridge } from './bridge.mjs';
 import { AgentToolRegistry } from './agent-tools.mjs';
 import {createConstructiveMemoryAgentBridge} from './constructive-memory-agent.mjs';
-import { HandsFreeProjection } from './projection.mjs';
+import { HandsFreeProjection, renderProjectionControls } from './projection.mjs';
+import { canonicalProjectionControllerUrl } from './canonical-projection-route.mjs';
 import { PhoneTwoHandCamera } from './two-hand-camera.mjs';
 import { formatPersistenceStatus } from './persistence-status.mjs';
 import { startCameraFromButton } from './camera-start-status.mjs';
@@ -852,7 +853,7 @@ if (baseOverlay) baseOverlay.style.zIndex = '3';
 document.body.append(phoneVideo, handOverlay);
 const phoneCamera = new PhoneTwoHandCamera({
   video: phoneVideo, overlay: handOverlay, renderer: R,
-  onState: message => { const view = $('cameraState'); if (view) view.textContent = message; },
+  onState: message => { const view = $('cameraState'); if (view) view.textContent = message; projection?.refreshInput(); },
   onGesture: event => { if (localMode) handleFieldHandGesture(event); else handleSharedHandGesture(event); },
   onHands: hands => { const view = $('cameraState'); if (hands.length && view) view.textContent = 'Tracking ' + hands.length + ' hand(s) · 21 landmarks · all five fingers · local only.'; },
 });
@@ -926,8 +927,8 @@ function addPhoneSurface() {
     <hr><h3>Hands-free input & projection</h3><p class="muted">Up to two hands · all 21 landmarks and all five articulated fingers · local inference. Open, point, peace, thumbs-up, fist and pinch poses; two hands zoom and rotate; touch drag/pinch also work. Object scale/rotation uses the visible renderer x1/x3 plane; the atlas axis selectors stay a separate view choice. Camera frames stay on this phone.</p>
     <div class="row"><button id="phoneStartHands">Start front camera + hands</button><button id="phoneStartBackHands">Start rear camera + hands</button></div>
     <div class="row"><button id="phoneStopHands">Stop camera and release it</button></div>
-    <div class="row"><button id="phoneProject">Project / cast view</button><button id="phoneStopProject">Stop projection mode</button></div>
-    <p id="phoneProjectionState" class="muted">Projection is controlled separately from input. OS support decides whether a route is available.</p>
+    <div class="row"><button id="phoneCanonicalController">Open display controller</button><button id="phoneProject" disabled>Open Android cast settings</button><button id="phoneStopProject" disabled>Cancel display request</button></div>
+    <p id="phoneProjectionState" class="muted" role="status" aria-live="polite">Projection not connected. Start hand tracking first.</p>
     <div class="row"><button id="phoneInstallOffline">Install offline shell</button><button id="phoneCacheHands">Cache hand model (large)</button></div>
     <p id="phoneCapabilityState" class="muted"></p>
     <hr><h3>Information field + plane atlas</h3>
@@ -1010,8 +1011,16 @@ function addPhoneSurface() {
   $('phoneStartHands').onclick = () => startCameraFromButton({ facing: 'user', start: startPhoneCamera, status, activeMessage: 'Two-hand tracking active · local worker · camera frames stay on this phone.' });
   $('phoneStartBackHands').onclick = () => startCameraFromButton({ facing: 'environment', start: startPhoneCamera, status, activeMessage: 'Rear camera · two-hand tracking active locally.' });
   $('phoneStopHands').onclick = () => { stopPhoneCamera(); status('Camera stopped. Touch controls remain available.'); };
-  $('phoneProject').onclick = async () => { try { const result = await projection.start(); $('phoneProjectionState').textContent = `Projection route: ${result.route} · camera track ${result.cameraTrack}. OS/browser may pause camera when the page is backgrounded.`; } catch (error) { $('phoneProjectionState').textContent = `${error.message} The camera remains local; touch still works.`; } };
-  $('phoneStopProject').onclick = () => { projection.stop(); $('phoneProjectionState').textContent = 'Projection mode stopped; camera can continue until you stop it.'; };
+  const controllerUrl = canonicalProjectionControllerUrl({ pageUrl: location.href, configuredUrl: window.__MATUMBO_CANONICAL_PROJECTION_URL__ ?? null });
+  $('phoneCanonicalController').disabled = !controllerUrl;
+  $('phoneCanonicalController').title = controllerUrl ? 'Continue to Reality Lens for display control' : 'This host has not configured its Reality Lens display-controller route';
+  $('phoneCanonicalController').onclick = () => {
+    if (!controllerUrl) return;
+    stopPhoneCamera();
+    location.assign(controllerUrl);
+  };
+  $('phoneProject').onclick = async () => { if (!bridge.available) return; try { await projection.start(); } catch { updateProjectionControls(); } };
+  $('phoneStopProject').onclick = () => projection.stop();
   const refreshFieldControls = () => updateFieldWorld(fieldEnvelope);
   $('phoneFieldQuery').oninput = refreshFieldControls;
   $('phoneFieldThreshold').oninput = refreshFieldControls;
@@ -1094,8 +1103,16 @@ function addPhoneSurface() {
     try { const result = await authority.commit(); updatePhoneAuthorityUI(); status(result.reason || (result.status === 'accepted' ? 'Canonical commit accepted.' : 'Canonical commit rejected.')); }
     catch (error) { updatePhoneAuthorityUI(); status(`Canonical commit failed: ${error.message}`); }
   };
-  projection.addEventListener('change', event => { $('phoneProjectionState').textContent = `Projection ${event.detail.type} · ${event.detail.route} · camera ${event.detail.cameraTrack} · frames uploaded: no`; });
-  bridge.addEventListener('ready', refreshNativeTools);
+  function updateProjectionControls() {
+    renderProjectionControls(projection.status(), { label: $('phoneProjectionState'), start: $('phoneProject'), stop: $('phoneStopProject') });
+    // PhoneWorld is not the ObjectSpace receiver schema. The browser journey
+    // explicitly enters the existing canonical controller instead of casting
+    // another unrelated copy of the phone page.
+    if (!bridge.available) $('phoneProject').disabled = true;
+  }
+  projection.addEventListener('change', updateProjectionControls);
+  updateProjectionControls();
+  bridge.addEventListener('ready', () => { refreshNativeTools(); updateProjectionControls(); });
   bridge.addEventListener('message', event => {
     if (event.detail.kind === 'tools') { const tools = hostToolCaps(event.detail); updateAgentList(tools); }
     if (event.detail.kind === 'event' && event.detail.name === 'orientation') window.dispatchEvent(new CustomEvent('vivo:orientation', { detail: event.detail.value }));

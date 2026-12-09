@@ -18,6 +18,48 @@ on:
       - 'tests/object-space-presentation.test.mjs'
       - 'tests/object-space-world-receiver.test.mjs'
       - 'src/main.js'
+      - 'src/presentation/**'
+      - 'src/render/world-movement.js'
+      - 'src/render/hands-eyes-controls.js'
+      - 'src/render/hands-eyes-controls.css'
+      - 'src/render/reality-assembly.js'
+      - 'src/render/reality-tracking-input.js'
+      - 'src/render/immersive-session.js'
+      - 'services/vivo/web/phone/bootstrap.mjs'
+      - 'services/vivo/web/phone/projection.mjs'
+      - 'services/vivo/web/phone/canonical-projection-route.mjs'
+      - 'package.json'
+      - 'tests/object-space-bootstrap.test.mjs'
+      - 'tests/receiver-world-input.test.mjs'
+      - 'tests/presentation-transport-lifecycle.test.mjs'
+      - 'tests/presentation-transport-ack.test.mjs'
+      - 'tests/presentation-controls-lifecycle.test.mjs'
+      - 'tests/presentation-controls-relocation.test.mjs'
+      - 'tests/presentation-controls-ready-order.test.mjs'
+      - 'tests/publisher-activation-cancellation.test.mjs'
+      - 'tests/host-view-coalescing.test.mjs'
+      - 'tests/object-space-hand-controller.test.mjs'
+      - 'tests/hand-parent-selection.test.mjs'
+      - 'tests/hand-dom-obstruction.test.mjs'
+      - 'tests/hand-canvas-coordinates.test.mjs'
+      - 'tests/world-movement.test.mjs'
+      - 'tests/world-movement-hand-orbit.test.mjs'
+      - 'tests/tracking-interaction.test.mjs'
+      - 'tests/reality-tracking-input.test.mjs'
+      - 'tests/hand-camera.test.mjs'
+      - 'tests/hand-session.test.mjs'
+      - 'tests/hands-eyes-controls.test.mjs'
+      - 'tests/assembly-tracking-bridge.test.mjs'
+      - 'tests/reality-assembly-scene.test.mjs'
+      - 'tests/reality-assembly-pause.test.mjs'
+      - 'tests/immersive-session.test.mjs'
+      - 'tests/immersive-media.test.mjs'
+      - 'tests/immersive-production-bootstrap.test.mjs'
+      - 'tests/immersive-input-lifecycle.test.mjs'
+      - 'tests/xr-capabilities.test.mjs'
+      - 'tests/vivo-phone-projection-lifecycle.test.mjs'
+      - 'services/vivo/web/phone/tests/two-hand-camera.test.mjs'
+      - 'services/vivo/web/phone/tests/camera-start-status.test.mjs'
       - '.github/workflows/object-space-interior-presentation.yml'
   push:
     branches:
@@ -41,6 +83,48 @@ on:
       - 'tests/object-space-presentation.test.mjs'
       - 'tests/object-space-world-receiver.test.mjs'
       - 'src/main.js'
+      - 'src/presentation/**'
+      - 'src/render/world-movement.js'
+      - 'src/render/hands-eyes-controls.js'
+      - 'src/render/hands-eyes-controls.css'
+      - 'src/render/reality-assembly.js'
+      - 'src/render/reality-tracking-input.js'
+      - 'src/render/immersive-session.js'
+      - 'services/vivo/web/phone/bootstrap.mjs'
+      - 'services/vivo/web/phone/projection.mjs'
+      - 'services/vivo/web/phone/canonical-projection-route.mjs'
+      - 'package.json'
+      - 'tests/object-space-bootstrap.test.mjs'
+      - 'tests/receiver-world-input.test.mjs'
+      - 'tests/presentation-transport-lifecycle.test.mjs'
+      - 'tests/presentation-transport-ack.test.mjs'
+      - 'tests/presentation-controls-lifecycle.test.mjs'
+      - 'tests/presentation-controls-relocation.test.mjs'
+      - 'tests/presentation-controls-ready-order.test.mjs'
+      - 'tests/publisher-activation-cancellation.test.mjs'
+      - 'tests/host-view-coalescing.test.mjs'
+      - 'tests/object-space-hand-controller.test.mjs'
+      - 'tests/hand-parent-selection.test.mjs'
+      - 'tests/hand-dom-obstruction.test.mjs'
+      - 'tests/hand-canvas-coordinates.test.mjs'
+      - 'tests/world-movement.test.mjs'
+      - 'tests/world-movement-hand-orbit.test.mjs'
+      - 'tests/tracking-interaction.test.mjs'
+      - 'tests/reality-tracking-input.test.mjs'
+      - 'tests/hand-camera.test.mjs'
+      - 'tests/hand-session.test.mjs'
+      - 'tests/hands-eyes-controls.test.mjs'
+      - 'tests/assembly-tracking-bridge.test.mjs'
+      - 'tests/reality-assembly-scene.test.mjs'
+      - 'tests/reality-assembly-pause.test.mjs'
+      - 'tests/immersive-session.test.mjs'
+      - 'tests/immersive-media.test.mjs'
+      - 'tests/immersive-production-bootstrap.test.mjs'
+      - 'tests/immersive-input-lifecycle.test.mjs'
+      - 'tests/xr-capabilities.test.mjs'
+      - 'tests/vivo-phone-projection-lifecycle.test.mjs'
+      - 'services/vivo/web/phone/tests/two-hand-camera.test.mjs'
+      - 'services/vivo/web/phone/tests/camera-start-status.test.mjs'
       - '.github/workflows/object-space-interior-presentation.yml'
 permissions:
   contents: read
@@ -65,6 +149,14 @@ jobs:
           node --check src/presentation/presentation-receiver-entry.js
           node --check src/presentation/object-space-receiver-frame.js
           node --check src/presentation/object-space-world-receiver.js
+          node --check src/presentation/object-space-hand-controller.js
+          node --check src/render/reality-assembly.js
+          node --check src/render/hands-eyes-controls.js
+          node --check src/render/world-movement.js
+          node --check src/render/immersive-session.js
+          node --check services/vivo/web/phone/bootstrap.mjs
+          node --check services/vivo/web/phone/projection.mjs
+          node --check services/vivo/web/phone/canonical-projection-route.mjs
           node --check src/main.js
-      - name: Run Stage 3/5 presentation and full-world receiver tests
-        run: node --test tests/object-space-presentation.test.mjs tests/object-space-world-receiver.test.mjs
+      - name: Verify projection, canonical hands, receiver receipts and lifecycle regressions
+        run: npm run test:projection

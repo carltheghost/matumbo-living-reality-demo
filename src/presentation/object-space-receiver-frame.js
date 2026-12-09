@@ -58,6 +58,7 @@ export function createObjectSpaceReceiverFrame({
   receiverId,
   worldUrl = null,
   onStatus = () => {},
+  applicationTimeoutMs = 8000,
 } = {}) {
   if (!globalRoot?.addEventListener || !frame?.contentWindow || !fallback
     || !["cast-receiver", "presentation-projector"].includes(receiverId)) {
@@ -73,6 +74,20 @@ export function createObjectSpaceReceiverFrame({
   let started = false;
   let appliedRevision = null;
   let disposed = false;
+  let pendingApplication = null;
+  if (!Number.isFinite(applicationTimeoutMs) || applicationTimeoutMs <= 0) {
+    throw new TypeError("OBJECT_SPACE_RECEIVER_APPLICATION_TIMEOUT_INVALID");
+  }
+
+  function settleApplication(error = null) {
+    const pending = pendingApplication;
+    if (!pending) return;
+    pendingApplication = null;
+    clearTimeout(pending.timer);
+    if (error) pending.reject(error);
+    else pending.resolve(freeze({ applied: true, viewRevision: latestSnapshot.viewRevision,
+      contentDigest: latestSnapshot.contentDigest }));
+  }
 
   function resolvedWorldUrl() {
     if (worldUrl) return worldUrl;
@@ -134,6 +149,8 @@ export function createObjectSpaceReceiverFrame({
       return;
     }
     if (message.type === "matumbo:receiver-world-failed") {
+      worldReady = false;
+      settleApplication(new Error("OBJECT_SPACE_RECEIVER_WORLD_FAILED"));
       if (frame.style) {
         frame.style.visibility = "hidden";
         frame.style.pointerEvents = "none";
@@ -163,10 +180,13 @@ export function createObjectSpaceReceiverFrame({
         frame.style.zIndex = "3";
       }
       fallback.hidden = true;
+      settleApplication();
       onStatus({ state: "world-applied", revision: appliedRevision });
       return;
     }
     if (message.type === "matumbo:receiver-snapshot-rejected") {
+      if (!latestSnapshot || message.revision !== latestSnapshot.viewRevision) return;
+      settleApplication(new Error("OBJECT_SPACE_RECEIVER_SNAPSHOT_REJECTED"));
       frame.hidden = false;
       if (frame.style) {
         frame.style.visibility = "hidden";
@@ -183,8 +203,7 @@ export function createObjectSpaceReceiverFrame({
 
   globalRoot.addEventListener("message", handleMessage);
 
-  return Object.freeze({
-    present(snapshot, receiverSession) {
+  function present(snapshot, receiverSession, pending = null) {
       if (disposed) throw new Error("OBJECT_SPACE_RECEIVER_FRAME_DISPOSED");
       const nextSession = validateObjectSpaceReceiverSession(receiverSession, receiverId);
       if (!snapshot || snapshot.receiverId !== receiverId || snapshot.sessionId !== nextSession.sessionId
@@ -197,18 +216,35 @@ export function createObjectSpaceReceiverFrame({
       if (session && !sameSession(session, nextSession)) {
         throw new Error("OBJECT_SPACE_RECEIVER_SESSION_REBIND_REQUIRES_NEW_RECEIVER");
       }
+      settleApplication(new Error("OBJECT_SPACE_RECEIVER_SNAPSHOT_SUPERSEDED"));
+      const alreadyVisible = appliedRevision !== null && fallback.hidden;
       session = nextSession;
       latestSnapshot = snapshot;
       appliedRevision = null;
-      fallback.hidden = false;
+      pendingApplication = pending;
+      if (pending) pending.timer = setTimeout(() => {
+        if (pendingApplication === pending) settleApplication(new Error("OBJECT_SPACE_RECEIVER_APPLICATION_TIMEOUT"));
+      }, applicationTimeoutMs);
+      // Retain the last accepted view while a newer revision is applying.
+      // An explicit rejection still hides it and exposes the fallback.
+      fallback.hidden = alreadyVisible;
       frame.hidden = false;
-      if (frame.style) {
+      if (frame.style && !alreadyVisible) {
         frame.style.visibility = "hidden";
         frame.style.pointerEvents = "none";
       }
       startWorld();
       sendSnapshot();
       return true;
+  }
+
+  return Object.freeze({
+    present,
+    presentAndWait(snapshot, receiverSession) {
+      return new Promise((resolve, reject) => {
+        try { present(snapshot, receiverSession, { resolve, reject, timer: null }); }
+        catch (error) { reject(error); }
+      });
     },
     getSnapshot() {
       return freeze({
@@ -224,6 +260,7 @@ export function createObjectSpaceReceiverFrame({
     destroy() {
       if (disposed) return;
       disposed = true;
+      settleApplication(new Error("OBJECT_SPACE_RECEIVER_FRAME_DISPOSED"));
       globalRoot.removeEventListener("message", handleMessage);
     },
   });

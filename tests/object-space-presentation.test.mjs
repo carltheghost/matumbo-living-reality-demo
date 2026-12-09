@@ -270,17 +270,31 @@ test("QR path refuses to pretend pairing works without a hosted authenticated re
 
 test("Presentation API sender opens its independent receiver and sends the same snapshot",async()=>{
   let sent=null;
+  class Connection extends EventTarget{
+    constructor(){super();this.id="presentation-session";this.state="connected";}
+    send(payload){
+      sent=payload;const snapshot=JSON.parse(payload);
+      queueMicrotask(()=>this.dispatchEvent(new MessageEvent("message",{data:JSON.stringify({
+        type:"matumbo:presentation-applied",sessionId:snapshot.sessionId,receiverId:snapshot.receiverId,
+        presenterId:snapshot.presenterId,viewRevision:snapshot.viewRevision,contentDigest:snapshot.contentDigest,
+      })})));
+    }
+    terminate(){this.state="terminated";this.dispatchEvent(new Event("terminate"));}
+  }
   class FakePresentationRequest{
     constructor(urls){this.urls=urls;}
-    async start(){return {id:"presentation-session",state:"connected",send(payload){sent=payload;},terminate(){}};}
+    async start(){return new Connection();}
   }
   const adapter=createPresentationApiSenderAdapter({url:"https://example.invalid/projector.html",PresentationRequestRoot:FakePresentationRequest});
   await adapter.connect();
-  const base={worldId:"world-1",worldVersion:"v1",viewRevision:7,interior:{objectId,regionId:"seal:ring:inner"}};
+  const base={worldId:"world-1",worldVersion:"v1",viewRevision:7,presenterId:"phone",viewContext:view(),
+    contentDigest:"fixture-content-digest",interior:{objectId,regionId:"seal:ring:inner"}};
   const bound=await adapter.bindSnapshot(base);
   await adapter.publishSnapshot(bound);
   assert.equal(bound.receiverId,"presentation-projector");
   assert.equal(JSON.parse(sent).viewRevision,7);
+  assert.equal(adapter.getSnapshot().worldSynced,true);
+  await adapter.disconnect();
 });
 
 

@@ -41,8 +41,9 @@ export function createGoogleCastSenderAdapter({
   }
   return Object.freeze({
     id:identity.id,
+    requiresExplicitConnection:true,
     async bindSnapshot(snapshot){
-      if(!connected)await connect();
+      if(!connected)throw new Error("GOOGLE_CAST_DISCONNECTED");
       return bindSnapshotToReceiver(snapshot,sessionId,receiverId);
     },
     async verifyBinding(_base,bound){return Boolean(connected&&session&&String(session.getSessionId?.()??"")===bound.sessionId&&bound.receiverId===receiverId);},
@@ -113,29 +114,130 @@ export function createGoogleCastReceiverAdapter({
   });
 }
 
-export function createPresentationApiSenderAdapter({url,PresentationRequestRoot=globalThis.PresentationRequest,id="presentation-projector",onStatus=()=>{}}={}) {
-  if(typeof url!=="string"||!url.startsWith("https://")||typeof PresentationRequestRoot!=="function")throw new Error("PRESENTATION_API_OR_SECURE_RECEIVER_URL_UNAVAILABLE");
-  let request=null,connection=null,sessionId=null;
-  async function connect(){
-    if(connection?.state==="connected")return true;
-    request=new PresentationRequestRoot([url]);
-    connection=await request.start();
-    sessionId=String(connection.id??"");
-    if(!sessionId)throw new Error("PRESENTATION_SESSION_ID_MISSING");
-    onStatus({state:"connected",sessionId});return true;
+export function createPresentationApiSenderAdapter({
+  url,PresentationRequestRoot=globalThis.PresentationRequest,id="presentation-projector",onStatus=()=>{},
+  connectTimeoutMs=15000,acknowledgementTimeoutMs=10000,
+}={}) {
+  let receiverUrl;
+  try { receiverUrl=new URL(url); } catch {}
+  if(receiverUrl?.protocol!=="https:"||receiverUrl.username||receiverUrl.password
+    ||typeof PresentationRequestRoot!=="function")throw new Error("PRESENTATION_API_OR_SECURE_RECEIVER_URL_UNAVAILABLE");
+  if(![connectTimeoutMs,acknowledgementTimeoutMs].every(value=>Number.isFinite(value)&&value>0))throw new TypeError("PRESENTATION_TIMEOUT_INVALID");
+  let connection=null,sessionId=null,pending=null,generation=0,disposeListeners=null,cancelWait=null;
+  let phase="idle",pendingAck=null,worldSynced=false,appliedRevision=null,appliedDigest=null,stopUnconfirmed=false;
+  const observers=new Set();
+  const connected=()=>Boolean(connection?.state==="connected"&&sessionId&&String(connection.id??"")===sessionId);
+  const getSnapshot=()=>freeze({connected:connected(),sessionId:connected()?sessionId:null,receiverId:id,
+    phase,worldSynced:connected()&&worldSynced,appliedRevision,appliedDigest,pending:Boolean(pending),stopUnconfirmed});
+  function report(value){
+    phase=value.state;
+    const status=freeze({...getSnapshot(),...value});
+    for(const observer of [onStatus,...observers])try{observer(status);}catch{/* UI observers cannot corrupt transport state. */}
+  }
+  function terminate(conn){
+    if(!conn||conn.state==="terminated")return true;
+    try { if(typeof conn.terminate==="function"){conn.terminate();return true;} } catch {}
+    try { conn.close?.(); } catch {}
+    stopUnconfirmed=true;
+    return false;
+  }
+  function finishAck(error){
+    const waiting=pendingAck;if(!waiting)return;
+    pendingAck=null;clearTimeout(waiting.timer);worldSynced=!error;
+    if(error){report({state:"sync-failed",reason:error.message});waiting.reject(error);return;}
+    appliedRevision=waiting.snapshot.viewRevision;appliedDigest=waiting.snapshot.contentDigest;
+    const receipt=freeze({applied:true,viewRevision:appliedRevision,contentDigest:appliedDigest,sessionId,receiverId:id});
+    report({state:"world-synced",viewRevision:appliedRevision});waiting.resolve(receipt);
+  }
+  function clear({end=false}={}){
+    const old=connection;
+    finishAck(new Error("PRESENTATION_RECEIVER_DISCONNECTED"));
+    connection=null;sessionId=null;worldSynced=false;appliedRevision=null;appliedDigest=null;
+    disposeListeners?.();disposeListeners=null;
+    if(end)terminate(old);
+  }
+  function receive(event,conn,attempt){
+    if(connection!==conn||attempt!==generation||!connected()||!pendingAck)return;
+    let message;
+    try { if(typeof event?.data==="string"&&event.data.length>4096)return;message=typeof event?.data==="string"?JSON.parse(event.data):event?.data; } catch {return;}
+    const snapshot=pendingAck.snapshot;
+    if(!message||!["matumbo:presentation-applied","matumbo:presentation-rejected"].includes(message.type)
+      ||message.sessionId!==sessionId||message.receiverId!==id||message.presenterId!==snapshot.presenterId
+      ||message.viewRevision!==snapshot.viewRevision||message.contentDigest!==snapshot.contentDigest)return;
+    finishAck(message.type==="matumbo:presentation-applied"?null:new Error("PRESENTATION_WORLD_APPLICATION_REJECTED"));
+  }
+  function connect(){
+    if(stopUnconfirmed)return Promise.reject(new Error("PRESENTATION_STOP_UNCONFIRMED"));
+    if(connected())return Promise.resolve(true);
+    if(pending)return pending;
+    clear({end:true});
+    if(stopUnconfirmed){report({state:"stop-unconfirmed"});return Promise.reject(new Error("PRESENTATION_STOP_UNCONFIRMED"));}
+    const attempt=++generation;
+    let started;
+    // Keep the platform picker inside the explicit button activation.
+    try{started=new PresentationRequestRoot([receiverUrl.href]).start();}
+    catch(error){report({state:"failed",reason:"PRESENTATION_START_FAILED"});return Promise.reject(error);}
+    const task=Promise.resolve(started).then(async conn=>{
+      if(attempt!==generation){terminate(conn);if(stopUnconfirmed)report({state:"stop-unconfirmed"});throw new Error("PRESENTATION_CONNECT_CANCELED");}
+      if(!conn?.id||typeof conn.addEventListener!=="function"||typeof conn.send!=="function"){
+        terminate(conn);throw new Error("PRESENTATION_CONNECTION_UNUSABLE");
+      }
+      connection=conn;
+      const disconnected=()=>{
+        if(connection!==conn||attempt!==generation)return;
+        cancelWait?.(new Error("PRESENTATION_RECEIVER_DISCONNECTED"));
+        clear();report({state:"disconnected"});
+      };
+      const message=event=>receive(event,conn,attempt);
+      conn.addEventListener("close",disconnected);conn.addEventListener("terminate",disconnected);conn.addEventListener("message",message);
+      disposeListeners=()=>{
+        conn.removeEventListener?.("close",disconnected);conn.removeEventListener?.("terminate",disconnected);conn.removeEventListener?.("message",message);
+      };
+      if(conn.state==="connecting")await new Promise((resolve,reject)=>{
+        let timer,settled=false;
+        const finish=error=>{
+          if(settled)return;settled=true;clearTimeout(timer);conn.removeEventListener?.("connect",onConnect);
+          if(cancelWait===finish)cancelWait=null;error?reject(error):resolve();
+        };
+        const onConnect=()=>{if(conn.state==="connected")finish();};
+        cancelWait=finish;conn.addEventListener("connect",onConnect);
+        timer=setTimeout(()=>finish(new Error("PRESENTATION_CONNECT_TIMEOUT")),connectTimeoutMs);
+        if(conn.state==="connected")finish();else if(conn.state!=="connecting")finish(new Error("PRESENTATION_RECEIVER_DISCONNECTED"));
+      });
+      if(attempt!==generation||connection!==conn||conn.state!=="connected")throw new Error("PRESENTATION_RECEIVER_DISCONNECTED");
+      sessionId=String(conn.id);report({state:"connected",sessionId});return true;
+    }).catch(error=>{
+      if(attempt===generation){clear({end:true});report({state:stopUnconfirmed?"stop-unconfirmed":"failed",reason:"PRESENTATION_CONNECTION_FAILED"});}
+      throw error;
+    }).finally(()=>{if(pending===task){pending=null;report({state:phase});}});
+    pending=task;report({state:"connecting"});return task;
   }
   async function send(snapshot){
-    if(!connection||connection.state!=="connected")throw new Error("PRESENTATION_RECEIVER_DISCONNECTED");
-    connection.send(JSON.stringify(snapshot));
+    if(!connected())throw new Error("PRESENTATION_RECEIVER_DISCONNECTED");
+    if(snapshot?.sessionId!==sessionId||snapshot?.receiverId!==id||snapshot?.viewContext?.sessionId!==sessionId
+      ||snapshot?.viewContext?.receiverId!==id||snapshot?.viewContext?.presenterId!==snapshot.presenterId)
+      throw new Error("PRESENTATION_RECEIVER_BINDING_MISMATCH");
+    if(!Number.isSafeInteger(snapshot.viewRevision)||snapshot.viewRevision<0||typeof snapshot.contentDigest!=="string"||!snapshot.contentDigest)
+      throw new Error("PRESENTATION_SNAPSHOT_IDENTITY_REQUIRED");
+    if(pendingAck)throw new Error("PRESENTATION_UPDATE_PENDING");
+    worldSynced=false;
+    return new Promise((resolve,reject)=>{
+      const waiting={snapshot,resolve,reject,timer:null};pendingAck=waiting;
+      waiting.timer=setTimeout(()=>{if(pendingAck===waiting)finishAck(new Error("PRESENTATION_ACKNOWLEDGEMENT_TIMEOUT"));},acknowledgementTimeoutMs);
+      report({state:"synchronizing",viewRevision:snapshot.viewRevision});
+      try{connection.send(JSON.stringify(snapshot));}catch{finishAck(new Error("PRESENTATION_SNAPSHOT_SEND_FAILED"));}
+    });
   }
   return Object.freeze({
     id,
-    async bindSnapshot(snapshot){if(!connection||connection.state!=="connected")await connect();return bindSnapshotToReceiver(snapshot,sessionId,id);},
-    async verifyBinding(_base,bound){return Boolean(connection?.state==="connected"&&String(connection.id??"")===bound.sessionId&&bound.receiverId===id);},
+    requiresExplicitConnection:true,
+    // Background world changes must never open a browser chooser.
+    async bindSnapshot(snapshot){if(!connected())throw new Error("PRESENTATION_RECEIVER_DISCONNECTED");return bindSnapshotToReceiver(snapshot,sessionId,id);},
+    async verifyBinding(_base,bound){return Boolean(connected()&&sessionId===bound?.sessionId&&bound.receiverId===id);},
     publishSnapshot:send,publishUpdate:send,
-    async disconnect(){connection?.terminate?.();connection=null;sessionId=null;onStatus({state:"disconnected"});},
-    reconnect:connect,connect,
-    getSnapshot:()=>freeze({connected:connection?.state==="connected",sessionId,receiverId:id}),
+    async disconnect(){++generation;cancelWait?.(new Error("PRESENTATION_CONNECT_CANCELED"));clear({end:true});report({state:stopUnconfirmed?"stop-unconfirmed":"disconnected"});},
+    reconnect:connect,connect,getSnapshot,
+    subscribeStatus(listener){if(typeof listener!=="function")throw new TypeError("PRESENTATION_STATUS_LISTENER_REQUIRED");observers.add(listener);return()=>observers.delete(listener);},
   });
 }
 
@@ -146,47 +248,70 @@ export async function createPresentationApiReceiverAdapter({
     throw new Error("PRESENTATION_RECEIVER_CONTEXT_UNAVAILABLE");
   }
   const list=await navigatorRoot.presentation.receiver.connectionList;
-  const connections=new Set();
-  let pinnedConnectionId=null;
+  const connections=new Map();
+  let pinnedConnection=null,disposed=false,messageQueue=Promise.resolve();
+  const report=value=>{try{onStatus(value);}catch{}};
   const handle=connection=>{
-    if(!connection||typeof connection.addEventListener!=="function")return;
-    connections.add(connection);
-    connection.addEventListener("message",async event=>{
+    if(disposed||!connection||typeof connection.addEventListener!=="function"||connections.has(connection))return;
+    const receive=async event=>{
+      if(disposed||!connections.has(connection))return;
+      let snapshot=null;
       try {
         if(connection.state!=="connected")throw new Error("PRESENTATION_RECEIVER_CONNECTION_NOT_CONNECTED");
         const connectionId=String(connection.id??"");
         if(!connectionId)throw new Error("PRESENTATION_RECEIVER_CONNECTION_ID_REQUIRED");
-        if(pinnedConnectionId&&pinnedConnectionId!==connectionId) {
+        if(pinnedConnection&&pinnedConnection!==connection) {
           throw new Error("PRESENTATION_RECEIVER_SESSION_REBIND_REQUIRES_NEW_RECEIVER");
         }
         const raw=typeof event.data==="string"?JSON.parse(event.data):event.data;
-        const snapshot=await validateSnapshot(raw,{
+        snapshot=await validateSnapshot(raw,{
           transport:"presentation",connectionId,sessionId:connectionId,connection,
         });
+        if(disposed||!connections.has(connection)||connection.state!=="connected")return;
         if(snapshot?.sessionId!==connectionId||snapshot?.receiverId!=="presentation-projector"
           ||snapshot?.viewContext?.sessionId!==connectionId
           ||snapshot?.viewContext?.receiverId!=="presentation-projector") {
           throw new Error("PRESENTATION_RECEIVER_SNAPSHOT_SESSION_BINDING_MISMATCH");
         }
-        pinnedConnectionId=connectionId;
-        await onSnapshot(snapshot,{
+        pinnedConnection=connection;
+        const receipt=await onSnapshot(snapshot,{
           connectionId,sessionId:connectionId,transport:"presentation",authenticated:true,connection,
         });
-        onStatus({state:"snapshot-accepted",revision:snapshot.viewRevision,connectionId});
+        if(disposed||!connections.has(connection)||connection.state!=="connected"||pinnedConnection!==connection)return;
+        report({state:"snapshot-accepted",revision:snapshot.viewRevision,connectionId});
+        // Receipt means the canonical renderer applied this exact snapshot;
+        // acceptance by the transport alone is deliberately insufficient.
+        if(receipt?.applied===true&&receipt.viewRevision===snapshot.viewRevision&&receipt.contentDigest===snapshot.contentDigest){
+          connection.send?.(JSON.stringify({type:"matumbo:presentation-applied",sessionId:connectionId,
+            receiverId:snapshot.receiverId,presenterId:snapshot.presenterId,viewRevision:snapshot.viewRevision,contentDigest:snapshot.contentDigest}));
+          report({state:"world-applied",revision:snapshot.viewRevision,connectionId});
+        }
       } catch(error) {
-        onStatus({state:"rejected",reason:String(error?.message??error)});
+        if(disposed)return;
+        report({state:"rejected",reason:String(error?.message??error)});
+        if(snapshot&&pinnedConnection===connection&&connection.state==="connected")try{
+          connection.send?.(JSON.stringify({type:"matumbo:presentation-rejected",sessionId:snapshot.sessionId,
+            receiverId:snapshot.receiverId,presenterId:snapshot.presenterId,viewRevision:snapshot.viewRevision,contentDigest:snapshot.contentDigest}));
+        }catch{}
       }
-    });
-    connection.addEventListener("close",()=>{
+    };
+    const message=event=>{messageQueue=messageQueue.then(()=>receive(event)).catch(()=>{});return messageQueue;};
+    const close=()=>{
+      connections.get(connection)?.();
       connections.delete(connection);
-      if(pinnedConnectionId===String(connection.id??""))pinnedConnectionId=null;
+      if(pinnedConnection===connection)pinnedConnection=null;
+    };
+    connection.addEventListener("message",message);connection.addEventListener("close",close);connection.addEventListener("terminate",close);
+    connections.set(connection,()=>{
+      connection.removeEventListener?.("message",message);connection.removeEventListener?.("close",close);connection.removeEventListener?.("terminate",close);
     });
   };
   list.connections.forEach(handle);
-  list.addEventListener("connectionavailable",event=>handle(event.connection));
+  const available=event=>handle(event.connection);
+  list.addEventListener("connectionavailable",available);
   return Object.freeze({
-    destroy(){for(const connection of connections)connection.terminate?.();connections.clear();pinnedConnectionId=null;},
-    getSnapshot:()=>freeze({connectionCount:connections.size,sessionId:pinnedConnectionId}),
+    destroy(){if(disposed)return;disposed=true;list.removeEventListener?.("connectionavailable",available);for(const [connection,remove] of connections){remove();try{connection.terminate?.();}catch{}}connections.clear();pinnedConnection=null;},
+    getSnapshot:()=>freeze({connectionCount:connections.size,sessionId:pinnedConnection?.id??null,disposed}),
   });
 }
 
@@ -199,8 +324,9 @@ export function createQrRelayEndpointAdapter({relayClient,id="qr-browser-receive
   let session=null,ticket=null;
   return Object.freeze({
     id,
+    requiresExplicitConnection:true,
     async connect(){if(session)return true;const pairing=await relayClient.createOneTimePairing({ttlSeconds:90,uses:1});ticket=pairing.ticket;session=await relayClient.connectWithOneTimeTicket(ticket);return pairing;},
-    async bindSnapshot(snapshot){if(!session)await this.connect();const bound=await session.bind(snapshot);return freeze(bound);},
+    async bindSnapshot(snapshot){if(!session)throw new Error("QR_RELAY_DISCONNECTED");const bound=await session.bind(snapshot);return freeze(bound);},
     async verifyBinding(_base,bound){return session?.verifyBinding?await session.verifyBinding(bound):false;},
     publishSnapshot:snapshot=>relayClient.publishSnapshot(session,snapshot),
     publishUpdate:update=>relayClient.publishUpdate(session,update),
@@ -211,34 +337,99 @@ export function createQrRelayEndpointAdapter({relayClient,id="qr-browser-receive
 
 export {createXrObserverAdapter} from "./object-space-presentation.js";
 
-/** One visible tap: try Cast first, then browser Presentation, then hosted QR relay. */
+/** Compact controls in the existing HUD. Each platform chooser is explicit. */
 export function mountOneTapPresentationControl({
   container,castAdapter,presentationAdapter,qrAdapter=null,onStatus=()=>{},onConnected=async()=>{},
+  onDisconnected=async(_path,adapter)=>adapter.disconnect?.(),onControlHands=null,onBack=null,
 }={}) {
   if(!container?.ownerDocument||![castAdapter,presentationAdapter,qrAdapter].some(adapter=>typeof adapter?.connect==="function"))throw new TypeError("At least one real presentation endpoint adapter required");
-  const button=container.ownerDocument.createElement("button");
-  button.type="button";button.textContent="Present world";button.setAttribute("aria-label","Present world on TV or projector");
+  const document=container.ownerDocument;
+  const button=document.createElement("button"),stop=document.createElement("button"),label=document.createElement("span");
+  const routes=[...(castAdapter?[["cast",castAdapter,"Google Cast"]]:[]),
+    ...(presentationAdapter?[["presentation",presentationAdapter,"Browser display"]]:[]),
+    ...(qrAdapter?[["qr-relay",qrAdapter,"Paired receiver"]]:[])];
+  const selector=routes.length>1?document.createElement("select"):null;
+  if(selector){
+    selector.setAttribute("aria-label","Display connection method");
+    for(const [name,,title] of routes){const option=document.createElement("option");option.value=name;option.textContent=title;selector.append?.(option);}
+    selector.value=routes[0][0];
+  }
+  button.type=stop.type="button";button.textContent="Present world";button.setAttribute("aria-label","Present world on TV or projector");
+  stop.textContent="Stop display";stop.setAttribute("aria-label","Stop display connection");
+  label.setAttribute("role","status");label.setAttribute("aria-live","polite");
+  const hands=typeof onControlHands==="function"?document.createElement("button"):null;
+  const back=typeof onBack==="function"?document.createElement("button"):null;
+  if(hands){hands.type="button";hands.textContent="Control display with hands";hands.setAttribute("aria-pressed","false");}
+  if(back){back.type="button";back.textContent="Back one level";}
+  let selected=routes[0],busy=false,disposed=false,epoch=0,handsActive=false,manualConnected=false;
+  const report=value=>{try{onStatus(value);}catch{}};
+  function stopHands(){if(!handsActive)return;handsActive=false;try{onControlHands?.(false);}catch{};}
+  function refresh(status=null){
+    if(disposed)return;
+    const current=status??selected[1].getSnapshot?.()??{connected:manualConnected};
+    const connected=current.connected===true;
+    if(!connected)stopHands();
+    button.disabled=busy||current.pending===true||current.stopUnconfirmed===true||connected&&current.worldSynced!==false;
+    button.textContent=busy?"Connecting…":connected&&current.worldSynced===false?"Sync display":"Present world";
+    stop.disabled=!(busy||current.pending||connected);
+    if(selector)selector.disabled=Boolean(busy||current.pending||connected);
+    if(hands){hands.disabled=!connected;hands.textContent=handsActive?"Stop hand control":"Control display with hands";hands.setAttribute("aria-pressed",String(handsActive));}
+    if(back)back.disabled=!connected;
+    label.textContent=current.stopUnconfirmed?"Stop the display in browser controls, then reopen this page."
+      :current.worldSynced?"World synchronized on display"
+      :current.phase==="synchronizing"?"Applying world on display…"
+      :connected?"Display connected · select an object to synchronize"
+      :busy?"Choose a display. Cancel returns here.":"Display not connected";
+  }
+  const unsubscribers=routes.map(([name,adapter])=>adapter.subscribeStatus?.(status=>{
+    if(selected[0]!==name||disposed)return;
+    if(status.state==="disconnected"||status.state==="failed"||status.state==="stop-unconfirmed")manualConnected=false;
+    refresh(status);report({path:name,...status});
+  })).filter(Boolean);
+  selector?.addEventListener("change",()=>{selected=routes.find(route=>route[0]===selector.value)??routes[0];manualConnected=false;refresh();});
   button.addEventListener("click",async()=>{
-    button.disabled=true;button.textContent="Connecting…";
-    const attempts=[
-      ...(castAdapter?[["cast",castAdapter]]:[]),
-      ...(presentationAdapter?[["presentation",presentationAdapter]]:[]),
-      ...(qrAdapter?[["qr-relay",qrAdapter]]:[]),
-    ];
-    const failures=[];
-    for(const [name,adapter] of attempts){
-      try{
-        await adapter.connect();
-        await onConnected(name);
-        onStatus({state:"connected",path:name});
-        button.textContent=name==="cast"?"Connected to Cast":name==="presentation"?"Connected to display":"QR receiver connected";
-        return;
-      }catch(error){failures.push({path:name,error:String(error?.message??error)});}
+    if(busy||disposed)return;
+    const attempt=++epoch,[name,adapter]=selected;busy=true;refresh();
+    try{
+      await adapter.connect();
+      if(disposed||attempt!==epoch)return;
+      manualConnected=true;
+      await onConnected(name,adapter);
+      if(disposed||attempt!==epoch)return;
+      report({state:"connected",path:name,worldSynced:adapter.getSnapshot?.().worldSynced===true});
+    }catch{
+      if(!disposed&&attempt===epoch)report({state:"connection-failed",path:name});
+    }finally{
+      if(!disposed&&attempt===epoch){busy=false;refresh();}
     }
-    onStatus({state:"fallback-unavailable",failures});
-    button.textContent="Present on this device";
-    // The canonical phone world remains active; no mirroring or false cast claim.
   });
-  container.append(button);
-  return Object.freeze({element:button,destroy(){button.remove();}});
+  stop.addEventListener("click",async()=>{
+    ++epoch;busy=false;manualConnected=false;stopHands();
+    try{await onDisconnected(selected[0],selected[1]);}catch{report({state:"stop-unconfirmed",path:selected[0]});}
+    refresh();
+  });
+  hands?.addEventListener("click",()=>{
+    try{handsActive=onControlHands(!handsActive)===true;}catch{handsActive=false;}
+    refresh();
+    if(handsActive)label.textContent="Hand control ready · start the existing hands camera";
+  });
+  back?.addEventListener("click",async()=>{back.disabled=true;try{await onBack();}catch{report({state:"back-unavailable"});}finally{refresh();}});
+  const elements=[selector,button,stop,hands,back,label].filter(Boolean);
+  // The existing HUD is a pass-through layer; only its actual controls take
+  // pointer/touch input, leaving the canvas available between them.
+  for(const element of elements)if(element.style)element.style.pointerEvents=element===label?"none":"auto";
+  container.append(...elements);refresh();
+  return Object.freeze({element:button,stopElement:stop,statusElement:label,selectorElement:selector,
+    handsElement:hands,backElement:back,
+    attachTo(nextContainer){
+      if(disposed)return false;
+      if(nextContainer?.ownerDocument!==document||typeof nextContainer?.append!=="function")throw new TypeError("Presentation controls require a container in the same document");
+      if(nextContainer===container)return true;
+      // Move the original nodes: pending actions, focus targets and listeners
+      // keep their identity when the existing Hands panel becomes available.
+      for(const element of elements)element.remove();
+      nextContainer.append(...elements);container=nextContainer;return true;
+    },
+    destroy(){if(disposed)return;disposed=true;++epoch;stopHands();for(const unsubscribe of unsubscribers)unsubscribe();for(const element of elements)element.remove();},
+  });
 }

@@ -26,14 +26,22 @@ const friendly = reason => ({
 
 /** Shared source + explicit user controls. This controller never acquires a
  * second camera, stores sensor data, or substitutes another feature owner. */
-export function mountHandsEyesControls({ session, getAssembly, onOpen = () => {}, documentRoot = document,
+export function mountHandsEyesControls({ session, getAssembly, getInteractionSurface = null, onOpen = () => {}, documentRoot = document,
   eyeFactory = createEyeTracker, clock = () => performance.now() } = {}) {
   const camera = session?.getCamera?.();
   if (!camera || !documentRoot?.body) return {open(){},close(){},destroy(){},getSnapshot:()=>({available:false})};
   const doc = documentRoot, view = doc.defaultView ?? globalThis;
+  // The optional presentation surface shares this exact camera and arbiter.
+  // Ordinary Assembly behavior remains the default until explicit activation.
+  const surface = () => {
+    const presentation = typeof getInteractionSurface === 'function'
+      ? getInteractionSurface() : view.__TUMBO_OBJECT_SPACE_HAND_CONTROLLER__;
+    return presentation?.active === true ? presentation : getAssembly?.();
+  };
   let destroyed=false, opened=false, calibrating=false, targetIndex=0, targetSince=0, previousFocus=null;
   let eyeStatus=null, lastSourceKey=null, lastRunning=false, captureNote='', calibrationResult=null;
   let observedHands=0, lastHandSampleAt=-Infinity;
+  let configuredSurface=null;
   const unsubscribers=[];
   const style=doc.createElement('link');style.rel='stylesheet';style.href=new URL('./hands-eyes-controls.css',import.meta.url).href;doc.head.append(style);
   const trigger=doc.createElement('button');trigger.id='hands-eyes-trigger';trigger.type='button';trigger.textContent='Hands & eyes';
@@ -42,6 +50,7 @@ export function mountHandsEyesControls({ session, getAssembly, onOpen = () => {}
   panel.setAttribute('data-controller-owned','tracking');
   panel.innerHTML=`<header><div><span class="he-eyebrow">Move naturally</span><h2>Hands &amp; eyes</h2></div><button data-he-close aria-label="Close Hands and eyes controls">×</button></header>
     <p class="he-intro">Your ordinary camera. Your objects. One shared view.</p>
+    <section data-he-display hidden aria-label="Display connection"><h3><span>Display</span></h3><div class="he-buttons" data-he-display-actions></div></section>
     <div class="he-status" role="status" data-he-status>Camera off · nothing is being tracked</div>
     <div class="he-trackers">
       <label class="he-choice"><input data-he-hands type="checkbox" checked><span><strong>Hands</strong><small>Point &amp; pinch</small></span></label>
@@ -80,8 +89,8 @@ export function mountHandsEyesControls({ session, getAssembly, onOpen = () => {}
   const sourceParent=sourcePanel?.parentNode??sourcePanel?.parentElement,sourceNext=sourcePanel?.nextSibling;
   if(sourcePanel)q('[data-he-camera]').append(sourcePanel);
   camera.setPanelOpen(false);
-  const interaction=createTrackingInteraction({clock,isActive:()=>getAssembly()?.active===true,
-    dispatch:input=>getAssembly()?.handleTrackingInput?.(input),
+  const interaction=createTrackingInteraction({clock,isActive:()=>surface()?.active===true,
+    dispatch:input=>surface()?.handleTrackingInput?.(input),
     onFocus:state=>{
       if(destroyed)return;
       cursor.hidden=!state.point||opened||calibrating;
@@ -92,13 +101,20 @@ export function mountHandsEyesControls({ session, getAssembly, onOpen = () => {}
       cursor.querySelector('span').textContent=state.target?.label??'';
     }});
   const eye=eyeFactory({now:clock,viewport:()=>({width:view.innerWidth,height:view.innerHeight}),
-    onSample:sample=>interaction.handleGaze(sample),onStatus:state=>{eyeStatus=state;render();}});
+    onSample:sample=>{if(surface()!==configuredSurface)refreshInputSurface();return interaction.handleGaze(sample);},onStatus:state=>{eyeStatus=state;render();}});
   function configure(){
-    const source=camera.getSnapshot().source;
+    const source=camera.getSnapshot().source, target=surface(), cameraViewOnly=target?.cameraViewOnly===true;
+    configuredSurface=target;
     interaction.configure({enabled:!opened&&!calibrating&&!doc.hidden&&(source.kind!=='video-file'||replay.checked),
-      arrange:mode.value==='arrange',gazePinch:gazePinch.checked&&eyes.checked,dwell:dwell.checked&&eyes.checked});
-    getAssembly()?.setTrackingArrange?.(mode.value==='arrange');
-    q('[data-he-guide]').textContent=mode.value==='arrange'
+      arrange:cameraViewOnly||mode.value==='arrange',gazePinch:gazePinch.checked&&eyes.checked,dwell:dwell.checked&&eyes.checked});
+    target?.setTrackingArrange?.(mode.value==='arrange');
+    q('[data-he-reset-layout]').disabled=cameraViewOnly;
+    const interactOption=mode.querySelector('option[value="interact"]'),arrangeOption=mode.querySelector('option[value="arrange"]');
+    if(interactOption)interactOption.textContent=cameraViewOnly?'Navigate display':'Interact with objects';
+    if(arrangeOption)arrangeOption.textContent=cameraViewOnly?'Turn and zoom view':'Arrange objects';
+    q('[data-he-guide]').textContent=cameraViewOnly
+      ?'Point and pinch to open. Hold and move to turn the view; two hands zoom and rotate it. Back returns one level. Object transforms are unavailable.'
+      :mode.value==='arrange'
       ?'Pinch and move an unlocked object. Use two pinched hands to resize and turn it. Release to save; losing tracking cancels the move.'
       :'Open your hand first. Pinch over an object to use its original controls.';
   }
@@ -164,6 +180,7 @@ export function mountHandsEyesControls({ session, getAssembly, onOpen = () => {}
   }
   unsubscribers.push(camera.onStateChange(onSource),camera.onVideoFrame(frame=>{if(eyes.checked&&!doc.hidden)void eye.processFrame(frame);}));
   session.setInteractionHandler(frame=>{
+    if(surface()!==configuredSurface)refreshInputSurface();
     const count=clock()-(frame.timestamp??0)<=350?(frame.hands?.length??0):0;
     lastHandSampleAt=clock();if(count!==observedHands){observedHands=count;render();}
     if(calibrating||opened||doc.hidden){interaction.cancel('controls-suspended');return true;}
@@ -181,7 +198,7 @@ export function mountHandsEyesControls({ session, getAssembly, onOpen = () => {}
   listen(hands,'change',()=>{camera.setHandDetectionEnabled(hands.checked);configure();render();});
   listen(eyes,'change',()=>{if(eyes.checked&&camera.getState()==='running')void eye.enable();else eye.disable();calibrationResult=null;configure();render();});
   for(const el of [mode,gazePinch,dwell,replay])listen(el,'change',()=>{configure();render();});
-  listen(q('[data-he-reset-layout]'),'click',()=>{interaction.reset('home-layout-reset');getAssembly()?.resetTrackingHomeLayout?.();render();});
+  listen(q('[data-he-reset-layout]'),'click',()=>{interaction.reset('home-layout-reset');surface()?.resetTrackingHomeLayout?.();render();});
   listen(q('[data-he-calibrate]'),'click',startCalibration);listen(q('[data-he-clear]'),'click',()=>{eye.clearCalibration();calibrationResult=null;interaction.reset();render();});
   listen(cq('[data-he-capture]'),'click',capture);listen(cq('[data-he-cancel]'),'click',cancelCalibration);
   listen(doc,'keydown',event=>{
@@ -192,9 +209,21 @@ export function mountHandsEyesControls({ session, getAssembly, onOpen = () => {}
   },true);
   listen(doc,'visibilitychange',()=>{interaction.reset('visibility-changed');configure();});
   listen(view,'resize',()=>{interaction.reset('viewport-changed');eye.clearCalibration();calibrationResult=null;if(calibrating)cancelCalibration();render();});
-  const timer=view.setInterval(()=>{interaction.tick();if(observedHands&&clock()-lastHandSampleAt>350){observedHands=0;render();}if(calibrating)renderTarget();},120);
+  const timer=view.setInterval(()=>{if(surface()!==configuredSurface)refreshInputSurface();interaction.tick();if(observedHands&&clock()-lastHandSampleAt>350){observedHands=0;render();}if(calibrating)renderTarget();},120);
+  function refreshInputSurface(){
+    configuredSurface?.handleTrackingInput?.({type:'cancel',reason:'input-surface-changed'});
+    interaction.reset('input-surface-changed');configure();render();
+  }
   render();configure();
-  return {open,close,stop,
+  const displayContainer=q('[data-he-display-actions]');
+  // Main publishes this controller and places its one trigger synchronously.
+  // Notify presentation after that work; opening this panel never starts media.
+  queueMicrotask(()=>{
+    if(destroyed||typeof view.dispatchEvent!=='function')return;
+    const EventClass=view.CustomEvent??globalThis.CustomEvent;
+    view.dispatchEvent(new EventClass('matumbo:hands-eyes-controls-ready',{detail:{displayContainer,open}}));
+  });
+  return {open,close,stop,refreshInputSurface,displayContainer,
     getSnapshot:()=>({available:true,opened,calibrating,targetIndex,observedHands,camera:camera.getSnapshot(),eyes:eye.getSnapshot(),interaction:interaction.snapshot()}),
     destroy(){if(destroyed)return;stop();destroyed=true;view.clearInterval(timer);for(const unsubscribe of unsubscribers)unsubscribe?.();for(const remove of events)remove();session.setInteractionHandler(null);session.setOpenHandler(null);eye.destroy();
       if(sourcePanel&&sourceParent){if(sourceNext?.parentNode===sourceParent&&sourceParent.insertBefore)sourceParent.insertBefore(sourcePanel,sourceNext);else sourceParent.append(sourcePanel);camera.setPanelOpen(false);}

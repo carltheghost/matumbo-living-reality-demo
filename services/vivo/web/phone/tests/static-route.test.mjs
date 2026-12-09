@@ -44,6 +44,7 @@ test('Pages publishes a self-contained local phone route without changing the ca
   assert.match(bootstrap, /STATIC_PHONE_ROUTE \? new URL\('\.\/index\.html'/);
   assert.match(bootstrap, /snapshot: \(\) => refreshSnapshot\(\{ externalSnapshot: true \}\)/);
   assert.match(bootstrap, /economy-entry\.mjs/);
+  assert.match(bootstrap, /from '\.\/canonical-projection-route\.mjs'/);
   assert.match(bootstrap, /startPhonePreview/);
   assert.match(bootstrap, /camera\.start\(facing, false\)/);
   assert.match(bootstrap, /phoneOpenExchange/);
@@ -53,6 +54,8 @@ test('Pages publishes a self-contained local phone route without changing the ca
   assert.match(fabric, /spatial-interaction-fabric\/1/);
   assert.match(fabric, /releaseKind/);
   assert.match(sw, /phone\/index\.html/);
+  assert.match(sw, /phone\/projection\.mjs/);
+  assert.match(sw, /phone\/canonical-projection-route\.mjs/);
   assert.match(sw, /phone\/static-shared\.js/);
   assert.match(sw, /phone\/field-world\.mjs/);
   assert.match(sw, /phone\/phone-render\.mjs/);
@@ -138,6 +141,7 @@ test('Pages builder preserves phone bytes and its verifier checks the actual sta
     const builder = join(sourceRoot, 'scripts', 'build_static_site.py');
     await execFileAsync('python3', [builder, '--source', sourceRoot, '--output', stagedRoot], { encoding: 'utf8' });
     for (const relative of ['phone/index.html', 'phone/bootstrap.mjs', 'phone/static-shared.js',
+      'phone/projection.mjs', 'phone/canonical-projection-route.mjs',
       'application/conversation-transport.mjs', 'application/remote-transport.mjs']) {
       assert.deepEqual(await readFile(join(stagedWebRoot, relative)), await readFile(new URL(relative, root)),
         `the deployable bundle must preserve ${relative}`);
@@ -147,6 +151,10 @@ test('Pages builder preserves phone bytes and its verifier checks the actual sta
     assert.match(stdout, /Verified static Vivo phone route with local-only authority controls/);
     assert.match(workflow, /python3 services\/vivo\/web\/phone\/tests\/verify_static_route\.py dist\/services\/vivo\/web/);
     assert.doesNotMatch(workflow, /required\[\d+\]\.read_text/);
+    await rm(join(stagedWebRoot, 'phone', 'canonical-projection-route.mjs'));
+    await assert.rejects(execFileAsync('python3', [verifier, stagedWebRoot], { encoding: 'utf8' }),
+      /Missing static Vivo phone assets:.*canonical-projection-route\.mjs/,
+      'the staged route must fail verification if its new bootstrap dependency is omitted');
   } finally {
     await rm(stagedRoot, { recursive: true, force: true });
   }

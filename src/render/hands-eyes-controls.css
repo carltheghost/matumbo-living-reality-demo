@@ -28,6 +28,12 @@
 #hands-eyes-panel #hand-lens-status{font:12px/1.5 system-ui;color:#acc9c0}
 #hands-eyes-panel footer{position:sticky;bottom:-24px;background:#0b1a20;padding-bottom:16px;z-index:2}
 .he-trackers{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.he-trackers .he-choice{border:1px solid #8fd4c52b;border-radius:12px;padding:12px}
+/* Display actions stay inside the existing controller-owned panel. */
+#hands-eyes-panel [data-he-display-actions]{min-width:0;align-items:stretch}
+#hands-eyes-panel [data-he-display-actions]>button,#hands-eyes-panel [data-he-display-actions]>select{min-width:44px;min-height:44px;max-width:100%;white-space:normal;touch-action:manipulation}
+#hands-eyes-panel [data-he-display-actions]>select{flex:1 0 100%;width:100%}
+#hands-eyes-panel [data-he-display-actions]>[role=status]{flex:1 0 100%;font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+#immersive-toolbar #hands-eyes-trigger{min-width:44px;min-height:44px;flex:none}
 #gesture-input-camera-tracking{min-height:44px;padding:8px 12px;border:1px solid #a2dec766;border-radius:8px;color:#dbf6e9;background:#16332f;cursor:pointer}
 /* The current Assembly measures and arranges its own header. Only the
    tracking entry is styled here; historical header offsets are not reused. */
