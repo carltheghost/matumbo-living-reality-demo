@@ -1,0 +1,4 @@
+# Optional local ChatGPT sign-in; NVIDIA/static serving remain stdlib-only.
+# These bounds include the exact versions validated in the owner port (2.13/50).
+PyJWT[crypto]>=2.13.0,<3.0
+cryptography>=50.0.0,<52.0

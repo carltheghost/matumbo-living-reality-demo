@@ -1,0 +1,87 @@
+{
+  "schema": "matumbo.pr-integration-review/1",
+  "repository": "carltheghost/matumbo-living-reality-demo",
+  "baselineMain": "31b90619516ae9427ab1890a10b457bad26b7865",
+  "baselineTree": "1deefba89155bc7a2524b553449fdca41238c930",
+  "prs": [
+    {
+      "number": 219,
+      "title": "feat(world): converged ObjectSpace runtime, anchors and Infinite Dive",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/219",
+      "state": "closed",
+      "merged": true,
+      "head": "eb0ab09ec6bf8b128fcbbf57dfbd5f3edb0373aa",
+      "base": "22480b6b07e2da117855ae0b2b81e14207373341",
+      "merge": "f686297ebd2343d189c6afd5eaa6d2ecc4edc856",
+      "mergedAt": "2026-12-05T03:14:43Z",
+      "checks": {
+        "total": 23,
+        "success": 17,
+        "failure": 6
+      },
+      "ancestorOfBaselineMain": true
+    },
+    {
+      "number": 215,
+      "title": "Stage 3 + 5: transactional ObjectSpace interiors and endpoint parity",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/215",
+      "state": "closed",
+      "merged": true,
+      "head": "efb69cb7931558f2ed8631c23cb6872cbdaa240d",
+      "base": "0e1d0dfef86dee5f2f4ae0f62e07dcfef589ec2c",
+      "merge": "f686297ebd2343d189c6afd5eaa6d2ecc4edc856",
+      "mergedAt": "2026-12-05T03:14:43Z",
+      "checks": {
+        "total": 13,
+        "success": 2,
+        "failure": 11
+      },
+      "ancestorOfBaselineMain": true
+    },
+    {
+      "number": 224,
+      "title": "Integrate reviewed Living Reality PR backlog and preserve native owners",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/pull/224",
+      "state": "closed",
+      "merged": true,
+      "head": "5eb8ad6522d4cd28cb1b9720a4f2133dd5d76180",
+      "base": "d738a929e66b8b509f6d9250e61cc6f86449baa9",
+      "merge": "31b90619516ae9427ab1890a10b457bad26b7865",
+      "mergedAt": "2026-12-05T03:14:40Z",
+      "checks": {
+        "total": 58,
+        "success": 58,
+        "failure": 0
+      },
+      "ancestorOfBaselineMain": true
+    }
+  ],
+  "logicalIntegrationOrder": [
+    219,
+    215,
+    224
+  ],
+  "deploymentAtReview": {
+    "runId": 47472148587,
+    "source": "31b90619516ae9427ab1890a10b457bad26b7865",
+    "conclusion": "failure",
+    "deployJob": "skipped",
+    "failedCheck": "Prove desktop and phone against the exact public bundle",
+    "assertion": "runtime 'error' !== 'ready'",
+    "missingAsset": "mobile-chrome.js"
+  },
+  "reproducedReceiverRegression": {
+    "command": "node --test tests/object-space-world-receiver.test.mjs",
+    "before": {
+      "pass": 8,
+      "fail": 4
+    },
+    "boundary": "createObjectSpaceReceiverFrame -> installObjectSpaceWorldReceiver",
+    "cause": "missing top-level sessionId on snapshot envelope",
+    "afterFocused": {
+      "command": "node --test tests/object-space-world-receiver.test.mjs tests/object-space-presentation.test.mjs",
+      "pass": 37,
+      "fail": 0
+    }
+  }
+}

@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:matumbo:schemas:session-contract:1",
+  "title": "maTumbo SessionContract v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "version",
+    "sessionId",
+    "worldId",
+    "worldVersion",
+    "ownerId",
+    "receiverId",
+    "endpoint",
+    "role",
+    "permissions",
+    "issuedAt",
+    "expiresAt",
+    "protocolVersion",
+    "binding"
+  ],
+  "properties": {
+    "schema": {
+      "const": "matumbo.session-contract/1"
+    },
+    "version": {
+      "const": 1
+    },
+    "protocolVersion": {
+      "const": 1
+    },
+    "sessionId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{20,128}$"
+    },
+    "worldId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "worldVersion": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "ownerId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "receiverId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "endpoint": {
+      "enum": [
+        "google-cast",
+        "presentation-api",
+        "webxr",
+        "projector",
+        "test"
+      ]
+    },
+    "role": {
+      "enum": [
+        "presenter",
+        "viewer"
+      ]
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "view",
+        "controlView",
+        "independentView",
+        "select",
+        "inspect",
+        "editWorld",
+        "executeMission"
+      ],
+      "properties": {
+        "view": {
+          "type": "boolean"
+        },
+        "controlView": {
+          "type": "boolean"
+        },
+        "independentView": {
+          "type": "boolean"
+        },
+        "select": {
+          "type": "boolean"
+        },
+        "inspect": {
+          "type": "boolean"
+        },
+        "editWorld": {
+          "const": false
+        },
+        "executeMission": {
+          "const": false
+        }
+      }
+    },
+    "issuedAt": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "expiresAt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "assurance"
+      ],
+      "properties": {
+        "method": {
+          "enum": [
+            "cast-platform",
+            "qr-relay"
+          ]
+        },
+        "assurance": {
+          "enum": [
+            "platform-session",
+            "ephemeral-key-possession"
+          ]
+        },
+        "relayAudience": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "cast-platform"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "properties": {
+              "assurance": {
+                "const": "platform-session"
+              }
+            },
+            "not": {
+              "required": [
+                "relayAudience"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "qr-relay"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "properties": {
+              "assurance": {
+                "const": "ephemeral-key-possession"
+              },
+              "relayAudience": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "relayAudience"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "role": {
+            "const": "viewer"
+          }
+        },
+        "required": [
+          "role"
+        ]
+      },
+      "then": {
+        "properties": {
+          "permissions": {
+            "properties": {
+              "controlView": {
+                "const": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

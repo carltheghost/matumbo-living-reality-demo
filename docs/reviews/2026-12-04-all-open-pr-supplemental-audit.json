@@ -1,0 +1,2191 @@
+{
+  "repository": "carltheghost/matumbo-living-reality-demo",
+  "initial_main": "2f5c12a03283e0b88e1e9b2d1c642b7b99f990cf",
+  "target_commit": "5eb8ad6522d4cd28cb1b9720a4f2133dd5d76180",
+  "target_tree": "1deefba89155bc7a2524b553449fdca41238c930",
+  "method": "Original immutable head vs its review-time base merge-base; direct blobs compared to fixed remote union. A missing or changed path is a review candidate, not by itself proof of omitted behavior.",
+  "scope": "Independent supplemental disposition audit; no source edits, remote operations, new browser execution or deployment verification.",
+  "subsequent_main_checkpoint": {
+    "commit": "31b90619516ae9427ab1890a10b457bad26b7865",
+    "tree": "1deefba89155bc7a2524b553449fdca41238c930",
+    "independently_rechecked_source_ancestors": 61,
+    "exact_ancestor_prs_rechecked_for_manual_closure": [
+      124,
+      126,
+      140
+    ],
+    "control_tower_report": "PR224 merged after 58/58 checks; #126 and #140 closed with exact-main ancestry receipts; #123 closed as replaced by #124; only #70/#71 remain open. Remote PR state and CI outcome were reported by the sole publisher, not independently fetched by this audit."
+  },
+  "counts": {
+    "initial_prs": 70,
+    "legacy": 29,
+    "missions": 20,
+    "live_wave": 21,
+    "review_head_matches": 70,
+    "source_ancestors": 61,
+    "source_nonancestors": 9,
+    "changed_path_occurrences": 1356,
+    "distinct_source_paths": 930,
+    "original_70_paths": 517,
+    "original_71_paths": 12,
+    "missing_paths_outside_70": 7,
+    "new_declaration_scan_flags_reviewed": 31
+  },
+  "mission_summary_correction": {
+    "supersedes": "evidence/missions/review-summary.json disposition prose for #163/#166/#168/#170/#172 only",
+    "mapping": {
+      "163": "mission-planner.mjs",
+      "166": "mission-recovery.mjs",
+      "168": "mission-experience.mjs",
+      "170": "mission-recall.mjs",
+      "172": "mission-associations.mjs"
+    },
+    "note": "Original titles and source heads were correct. These five prose labels described the preceding feature. This is a documentation correction; the correct modules and ancestors are already present."
+  },
+  "not_a_release_verdict": [
+    "Original branch checks are not final composed-head checks.",
+    "#70 final path inventory and all active port lanes remain separately owned by Control Tower.",
+    "The historical #70 partial report remains true for its checkpoint; it must not be reused as a final claim after later local ports.",
+    "The mission reviewer separately flagged #70 contract-scan-network-boundary.test.mjs. Control Tower restored the manual network boundary in local commit 4048af5c; final exact-head verification remains pending. The source torus/octahedron/triangular-prism forms are also active reconciliation work, not dismissed as historical evidence.",
+    "No browser, phone hardware, Cast TV, XR headset, external provider or live deployment pass is claimed."
+  ],
+  "missing_path_resolutions": [
+    {
+      "pr": 53,
+      "original_path": "tests/spatial-window-cube-polish.test.mjs",
+      "replacement": [
+        "tests/centered-surfaces.test.mjs",
+        "tests/centered-surfaces-universal-layout.test.mjs",
+        "tests/browser_spatial_windows.py"
+      ],
+      "resolution": "Bounds/size/depth/arrangement; mounted close/reopen, z-order, touch cancellation, late discovery, current ownership, neighbor/pinned preservation and reduced motion. MAX constants still apply as 1200/900 caps with stricter viewport limits. Old central-cube glow topology and exact historical z-index literals are not the current native geometry contract."
+    },
+    {
+      "pr": 62,
+      "original_path": "tests/living-surface-integration.test.mjs",
+      "replacement": [
+        "tests/living-surface-layout-engine.test.mjs",
+        "tests/living-surface-profiles.test.mjs",
+        "tests/living-surface-profile-scene.test.mjs",
+        "tests/browser-living-surfaces.mjs"
+      ],
+      "resolution": "Mixed shapes, fixed pinned coordinates, real Three.js geometry, physical size, reading focus and current native facets. Historical expectation of a tangent panel outside an uncut cylinder is replaced by the actual machined facet."
+    },
+    {
+      "pr": 62,
+      "original_path": "tests/living-surface-wrapper-integration.test.mjs",
+      "replacement": [
+        "tests/living-surface-rig.test.mjs",
+        "tests/living-surface-profiles.test.mjs",
+        "tests/living-surface-profile-scene.test.mjs"
+      ],
+      "resolution": "All-form reading/focus, oblique camera registration, custom convex/curved profiles, measured phone chrome, drag-preview/commit parity and unchanged neighbor ownership. Compact native curved faces and current full wave envelope replace the old separate near-full wrapper geometry."
+    },
+    {
+      "pr": 62,
+      "original_path": "tests/static-feature-routes.test.mjs",
+      "replacement": [
+        "src/render/static-feature-fallback.js",
+        "tests/static-feature-fallback.test.mjs",
+        "src/main.js"
+      ],
+      "resolution": "Extracted helper covers only Web + AI and YouTube fallback, volatile storage and absence of authority handles, unrelated routes and failed-panel preservation. Main catches the renderer exception and invokes the helper; original VM/source-slicing fixture is obsolete."
+    },
+    {
+      "pr": 71,
+      "original_path": "src/render/ourplace-economy.js",
+      "replacement": [
+        "src/render/creator-studio-tools.js",
+        "src/main.js",
+        "tests/creator-studio-tools.test.mjs"
+      ],
+      "resolution": "The #71 delta mounts Studio and GLB inspector in the existing NFT owner, with close/reopen disposal, private-view cleanup, current owner changes and canceled pending inspection. #70 economics are tracked separately and are not required to import its old duplicate owner just for #71."
+    },
+    {
+      "pr": 159,
+      "original_path": "services/vivo/web/phone/TASK-COLLABORATION.md",
+      "replacement": [
+        "services/vivo/web/phone/TASK-CONTINUITY.md",
+        "services/vivo/web/phone/mission-graph.mjs"
+      ],
+      "resolution": "Canonical v2 journal/DAG replaces the alternative v1 collaboration format. Archive is not completion; prerequisites require explicit owner completion plus confirmed native receipts."
+    },
+    {
+      "pr": 159,
+      "original_path": "services/vivo/web/phone/tests/task-collaboration.test.mjs",
+      "replacement": [
+        "services/vivo/web/phone/tests/task-continuity.test.mjs",
+        "services/vivo/web/phone/tests/mission-graph.test.mjs"
+      ],
+      "resolution": "Reservations, concurrent object fences, immutable dependency inputs, scope/reload, uncertain/conflicting receipts and explicit completion remain tested. The added privacy test verifies eight private titles before/after reload, retains allowed receipt/task IDs and preserves owner journal title access."
+    }
+  ],
+  "declaration_scan_resolutions": [
+    {
+      "pr": 42,
+      "path": "src/domains/token-facade.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "LedgerError"
+      ],
+      "resolution": "Canonical TokenError and ledger validation replace old LedgerError wrapper; no raw ledger/metadata-only boot is restored."
+    },
+    {
+      "pr": 53,
+      "path": "src/render/centered-surfaces.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "PANEL_HEIGHT_MAX",
+        "PANEL_WIDTH_MAX",
+        "retirePanel"
+      ],
+      "resolution": "Same size caps plus tighter viewport limits; managed record removal/teardown replaces retirePanel. Current attachment/late-discovery tests cover lifecycle."
+    },
+    {
+      "pr": 59,
+      "path": "src/domains/chess-4d.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "pushRay"
+      ],
+      "resolution": "Ray/legal-move rules repaired in addRay and legalMoveIterator. Rendering, camera, picking and animation belong to existing ChessArena; no second renderer is restored."
+    },
+    {
+      "pr": 59,
+      "path": "src/render/dimensional-chess.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "animate",
+        "armorShoulders",
+        "boardPosition",
+        "cameraUpdate",
+        "clearGroup",
+        "createCharacterPiece",
+        "crown",
+        "legal2",
+        "legal4",
+        "makeBoard",
+        "makePanel",
+        "mat",
+        "pick",
+        "render2Pieces",
+        "render4Pieces",
+        "renderSliceLinks",
+        "resize",
+        "select2",
+        "select4",
+        "setMode",
+        "showPiece"
+      ],
+      "resolution": "Ray/legal-move rules repaired in addRay and legalMoveIterator. Rendering, camera, picking and animation belong to existing ChessArena; no second renderer is restored."
+    },
+    {
+      "pr": 62,
+      "path": "src/domains/living-surface-layout-engine.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "curvedFace"
+      ],
+      "resolution": "Profiles, livingReadingInsets, reading rig and native fallback replace old duplicate wrapper/occupancy functions; real-Three and fallback tests cover the current contract."
+    },
+    {
+      "pr": 62,
+      "path": "src/render/reality-assembly-scene.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "focusScaleCeiling"
+      ],
+      "resolution": "Profiles, livingReadingInsets, reading rig and native fallback replace old duplicate wrapper/occupancy functions; real-Three and fallback tests cover the current contract."
+    },
+    {
+      "pr": 62,
+      "path": "src/render/reality-assembly.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "computeLivingFocusOccupancy",
+        "fitReadingSurface",
+        "focusOccupancy",
+        "placeLivingWrapperAnchor",
+        "projectSpacedLayout",
+        "setLivingFrame",
+        "showNativeSurfaceFallback",
+        "wrapperOutline"
+      ],
+      "resolution": "Profiles, livingReadingInsets, reading rig and native fallback replace old duplicate wrapper/occupancy functions; real-Three and fallback tests cover the current contract."
+    },
+    {
+      "pr": 65,
+      "path": "src/render/universal-reality-bridge.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "callSnapshot",
+        "collectSnapshotRecords",
+        "finishSync",
+        "liveRecordEntity",
+        "realFeedEntities",
+        "renderEntitySignature",
+        "resolveScopePath",
+        "runSyncBatch",
+        "snapshotMetrics",
+        "snapshotSummary",
+        "syncOne"
+      ],
+      "resolution": "universal-feature-feeds.js plus canonical bridge own bounded feeds and current-owner snapshots; original broad snapshot readers are replaced by allowlisted summaries."
+    },
+    {
+      "pr": 118,
+      "path": "src/render/contract-workbench.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "previewAssumptionsFor"
+      ],
+      "resolution": "Manual assumed-evidence preview is explicit and read-only in current workbench; #126 failure corrections supersede the earlier preview helper."
+    },
+    {
+      "pr": 119,
+      "path": "src/domains/snapshot-graph.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "s"
+      ],
+      "resolution": "Internal short-name graph helper changed; immutable graph/overview semantics are covered by the closure proof and current tests."
+    },
+    {
+      "pr": 123,
+      "path": "src/domains/contract-atelier.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "idempotencyKey"
+      ],
+      "resolution": "Mandatory exact operation IDs replace old optional idempotency helper; workbench preview follows the #118/#126 current owner."
+    },
+    {
+      "pr": 123,
+      "path": "src/render/contract-workbench.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "previewAssumptionsFor"
+      ],
+      "resolution": "Mandatory exact operation IDs replace old optional idempotency helper; workbench preview follows the #118/#126 current owner."
+    },
+    {
+      "pr": 159,
+      "path": "services/vivo/web/phone/task-continuity.mjs",
+      "new_named_declarations_absent_in_same_target_path": [
+        "assertReady",
+        "collaboration"
+      ],
+      "resolution": "Canonical mission graph readiness/completion and current task.progress view replace alternative collaboration helpers, with explicit prerequisite-title privacy regression."
+    },
+    {
+      "pr": 205,
+      "path": "src/domains/home-anchor.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "finitePoint"
+      ],
+      "resolution": "Finite vector validation remains in home-anchor.js; movement selection is integrated through canonical ObjectSpace/worldMovement and current live record resolution."
+    },
+    {
+      "pr": 205,
+      "path": "src/main.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "resolveMovementSelectionId",
+        "syncMovementSelection"
+      ],
+      "resolution": "Finite vector validation remains in home-anchor.js; movement selection is integrated through canonical ObjectSpace/worldMovement and current live record resolution."
+    },
+    {
+      "pr": 208,
+      "path": "src/render/object-interior-navigation.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "emit",
+        "move",
+        "setLocalPosition",
+        "worldPoint"
+      ],
+      "resolution": "Camera helpers are retained in object-interior-camera.js, reexported through the original navigation module."
+    },
+    {
+      "pr": 209,
+      "path": "src/render/original-seal-viewer.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "ensureOpen",
+        "transition"
+      ],
+      "resolution": "Manifest viewer helpers moved to original-seal-manifest-viewer.js; current public viewer dispatch retains both APIs."
+    },
+    {
+      "pr": 212,
+      "path": "src/render/object-interior-content.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "evidenceRegions"
+      ],
+      "resolution": "Canonical evidence-region helper moved to canonical-object-interior-content.js with public reexports."
+    },
+    {
+      "pr": 215,
+      "path": "src/presentation/cast-receiver-entry.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "element",
+        "receive"
+      ],
+      "resolution": "Receivers use the full-world current receiver frame/host from #224; authenticated snapshots and asynchronous transaction completion are preserved."
+    },
+    {
+      "pr": 215,
+      "path": "src/presentation/presentation-receiver-entry.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "el"
+      ],
+      "resolution": "Receivers use the full-world current receiver frame/host from #224; authenticated snapshots and asynchronous transaction completion are preserved."
+    },
+    {
+      "pr": 217,
+      "path": "src/domains/interior-gates.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "s"
+      ],
+      "resolution": "Small string normalization helper is internal; gate authorization/revision tests target the reconciled transaction contract."
+    },
+    {
+      "pr": 219,
+      "path": "services/vivo/server/app.py",
+      "new_named_declarations_absent_in_same_target_path": [
+        "objectspace_anchor_get",
+        "objectspace_anchor_put",
+        "objectspace_anchor_recovery",
+        "objectspace_anchor_recovery_complete",
+        "objectspace_auth",
+        "objectspace_cors",
+        "objectspace_options",
+        "objectspace_origin",
+        "objectspace_path"
+      ],
+      "resolution": "Durable routes moved unchanged in responsibility to objectspace_routes.py; typed information projection preserves evidence/history/nested records in projectObjectInformation."
+    },
+    {
+      "pr": 219,
+      "path": "src/domains/interior-gates.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "s"
+      ],
+      "resolution": "Durable routes moved unchanged in responsibility to objectspace_routes.py; typed information projection preserves evidence/history/nested records in projectObjectInformation."
+    },
+    {
+      "pr": 219,
+      "path": "src/render/object-space-information.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "evidenceItems",
+        "historyItems",
+        "nestedItems"
+      ],
+      "resolution": "Durable routes moved unchanged in responsibility to objectspace_routes.py; typed information projection preserves evidence/history/nested records in projectObjectInformation."
+    },
+    {
+      "pr": 221,
+      "path": "services/vivo/server/app.py",
+      "new_named_declarations_absent_in_same_target_path": [
+        "objectspace_anchor_get",
+        "objectspace_anchor_put",
+        "objectspace_anchor_recovery",
+        "objectspace_anchor_recovery_complete",
+        "objectspace_auth",
+        "objectspace_cors",
+        "objectspace_options",
+        "objectspace_origin",
+        "objectspace_path"
+      ],
+      "resolution": "Same maintained route and typed information replacements as #219; current gate transaction tests supersede old fixture shape."
+    },
+    {
+      "pr": 221,
+      "path": "src/domains/interior-gates.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "s"
+      ],
+      "resolution": "Same maintained route and typed information replacements as #219; current gate transaction tests supersede old fixture shape."
+    },
+    {
+      "pr": 221,
+      "path": "src/render/object-space-information.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "evidenceItems",
+        "historyItems",
+        "nestedItems"
+      ],
+      "resolution": "Same maintained route and typed information replacements as #219; current gate transaction tests supersede old fixture shape."
+    },
+    {
+      "pr": 222,
+      "path": "services/vivo/server/app.py",
+      "new_named_declarations_absent_in_same_target_path": [
+        "objectspace_anchor_get",
+        "objectspace_anchor_put",
+        "objectspace_anchor_recovery",
+        "objectspace_anchor_recovery_complete",
+        "objectspace_auth",
+        "objectspace_cors",
+        "objectspace_options",
+        "objectspace_origin",
+        "objectspace_path"
+      ],
+      "resolution": "Same maintained route and typed information replacements as #219; resource commit precedes gate history and rollback is tested."
+    },
+    {
+      "pr": 222,
+      "path": "src/render/object-space-information.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "evidenceItems",
+        "historyItems",
+        "nestedItems"
+      ],
+      "resolution": "Same maintained route and typed information replacements as #219; resource commit precedes gate history and rollback is tested."
+    },
+    {
+      "pr": 223,
+      "path": "src/contracts/session-contract.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "SESSION_CONTRACT_SCHEMA",
+        "canonicalJson",
+        "cloneJson",
+        "destroy",
+        "digest",
+        "fromHex",
+        "getSnapshot",
+        "hex",
+        "permissionFor",
+        "randomHex",
+        "requiredText",
+        "sameChallenge",
+        "sessionState",
+        "signSnapshot",
+        "verifySnapshotProof"
+      ],
+      "resolution": "Narrow local session helpers moved to original-seal-session-contract.js. Stable canonical Seal identity is supplied explicitly while default new identities remain securely random."
+    },
+    {
+      "pr": 223,
+      "path": "src/domains/original-seal-world.js",
+      "new_named_declarations_absent_in_same_target_path": [
+        "createStableSealIdCryptoProvider",
+        "stableIdBytes"
+      ],
+      "resolution": "Narrow local session helpers moved to original-seal-session-contract.js. Stable canonical Seal identity is supplied explicitly while default new identities remain securely random."
+    }
+  ],
+  "prs": [
+    {
+      "number": 42,
+      "title": "fix: align gamification + token facade/boot to canonical token core",
+      "original_head": "a9b4f491823e6903adeccbd53d604517b28cd1ff",
+      "review_group": "legacy",
+      "review_snapshot_head": "a9b4f491823e6903adeccbd53d604517b28cd1ff",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "293068724eb5aeffb9da8b3f455a6f81fe1e0fdc",
+      "source_merge_base": "647c8622d7e6f537ea382ef1567cc2f70e53627a",
+      "source_is_ancestor_of_target": false,
+      "source_changed_paths": 4,
+      "identical_paths": 0,
+      "changed_paths": 4,
+      "missing_paths": [],
+      "disposition": "Superseded by the canonical facade, full-engine validated boot and completed gamification. The historical body still calling gamification unfinished is not the current state.",
+      "evidence": [
+        "src/domains/token-facade.js",
+        "src/domains/token-boot.js",
+        "tests/token-facade.test.mjs",
+        "evidence/missions/LEGACY-GAPS-REVIEW.md"
+      ]
+    },
+    {
+      "number": 53,
+      "title": "fix: make Reality Lens windows spatial, polished, and frontmost",
+      "original_head": "647d73aa38f27b90b66a7cbc644a61bd484bb30a",
+      "review_group": "legacy",
+      "review_snapshot_head": "647d73aa38f27b90b66a7cbc644a61bd484bb30a",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "2729915fbaa9eff561e39cb8cff0efdebf0b996c",
+      "source_merge_base": "2729915fbaa9eff561e39cb8cff0efdebf0b996c",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 9,
+      "identical_paths": 0,
+      "changed_paths": 8,
+      "missing_paths": [
+        "tests/spatial-window-cube-polish.test.mjs"
+      ],
+      "disposition": "Spatial resize, arrangement, depth, close/reopen and tab ownership ported and repaired. Existing native object attachment fences and neighboring/pinned windows remain active; retired central-cube decoration was not restored.",
+      "evidence": [
+        "tests/centered-surfaces.test.mjs",
+        "tests/centered-surfaces-universal-layout.test.mjs",
+        "tests/browser_spatial_windows.py"
+      ]
+    },
+    {
+      "number": 59,
+      "title": "Rebuild Chess as maTumbo Dimensional Chess",
+      "original_head": "c61c79789d48e5ad9c2d8f3f07f25b8fd9ac9f82",
+      "review_group": "legacy",
+      "review_snapshot_head": "c61c79789d48e5ad9c2d8f3f07f25b8fd9ac9f82",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "5c5a1bd35bec6c715000035ba1ac692fe998ea9e",
+      "source_merge_base": "5c5a1bd35bec6c715000035ba1ac692fe998ea9e",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 5,
+      "identical_paths": 0,
+      "changed_paths": 5,
+      "missing_paths": [],
+      "disposition": "4D rules/session retained and repaired; controls use the current ChessArena, renderer, canvas and animation loop. Old standalone renderer/character construction is replaced by the existing arena owner.",
+      "evidence": [
+        "src/domains/chess-4d.js",
+        "src/domains/chess-4d-session.js",
+        "src/render/dimensional-chess.js",
+        "tests/chess-4d.test.mjs",
+        "tests/chess-4d-session.test.mjs",
+        "tests/browser_chess4d.py"
+      ]
+    },
+    {
+      "number": 62,
+      "title": "Reality Lens living wrapper and extensible shape engine",
+      "original_head": "84797ad29b9e0abea97e6aa328f43935dcb1d97e",
+      "review_group": "legacy",
+      "review_snapshot_head": "84797ad29b9e0abea97e6aa328f43935dcb1d97e",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "e7249f54b78f43f7174ab6b816e93227d7862771",
+      "source_merge_base": "e7249f54b78f43f7174ab6b816e93227d7862771",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 16,
+      "identical_paths": 3,
+      "changed_paths": 10,
+      "missing_paths": [
+        "tests/living-surface-integration.test.mjs",
+        "tests/living-surface-wrapper-integration.test.mjs",
+        "tests/static-feature-routes.test.mjs"
+      ],
+      "disposition": "Custom profiles, geometry, phone focus, drag/collision parity and renderer-failure routes ported onto the current native surface owner. Three obsolete test filenames have explicit replacements below.",
+      "evidence": [
+        "tests/living-surface-profiles.test.mjs",
+        "tests/living-surface-profile-scene.test.mjs",
+        "tests/static-feature-fallback.test.mjs",
+        "tests/browser-living-surfaces.mjs"
+      ]
+    },
+    {
+      "number": 65,
+      "title": "Wire real domain data everywhere and add exact-build browser proof",
+      "original_head": "a2c016db28ba5e94326a4ccefd2c9e441be6acae",
+      "review_group": "legacy",
+      "review_snapshot_head": "a2c016db28ba5e94326a4ccefd2c9e441be6acae",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "6939181c7095da4293b9f0a5a402f5b35fcdefbb",
+      "source_merge_base": "6939181c7095da4293b9f0a5a402f5b35fcdefbb",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 6,
+      "identical_paths": 0,
+      "changed_paths": 6,
+      "missing_paths": [],
+      "disposition": "Bounded read-only owner feeds and exact-build browser proof integrated. Later fixes retain the real saved contract/automation owner and canonical projection rather than substituting labels.",
+      "evidence": [
+        "src/render/universal-feature-feeds.js",
+        "src/render/universal-reality-bridge.js",
+        "tests/universal-feature-feeds.test.mjs",
+        "tests/universal-contract-automation.test.mjs",
+        "tests/browser-universal-reality-live.mjs"
+      ]
+    },
+    {
+      "number": 69,
+      "title": "Repair Reality Lens YouTube search failover",
+      "original_head": "dbd93e05f0bd61a34b7c0a1bfeae8244f749ba3f",
+      "review_group": "legacy",
+      "review_snapshot_head": "dbd93e05f0bd61a34b7c0a1bfeae8244f749ba3f",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "9760fa7493e8a0e1f7864f08c86c2ae0a1181815",
+      "source_merge_base": "9760fa7493e8a0e1f7864f08c86c2ae0a1181815",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 2,
+      "identical_paths": 2,
+      "changed_paths": 0,
+      "missing_paths": [],
+      "disposition": "Original YouTube search failover diff is byte-identical in the union.",
+      "evidence": [
+        "src/render/youtube-surface.js"
+      ]
+    },
+    {
+      "number": 70,
+      "title": "Reality Lens: living objects, voice, camera controls and local engines",
+      "original_head": "706e6b5d12801d4cf7649aa67f6ac5609702f2a1",
+      "review_group": "legacy",
+      "review_snapshot_head": "706e6b5d12801d4cf7649aa67f6ac5609702f2a1",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "9760fa7493e8a0e1f7864f08c86c2ae0a1181815",
+      "source_merge_base": "9760fa7493e8a0e1f7864f08c86c2ae0a1181815",
+      "source_is_ancestor_of_target": false,
+      "source_changed_paths": 517,
+      "identical_paths": 18,
+      "changed_paths": 229,
+      "missing_paths": [
+        ".github/workflows/reality-lens-calm-ci.yml",
+        "assets/models/vision/face_landmarker.task",
+        "assets/models/vision/hand_landmarker.task",
+        "assets/models/vision/provenance.json",
+        "docs/API_CONNECTIONS.md",
+        "docs/FEATURE_COMPLETION.md",
+        "docs/HANDS_AND_EYES.md",
+        "docs/MY_GPT.md",
+        "docs/OURPLACE_ECONOMY.md",
+        "docs/REALITY_SURFACES_360.md",
+        "docs/reality-lens-review/CURRENT_FEATURE_AUDIT_2026-10-07.md",
+        "docs/reality-lens-review/ECONOMY_COMPLETION.md",
+        "docs/reality-lens-review/FEATURE_COMPLETION_ACCEPTANCE.md",
+        "docs/reality-lens-review/HANDS_EYES_COMPLETION.md",
+        "docs/reality-lens-review/HOME_DIAMOND_ACCEPTANCE.md",
+        "docs/reality-lens-review/MY_GPT_ACCEPTANCE.md",
+        "docs/reality-lens-review/NATIVE_MEDIA_ACCEPTANCE.md",
+        "docs/reality-lens-review/NETWORK_TOOLS_ACCEPTANCE.md",
+        "docs/reality-lens-review/NETWORK_TOOLS_COMPLETION.md",
+        "docs/reality-lens-review/OURPLACE_ECONOMY.md",
+        "docs/reality-lens-review/VOICE_COMPLETION.md",
+        "docs/reality-lens-review/WHOLE_BODY_ACCEPTANCE.md",
+        "docs/reality-lens-review/after-agents-space.png",
+        "docs/reality-lens-review/after-chess.png",
+        "docs/reality-lens-review/after-desktop-spaces.png",
+        "docs/reality-lens-review/after-directory-mode.jpg",
+        "docs/reality-lens-review/after-phone-connections.png",
+        "docs/reality-lens-review/after-phone-native-tools.png",
+        "docs/reality-lens-review/after-phone-spaces.png",
+        "docs/reality-lens-review/after-phone.jpg",
+        "docs/reality-lens-review/assembly-desktop-spaces.jpg",
+        "docs/reality-lens-review/assembly-phone-history.jpg",
+        "docs/reality-lens-review/avatar-input-browser-verification.json",
+        "docs/reality-lens-review/before-home.jpg",
+        "docs/reality-lens-review/browser-verification.json",
+        "docs/reality-lens-review/ci-crlf-regression.json",
+        "docs/reality-lens-review/demo-launch-focused-tests.tap",
+        "docs/reality-lens-review/demo-launch-lifecycle-repeat.json",
+        "docs/reality-lens-review/desktop-ourplace-finance.json",
+        "docs/reality-lens-review/domain-repair-review.md",
+        "docs/reality-lens-review/economic-acceptance.json",
+        "docs/reality-lens-review/economic-finance-api.md",
+        "docs/reality-lens-review/economic-primitives-api-handoff.md",
+        "docs/reality-lens-review/economic-runtime-capacity-probe.json",
+        "docs/reality-lens-review/economic-runtime-gap-audit.md",
+        "docs/reality-lens-review/economic-runtime-paired-verification.json",
+        "docs/reality-lens-review/economy-completion-browser.json",
+        "docs/reality-lens-review/economy-loan-maturity-browser.json",
+        "docs/reality-lens-review/feature-completion/2026-10-07/browser-workflows.json",
+        "docs/reality-lens-review/feature-completion/2026-10-07/desktop-mygpt-object.png",
+        "docs/reality-lens-review/feature-completion/2026-10-07/desktop-mygpt.png",
+        "docs/reality-lens-review/feature-completion/2026-10-07/desktop-navigation-dial.png",
+        "docs/reality-lens-review/feature-completion/2026-10-07/desktop-room-history.json",
+        "docs/reality-lens-review/feature-completion/2026-10-07/desktop-rooms.png",
+        "docs/reality-lens-review/feature-completion/2026-10-07/my-gpt-browser-acceptance.json",
+        "docs/reality-lens-review/feature-completion/2026-10-07/network-boundary.json",
+        "docs/reality-lens-review/feature-completion/2026-10-07/phone-mygpt-object.png",
+        "docs/reality-lens-review/feature-completion/2026-10-07/phone-mygpt.png",
+        "docs/reality-lens-review/feature-completion/2026-10-07/phone-navigation-dial.png",
+        "docs/reality-lens-review/feature-completion/2026-10-07/phone-room-history.json",
+        "docs/reality-lens-review/feature-completion/2026-10-07/phone-rooms.png",
+        "docs/reality-lens-review/feature-completion/2026-10-07/route-inventory.json",
+        "docs/reality-lens-review/feature-completion/browser-workflows.json",
+        "docs/reality-lens-review/feature-completion/desktop-chess.png",
+        "docs/reality-lens-review/feature-completion/games-browser.json",
+        "docs/reality-lens-review/feature-completion/phone-arena.png",
+        "docs/reality-lens-review/feature-completion/phone-navigation-dial.png",
+        "docs/reality-lens-review/feature-completion/route-inventory.json",
+        "docs/reality-lens-review/feature-completion/wardrobe-browser.json",
+        "docs/reality-lens-review/fx-live-alternate-verification.json",
+        "docs/reality-lens-review/fx-primary-verification.json",
+        "docs/reality-lens-review/hands-eyes/eye-positive-face-check.json",
+        "docs/reality-lens-review/hands-eyes/hand-positive-fixture-provenance.json",
+        "docs/reality-lens-review/hands-eyes/hand-positive-video-check.json",
+        "docs/reality-lens-review/hands-eyes/hand-session-validation-summary.json",
+        "docs/reality-lens-review/hands-eyes/hands-eyes-app-check.json",
+        "docs/reality-lens-review/hands-eyes/hands-eyes-desktop-home.png",
+        "docs/reality-lens-review/hands-eyes/hands-eyes-desktop-panel.png",
+        "docs/reality-lens-review/hands-eyes/hands-eyes-final-js.txt",
+        "docs/reality-lens-review/hands-eyes/hands-eyes-final-python.txt",
+        "docs/reality-lens-review/hands-eyes/hands-eyes-narrow-phone-feature.png",
+        "docs/reality-lens-review/hands-eyes/hands-eyes-narrow-phone-panel.png",
+        "docs/reality-lens-review/hands-eyes/hands-eyes-navigation-check.json",
+        "docs/reality-lens-review/hands-eyes/hands-eyes-navigation-desktop.png",
+        "docs/reality-lens-review/hands-eyes/hands-eyes-navigation-phone.png",
+        "docs/reality-lens-review/hands-eyes/hands-eyes-navigation-summary.json",
+        "docs/reality-lens-review/hands-eyes/hands-eyes-phone-feature.png",
+        "docs/reality-lens-review/hands-eyes/hands-eyes-phone-home.png",
+        "docs/reality-lens-review/hands-eyes/hands-eyes-phone-panel.png",
+        "docs/reality-lens-review/hands-eyes/hands-eyes-routing-academy.png",
+        "docs/reality-lens-review/hands-eyes/hands-eyes-routing-check.json",
+        "docs/reality-lens-review/hands-eyes/hands-eyes-shared-source-check.json",
+        "docs/reality-lens-review/hands-eyes/source-fingerprints.json",
+        "docs/reality-lens-review/home-diamond-acceptance.json",
+        "docs/reality-lens-review/home-diamond-desktop.png",
+        "docs/reality-lens-review/home-diamond-navigation.json",
+        "docs/reality-lens-review/home-diamond-phone.png",
+        "docs/reality-lens-review/media-workflow-review.md",
+        "docs/reality-lens-review/media-workflow-verification.json",
+        "docs/reality-lens-review/muse-arena.jpg",
+        "docs/reality-lens-review/muse-reference.png",
+        "docs/reality-lens-review/my-gpt/browser-acceptance.json",
+        "docs/reality-lens-review/my-gpt/desktop-object.png",
+        "docs/reality-lens-review/my-gpt/desktop-text.png",
+        "docs/reality-lens-review/my-gpt/phone-object.png",
+        "docs/reality-lens-review/my-gpt/phone-text.png",
+        "docs/reality-lens-review/my-gpt/source-hashes.json",
+        "docs/reality-lens-review/native-body-verification.json",
+        "docs/reality-lens-review/native-media-acceptance.json",
+        "docs/reality-lens-review/native-media-desktop.png",
+        "docs/reality-lens-review/native-media-phone.png",
+        "docs/reality-lens-review/navigation-verification.json",
+        "docs/reality-lens-review/network-tools-acceptance.json",
+        "docs/reality-lens-review/network-tools-completion/acceptance.json",
+        "docs/reality-lens-review/network-tools-completion/desktop-connections.png",
+        "docs/reality-lens-review/network-tools-completion/desktop-network.png",
+        "docs/reality-lens-review/network-tools-completion/desktop-public-tools.png",
+        "docs/reality-lens-review/network-tools-completion/phone-connections.png",
+        "docs/reality-lens-review/network-tools-completion/phone-network.png",
+        "docs/reality-lens-review/network-tools-completion/phone-public-tools.png",
+        "docs/reality-lens-review/network-tools-completion/verification.json",
+        "docs/reality-lens-review/network-tools-desktop.png",
+        "docs/reality-lens-review/network-tools-home.png",
+        "docs/reality-lens-review/network-tools-phone.png",
+        "docs/reality-lens-review/ourplace-browser-verification.json",
+        "docs/reality-lens-review/ourplace-creator-browser-verification.json",
+        "docs/reality-lens-review/ourplace-design-effects.json",
+        "docs/reality-lens-review/ourplace-desktop-light-wave.png",
+        "docs/reality-lens-review/ourplace-phone-proof.png",
+        "docs/reality-lens-review/panel-controls-verification.json",
+        "docs/reality-lens-review/person-phone-avatar-clean.png",
+        "docs/reality-lens-review/phone-ourplace-finance.json",
+        "docs/reality-lens-review/pr-before.png",
+        "docs/reality-lens-review/remaining-test-failures.txt",
+        "docs/reality-lens-review/review.md",
+        "docs/reality-lens-review/route-audit.json",
+        "docs/reality-lens-review/token-tools-verification.json",
+        "docs/reality-lens-review/ultra-ourplace-first-open.png",
+        "docs/reality-lens-review/unchanged-test-failures.txt",
+        "docs/reality-lens-review/usability-audit.json",
+        "docs/reality-lens-review/usability-review.md",
+        "docs/reality-lens-review/voice/kit-SHA256.txt",
+        "docs/reality-lens-review/voice/kit-manifest.json",
+        "docs/reality-lens-review/voice/source-fingerprints.json",
+        "docs/reality-lens-review/voice/test-summary.json",
+        "docs/reality-lens-review/voice/voice-browser-check.json",
+        "docs/reality-lens-review/voice/voice-desktop-dialogue.png",
+        "docs/reality-lens-review/voice/voice-desktop-dictation.png",
+        "docs/reality-lens-review/voice/voice-desktop-rooms.png",
+        "docs/reality-lens-review/voice/voice-fallback-browser-check.json",
+        "docs/reality-lens-review/voice/voice-kit-browser-check.json",
+        "docs/reality-lens-review/voice/voice-kit-extracted-phone.png",
+        "docs/reality-lens-review/voice/voice-landscape-panel.png",
+        "docs/reality-lens-review/voice/voice-layout-check.json",
+        "docs/reality-lens-review/voice/voice-narrow-phone-panel.png",
+        "docs/reality-lens-review/voice/voice-phone-3d-fallback.png",
+        "docs/reality-lens-review/voice/voice-phone-panel.png",
+        "docs/reality-lens-review/voice/voice-routes-check.json",
+        "docs/reality-lens-review/whole-body-acceptance.json",
+        "docs/reality-lens-review/whole-body-chess-phone.png",
+        "docs/reality-lens-review/whole-body-home-desktop.png",
+        "docs/reality-lens-review/whole-body-home-phone.png",
+        "docs/reality-lens-review/youtube-real-result-embed.png",
+        "package-lock.json",
+        "requirements-gpt.txt",
+        "scripts/build-pages.sh",
+        "scripts/build_pages.py",
+        "scripts/gpt_bridge.py",
+        "scripts/package_demo.py",
+        "scripts/provider_bridge.py",
+        "scripts/provision_vision.py",
+        "scripts/qa/assembly-chrome.html",
+        "scripts/qa/assembly-mobile.html",
+        "scripts/qa/mobile-preview.html",
+        "scripts/run_tests.py",
+        "scripts/verify-feature-routes.cjs",
+        "scripts/verify-feature-workflows.cjs",
+        "scripts/verify-network-tools.cjs",
+        "src/domains/compute-jobs.js",
+        "src/domains/contract-atelier-persistence.js",
+        "src/domains/creator-economy.js",
+        "src/domains/economic-finance.js",
+        "src/domains/economic-kernel.js",
+        "src/domains/economic-runtime.js",
+        "src/domains/economic-world-projection.js",
+        "src/domains/eye-gaze.js",
+        "src/domains/lens-bot-plugins.js",
+        "src/domains/my-gpt.js",
+        "src/domains/network-tools.js",
+        "src/domains/provider-navigation.js",
+        "src/domains/tracking-interaction.js",
+        "src/render/api-connections.css",
+        "src/render/api-connections.js",
+        "src/render/eye-detector-worker.js",
+        "src/render/eye-tracker.js",
+        "src/render/hand-detector-worker.js",
+        "src/render/hand-detector.js",
+        "src/render/hands-eyes-controls.css",
+        "src/render/hands-eyes-controls.js",
+        "src/render/my-gpt.js",
+        "src/render/orbit-navigation.js",
+        "src/render/ourplace-economy.js",
+        "src/render/ourplace-finance.js",
+        "src/render/reality-home-surfaces.js",
+        "src/render/reality-lens-chrome.js",
+        "src/render/reality-surface-atlas.js",
+        "src/render/reality-surface-controller.js",
+        "src/render/reality-surface-document.js",
+        "src/render/reality-surface-geometry.js",
+        "src/render/reality-tracking-input.js",
+        "src/render/room-conversations.js",
+        "tests/api-connections.test.mjs",
+        "tests/chess-sprite-picking.test.mjs",
+        "tests/compute-jobs.test.mjs",
+        "tests/contract-atelier-persistence.test.mjs",
+        "tests/contract-atelier-safety.test.mjs",
+        "tests/contract-scan-network-boundary.test.mjs",
+        "tests/creator-economy.test.mjs",
+        "tests/economic-finance.test.mjs",
+        "tests/economic-kernel.test.mjs",
+        "tests/economic-primitives-safety.test.mjs",
+        "tests/economic-runtime-invariants.test.mjs",
+        "tests/economic-runtime.test.mjs",
+        "tests/eye-gaze.test.mjs",
+        "tests/eye-tracker.test.mjs",
+        "tests/fixtures/eye-gaze-fixture.mjs",
+        "tests/hand-detector.test.mjs",
+        "tests/hands-eyes-controls.test.mjs",
+        "tests/lens-bot-plugins.test.mjs",
+        "tests/my-gpt-ui.test.mjs",
+        "tests/my-gpt.test.mjs",
+        "tests/network-tools.test.mjs",
+        "tests/nft-atelier-persistence.test.mjs",
+        "tests/object-tab-binding.test.mjs",
+        "tests/orbit-navigation.test.mjs",
+        "tests/ourplace-finance.test.mjs",
+        "tests/reality-home-surfaces.test.mjs",
+        "tests/reality-lens-chrome.test.mjs",
+        "tests/reality-native-media-layout.test.mjs",
+        "tests/reality-space-frame.test.mjs",
+        "tests/reality-surface-atlas.test.mjs",
+        "tests/reality-surface-controller.test.mjs",
+        "tests/reality-surface-document.test.mjs",
+        "tests/reality-surface-geometry.test.mjs",
+        "tests/reality-surface-shape-descriptors.test.mjs",
+        "tests/reality-tracking-input.test.mjs",
+        "tests/reality-tracking-navigation.test.mjs",
+        "tests/room-conversations.test.mjs",
+        "tests/test-demo-launch.ps1",
+        "tests/test_demo_launch_status.py",
+        "tests/test_gpt_bridge.py",
+        "tests/test_package_demo.py",
+        "tests/test_provider_bridge.py",
+        "tests/token-botpay.test.mjs",
+        "tests/token-owner-identity.test.mjs",
+        "tests/token-store-reversal-integrity.test.mjs",
+        "tests/tracking-interaction.test.mjs",
+        "tests/tumbo-chibi-rig.test.mjs",
+        "tests/vision-assets.test.mjs",
+        "vendor/mediapipe-tasks-vision-1.0.1/LICENSE",
+        "vendor/mediapipe-tasks-vision-1.0.1/README.md",
+        "vendor/mediapipe-tasks-vision-1.0.1/package.json",
+        "vendor/mediapipe-tasks-vision-1.0.1/vision_bundle.mjs",
+        "vendor/mediapipe-tasks-vision-1.0.1/wasm/vision_wasm_internal.js",
+        "vendor/mediapipe-tasks-vision-1.0.1/wasm/vision_wasm_internal.wasm",
+        "vendor/mediapipe-tasks-vision-1.0.1/wasm/vision_wasm_module_internal.js",
+        "vendor/mediapipe-tasks-vision-1.0.1/wasm/vision_wasm_module_internal.wasm",
+        "vendor/mediapipe-tasks-vision-1.0.1/wasm/vision_wasm_nosimd_internal.js",
+        "vendor/mediapipe-tasks-vision-1.0.1/wasm/vision_wasm_nosimd_internal.wasm",
+        "vite.config.js"
+      ],
+      "disposition": "Active final port/reconciliation lanes. The fixed remote union contains the first bounded checkpoint only; subsequent economic, surface, provider, tracking and owner-binding commits require the separate final source-path inventory and exact-head CI.",
+      "evidence": [
+        "docs/reviews/2026-12-04-reality-lens-70-71-inventory.json",
+        "docs/reviews/2026-12-04-reality-lens-70-71-integration.md"
+      ]
+    },
+    {
+      "number": 71,
+      "title": "Add cited Ourplace Studio and 3D asset inspection",
+      "original_head": "975021c6d70cfbf05656b7e22a01c16e02892d1e",
+      "review_group": "legacy",
+      "review_snapshot_head": "975021c6d70cfbf05656b7e22a01c16e02892d1e",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "e54d52dd2a2b0d2cfac079349daadfc027384e05",
+      "source_merge_base": "e54d52dd2a2b0d2cfac079349daadfc027384e05",
+      "source_is_ancestor_of_target": false,
+      "source_changed_paths": 12,
+      "identical_paths": 5,
+      "changed_paths": 6,
+      "missing_paths": [
+        "src/render/ourplace-economy.js"
+      ],
+      "disposition": "Unique source Studio, cited plans, private source handling and GLB inspection are ported into the current NFT owner. The old ourplace-economy mounting delta is represented by creator-studio-tools, not an omitted capability.",
+      "evidence": [
+        "src/render/creator-studio-tools.js",
+        "src/domains/ourplace-studio.js",
+        "src/render/ourplace-studio.js",
+        "src/render/creator-asset-inspector.js",
+        "tests/creator-studio-tools.test.mjs"
+      ]
+    },
+    {
+      "number": 85,
+      "title": "Vivo: learned 3-11D adaptive graph material",
+      "original_head": "3659cff4bb79196c492345536c2be85ab63a225a",
+      "review_group": "legacy",
+      "review_snapshot_head": "3659cff4bb79196c492345536c2be85ab63a225a",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "28fe281f441da4d6ac5b5e77df015fcd71ea206f",
+      "source_merge_base": "28fe281f441da4d6ac5b5e77df015fcd71ea206f",
+      "source_is_ancestor_of_target": false,
+      "source_changed_paths": 34,
+      "identical_paths": 18,
+      "changed_paths": 16,
+      "missing_paths": [],
+      "disposition": "Content already integrated: a fresh merge-tree of this original head with the fixed union returns exactly the union tree and changes zero bytes.",
+      "evidence": [
+        "services/vivo/web/authority/adaptive-material.mjs",
+        "evidence/legacy/closure-proofs.md"
+      ]
+    },
+    {
+      "number": 87,
+      "title": "Vivo: phone engine, Android companion, and physical-device harness",
+      "original_head": "0dfd96081ad4426365f6542821dda96c5e0721f2",
+      "review_group": "legacy",
+      "review_snapshot_head": "0dfd96081ad4426365f6542821dda96c5e0721f2",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "49403a7b01e4acf373234a6b2160ddd03ca2e998",
+      "source_merge_base": "49403a7b01e4acf373234a6b2160ddd03ca2e998",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 31,
+      "identical_paths": 18,
+      "changed_paths": 13,
+      "missing_paths": [],
+      "disposition": "Original phone engine, Android shell and physical-device harness head is already in union ancestry. Its old stacked base did not mean the work was missing from main.",
+      "evidence": [
+        "services/vivo/android-companion",
+        "services/vivo/web/phone",
+        "evidence/legacy/closure-proofs.md"
+      ]
+    },
+    {
+      "number": 118,
+      "title": "Contracts/Marketplace: connect review and local listings",
+      "original_head": "7f71a94baad19c330021fbc6a21b12494a54157b",
+      "review_group": "legacy",
+      "review_snapshot_head": "7f71a94baad19c330021fbc6a21b12494a54157b",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "b3a6f3be398c883fe20eef2017c62dd6e52dbeee",
+      "source_merge_base": "b3a6f3be398c883fe20eef2017c62dd6e52dbeee",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 9,
+      "identical_paths": 4,
+      "changed_paths": 5,
+      "missing_paths": [],
+      "disposition": "Contract review and local marketplace listing integration retained, with #126 and later persistence/error corrections.",
+      "evidence": [
+        "src/render/contract-workbench.js",
+        "src/render/contracts-markets.js",
+        "src/render/market-builder.js",
+        "tests/contract-workbench.test.mjs"
+      ]
+    },
+    {
+      "number": 119,
+      "title": "[Draft] Add canonical TUMBO-SIM economy overview",
+      "original_head": "7ce5019bc4f2f5a5cad4e6c534be9292a92dcab4",
+      "review_group": "legacy",
+      "review_snapshot_head": "7ce5019bc4f2f5a5cad4e6c534be9292a92dcab4",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "b3a6f3be398c883fe20eef2017c62dd6e52dbeee",
+      "source_merge_base": "b3a6f3be398c883fe20eef2017c62dd6e52dbeee",
+      "source_is_ancestor_of_target": false,
+      "source_changed_paths": 5,
+      "identical_paths": 0,
+      "changed_paths": 5,
+      "missing_paths": [],
+      "disposition": "Superseded by expanded overview/accounting: immutable graph survives; current source fixes system credits and filled-order obligations and adds exact supply/escrow reporting.",
+      "evidence": [
+        "src/domains/token-economy-overview.js",
+        "src/domains/snapshot-graph.js",
+        "evidence/legacy/closure-proofs.md"
+      ]
+    },
+    {
+      "number": 121,
+      "title": "feat(token): add exact 42T intended supply policy",
+      "original_head": "dae27dcb8819a5ae3a40eb4cefc0ed383d0bd2d5",
+      "review_group": "legacy",
+      "review_snapshot_head": "dae27dcb8819a5ae3a40eb4cefc0ed383d0bd2d5",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "8c48d5ed66f538a906f65b2b0b4f18a4ae67cb43",
+      "source_merge_base": "b3a6f3be398c883fe20eef2017c62dd6e52dbeee",
+      "source_is_ancestor_of_target": false,
+      "source_changed_paths": 3,
+      "identical_paths": 0,
+      "changed_paths": 3,
+      "missing_paths": [],
+      "disposition": "Exact BigInt units and canonical codec retained under accepted 40T policy. Historical 42T maximum is deliberately rejected, not an unmerged supply feature.",
+      "evidence": [
+        "src/domains/token-supply-policy.js",
+        "src/domains/token-config.js",
+        "tests/token-supply-policy.test.mjs"
+      ]
+    },
+    {
+      "number": 123,
+      "title": "Draft: bounded Contract Atelier house-pool accounting",
+      "original_head": "36a07590dae8e5bd019ca67b950bc4c343755ce6",
+      "review_group": "legacy",
+      "review_snapshot_head": "36a07590dae8e5bd019ca67b950bc4c343755ce6",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "8c48d5ed66f538a906f65b2b0b4f18a4ae67cb43",
+      "source_merge_base": "b3a6f3be398c883fe20eef2017c62dd6e52dbeee",
+      "source_is_ancestor_of_target": false,
+      "source_changed_paths": 20,
+      "identical_paths": 7,
+      "changed_paths": 13,
+      "missing_paths": [],
+      "disposition": "Replaced by #124 exact decimal subunits, mandatory operation IDs and bounded house pools, plus #126 failure fixes and later phone persistence. No floating-point/optional-id accounting is reintroduced.",
+      "evidence": [
+        "src/domains/contract-atelier.js",
+        "tests/contract-atelier.test.mjs",
+        "evidence/legacy/closure-proofs.md"
+      ]
+    },
+    {
+      "number": 124,
+      "title": "Draft: exact bounded Contract Atelier house-pool accounting",
+      "original_head": "2be47f9db0bbd54ce9283cc7ef6b829dda66fa10",
+      "review_group": "legacy",
+      "review_snapshot_head": "2be47f9db0bbd54ce9283cc7ef6b829dda66fa10",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "8c48d5ed66f538a906f65b2b0b4f18a4ae67cb43",
+      "source_merge_base": "8c48d5ed66f538a906f65b2b0b4f18a4ae67cb43",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 2,
+      "identical_paths": 1,
+      "changed_paths": 1,
+      "missing_paths": [],
+      "disposition": "Exact bounded house-pool accounting is integrated and remains the accounting authority.",
+      "evidence": [
+        "src/domains/contract-atelier.js",
+        "tests/contract-atelier.test.mjs"
+      ]
+    },
+    {
+      "number": 125,
+      "title": "Draft: add TUMBO-SIM house-pool reservations",
+      "original_head": "817f8e74e50c9a6695a39a6220d0c3dbc98bd6d5",
+      "review_group": "legacy",
+      "review_snapshot_head": "817f8e74e50c9a6695a39a6220d0c3dbc98bd6d5",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "8c48d5ed66f538a906f65b2b0b4f18a4ae67cb43",
+      "source_merge_base": "8c48d5ed66f538a906f65b2b0b4f18a4ae67cb43",
+      "source_is_ancestor_of_target": false,
+      "source_changed_paths": 27,
+      "identical_paths": 8,
+      "changed_paths": 19,
+      "missing_paths": [],
+      "disposition": "Reserve/commit/release engine and staging tools are byte-identical to the source head. Current overview/policy and generated phone copies include later fixes under 40T.",
+      "evidence": [
+        "src/domains/simulated-economy.js",
+        "scripts/vivo/stage_economy_dependencies.py",
+        "scripts/vivo/verify_economy_asset_coverage.py",
+        "evidence/legacy/closure-proofs.md"
+      ]
+    },
+    {
+      "number": 126,
+      "title": "PR118 follow-up: fix contract/market failure paths",
+      "original_head": "5b57c5937b76f4de39ec4dc413fa98138aa45686",
+      "review_group": "legacy",
+      "review_snapshot_head": "5b57c5937b76f4de39ec4dc413fa98138aa45686",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "7f71a94baad19c330021fbc6a21b12494a54157b",
+      "source_merge_base": "7f71a94baad19c330021fbc6a21b12494a54157b",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 8,
+      "identical_paths": 5,
+      "changed_paths": 3,
+      "missing_paths": [],
+      "disposition": "Contract/market selection ordering, failed saves and storage denial corrections are integrated with the original listing behavior.",
+      "evidence": [
+        "src/render/contract-workbench.js",
+        "src/render/contracts-markets.js",
+        "tests/contract-workbench.test.mjs"
+      ]
+    },
+    {
+      "number": 131,
+      "title": "Polish TUMBO-SIM coin identity and interaction",
+      "original_head": "583a7050365413f924feaa831acd35b27ac76f90",
+      "review_group": "legacy",
+      "review_snapshot_head": "583a7050365413f924feaa831acd35b27ac76f90",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "6835db79f863094a93ad4a869ed137cbbdf03f83",
+      "source_merge_base": "6835db79f863094a93ad4a869ed137cbbdf03f83",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 14,
+      "identical_paths": 3,
+      "changed_paths": 11,
+      "missing_paths": [],
+      "disposition": "TUMBO-SIM coin identity and interaction are retained in the existing renderer and native Asset Token owner.",
+      "evidence": [
+        "src/render/tumbo-coin.js",
+        "src/render/launch-console.js",
+        ".github/workflows/tumbo-coin-surface-ci.yml"
+      ]
+    },
+    {
+      "number": 137,
+      "title": "Draft: assemble current Vivo browser work into a versioned Field Lab package",
+      "original_head": "175ba7c6167edff433cead9c45f030f6d0531937",
+      "review_group": "legacy",
+      "review_snapshot_head": "175ba7c6167edff433cead9c45f030f6d0531937",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "1da8a2f81aaebd529e1129d4cfd147d7a98ab157",
+      "source_merge_base": "1da8a2f81aaebd529e1129d4cfd147d7a98ab157",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 5,
+      "identical_paths": 1,
+      "changed_paths": 4,
+      "missing_paths": [],
+      "disposition": "Versioned Field Lab assembly retains current runtime files and source provenance. Output/source overlap, existing outputs, symlinks and private material are explicitly guarded.",
+      "evidence": [
+        "releases/field-lab/build.py",
+        "releases/field-lab/test_build.py",
+        ".github/workflows/vivo-field-release.yml"
+      ]
+    },
+    {
+      "number": 139,
+      "title": "Vivo: connect native agents to scoped memory, neural and contract inspection ports",
+      "original_head": "e3873f342b3936d1fafdabbaf7f0c24eb7bc522a",
+      "review_group": "legacy",
+      "review_snapshot_head": "e3873f342b3936d1fafdabbaf7f0c24eb7bc522a",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "1da8a2f81aaebd529e1129d4cfd147d7a98ab157",
+      "source_merge_base": "1da8a2f81aaebd529e1129d4cfd147d7a98ab157",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 3,
+      "identical_paths": 0,
+      "changed_paths": 3,
+      "missing_paths": [],
+      "disposition": "Native memory/neural/contract inspection ports, documentation and native tests retained; later #150 detach lifecycle is preserved.",
+      "evidence": [
+        "services/vivo/web/phone/convergence-adapter.mjs",
+        "services/vivo/web/phone/CONVERGENCE.md",
+        "services/vivo/web/phone/tests/convergence-adapter.test.mjs"
+      ]
+    },
+    {
+      "number": 140,
+      "title": "Vivo: causal memory\u2013measurement\u2013neural action lab with ablation evidence",
+      "original_head": "afc8d2744e0c59b15a13761258c41d398448cf7c",
+      "review_group": "legacy",
+      "review_snapshot_head": "afc8d2744e0c59b15a13761258c41d398448cf7c",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "e3873f342b3936d1fafdabbaf7f0c24eb7bc522a",
+      "source_merge_base": "e3873f342b3936d1fafdabbaf7f0c24eb7bc522a",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 8,
+      "identical_paths": 5,
+      "changed_paths": 3,
+      "missing_paths": [],
+      "disposition": "Causal cooperation experiment, ablation evidence and real-neural tests are integrated as a labeled local experiment.",
+      "evidence": [
+        "experiments/vivo-cooperation/cooperation.mjs",
+        "experiments/vivo-cooperation/tests/cooperation.test.mjs",
+        "experiments/vivo-cooperation/tests/real-neural.test.mjs"
+      ]
+    },
+    {
+      "number": 141,
+      "title": "Vivo: provider-first multi-account sign-in and native memory controls",
+      "original_head": "a0163a267acfed0a04ead0049384592550198d8f",
+      "review_group": "legacy",
+      "review_snapshot_head": "a0163a267acfed0a04ead0049384592550198d8f",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "2e25e258021c6b16d2892e98a2b13d40b1e5f5d1",
+      "source_merge_base": "2e25e258021c6b16d2892e98a2b13d40b1e5f5d1",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 28,
+      "identical_paths": 15,
+      "changed_paths": 13,
+      "missing_paths": [],
+      "disposition": "Provider-first multi-account sign-in, memory and social controls are retained through the mission stack.",
+      "evidence": [
+        "services/vivo/web/phone/ai-accounts-panel.mjs",
+        "services/vivo/server/accounts/host.py",
+        "services/vivo/tests/accounts"
+      ]
+    },
+    {
+      "number": 142,
+      "title": "Vivo repair 1: current Field Lab navigation, cache refresh, and ordered site repair queue",
+      "original_head": "42dacc62c9e5431cd4f1d47a456c665482fb9aac",
+      "review_group": "legacy",
+      "review_snapshot_head": "42dacc62c9e5431cd4f1d47a456c665482fb9aac",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "2e25e258021c6b16d2892e98a2b13d40b1e5f5d1",
+      "source_merge_base": "2e25e258021c6b16d2892e98a2b13d40b1e5f5d1",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 6,
+      "identical_paths": 5,
+      "changed_paths": 1,
+      "missing_paths": [],
+      "disposition": "Current Field Lab entry/navigation and cache handoff retained. Shared CI/browser observation repairs are later descendant changes.",
+      "evidence": [
+        "src/vivo-phone-engine/boot.mjs",
+        "vivo-phone-sw.js",
+        ".github/workflows/vivo-entry-handoff.yml"
+      ]
+    },
+    {
+      "number": 143,
+      "title": "Vivo Android: resilient original-app shell and connected-world handoff",
+      "original_head": "018a5457fad64996c3926b36ee94d42bfcf55a51",
+      "review_group": "legacy",
+      "review_snapshot_head": "018a5457fad64996c3926b36ee94d42bfcf55a51",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "2e25e258021c6b16d2892e98a2b13d40b1e5f5d1",
+      "source_merge_base": "2e25e258021c6b16d2892e98a2b13d40b1e5f5d1",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 14,
+      "identical_paths": 11,
+      "changed_paths": 3,
+      "missing_paths": [],
+      "disposition": "Original-app Android shell, bundle and navigation guards retained. Repaired emulator observation reads the published snapshot and durable checkpoint; window/tap evidence is in the remote union.",
+      "evidence": [
+        "services/vivo/android-companion/app/src/main/java/com/matumbo/vivo/MainActivity.kt",
+        "docs/reviews/2026-12-04-android-native-touch-window.md",
+        "evidence/missions/ANDROID143-REVIEW.md"
+      ]
+    },
+    {
+      "number": 144,
+      "title": "Vivo: living object encounters, fading sensory response and retained history",
+      "original_head": "40cb886b1188c2bdaee17b9c8db196c0050562ea",
+      "review_group": "legacy",
+      "review_snapshot_head": "40cb886b1188c2bdaee17b9c8db196c0050562ea",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "2e25e258021c6b16d2892e98a2b13d40b1e5f5d1",
+      "source_merge_base": "2e25e258021c6b16d2892e98a2b13d40b1e5f5d1",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 11,
+      "identical_paths": 6,
+      "changed_paths": 5,
+      "missing_paths": [],
+      "disposition": "Living encounters, decaying sensory response and retained history remain integrated with cache entries and scoped storage.",
+      "evidence": [
+        "services/vivo/web/phone/living-encounters.mjs",
+        "services/vivo/web/phone/encounter-runtime.mjs",
+        "services/vivo/web/phone/encounter-store.mjs"
+      ]
+    },
+    {
+      "number": 145,
+      "title": "Add an IBM Quantum trial for Vivo memory selection",
+      "original_head": "570b7a150ba4f2d4c53f335308022f1d07acd3df",
+      "review_group": "legacy",
+      "review_snapshot_head": "570b7a150ba4f2d4c53f335308022f1d07acd3df",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "2e25e258021c6b16d2892e98a2b13d40b1e5f5d1",
+      "source_merge_base": "2e25e258021c6b16d2892e98a2b13d40b1e5f5d1",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 1,
+      "identical_paths": 1,
+      "changed_paths": 0,
+      "missing_paths": [],
+      "disposition": "IBM memory-selection trial script is byte-identical to the reviewed source. No new cloud or hardware execution is claimed by this audit.",
+      "evidence": [
+        "services/vivo/scripts/ibm_memory_trial.py"
+      ]
+    },
+    {
+      "number": 149,
+      "title": "Vivo: enforce session-scoped availability for native agent ports",
+      "original_head": "887de8ff6d5ce273865e9143f509cbf75080de38",
+      "review_group": "legacy",
+      "review_snapshot_head": "887de8ff6d5ce273865e9143f509cbf75080de38",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "e3873f342b3936d1fafdabbaf7f0c24eb7bc522a",
+      "source_merge_base": "e3873f342b3936d1fafdabbaf7f0c24eb7bc522a",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 4,
+      "identical_paths": 3,
+      "changed_paths": 1,
+      "missing_paths": [],
+      "disposition": "Session-scoped native-port availability enforcement retained; documentation/native tests restored alongside #150 lifecycle refinements.",
+      "evidence": [
+        "services/vivo/web/phone/convergence-adapter.mjs",
+        "services/vivo/web/phone/tests/convergence-port-scope.test.mjs"
+      ]
+    },
+    {
+      "number": 150,
+      "title": "Vivo: connect native agents to the existing constructive memory lab",
+      "original_head": "15d8fd61352bae0162cd57eb08aa8055fc50e23b",
+      "review_group": "legacy",
+      "review_snapshot_head": "15d8fd61352bae0162cd57eb08aa8055fc50e23b",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "a0163a267acfed0a04ead0049384592550198d8f",
+      "source_merge_base": "a0163a267acfed0a04ead0049384592550198d8f",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 9,
+      "identical_paths": 5,
+      "changed_paths": 4,
+      "missing_paths": [],
+      "disposition": "Constructive-memory agent integration is retained; detach prevents stale native session availability.",
+      "evidence": [
+        "services/vivo/web/phone/constructive-memory-agent.mjs",
+        "services/vivo/web/phone/convergence-adapter.mjs"
+      ]
+    },
+    {
+      "number": 151,
+      "title": "Vivo: persist owner-attached agent task continuity",
+      "original_head": "c384d1b772290c648cb95ed515b66f727ce63589",
+      "review_group": "legacy",
+      "review_snapshot_head": "c384d1b772290c648cb95ed515b66f727ce63589",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "15d8fd61352bae0162cd57eb08aa8055fc50e23b",
+      "source_merge_base": "15d8fd61352bae0162cd57eb08aa8055fc50e23b",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 7,
+      "identical_paths": 1,
+      "changed_paths": 6,
+      "missing_paths": [],
+      "disposition": "Owner-attached task continuity, persistence, session fencing and native receipt evidence retained through #191.",
+      "evidence": [
+        "services/vivo/web/phone/task-continuity.mjs",
+        "services/vivo/web/phone/tests/task-continuity.test.mjs"
+      ]
+    },
+    {
+      "number": 155,
+      "title": "Vivo: repair continuity release gates and stale task responses",
+      "original_head": "aa232e8e4f914431f2ea15505cc499dbd269977b",
+      "review_group": "missions",
+      "review_snapshot_head": "aa232e8e4f914431f2ea15505cc499dbd269977b",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "c384d1b772290c648cb95ed515b66f727ce63589",
+      "source_merge_base": "c384d1b772290c648cb95ed515b66f727ce63589",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 11,
+      "identical_paths": 3,
+      "changed_paths": 8,
+      "missing_paths": [],
+      "disposition": "Continuity release gates and stale-response fixes retained through the terminal stack; newer exact-head checks are required for the composed build.",
+      "evidence": [
+        "services/vivo/web/phone/task-continuity.mjs",
+        "evidence/missions/review-summary.json"
+      ]
+    },
+    {
+      "number": 157,
+      "title": "Vivo: coordinated agent mission handoff and object reservations",
+      "original_head": "7fa94081fbf1468ef06ea30a8ed6657b47c4f939",
+      "review_group": "missions",
+      "review_snapshot_head": "7fa94081fbf1468ef06ea30a8ed6657b47c4f939",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "aa232e8e4f914431f2ea15505cc499dbd269977b",
+      "source_merge_base": "aa232e8e4f914431f2ea15505cc499dbd269977b",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 11,
+      "identical_paths": 3,
+      "changed_paths": 8,
+      "missing_paths": [],
+      "disposition": "Coordinated handoff and object reservations retained, including corrected missing-session browser expectations.",
+      "evidence": [
+        "services/vivo/web/phone/task-continuity.mjs",
+        "services/vivo/web/phone/tests/task-continuity.test.mjs"
+      ]
+    },
+    {
+      "number": 158,
+      "title": "Vivo: shared mission dependencies and receipt-backed completion",
+      "original_head": "902ff9bf9af3cf9e06c58fc7b85c94e96dcdbfa1",
+      "review_group": "missions",
+      "review_snapshot_head": "902ff9bf9af3cf9e06c58fc7b85c94e96dcdbfa1",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "7fa94081fbf1468ef06ea30a8ed6657b47c4f939",
+      "source_merge_base": "7fa94081fbf1468ef06ea30a8ed6657b47c4f939",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 11,
+      "identical_paths": 3,
+      "changed_paths": 8,
+      "missing_paths": [],
+      "disposition": "Shared mission dependencies and explicit receipt-backed owner completion retained in canonical v2 graph.",
+      "evidence": [
+        "services/vivo/web/phone/mission-graph.mjs",
+        "services/vivo/web/phone/tests/task-continuity.test.mjs"
+      ]
+    },
+    {
+      "number": 159,
+      "title": "Vivo: coordinate shared missions with receipt-backed task dependencies",
+      "original_head": "37b22b8c685c820eed4cd683ca7f9e0a426c84d9",
+      "review_group": "missions",
+      "review_snapshot_head": "37b22b8c685c820eed4cd683ca7f9e0a426c84d9",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "c384d1b772290c648cb95ed515b66f727ce63589",
+      "source_merge_base": "c384d1b772290c648cb95ed515b66f727ce63589",
+      "source_is_ancestor_of_target": false,
+      "source_changed_paths": 6,
+      "identical_paths": 0,
+      "changed_paths": 4,
+      "missing_paths": [
+        "services/vivo/web/phone/TASK-COLLABORATION.md",
+        "services/vivo/web/phone/tests/task-collaboration.test.mjs"
+      ],
+      "disposition": "Alternative journal model superseded by canonical v2 graph; unique prerequisite-title privacy restored with before/after-reload regression. Receipt evidence, reservations and explicit completion remain fenced.",
+      "evidence": [
+        "services/vivo/web/phone/task-continuity.mjs",
+        "services/vivo/web/phone/tests/task-continuity.test.mjs"
+      ]
+    },
+    {
+      "number": 160,
+      "title": "Vivo: owner-reviewed mission agent recommendations and assignment",
+      "original_head": "33d0dbe1198b2515d0f49cff713655b88fdb7d5a",
+      "review_group": "missions",
+      "review_snapshot_head": "33d0dbe1198b2515d0f49cff713655b88fdb7d5a",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "902ff9bf9af3cf9e06c58fc7b85c94e96dcdbfa1",
+      "source_merge_base": "902ff9bf9af3cf9e06c58fc7b85c94e96dcdbfa1",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 10,
+      "identical_paths": 2,
+      "changed_paths": 8,
+      "missing_paths": [],
+      "disposition": "Owner-reviewed recommendations and assignment are retained without implicit attachment or execution.",
+      "evidence": [
+        "services/vivo/web/phone/mission-orchestrator.mjs",
+        "services/vivo/web/phone/tests/task-continuity.test.mjs"
+      ]
+    },
+    {
+      "number": 163,
+      "title": "Vivo: shared mission plan compiler and reviewed batch creation",
+      "original_head": "f1bc3b4aa330a692d81fdbb5f021664f4af78a7a",
+      "review_group": "missions",
+      "review_snapshot_head": "f1bc3b4aa330a692d81fdbb5f021664f4af78a7a",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "33d0dbe1198b2515d0f49cff713655b88fdb7d5a",
+      "source_merge_base": "33d0dbe1198b2515d0f49cff713655b88fdb7d5a",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 11,
+      "identical_paths": 3,
+      "changed_paths": 8,
+      "missing_paths": [],
+      "disposition": "Mission plan compiler and reviewed atomic batch creation retained. This corrects the older summary's mislabel as orchestration.",
+      "evidence": [
+        "services/vivo/web/phone/mission-planner.mjs",
+        "services/vivo/web/phone/tests/task-continuity.test.mjs"
+      ]
+    },
+    {
+      "number": 166,
+      "title": "Vivo: diagnose mission blockers and recover incomplete tasks",
+      "original_head": "61e8af7ca090cbc24894954ea75ef63dd101ea25",
+      "review_group": "missions",
+      "review_snapshot_head": "61e8af7ca090cbc24894954ea75ef63dd101ea25",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "f1bc3b4aa330a692d81fdbb5f021664f4af78a7a",
+      "source_merge_base": "f1bc3b4aa330a692d81fdbb5f021664f4af78a7a",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 11,
+      "identical_paths": 3,
+      "changed_paths": 8,
+      "missing_paths": [],
+      "disposition": "Blocker diagnosis and reviewed recovery retained. This corrects the older summary's mislabel as the planner.",
+      "evidence": [
+        "services/vivo/web/phone/mission-recovery.mjs",
+        "services/vivo/web/phone/tests/task-continuity.test.mjs"
+      ]
+    },
+    {
+      "number": 168,
+      "title": "Vivo: collective mission experience and evidence-based specialization",
+      "original_head": "667b76d5a99f8d8c6ff90d797695270a61c780dc",
+      "review_group": "missions",
+      "review_snapshot_head": "667b76d5a99f8d8c6ff90d797695270a61c780dc",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "61e8af7ca090cbc24894954ea75ef63dd101ea25",
+      "source_merge_base": "61e8af7ca090cbc24894954ea75ef63dd101ea25",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 12,
+      "identical_paths": 5,
+      "changed_paths": 7,
+      "missing_paths": [],
+      "disposition": "Collective mission experience and evidence-based specialization retained. This corrects the older summary's mislabel as recovery.",
+      "evidence": [
+        "services/vivo/web/phone/mission-experience.mjs",
+        "services/vivo/web/phone/tests/task-continuity.test.mjs"
+      ]
+    },
+    {
+      "number": 170,
+      "title": "Vivo: collective neural recall of approved mission evidence",
+      "original_head": "a9470c4d97e54ef1a7858a2c0a9f5b80a062cfca",
+      "review_group": "missions",
+      "review_snapshot_head": "a9470c4d97e54ef1a7858a2c0a9f5b80a062cfca",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "667b76d5a99f8d8c6ff90d797695270a61c780dc",
+      "source_merge_base": "667b76d5a99f8d8c6ff90d797695270a61c780dc",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 11,
+      "identical_paths": 3,
+      "changed_paths": 8,
+      "missing_paths": [],
+      "disposition": "Scoped constructed-memory mission recall retained. This corrects the older summary's mislabel as experience.",
+      "evidence": [
+        "services/vivo/web/phone/mission-recall.mjs",
+        "services/vivo/web/phone/tests/task-continuity.test.mjs"
+      ]
+    },
+    {
+      "number": 172,
+      "title": "Vivo: multi-hop associative reasoning from shared mission evidence",
+      "original_head": "bf03162499668a903ab5939d7fcb4b5a396d21f4",
+      "review_group": "missions",
+      "review_snapshot_head": "bf03162499668a903ab5939d7fcb4b5a396d21f4",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "a9470c4d97e54ef1a7858a2c0a9f5b80a062cfca",
+      "source_merge_base": "a9470c4d97e54ef1a7858a2c0a9f5b80a062cfca",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 11,
+      "identical_paths": 3,
+      "changed_paths": 8,
+      "missing_paths": [],
+      "disposition": "Multi-hop associative mission reasoning retained. This corrects the older summary's mislabel as recall.",
+      "evidence": [
+        "services/vivo/web/phone/mission-associations.mjs",
+        "services/vivo/web/phone/tests/task-continuity.test.mjs"
+      ]
+    },
+    {
+      "number": 175,
+      "title": "Vivo: predictive mission reasoning from scoped historical sequences",
+      "original_head": "17bc81962615c7fcf091d9e48a5a8c40f5e73b11",
+      "review_group": "missions",
+      "review_snapshot_head": "17bc81962615c7fcf091d9e48a5a8c40f5e73b11",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "bf03162499668a903ab5939d7fcb4b5a396d21f4",
+      "source_merge_base": "bf03162499668a903ab5939d7fcb4b5a396d21f4",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 11,
+      "identical_paths": 2,
+      "changed_paths": 9,
+      "missing_paths": [],
+      "disposition": "Predictive mission reasoning retained; later deterministic moving-world browser fixture correction preserved.",
+      "evidence": [
+        "services/vivo/web/phone/mission-forecast.mjs",
+        "services/vivo/web/phone/tests/task-continuity.test.mjs"
+      ]
+    },
+    {
+      "number": 177,
+      "title": "Vivo: compare alternative mission assignment scenarios without execution",
+      "original_head": "f59f8d78f7738fd4cb3e04eb3dcbb83d38e3f12f",
+      "review_group": "missions",
+      "review_snapshot_head": "f59f8d78f7738fd4cb3e04eb3dcbb83d38e3f12f",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "17bc81962615c7fcf091d9e48a5a8c40f5e73b11",
+      "source_merge_base": "17bc81962615c7fcf091d9e48a5a8c40f5e73b11",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 10,
+      "identical_paths": 3,
+      "changed_paths": 7,
+      "missing_paths": [],
+      "disposition": "Alternative assignment scenario comparison retained without execution, completion or grant changes.",
+      "evidence": [
+        "services/vivo/web/phone/mission-scenarios.mjs",
+        "services/vivo/web/phone/tests/task-continuity.test.mjs"
+      ]
+    },
+    {
+      "number": 179,
+      "title": "Vivo: compare multi-stage mission strategies and repair forecast browser fixture",
+      "original_head": "d4508ee4659aded25dd5fe45eb169d496ccf8c69",
+      "review_group": "missions",
+      "review_snapshot_head": "d4508ee4659aded25dd5fe45eb169d496ccf8c69",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "f59f8d78f7738fd4cb3e04eb3dcbb83d38e3f12f",
+      "source_merge_base": "f59f8d78f7738fd4cb3e04eb3dcbb83d38e3f12f",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 11,
+      "identical_paths": 3,
+      "changed_paths": 8,
+      "missing_paths": [],
+      "disposition": "Multi-stage strategy comparison and deterministic forecast/recovery browser fixture retained.",
+      "evidence": [
+        "services/vivo/web/phone/mission-strategy.mjs",
+        "services/vivo/web/phone/tests/task-continuity.test.mjs"
+      ]
+    },
+    {
+      "number": 182,
+      "title": "Vivo: metacognitive strategy audit and bounded exact improvement",
+      "original_head": "d1a5c56320ed98e2a5916a78b27823565268e10e",
+      "review_group": "missions",
+      "review_snapshot_head": "d1a5c56320ed98e2a5916a78b27823565268e10e",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "d4508ee4659aded25dd5fe45eb169d496ccf8c69",
+      "source_merge_base": "d4508ee4659aded25dd5fe45eb169d496ccf8c69",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 10,
+      "identical_paths": 4,
+      "changed_paths": 6,
+      "missing_paths": [],
+      "disposition": "Metacognitive strategy critic and bounded exact improvement retained.",
+      "evidence": [
+        "services/vivo/web/phone/mission-critic.mjs",
+        "services/vivo/web/phone/tests/task-continuity.test.mjs"
+      ]
+    },
+    {
+      "number": 184,
+      "title": "Vivo: preregister mission hypotheses and learn from prospective observations",
+      "original_head": "d2fbdb26c2d4c742a01ca6547a2aa89616664968",
+      "review_group": "missions",
+      "review_snapshot_head": "d2fbdb26c2d4c742a01ca6547a2aa89616664968",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "d1a5c56320ed98e2a5916a78b27823565268e10e",
+      "source_merge_base": "d1a5c56320ed98e2a5916a78b27823565268e10e",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 11,
+      "identical_paths": 4,
+      "changed_paths": 7,
+      "missing_paths": [],
+      "disposition": "Preregistered prospective mission hypotheses and actual later observation checks retained.",
+      "evidence": [
+        "services/vivo/web/phone/mission-experiment.mjs",
+        "services/vivo/web/phone/tests/task-continuity.test.mjs"
+      ]
+    },
+    {
+      "number": 186,
+      "title": "Vivo: prospective adaptive forecasting policy comparison",
+      "original_head": "b06dbf2e9f9e9023d429f0ccb6bc889df3903eb3",
+      "review_group": "missions",
+      "review_snapshot_head": "b06dbf2e9f9e9023d429f0ccb6bc889df3903eb3",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "d2fbdb26c2d4c742a01ca6547a2aa89616664968",
+      "source_merge_base": "d2fbdb26c2d4c742a01ca6547a2aa89616664968",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 10,
+      "identical_paths": 4,
+      "changed_paths": 6,
+      "missing_paths": [],
+      "disposition": "Prospective adaptive forecasting policy comparisons retained with contrary evidence and grant scope.",
+      "evidence": [
+        "services/vivo/web/phone/mission-policy-trials.mjs",
+        "services/vivo/web/phone/tests/task-continuity.test.mjs"
+      ]
+    },
+    {
+      "number": 187,
+      "title": "Vivo: verified mission robustness under explicit uncertainty scenarios",
+      "original_head": "4a85ae9c991442f36e7c8295f559f2a8bf968844",
+      "review_group": "missions",
+      "review_snapshot_head": "4a85ae9c991442f36e7c8295f559f2a8bf968844",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "6147fb6c2080899f36bfaeb0a56f27e20de76c2f",
+      "source_merge_base": "6147fb6c2080899f36bfaeb0a56f27e20de76c2f",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 7,
+      "identical_paths": 0,
+      "changed_paths": 7,
+      "missing_paths": [],
+      "disposition": "Bounded explicit-scenario robustness solver and independent client receipt verification retained through #190.",
+      "evidence": [
+        "evidence/missions/review-summary.json",
+        "evidence/missions/upstream-ancestry.json"
+      ]
+    },
+    {
+      "number": 188,
+      "title": "Vivo: native GitHub repository agent connector",
+      "original_head": "7853a2b66b9403b9c1811d24738a22bcb8db7398",
+      "review_group": "missions",
+      "review_snapshot_head": "7853a2b66b9403b9c1811d24738a22bcb8db7398",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "b06dbf2e9f9e9023d429f0ccb6bc889df3903eb3",
+      "source_merge_base": "b06dbf2e9f9e9023d429f0ccb6bc889df3903eb3",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 16,
+      "identical_paths": 5,
+      "changed_paths": 11,
+      "missing_paths": [],
+      "disposition": "Native read-only GitHub repository connector and explicit host grants retained.",
+      "evidence": [
+        "services/vivo/server/accounts/github_agent.py",
+        "services/vivo/web/phone/github-agent.mjs"
+      ]
+    },
+    {
+      "number": 190,
+      "title": "Vivo: verified observation-cost conditional mission policies",
+      "original_head": "eff6e5237f9e7c459c5fb0eef4ab046b42f49c8c",
+      "review_group": "missions",
+      "review_snapshot_head": "eff6e5237f9e7c459c5fb0eef4ab046b42f49c8c",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "4a85ae9c991442f36e7c8295f559f2a8bf968844",
+      "source_merge_base": "4a85ae9c991442f36e7c8295f559f2a8bf968844",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 7,
+      "identical_paths": 7,
+      "changed_paths": 0,
+      "missing_paths": [],
+      "disposition": "Verified observation-cost conditional mission policies retained; all seven original changed blobs are identical in the union.",
+      "evidence": [
+        "evidence/missions/review-summary.json",
+        "evidence/missions/upstream-ancestry.json"
+      ]
+    },
+    {
+      "number": 191,
+      "title": "Vivo: reviewed GitHub development proposals and controlled branch creation",
+      "original_head": "41064adcf90f399849f6c464be579a519648c71e",
+      "review_group": "missions",
+      "review_snapshot_head": "41064adcf90f399849f6c464be579a519648c71e",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "7853a2b66b9403b9c1811d24738a22bcb8db7398",
+      "source_merge_base": "7853a2b66b9403b9c1811d24738a22bcb8db7398",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 12,
+      "identical_paths": 9,
+      "changed_paths": 3,
+      "missing_paths": [],
+      "disposition": "Reviewed development proposals and controlled branch creation retained in the terminal mission stack. Cache conflicts and privacy repair are descendant fixes.",
+      "evidence": [
+        "services/vivo/server/accounts/github_branch.py",
+        "evidence/missions/REVIEW.md"
+      ]
+    },
+    {
+      "number": 199,
+      "title": "Require verified settlement receipts before claims",
+      "original_head": "29bb0fe74c99fb009fd35c2b580d2673096c89f3",
+      "review_group": "live-wave",
+      "review_snapshot_head": "29bb0fe74c99fb009fd35c2b580d2673096c89f3",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_merge_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 6,
+      "identical_paths": 6,
+      "changed_paths": 0,
+      "missing_paths": [],
+      "disposition": "Verified settlement receipt authority, tamper/replay rejection and claim guards integrated; all six changed blobs are identical.",
+      "evidence": [
+        "docs/reviews/2026-12-04-live-wave-integration.md"
+      ]
+    },
+    {
+      "number": 202,
+      "title": "docs: map existing production XR bootstrap and M2C acceptance",
+      "original_head": "99af50a4f39dc8225053d5987620b1b473fda7c9",
+      "review_group": "live-wave",
+      "review_snapshot_head": "99af50a4f39dc8225053d5987620b1b473fda7c9",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_merge_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 1,
+      "identical_paths": 0,
+      "changed_paths": 1,
+      "missing_paths": [],
+      "disposition": "XR/bootstrap/M2C source-map document retained and updated as integration progressed; the source PR is a documentation-only delta.",
+      "evidence": [
+        "docs/CAST_XR_M2C_BOOTSTRAP_MAP.md"
+      ]
+    },
+    {
+      "number": 203,
+      "title": "[DRAFT] Prepare Cast transport fixtures and security architecture gates",
+      "original_head": "32880cbba37f6895dd8773cfe2efd6a7fd323d9f",
+      "review_group": "live-wave",
+      "review_snapshot_head": "32880cbba37f6895dd8773cfe2efd6a7fd323d9f",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_merge_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 11,
+      "identical_paths": 9,
+      "changed_paths": 2,
+      "missing_paths": [],
+      "disposition": "Cast/QR transport fixtures and receiver retained; malformed JavaScript/test syntax and missing crypto fixture repaired.",
+      "evidence": [
+        "docs/reviews/2026-12-04-live-wave-integration.md",
+        "tests/cast-session.test.mjs"
+      ]
+    },
+    {
+      "number": 204,
+      "title": "M0 + M2B: build QR relay and Google Cast dual presentation paths",
+      "original_head": "13f6e59caca4efff9b7daf8959dd88752ac8c7d5",
+      "review_group": "live-wave",
+      "review_snapshot_head": "13f6e59caca4efff9b7daf8959dd88752ac8c7d5",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_merge_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 23,
+      "identical_paths": 19,
+      "changed_paths": 4,
+      "missing_paths": [],
+      "disposition": "Independent relay/Cast path retained; reentrant owner-proof acknowledgment and base64url parsing corrected.",
+      "evidence": [
+        "tests/cast-session.test.mjs",
+        "tests/session-contract.test.mjs",
+        "docs/reviews/2026-12-04-live-wave-integration.md"
+      ]
+    },
+    {
+      "number": 205,
+      "title": "feat(world): canonical placement recovery and information-bearing interiors",
+      "original_head": "d23b52f147c9ec5c24ffbcd20f4207e10b879caa",
+      "review_group": "live-wave",
+      "review_snapshot_head": "d23b52f147c9ec5c24ffbcd20f4207e10b879caa",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_merge_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 14,
+      "identical_paths": 5,
+      "changed_paths": 9,
+      "missing_paths": [],
+      "disposition": "Canonical placement, isolated movement sessions and camera restoration retained in the converged ObjectSpace owner.",
+      "evidence": [
+        "src/domains/home-anchor.js",
+        "src/render/world-movement.js",
+        "tests/home-anchor.test.mjs",
+        "tests/object-space-placement.test.mjs"
+      ]
+    },
+    {
+      "number": 206,
+      "title": "M1: implement ephemeral SessionContract v1",
+      "original_head": "781e06eea170a74c870f313435ce01128ac402a4",
+      "review_group": "live-wave",
+      "review_snapshot_head": "781e06eea170a74c870f313435ce01128ac402a4",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_merge_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 5,
+      "identical_paths": 2,
+      "changed_paths": 3,
+      "missing_paths": [],
+      "disposition": "General endpoint SessionContract v1 authentication, replay, expiry and revocation retained; corrected async/one-use challenge fixtures.",
+      "evidence": [
+        "src/contracts/session-contract.js",
+        "tests/session-contract.test.mjs"
+      ]
+    },
+    {
+      "number": 207,
+      "title": "feat: harden production XR entry for VR-first acceptance",
+      "original_head": "8ac93526a92153634acf5831a36453e177d490de",
+      "review_group": "live-wave",
+      "review_snapshot_head": "8ac93526a92153634acf5831a36453e177d490de",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_merge_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 6,
+      "identical_paths": 3,
+      "changed_paths": 3,
+      "missing_paths": [],
+      "disposition": "Production VR-first entry, shared renderer and cancellation fences retained alongside #222 presentation.",
+      "evidence": [
+        "docs/reviews/2026-12-04-live-wave-integration.md",
+        "src/main.js"
+      ]
+    },
+    {
+      "number": 208,
+      "title": "feat: add bounded object interior navigation foundation",
+      "original_head": "e07923d159b856c80fb5946bd5199b1f06b7dc09",
+      "review_group": "live-wave",
+      "review_snapshot_head": "e07923d159b856c80fb5946bd5199b1f06b7dc09",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "8d30ea51d67e774de3a86ce5ce1f68b074596533",
+      "source_merge_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 4,
+      "identical_paths": 1,
+      "changed_paths": 3,
+      "missing_paths": [],
+      "disposition": "Concrete Three.js interior camera navigation retained in object-interior-camera.js and reexported through the original module.",
+      "evidence": [
+        "src/render/object-interior-camera.js",
+        "src/render/object-interior-navigation.js",
+        "tests/object-interior-camera.test.mjs"
+      ]
+    },
+    {
+      "number": 209,
+      "title": "Lens: make object interiors reveal evidence, history and nested objects",
+      "original_head": "c901d488087389d9ce9e7771b4effe5575d3441a",
+      "review_group": "live-wave",
+      "review_snapshot_head": "c901d488087389d9ce9e7771b4effe5575d3441a",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "8d30ea51d67e774de3a86ce5ce1f68b074596533",
+      "source_merge_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 12,
+      "identical_paths": 9,
+      "changed_paths": 3,
+      "missing_paths": [],
+      "disposition": "Manifest navigation/content and manifest Seal viewer retained alongside canonical variants through explicit dispatch/reexports.",
+      "evidence": [
+        "src/render/original-seal-manifest-viewer.js",
+        "src/render/original-seal-viewer.js",
+        "src/render/object-interior-navigation.js",
+        "tests/object-interior-navigation.test.mjs"
+      ]
+    },
+    {
+      "number": 210,
+      "title": "[DRAFT] SEAL inside-navigation foundation and engineering audit",
+      "original_head": "6738d934d498fbcc9aa7bb1a1705c944bf6a96d6",
+      "review_group": "live-wave",
+      "review_snapshot_head": "6738d934d498fbcc9aa7bb1a1705c944bf6a96d6",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "039828f4d5a80fb96bfcb140bbf829a424b8a81d",
+      "source_merge_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 5,
+      "identical_paths": 3,
+      "changed_paths": 2,
+      "missing_paths": [],
+      "disposition": "Inside-navigation math and Assembly entry/exit restoration retained in the existing owner.",
+      "evidence": [
+        "tests/interior-navigation-safety.test.mjs",
+        "docs/reviews/2026-12-04-live-wave-integration.md"
+      ]
+    },
+    {
+      "number": 211,
+      "title": "M1: Original Seal ownership and inside navigation",
+      "original_head": "ab84ae924955e0bc64079b437674d610e1f9700a",
+      "review_group": "live-wave",
+      "review_snapshot_head": "ab84ae924955e0bc64079b437674d610e1f9700a",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "8c1a09d61e065e1e4f78eed375a270b65cf9c68e",
+      "source_merge_base": "553163f62f09c1750b24da94bb35526958cf4712",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 7,
+      "identical_paths": 4,
+      "changed_paths": 3,
+      "missing_paths": [],
+      "disposition": "Original Seal ownership/domain, source-bound regions and secure default new identities retained. Explicit canonical identity supports stable world reconstruction.",
+      "evidence": [
+        "src/domains/original-seal.js",
+        "tests/original-seal.test.mjs"
+      ]
+    },
+    {
+      "number": 212,
+      "title": "feat: make object interiors reveal canonical information and placement",
+      "original_head": "157a6b6aa19a31ccd02dd2fe73819bb6f9f3743a",
+      "review_group": "live-wave",
+      "review_snapshot_head": "157a6b6aa19a31ccd02dd2fe73819bb6f9f3743a",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "1b9c853e483849f49b66057241b3e26ac4d5785a",
+      "source_merge_base": "8c1a09d61e065e1e4f78eed375a270b65cf9c68e",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 4,
+      "identical_paths": 2,
+      "changed_paths": 2,
+      "missing_paths": [],
+      "disposition": "Canonical six-lens interior projection and home-anchor checks retained in canonical-object-interior-content.js and reexported through the original path.",
+      "evidence": [
+        "src/render/canonical-object-interior-content.js",
+        "src/render/object-interior-content.js",
+        "tests/object-interior-content-contract.test.mjs"
+      ]
+    },
+    {
+      "number": 215,
+      "title": "Stage 3 + 5: transactional ObjectSpace interiors and endpoint parity",
+      "original_head": "efb69cb7931558f2ed8631c23cb6872cbdaa240d",
+      "review_group": "live-wave",
+      "review_snapshot_head": "efb69cb7931558f2ed8631c23cb6872cbdaa240d",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "0e1d0dfef86dee5f2f4ae0f62e07dcfef589ec2c",
+      "source_merge_base": "0e1d0dfef86dee5f2f4ae0f62e07dcfef589ec2c",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 14,
+      "identical_paths": 1,
+      "changed_paths": 13,
+      "missing_paths": [],
+      "disposition": "Typed resource/artifact and authenticated presentation behavior absorbed into #224, with syntax/import repairs and asynchronous host ordering.",
+      "evidence": [
+        "src/render/object-space-artifacts.js",
+        "src/presentation/object-space-presentation-host.js",
+        "tests/object-space-presentation.test.mjs"
+      ]
+    },
+    {
+      "number": 217,
+      "title": "feat(seal): integrate information interiors, gates and home anchors",
+      "original_head": "08ff81480dedfa71960e641d89533fdad803a341",
+      "review_group": "live-wave",
+      "review_snapshot_head": "08ff81480dedfa71960e641d89533fdad803a341",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "0e1d0dfef86dee5f2f4ae0f62e07dcfef589ec2c",
+      "source_merge_base": "22480b6b07e2da117855ae0b2b81e14207373341",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 8,
+      "identical_paths": 4,
+      "changed_paths": 4,
+      "missing_paths": [],
+      "disposition": "Gate permissions, relationships, append-only history and home-anchor revisions reconciled with current transaction owner.",
+      "evidence": [
+        "src/domains/interior-gates.js",
+        "tests/interior-gates-home-anchor-revision.test.mjs"
+      ]
+    },
+    {
+      "number": 218,
+      "title": "[DRAFT] ObjectSpace Stage 0/1 runtime and placement reconciliation",
+      "original_head": "6b5948d3c0ebc9206ac7888d6a50b03b2558b5c1",
+      "review_group": "live-wave",
+      "review_snapshot_head": "6b5948d3c0ebc9206ac7888d6a50b03b2558b5c1",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "22480b6b07e2da117855ae0b2b81e14207373341",
+      "source_merge_base": "22480b6b07e2da117855ae0b2b81e14207373341",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 4,
+      "identical_paths": 1,
+      "changed_paths": 3,
+      "missing_paths": [],
+      "disposition": "Runtime/interface/equivalence documents retained; this original reviewed delta has four documentation files, not an unmerged independent runtime implementation.",
+      "evidence": [
+        "docs/OBJECTSPACE_RUNTIME_INTERFACE_MAP.md",
+        "docs/OBJECTSPACE_STAGE1_EQUIVALENCE_TESTS.md",
+        "docs/OBJECT_SPACE_V1.md"
+      ]
+    },
+    {
+      "number": 219,
+      "title": "feat(world): converged ObjectSpace runtime, anchors and Infinite Dive",
+      "original_head": "eb0ab09ec6bf8b128fcbbf57dfbd5f3edb0373aa",
+      "review_group": "live-wave",
+      "review_snapshot_head": "eb0ab09ec6bf8b128fcbbf57dfbd5f3edb0373aa",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "22480b6b07e2da117855ae0b2b81e14207373341",
+      "source_merge_base": "be6a6405976203d52354e5af1e162db0bf1d822c",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 55,
+      "identical_paths": 27,
+      "changed_paths": 28,
+      "missing_paths": [],
+      "disposition": "Converged ObjectSpace foundation retained. Durable anchor API moved into maintained objectspace_routes.py while frozen app.py remains unchanged.",
+      "evidence": [
+        "src/domains/object-space.js",
+        "services/vivo/server/objectspace_routes.py",
+        "services/vivo/tests/test_objectspace_home_anchor_api.py"
+      ]
+    },
+    {
+      "number": 220,
+      "title": "fix: make ObjectSpace placement scale-aware and durable",
+      "original_head": "5e4ece73c8a078082964fbc7d8e0b92a6635e56f",
+      "review_group": "live-wave",
+      "review_snapshot_head": "5e4ece73c8a078082964fbc7d8e0b92a6635e56f",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "0e1d0dfef86dee5f2f4ae0f62e07dcfef589ec2c",
+      "source_merge_base": "22480b6b07e2da117855ae0b2b81e14207373341",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 4,
+      "identical_paths": 1,
+      "changed_paths": 3,
+      "missing_paths": [],
+      "disposition": "Canonical anchored-scale Dmax and durable placement retained; caller/observed scale cannot inflate canonical tolerance.",
+      "evidence": [
+        "src/domains/home-anchor.js",
+        "tests/home-anchor-persistence.test.mjs",
+        "tests/object-space-placement.test.mjs"
+      ]
+    },
+    {
+      "number": 221,
+      "title": "test(world): align gate integration tests with current runtime",
+      "original_head": "a40667d058109ee74bd572c639a17f6ab43d0b72",
+      "review_group": "live-wave",
+      "review_snapshot_head": "a40667d058109ee74bd572c639a17f6ab43d0b72",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "0e1d0dfef86dee5f2f4ae0f62e07dcfef589ec2c",
+      "source_merge_base": "be6a6405976203d52354e5af1e162db0bf1d822c",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 55,
+      "identical_paths": 28,
+      "changed_paths": 27,
+      "missing_paths": [],
+      "disposition": "Runtime-alignment test intent retained and reconciled with #222 transactions, rather than preserving obsolete fixture assumptions.",
+      "evidence": [
+        "tests/object-space-runtime.test.mjs",
+        "tests/interior-gates.test.mjs",
+        "docs/reviews/2026-12-04-live-wave-integration.md"
+      ]
+    },
+    {
+      "number": 222,
+      "title": "feat(world): coordinate gate transactions and XR presentation",
+      "original_head": "aff3c66fc39c6fe27de829956c923ec9e15d836c",
+      "review_group": "live-wave",
+      "review_snapshot_head": "aff3c66fc39c6fe27de829956c923ec9e15d836c",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "0e1d0dfef86dee5f2f4ae0f62e07dcfef589ec2c",
+      "source_merge_base": "be6a6405976203d52354e5af1e162db0bf1d822c",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 56,
+      "identical_paths": 30,
+      "changed_paths": 26,
+      "missing_paths": [],
+      "disposition": "Transactional gate ownership, resource rollback, history-after-commit ordering and XR presentation lifecycle retained.",
+      "evidence": [
+        "src/domains/interior-gates.js",
+        "tests/object-space-runtime.test.mjs",
+        "tests/object-space-presentation.test.mjs"
+      ]
+    },
+    {
+      "number": 223,
+      "title": "feat(seal): register Original Seal and mount canonical coin viewer",
+      "original_head": "de4acacd849b5c2bbbf715713e246d7a673cc88e",
+      "review_group": "live-wave",
+      "review_snapshot_head": "de4acacd849b5c2bbbf715713e246d7a673cc88e",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "0e1d0dfef86dee5f2f4ae0f62e07dcfef589ec2c",
+      "source_merge_base": "0e1d0dfef86dee5f2f4ae0f62e07dcfef589ec2c",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 13,
+      "identical_paths": 2,
+      "changed_paths": 11,
+      "missing_paths": [],
+      "disposition": "Canonical Original Seal world/viewer retained. Its narrow local session protocol moved to original-seal-session-contract.js; general endpoint SessionContract is not overwritten.",
+      "evidence": [
+        "src/contracts/original-seal-session-contract.js",
+        "src/domains/original-seal-world.js",
+        "tests/original-seal-world-viewer.test.mjs"
+      ]
+    },
+    {
+      "number": 224,
+      "title": "feat(projection): boot production Reality Lens world on TV receivers",
+      "original_head": "b7444dcc10bb63f10f0f13555eb352557056d84c",
+      "review_group": "live-wave",
+      "review_snapshot_head": "b7444dcc10bb63f10f0f13555eb352557056d84c",
+      "source_head_matches_review": true,
+      "review_snapshot_base": "0e1d0dfef86dee5f2f4ae0f62e07dcfef589ec2c",
+      "source_merge_base": "0e1d0dfef86dee5f2f4ae0f62e07dcfef589ec2c",
+      "source_is_ancestor_of_target": true,
+      "source_changed_paths": 19,
+      "identical_paths": 6,
+      "changed_paths": 13,
+      "missing_paths": [],
+      "disposition": "Full-world TV/browser receiver, SHA-256 source content envelopes and authenticated presentation retained, with production bootstrap/finite geometry/navigation fixes.",
+      "evidence": [
+        "src/presentation/object-space-world-receiver.js",
+        "tests/object-space-world-receiver.test.mjs",
+        "docs/reviews/2026-12-04-seal-and-funnel-bootstrap.md"
+      ]
+    }
+  ]
+}

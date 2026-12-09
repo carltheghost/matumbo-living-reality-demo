@@ -1,0 +1,220 @@
+{
+  "sourcePR": 70,
+  "sourceHead": "706e6b5d12801d4cf7649aa67f6ac5609702f2a1",
+  "base": "81a1f23b",
+  "priorEconomicCommit": "a63b8146",
+  "parentCreatorCommit": "2404fdeb8067f7a222f79edf6dc6b3f7c23eb024",
+  "entries": [
+    {
+      "paths": [
+        "src/domains/academy.js",
+        "src/render/academy.js"
+      ],
+      "disposition": "ported",
+      "behavior": "Full bounded 256-answer replay; next unfinished lesson; monotonic history sequence; completion status.",
+      "evidence": [
+        "tests/academy.test.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "src/domains/arena-games.js",
+        "src/render/arena-games.js"
+      ],
+      "disposition": "ported",
+      "behavior": "Orbital Duel objective reachable in nine turns; explicit win/loss; full bounded replay instead of silently truncating at32.",
+      "evidence": [
+        "tests/arena-games.test.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "src/domains/bot-plaza.js",
+        "src/render/bot-plaza.js"
+      ],
+      "disposition": "ported-with-current-clock-fallback",
+      "behavior": "Expiry enforced before writes, trusted shipped plugin status, queue-owned clock, reentrant expiry repaint without duplicate rows.",
+      "evidence": [
+        "tests/bot-plaza.test.mjs",
+        "tests/lens-bot-plugins.test.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "src/render/luna-companion.js"
+      ],
+      "disposition": "ported",
+      "behavior": "Current shared voice-session owner; explicit voice boundary, close/hide/teardown cancellation and late callback fence.",
+      "evidence": [
+        "tests/luna-companion.test.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "src/render/token-lifecycle.js"
+      ],
+      "disposition": "ported",
+      "behavior": "Native surface capture event renders the existing lifecycle scene and is removed on teardown.",
+      "evidence": [
+        "tests/token-lifecycle.test.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "src/render/token-ticker.js"
+      ],
+      "disposition": "ported-and-reconciled",
+      "behavior": "Inclusive final reversal tick matches canonical engine; owner-managed economic/genesis/lifecycle journals not offered as generic reversals; disposal removes pending boot listener.",
+      "evidence": [
+        "tests/token-ticker.test.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "src/render/token-trade-mount.js"
+      ],
+      "disposition": "ported",
+      "behavior": "Buy/sell labels match TUMBO\u2192sMIMAS / sMIMAS\u2192TUMBO; seeded current user account.",
+      "evidence": []
+    },
+    {
+      "paths": [
+        "src/domains/wardrobe-atelier.js",
+        "src/render/wardrobe-atelier.js"
+      ],
+      "disposition": "ported",
+      "behavior": "Bounded validation-first collection import, immutable starter identities, selected/equipped restoration, local save/export/reload, stale-tab fence and honest unsaved fallback.",
+      "evidence": [
+        "tests/wardrobe-atelier.test.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "src/render/person-studio.js",
+        "src/main.js"
+      ],
+      "disposition": "narrow-current-owner-seam",
+      "behavior": "Expose existing ready promise; only an explicitly restored wardrobe retries Person synchronization after readiness; preserve fresh default and existing editor/renderer.",
+      "evidence": [
+        "tests/wardrobe-atelier.test.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "src/domains/nft-atelier.js",
+        "src/render/nft-atelier.js"
+      ],
+      "disposition": "ported",
+      "behavior": "Bounded validated local collection backups, deterministic identities, burned provenance preservation, held corruption/stale tabs and honest in-memory save failure; repaint is read-only.",
+      "evidence": [
+        "tests/nft-atelier-persistence.test.mjs",
+        "tests/nft-atelier.test.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "src/domains/contract-atelier-persistence.js",
+        "src/render/manual-contract-tools.js",
+        "src/render/contract-atelier.js"
+      ],
+      "disposition": "adapted-to-current-owner",
+      "behavior": "Replay and save before adoption around current Contract Atelier; exact capitalUnits/amountUnits and mandatory operationId; native optional house accounting UI; manual reset does not erase injected outcomes.",
+      "evidence": [
+        "tests/contract-atelier-persistence.test.mjs",
+        "tests/contract-atelier.test.mjs",
+        "tests/contract-atelier-house-pool-accounting.test.mjs",
+        "tests/browser_local_owner_tools.py"
+      ]
+    },
+    {
+      "paths": [
+        "src/domains/contract-atelier.js:old-LMSR-rewrite"
+      ],
+      "disposition": "superseded-by-explicit-current-accounting-policy",
+      "behavior": "Old overloaded register/join methods remove current exact-unit/idempotency fences, add floating-point LMSR positions and claim investor payouts. Preserve current #124 declarations and accepted no-investor-payout constraint; do not invent a second competing ledger. Current finance retains separate rational limit order and funded prediction simulations, not an assertion of identical LMSR pricing.",
+      "evidence": [
+        "tests/contract-atelier-house-pool-accounting.test.mjs",
+        "tests/economic-finance.test.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "src/domains/outcome-persistence.js"
+      ],
+      "disposition": "current-owner-supersedes",
+      "behavior": "Current shared atomic outcome/relic workspace includes credential rejection, sanitized errors and claim-receipt verification absent from historical70. No historical capability missing; retain stronger current implementation.",
+      "evidence": [
+        "tests/outcome-persistence.test.mjs",
+        "tests/outcome-contracts.test.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "src/domains/token-transfers-ui.js",
+        "src/render/token-owner-tools.js",
+        "src/main.js"
+      ],
+      "disposition": "ported-and-adapted",
+      "behavior": "Native Token details reuse same controller and engine; explicit fundDemo TUMBO only; replay uses last accepted request snapshot; no second chip renderer; lifecycle subscriptions disposed.",
+      "evidence": [
+        "tests/token-transfer-canonical.test.mjs",
+        "tests/browser_local_owner_tools.py"
+      ]
+    },
+    {
+      "paths": [
+        "src/domains/token-vault-ui.js"
+      ],
+      "disposition": "ported-and-adapted",
+      "behavior": "Native existing vault controls, correct amountFluff and idempotencyKey display, coverage label, no auto grants or extra renderer inside current app, proper disposal. Legacy standalone view remains separate.",
+      "evidence": [
+        "tests/token-vault.test.mjs",
+        "tests/browser_local_owner_tools.py"
+      ]
+    },
+    {
+      "paths": [
+        "src/domains/token-vault.js"
+      ],
+      "disposition": "current-atomic-owner-preserved",
+      "behavior": "Retain current reentrant-safe auxiliary commit before observers; historical source would regress it. Require complete onCommit API and keep canonical owner.",
+      "evidence": [
+        "tests/token-vault.test.mjs",
+        "tests/token-owner-identity.test.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "src/domains/token.js:window-facade"
+      ],
+      "disposition": "ported-narrowly",
+      "behavior": "Resolve current matching adapter before cached base; fail on conflicting/partial owner; force applies only explicit target. No supply/balance/receipt-chain rewrite.",
+      "evidence": [
+        "tests/token-owner-identity.test.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "src/domains/token-store.js"
+      ],
+      "disposition": "reconciled-stronger-current-format",
+      "behavior": "Preserve full issued quote registry and validated no-op adoption. Add exact reversal original id/key, action, final permitted tick and compensating legs with preserved Void tithe before candidate exposure.",
+      "evidence": [
+        "tests/token-store-reversal-integrity.test.mjs",
+        "tests/economic-owner-coexistence.test.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "src/domains/token-botpay.js"
+      ],
+      "disposition": "current-behavior-verified-plus-owner-api-check",
+      "behavior": "Current request/payment/fulfillment implementation already matches source behavior; require commit observation in complete owner API and restore original challenge, expiry, reentrancy, cap and reload regressions.",
+      "evidence": [
+        "tests/token-botpay.test.mjs"
+      ]
+    }
+  ],
+  "browserStatus": "Hosted CI pending; local Chromium unavailable",
+  "canonicalPolicy": "40000000000000 TUMBO intended maximum metadata unchanged; current issued simulation ledger authority retained"
+}

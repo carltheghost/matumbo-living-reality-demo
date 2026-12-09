@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>maTumbo Reality Lens · Cast Receiver</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#03080d;color:#e5f5fa}
+*{box-sizing:border-box}
+body{margin:0;padding:clamp(14px,2vw,28px);background:radial-gradient(circle at 50% 0,#15313b,#03080d 68%);min-height:100vh;min-height:100dvh;height:100vh;height:100dvh;display:flex;flex-direction:column;min-width:0}
+header{flex:0 0 auto;min-width:0;display:flex;justify-content:space-between;align-items:center;gap:18px;border-bottom:1px solid #31505b;padding-bottom:14px}
+small{color:#8daab4;letter-spacing:.12em;text-transform:uppercase}
+header>div{flex:1 1 0;min-width:0}
+header>button{flex:0 0 auto}
+header small,h1,#status{overflow-wrap:anywhere}
+h1{font-size:clamp(22px,3vw,38px);margin:6px 0}
+#status{font-size:13px;color:#83c8d3}
+#world{position:relative;width:100%;flex:1 1 auto;height:auto;min-height:0;margin:18px auto 0;overflow:hidden}
+#fallback{position:absolute;inset:0;z-index:2;height:100%;max-width:1100px;margin:0 auto;overflow:auto}
+.region{border:1px solid #31505b;background:#0a1820cc;border-radius:16px;padding:20px;margin:14px 0}
+.item{border-left:3px solid #65d6c7;padding:10px 14px;margin:10px 0;background:#10232c;border-radius:4px}
+.item[data-kind="history"]{border-color:#d9b46b}
+.item[data-kind="document"],.item[data-kind="media"]{border-color:#9d9cff}
+.meta{color:#9cb8c2;font-size:12px;overflow-wrap:anywhere}
+.value{white-space:pre-wrap;overflow-wrap:anywhere}
+#empty{color:#a9bec6}
+#full-world{position:absolute;inset:0;z-index:1;display:block;width:100%;height:100%;border:1px solid #31505b;border-radius:14px;background:#020407;visibility:hidden;pointer-events:none}
+#fallback[hidden]{display:none}
+button{border:1px solid #4a7d8c;background:#112b35;color:#dff7ff;padding:9px 14px;border-radius:9px}
+</style>
+<script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+</head>
+<body>
+<header>
+  <div><small>maTumbo · Authenticated Cast receiver</small><h1 id="title">Waiting for the world</h1><div id="status" role="status">Waiting for authenticated Cast session</div></div>
+  <button id="fullscreen" type="button">Fullscreen</button>
+</header>
+<main id="world" aria-live="polite">
+  <div id="fallback"><p id="empty">The information view remains available while the production Reality Lens world starts.</p></div>
+  <iframe id="full-world" title="maTumbo production Reality Lens world" allow="fullscreen; autoplay" loading="eager"></iframe>
+</main>
+<script type="module" src="./src/presentation/cast-receiver-entry.js"></script>
+</body>
+</html>

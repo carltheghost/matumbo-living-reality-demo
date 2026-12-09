@@ -1,0 +1,29 @@
+{
+  "fixtureSchema": "matumbo.cast-preparation-scenarios/v0",
+  "fixtureOnly": true,
+  "notSessionContract": true,
+  "baseCommit": "553163f62f09c1750b24da94bb35526958cf4712",
+  "scenarios": [
+    { "id": "receiver-binding-approved", "category": "handshake", "expected": "bind-only-after-authenticated-approval" },
+    { "id": "receiver-binding-denied", "category": "handshake", "expected": "no-session-created" },
+    { "id": "replayed-handshake", "category": "replay", "expected": "reject-without-state-change" },
+    { "id": "wrong-session-world", "category": "isolation", "expected": "reject-cross-session-world-access" },
+    { "id": "expired-session", "category": "lifecycle", "expected": "fail-closed" },
+    { "id": "revoked-session", "category": "lifecycle", "expected": "fail-closed" },
+    { "id": "receiver-disconnect", "category": "lifecycle", "expected": "detach-receiver-preserve-canonical-world" },
+    { "id": "receiver-reconnect", "category": "lifecycle", "expected": "require-fresh-authenticated-binding" },
+    { "id": "test-adapter-presentation", "category": "rendering", "expected": "test-adapter-only-no-production-receiver-claim" },
+    { "id": "receiver-secret-storage", "category": "security", "expected": "no-persistent-receiver-credentials" },
+    { "id": "pc-listener-prohibition", "category": "security", "expected": "no-pc-listener-or-custom-discovery" },
+    { "id": "cast-tailscale-separation", "category": "security", "expected": "cast-traffic-never-enters-tailscale" }
+  ],
+  "securityInvariants": {
+    "pcListener": false,
+    "customSsdpMdnsDaemon": false,
+    "exposedDocker": false,
+    "unauthenticatedTvToPcWebSocket": false,
+    "persistentReceiverCredentials": false,
+    "castTrafficThroughTailscale": false,
+    "platformManagedPhoneToSelectedReceiverDiscoveryOnly": true
+  }
+}

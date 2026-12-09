@@ -1,0 +1,475 @@
+{
+  "schema": "matumbo.pr-backlog.integration-receipt/1",
+  "reviewDate": "2026-12-04",
+  "repository": "carltheghost/matumbo-living-reality-demo",
+  "pullRequest": 224,
+  "sourceHead": "5eb8ad6522d4cd28cb1b9720a4f2133dd5d76180",
+  "tree": "1deefba89155bc7a2524b553449fdca41238c930",
+  "merge": {
+    "sha": "31b90619516ae9427ab1890a10b457bad26b7865",
+    "merged": true,
+    "message": "Pull Request successfully merged"
+  },
+  "localNode": {
+    "tests": 2680,
+    "passed": 2680,
+    "failed": 0,
+    "skipped": 0
+  },
+  "latestChecks": [
+    {
+      "name": "android-build",
+      "id": 145520792069,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430167/job/145520792069"
+    },
+    {
+      "name": "original-sources",
+      "id": 145517412292,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430193/job/145517412292"
+    },
+    {
+      "name": "adaptive",
+      "id": 145517411755,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430080/job/145517411755"
+    },
+    {
+      "name": "image-loopback",
+      "id": 145517411692,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430013/job/145517411692"
+    },
+    {
+      "name": "browser-offline-shell",
+      "id": 145517411635,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430078/job/145517411635"
+    },
+    {
+      "name": "object-interior-content",
+      "id": 145517411628,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430137/job/145517411628"
+    },
+    {
+      "name": "original-seal",
+      "id": 145517411624,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430159/job/145517411624"
+    },
+    {
+      "name": "baseline",
+      "id": 145517411597,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429993/job/145517411597"
+    },
+    {
+      "name": "browser-field-world-static",
+      "id": 145517411593,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430078/job/145517411593"
+    },
+    {
+      "name": "browser-authority-adapter",
+      "id": 145517411585,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430078/job/145517411585"
+    },
+    {
+      "name": "android-companion",
+      "id": 145517411568,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430078/job/145517411568"
+    },
+    {
+      "name": "uncertainty-and-security",
+      "id": 145517411539,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429992/job/145517411539"
+    },
+    {
+      "name": "Mounted simulated economy phone flow",
+      "id": 145517411530,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430078/job/145517411530"
+    },
+    {
+      "name": "Cast sender/receiver protocol and security regression",
+      "id": 145517411522,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430037/job/145517411522"
+    },
+    {
+      "name": "package-and-check",
+      "id": 145517411474,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430136/job/145517411474"
+    },
+    {
+      "name": "recipe-contracts",
+      "id": 145517411465,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430013/job/145517411465"
+    },
+    {
+      "name": "desktop-mobile",
+      "id": 145517411447,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430201/job/145517411447"
+    },
+    {
+      "name": "verify",
+      "id": 145517411442,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430101/job/145517411442"
+    },
+    {
+      "name": "web-phone-tests",
+      "id": 145517411417,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430078/job/145517411417"
+    },
+    {
+      "name": "browser",
+      "id": 145517411401,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430044/job/145517411401"
+    },
+    {
+      "name": "encounters",
+      "id": 145517411375,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430040/job/145517411375"
+    },
+    {
+      "name": "xr-bootstrap",
+      "id": 145517411324,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430062/job/145517411324"
+    },
+    {
+      "name": "check",
+      "id": 145517411315,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430006/job/145517411315"
+    },
+    {
+      "name": "Jev receipt browser / desktop / core",
+      "id": 145517411256,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429967/job/145517411256"
+    },
+    {
+      "name": "verify",
+      "id": 145517411255,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430049/job/145517411255"
+    },
+    {
+      "name": "Jev receipt browser / desktop / memory",
+      "id": 145517411247,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429967/job/145517411247"
+    },
+    {
+      "name": "Jev receipt browser / mobile / isolation",
+      "id": 145517411209,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429967/job/145517411209"
+    },
+    {
+      "name": "Jev receipt browser / mobile / core",
+      "id": 145517411204,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429967/job/145517411204"
+    },
+    {
+      "name": "ssf",
+      "id": 145517411199,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430016/job/145517411199"
+    },
+    {
+      "name": "objectspace",
+      "id": 145517411189,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429959/job/145517411189"
+    },
+    {
+      "name": "Jev receipt browser / desktop / council",
+      "id": 145517411151,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429967/job/145517411151"
+    },
+    {
+      "name": "Jev receipt browser / desktop / isolation",
+      "id": 145517411135,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429967/job/145517411135"
+    },
+    {
+      "name": "Jev receipt browser / mobile / council",
+      "id": 145517411113,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429967/job/145517411113"
+    },
+    {
+      "name": "object-space-presentation",
+      "id": 145517411100,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429981/job/145517411100"
+    },
+    {
+      "name": "browser-phone-engine",
+      "id": 145517411096,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429986/job/145517411096"
+    },
+    {
+      "name": "entry-handoff",
+      "id": 145517411079,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429985/job/145517411079"
+    },
+    {
+      "name": "object-one-stage1",
+      "id": 145517411058,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430036/job/145517411058"
+    },
+    {
+      "name": "Jev receipt browser / mobile / memory",
+      "id": 145517411053,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429967/job/145517411053"
+    },
+    {
+      "name": "Direct coin, route, and disposal checks",
+      "id": 145517410946,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430019/job/145517410946"
+    },
+    {
+      "name": "seal-revision",
+      "id": 145517410939,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430005/job/145517410939"
+    },
+    {
+      "name": "browser-proof",
+      "id": 145517410926,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430042/job/145517410926"
+    },
+    {
+      "name": "browser",
+      "id": 145517410917,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430006/job/145517410917"
+    },
+    {
+      "name": "Jev receipt browser / mobile / orientation",
+      "id": 145517410905,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429967/job/145517410905"
+    },
+    {
+      "name": "Mounted application (Node 24.19.0)",
+      "id": 145517410862,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429954/job/145517410862"
+    },
+    {
+      "name": "inside-navigation",
+      "id": 145517410861,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429965/job/145517410861"
+    },
+    {
+      "name": "ViewContext v1 validation and ordered-update tests",
+      "id": 145517410859,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429988/job/145517410859"
+    },
+    {
+      "name": "browser-studio-authority-capacity",
+      "id": 145517410855,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429954/job/145517410855"
+    },
+    {
+      "name": "browser-x4",
+      "id": 145517410837,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429954/job/145517410837"
+    },
+    {
+      "name": "authenticated-anchor-api",
+      "id": 145517410812,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470430001/job/145517410812"
+    },
+    {
+      "name": "browser-studio-authority",
+      "id": 145517410807,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429954/job/145517410807"
+    },
+    {
+      "name": "verification",
+      "id": 145517410704,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429958/job/145517410704"
+    },
+    {
+      "name": "build",
+      "id": 145517410702,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429986/job/145517410702"
+    },
+    {
+      "name": "Mounted application (Node 22)",
+      "id": 145517410631,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429954/job/145517410631"
+    },
+    {
+      "name": "object-interior",
+      "id": 145517410625,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429949/job/145517410625"
+    },
+    {
+      "name": "objectspace-contract",
+      "id": 145517410624,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429963/job/145517410624"
+    },
+    {
+      "name": "session-contract",
+      "id": 145517410534,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429961/job/145517410534"
+    },
+    {
+      "name": "chess",
+      "id": 145517410391,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470429957/job/145517410391"
+    },
+    {
+      "name": "object-space-presentation",
+      "id": 145517393467,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/47470424847/job/145517393467"
+    }
+  ],
+  "android": {
+    "firstV4Job": 145517411883,
+    "firstV4Result": "Retained-world evaluation callback timed out after accepted edit; five of six native tests passed, including physical tap.",
+    "boundedSameHeadRetryJob": 145520792069,
+    "finalResult": "success",
+    "assertionsOrTimeoutChanged": false,
+    "maximumRetriesRequested": 1
+  },
+  "closedStackRecords": [
+    {
+      "number": 140,
+      "head": "afc8d2744e0c59b15a13761258c41d398448cf7c",
+      "result": "closed",
+      "main": "31b90619516ae9427ab1890a10b457bad26b7865"
+    },
+    {
+      "number": 126,
+      "head": "5b57c5937b76f4de39ec4dc413fa98138aa45686",
+      "result": "closed",
+      "main": "31b90619516ae9427ab1890a10b457bad26b7865"
+    },
+    {
+      "number": 123,
+      "head": "36a07590dae8e5bd019ca67b950bc4c343755ce6",
+      "result": "closed",
+      "main": "31b90619516ae9427ab1890a10b457bad26b7865"
+    }
+  ],
+  "remainingOriginalPullRequests": [
+    70,
+    71
+  ],
+  "hostedFoundry": {
+    "version": 488,
+    "sourceHead": "d78ce3161c9a733c786e904fb24105d3314f8588",
+    "build": "99b3e5159b3fed6e",
+    "url": "https://matumbo-fabric-omega-v2.tumbo.chatgpt.site",
+    "deploymentStatus": "succeeded",
+    "livePath": "https://matumbo-fabric-omega-v2.tumbo.chatgpt.site/foundry/?object=social-mirror&room=models",
+    "liveVerified": true,
+    "tests": {
+      "application": 2652,
+      "foundry": 1397,
+      "imported_modules": 243,
+      "native_integration": 6
+    },
+    "scope": "native mission modules plus hosted identity and account-panel adapter"
+  }
+}
