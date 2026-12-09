@@ -155,6 +155,7 @@ test('production Assembly group callbacks preserve current roots and opt out of 
   const frame = { target: { native: 'target' }, position: { native: 'camera' } };
   const scope = { catalogSections: new Map([['agents', record]]), active: true, activeLensGroup: null,
     tracking: { cancel: reason => calls.push(['cancel', reason]) }, clearFeatureSurface: () => calls.push(['clear-surface']),
+    prepareFeatureNavigation: id => calls.push(['prepare-surfaces', id]),
     spatial: { focus: id => calls.push(['focus', id]), setActiveGroup: id => calls.push(['group', id]) },
     setDirectory: value => calls.push(['directory', value]), root: { classList: { contains: () => false } },
     all: () => [], livingReadingInsets: () => ({}), frameNativeRealityGroup: () => frame,
@@ -165,6 +166,8 @@ test('production Assembly group callbacks preserve current roots and opt out of 
   assert.equal(scope.openSpace('agents', { updateLocation: false }), true);
   assert.equal(scope.activeLensGroup, 'agents'); assert.equal(scope.focusTarget, frame.target);
   assert.equal(calls.some(call => call[0] === 'route'), false);
+  assert.equal(calls.some(call => call[0] === 'clear-surface'), false, 'group navigation retains live feature owners');
+  assert.ok(calls.some(call => call[0] === 'prepare-surfaces' && call[1] === null));
   const beforeNavigation = calls.length;
   assert.equal(scope.openSpace('agents'), true); assert.deepEqual(calls[beforeNavigation], ['route', 'agents'], 'the previous owner closes before native group presentation');
   const before = calls.length; assert.equal(scope.openSpace('unknown'), false); assert.equal(calls.length, before);
@@ -197,7 +200,10 @@ test('Person handoff and cold Person URL leave the existing Person renderer as t
     feature: { id: 'person' }, method: 'button', preserveCubeSubstrate: false,
     realityAssembly: assembly, personStudio: person, setRealityLens() {},
     featureNavigator: { close() {}, getSnapshot: () => ({ activeId: 'person' }) } });
-  runInNewContext('function enterPerson(){' + block + '}\nenterPerson();', context);
+  const helperStart = main.indexOf('function closeUnretainedFeaturePanel(');
+  const helperEnd = main.indexOf('\n}', helperStart) + 2;
+  assert.ok(helperStart > 0 && helperEnd > helperStart);
+  runInNewContext(main.slice(helperStart, helperEnd) + '\nfunction enterPerson(){' + block + '}\nenterPerson();', context);
   assert.deepEqual(calls, ['assembly-close', 'person-open']);
   assert.equal(assembly.active, false); assert.equal(person.active, true);
   const bootStart = main.indexOf('const cleanRealityLanding = '), bootEnd = main.indexOf('renderer.setAnimationLoop(animate);', bootStart);

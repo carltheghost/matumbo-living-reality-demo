@@ -197,7 +197,7 @@ function createAssembly(featureRoot, capture) {
       return true;
     },
     getSnapshot() {
-      return { selectedId: "original-seal" };
+      return { selectedId: "original-seal", active: true, mode: "present", reality: {activeId: "world:root"}, surfaceContextRevision: 0 };
     },
   };
 }
@@ -316,3 +316,198 @@ test("inside navigation enters all four regions through authenticated parent ste
   viewer.destroy();
   runtime.destroy();
 });
+
+// Lifecycle regressions use the actual Original Seal runtime and viewer with the
+// existing adapted DOM/Three ports. They do not establish browser acceptance.
+function pauseNextSealResult(runtime, methodName) {
+  let armed = false;
+  let held = false;
+  let release;
+  let signal;
+  const barrier = new Promise(resolve => { release = resolve; });
+  const paused = new Promise(resolve => { signal = resolve; });
+  return {
+    runtime: {
+      ...runtime,
+      async [methodName](...args) {
+        const value = await runtime[methodName](...args);
+        if (armed && !held) {
+          held = true;
+          signal(value);
+          await barrier;
+        }
+        return value;
+      },
+    },
+    paused,
+    arm() { armed = true; },
+    resume() { release(); },
+  };
+}
+
+function createSealLifecycleFixture(runtime) {
+  const featureRoot = new FakeGroup();
+  const targets = [];
+  const capture = {};
+  const notifications = [];
+  const context = {
+    active: true,
+    mode: "present",
+    workspaceId: "reality:root",
+    surfaceContextRevision: 0,
+  };
+  const assembly = createAssembly(featureRoot, capture);
+  assembly.getSnapshot = () => ({
+    selectedId: "original-seal",
+    active: context.active,
+    mode: context.mode,
+    reality: { activeId: context.workspaceId },
+    surfaceContextRevision: context.surfaceContextRevision,
+  });
+  const viewer = createOriginalSealViewer({
+    THREE: FakeThree,
+    runtime,
+    targets,
+    documentRoot: createFakeDocument(),
+    onStateChange: state => notifications.push(state),
+  });
+  return { viewer, assembly, featureRoot, targets, capture, notifications, context };
+}
+
+test("a delayed authenticated region result cannot republish a destroyed Seal viewer", { timeout: 5000 }, async () => {
+  const runtime = await createRuntime();
+  const paused = pauseNextSealResult(runtime, "inspectRegion");
+  const { viewer, assembly, featureRoot, targets, notifications } = createSealLifecycleFixture(paused.runtime);
+  try {
+    await viewer.mount(assembly);
+    paused.arm();
+    const pending = viewer.enterRegion(ORIGINAL_SEAL_REGION_IDS[0]);
+    assert.equal((await paused.paused).snapshotAuthentication.verified, true);
+    viewer.destroy();
+    const afterDestroy = viewer.getSnapshot();
+    const notificationCount = notifications.length;
+    paused.resume();
+    await assert.rejects(pending, /ORIGINAL_SEAL_VIEWER_DESTROYED/);
+    assert.deepEqual(viewer.getSnapshot(), afterDestroy);
+    assert.equal(notifications.length, notificationCount);
+    assert.equal(featureRoot.children.length, 0);
+    assert.equal(targets.length, 0);
+  } finally {
+    paused.resume();
+    viewer.destroy();
+    runtime.destroy();
+  }
+});
+
+test("a delayed Back result cannot restore a parent view after Seal teardown", { timeout: 5000 }, async () => {
+  const runtime = await createRuntime();
+  const paused = pauseNextSealResult(runtime, "inspectRegion");
+  const { viewer, assembly, notifications } = createSealLifecycleFixture(paused.runtime);
+  try {
+    await viewer.mount(assembly);
+    await viewer.enterRegion(ORIGINAL_SEAL_REGION_IDS[0]);
+    await viewer.enterRegion(ORIGINAL_SEAL_REGION_IDS[1]);
+    paused.arm();
+    const pending = viewer.back();
+    const parent = await paused.paused;
+    assert.equal(parent.regionId, ORIGINAL_SEAL_REGION_IDS[0]);
+    assert.equal(parent.snapshotAuthentication.verified, true);
+    viewer.destroy();
+    const afterDestroy = viewer.getSnapshot();
+    const notificationCount = notifications.length;
+    paused.resume();
+    await assert.rejects(pending, /ORIGINAL_SEAL_VIEWER_DESTROYED/);
+    assert.deepEqual(viewer.getSnapshot(), afterDestroy);
+    assert.equal(notifications.length, notificationCount);
+  } finally {
+    paused.resume();
+    viewer.destroy();
+    runtime.destroy();
+  }
+});
+
+test("a pending Seal mount cannot attach geometry or notify after destruction", { timeout: 5000 }, async () => {
+  const runtime = await createRuntime();
+  const paused = pauseNextSealResult(runtime, "verify");
+  const { viewer, assembly, featureRoot, targets, capture, notifications } = createSealLifecycleFixture(paused.runtime);
+  try {
+    paused.arm();
+    const pending = viewer.mount(assembly);
+    assert.equal((await paused.paused).geometryVerified, true);
+    assert.equal(viewer.destroy(), true);
+    const afterDestroy = viewer.getSnapshot();
+    const notificationCount = notifications.length;
+    paused.resume();
+    await assert.rejects(pending, /ORIGINAL_SEAL_VIEWER_DESTROYED/);
+    assert.deepEqual(viewer.getSnapshot(), afterDestroy);
+    assert.equal(notifications.length, notificationCount);
+    assert.equal(viewer.getSnapshot().mounted, false);
+    assert.equal(viewer.getSnapshot().meshAttached, false);
+    assert.equal(featureRoot.children.length, 0);
+    assert.equal(targets.length, 0);
+    assert.equal(capture.panel ?? null, null);
+    assert.equal(viewer.destroy(), false);
+  } finally {
+    paused.resume();
+    viewer.destroy();
+    runtime.destroy();
+  }
+});
+
+const sealPendingContextTransitions = [
+  ["another workspace", context => {
+    context.workspaceId = "reality:side-neighbor";
+    context.surfaceContextRevision += 1;
+  }],
+  ["a past snapshot", context => {
+    context.mode = "past";
+    context.surfaceContextRevision += 1;
+  }],
+  ["a closed assembly", context => {
+    context.active = false;
+    context.surfaceContextRevision += 1;
+  }],
+  ["exit and re-entry into the same workspace", context => {
+    context.active = false;
+    context.surfaceContextRevision += 1;
+    context.active = true;
+    context.surfaceContextRevision += 1;
+  }],
+];
+
+for (const [label, transition] of sealPendingContextTransitions) {
+  test(`an unregistered Seal mount cannot continue into ${label}`, { timeout: 5000 }, async () => {
+    const runtime = await createRuntime();
+    const paused = pauseNextSealResult(runtime, "verify");
+    const { viewer, assembly, featureRoot, targets, capture, notifications, context } = createSealLifecycleFixture(paused.runtime);
+    try {
+      paused.arm();
+      const pending = viewer.mount(assembly);
+      assert.equal((await paused.paused).geometryVerified, true);
+      transition(context);
+      const notificationCount = notifications.length;
+      paused.resume();
+      await assert.rejects(pending, /ORIGINAL_SEAL_VIEWER_CONTEXT_CHANGED/);
+      assert.equal(viewer.getSnapshot().mounted, false);
+      assert.equal(viewer.getSnapshot().meshAttached, false);
+      assert.equal(featureRoot.children.length, 0);
+      assert.equal(targets.length, 0);
+      assert.equal(capture.panel ?? null, null);
+      assert.equal(notifications.length, notificationCount,
+        "obsolete context work must not overwrite the current viewer status");
+
+      // Cancellation is not permanent poisoning: a later explicit request in
+      // the currently active context can construct exactly one surface.
+      context.active = true;
+      context.mode = "present";
+      assert.equal(await viewer.mount(assembly), true);
+      assert.equal(featureRoot.children.length, 1);
+      assert.equal(targets.length, 1);
+      assert.equal(capture.panel, viewer.panel);
+    } finally {
+      paused.resume();
+      viewer.destroy();
+      runtime.destroy();
+    }
+  });
+}

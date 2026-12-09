@@ -269,9 +269,8 @@ async function runDevice(browser, device) {
   async function select(id) {
     stage = "directory select " + id;
     const assembly = page.locator("#reality-assembly");
-    // Desktop quick-search focus deliberately transfers focus to the catalog.
-    // Use the visible directory result on both layouts, not an Enter press
-    // on the input that has just lost focus or an internal navigation API.
+    // Open the searchable directory through the visible desktop/phone entry,
+    // then select the exact result using native input.
     if (!(await assembly.getAttribute("class")).split(/\s+/).includes("assembly-directory-open")) {
       if(device.mobile) await activate(assembly.locator("[data-directory-toggle]"));
       else await activate(assembly.locator("[data-quick-search]"));
@@ -292,22 +291,66 @@ async function runDevice(browser, device) {
   }
   async function navigate(expected) {
     stage = "face and object navigation";
-    const original = await panel().elementHandle();
+    // Read-only handles prove retention of the actual owner, DOM skin and
+    // world object; an identical replacement must not count as continuity.
+    const original = await page.evaluateHandle(() => ({
+      panel: document.getElementById("web-ai-console"),
+      owner: window.__TUMBO_WEB_AI__,
+      root: window.__TUMBO_REALITY_ASSEMBLY__.getFeatureObject("web-ai").root,
+    }));
     try {
       for (const [name,face] of [["WEB","web"],["AI HELP","ai"],["COMPUTE","economy"]]) {
         await openFace(name,face);
         assert.deepEqual(await read(page),expected);
         await checkpoint("face "+name+" preserves state");
       }
+      const ownerState = await page.evaluate(() => window.__TUMBO_WEB_AI__.getState());
+      assert.equal(ownerState.opened,true);
+      assert.equal(ownerState.tab,"economy");
+      async function retainedCompute(label,selectedId) {
+        const continuity = await page.evaluate(original => {
+          const p=document.getElementById("web-ai-console"), a=window.__TUMBO_REALITY_ASSEMBLY__;
+          const state=a.getSnapshot(), node=a.getFeatureObject("web-ai");
+          const host=p?.closest("#reality-assembly .assembly-css3d-host");
+          return {
+            selectedId:state.selectedId,
+            sameOwner:original.owner===window.__TUMBO_WEB_AI__,
+            samePanel:original.panel===p,
+            sameWorldRoot:original.root===node?.root,
+            connected:p?.isConnected===true,
+            attached:p?.dataset.lensSurfaceAttached==="true",
+            open:p?.hidden===false,
+            nativeHost:Boolean(host && host.dataset.surfaceFallback!=="true" && p.closest(".assembly-css3d-renderer")),
+            nativeNode:Boolean(node?.root.children.some(child=>child.isCSS3DObject && child.element===p)),
+            panelCount:document.querySelectorAll("#web-ai-console").length,
+            objectCount:state.objects.filter(object=>object.id==="web-ai").length,
+            liveSurfaceCount:state.liveSurfaces.filter(surface=>surface.featureId==="web-ai" && surface.panelId==="web-ai-console").length,
+          };
+        },original);
+        assert.deepEqual(continuity,{selectedId,sameOwner:true,samePanel:true,sameWorldRoot:true,
+          connected:true,attached:true,open:true,nativeHost:true,nativeNode:true,
+          panelCount:1,objectCount:1,liveSurfaceCount:1});
+        assert.deepEqual(await page.evaluate(() => window.__TUMBO_WEB_AI__.getState()),ownerState,
+          "neighbor navigation changed the live Web + AI owner state");
+        assert.deepEqual(await read(page),expected,
+          "neighbor navigation changed receipts, balances or the exact economic timeline");
+        await recordCheckpoint({label,...continuity,ownerStatePreserved:true,receiptAndAccountingPreserved:true});
+      }
       await select("paycore");
+      await retainedCompute("native PAYCORE attached; Compute owner and contents retained","paycore");
+      // Close the selected neighbor through its existing visible control.
+      // This also leaves no extra PAYCORE surface for the rest of this test.
+      stage = "explicit PAYCORE close preserves retained Compute";
+      await activate(page.locator("#paycore-console").getByRole("button",{name:"Close PAYCORE console",exact:true}));
       await page.waitForFunction(() => {
-        const p=document.getElementById("web-ai-console");
-        return p && p.hidden && p.dataset.lensSurfaceAttached !== "true";
+        const p=document.getElementById("paycore-console"), a=window.__TUMBO_REALITY_ASSEMBLY__;
+        return p && p.hidden && p.dataset.lensSurfaceAttached!=="true"
+          && window.__TUMBO_PAYCORE__.getSnapshot().opened===false
+          && !a.getSnapshot().liveSurfaces.some(surface=>surface.featureId==="paycore");
       });
-      await recordCheckpoint({label:"native PAYCORE attached; Compute detached"});
+      await retainedCompute("explicit PAYCORE close releases only PAYCORE","paycore");
       await select("web-ai"); await compute();
-      assert.equal(await page.evaluate(n => n === document.getElementById("web-ai-console"),original),true);
-      assert.deepEqual(await read(page),expected);
+      await retainedCompute("Compute re-entry preserves owner, contents and accounting","web-ai");
     } finally { await original?.dispose(); }
   }
   async function fund() {

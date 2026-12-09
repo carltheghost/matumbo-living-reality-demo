@@ -393,7 +393,10 @@ body.assembly-mode #reality-assembly .reality-lens-feature-panel[data-native-rea
 
 /* Acceptance pass: keep the same spatial field, but make its control status
    explicit and usable when the viewport collapses to a phone. */
-#reality-assembly{overflow:hidden;isolation:isolate}
+/* Clip the world without creating a scroll container. Native focus and
+   scroll-into-view must scroll an object's skin, never offset the CSS3D
+   surfaces and navigation chrome from the fixed WebGL scene. */
+#reality-assembly{overflow:clip;isolation:isolate}
 #reality-assembly .assembly-selection-hint{max-width:calc(100vw - 32px);overflow-wrap:anywhere}
 #reality-assembly .assembly-group-label{opacity:.88;color:#e1cd93!important;border-color:rgba(214,185,112,.42)!important;background:rgba(7,18,24,.62)!important;box-shadow:0 4px 18px rgba(0,0,0,.32)!important;text-shadow:0 1px 8px rgba(0,0,0,.8)}
 #reality-assembly .assembly-node-label{opacity:.76;color:#d6bf83!important;text-shadow:0 1px 8px rgba(0,0,0,.82)!important}
@@ -542,7 +545,15 @@ body.assembly-mode #reality-assembly .assembly-css3d-host[data-surface-fallback=
   border:1px solid #c6a867!important;overflow:auto!important;
 }
 
-/* Optional controls stay inside the existing movable View toolbar. */
+/* Assembly owns this existing toolbar; the generic panel dock must not hide
+   the only keyboard/touch route to its viewpoint controls. */
+#reality-assembly .assembly-view-toggle{position:absolute;right:14px;bottom:14px;min-width:56px;min-height:44px;z-index:6;pointer-events:auto}
+body.assembly-mode #reality-assembly #assembly-view-controls[hidden]{display:none!important}
+body.assembly-mode #reality-assembly.assembly-view-controls-open #assembly-view-controls:not([hidden]){display:flex!important;flex-wrap:wrap;height:auto;max-height:45vh;overflow:auto;overscroll-behavior:contain}
+body.assembly-mode #reality-assembly #assembly-view-controls button{min-width:44px!important;min-height:44px!important}
+@media(max-width:700px){body.assembly-mode #reality-assembly.assembly-view-controls-open #assembly-view-controls:not([hidden]){left:8px;right:8px;bottom:calc(68px + env(safe-area-inset-bottom));width:auto;transform:none;max-height:34vh}}
+@media(max-height:600px) and (orientation:landscape){#reality-assembly .assembly-view-toggle{left:14px;right:auto}body.assembly-mode #reality-assembly.assembly-view-controls-open #assembly-view-controls:not([hidden]){bottom:68px;left:14px;right:14px;width:auto;transform:none;max-height:45vh}}
+/* Optional controls remain in the existing View toolbar. */
 #reality-assembly .assembly-orbit-options{max-width:100%;min-width:0;flex-basis:100%}
 #reality-assembly .assembly-orbit-options>summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
 #reality-assembly .assembly-orbit-navigation{display:flex;align-items:center;gap:12px;min-width:0;padding:8px;flex-wrap:wrap}

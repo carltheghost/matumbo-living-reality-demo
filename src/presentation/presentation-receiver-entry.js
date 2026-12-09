@@ -55,7 +55,7 @@ function acceptSnapshot(snapshot,transport){
     connectionId:transport.connectionId,authenticated:true,readOnly:true,
   };
   render(snapshot);
-  frameBridge.present(snapshot,session);
+  return frameBridge.presentAndWait(snapshot,session);
 }
 
 try{
@@ -69,7 +69,7 @@ try{
     onSnapshot:acceptSnapshot,
     onStatus:state=>{
       if(state.state==="rejected")status.textContent="Rejected Presentation message · "+state.reason;
-      else if(state.state==="snapshot-accepted")status.textContent="Authenticated Presentation connection · snapshot received";
+      else if(state.state==="world-applied")status.textContent="Full Reality Lens world active · canonical snapshot applied and acknowledged";
     },
   });
   window.addEventListener("beforeunload",()=>{receiver.destroy();frameBridge.destroy();},{once:true});

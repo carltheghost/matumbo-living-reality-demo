@@ -13,6 +13,8 @@ def verify(web_root: Path) -> None:
     remote_transport = application_root / "remote-transport.mjs"
     route = phone_root / "index.html"
     bootstrap = phone_root / "bootstrap.mjs"
+    projection = phone_root / "projection.mjs"
+    canonical_projection_route = phone_root / "canonical-projection-route.mjs"
     economy_entry = phone_root / "economy-entry.mjs"
     static_shared = phone_root / "static-shared.js"
     field_world = phone_root / "field-world.mjs"
@@ -37,6 +39,8 @@ def verify(web_root: Path) -> None:
         remote_transport,
         route,
         bootstrap,
+        projection,
+        canonical_projection_route,
         economy_entry,
         static_shared,
         field_world,
@@ -76,11 +80,16 @@ def verify(web_root: Path) -> None:
         raise SystemExit("Static route authority boundary is not explicit in the phone bootstrap")
     if "./economy-entry.mjs" not in bootstrap_text or "TUMBO-SIM" not in route_text:
         raise SystemExit("Static phone launcher did not retain the mounted simulated economy entry")
+    if "./canonical-projection-route.mjs" not in bootstrap_text:
+        raise SystemExit("Static phone bootstrap omitted its canonical projection handoff")
 
     service_worker_text = service_worker.read_text(encoding="utf-8")
     for asset in (
         "application/conversation-transport.mjs",
         "phone/index.html",
+        "phone/bootstrap.mjs",
+        "phone/projection.mjs",
+        "phone/canonical-projection-route.mjs",
         "phone/static-shared.js",
         "phone/field-world.mjs",
         "phone/spatial-fabric.mjs",

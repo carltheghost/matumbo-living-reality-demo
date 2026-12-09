@@ -4,7 +4,7 @@ import json
 import shutil
 import sys
 from playwright.sync_api import sync_playwright
-from browser_agent_stop import enter_local, open_agent_panel
+from browser_agent_stop import enter_local, open_agent_panel, open_saved_tasks
 
 
 def exercise(page, route, label):
@@ -41,7 +41,7 @@ def exercise(page, route, label):
     assert blocked["roots"][0]["state"]=="closed-incomplete",blocked
     assert blocked["roots"][0]["assignment"]["sourceId"]=="recovery-c",blocked
     assert blocked["reviewToken"] is None,blocked
-    panel=page.locator("#vivo-ai-accounts")
+    panel=open_saved_tasks(page,expect_default=True)
     def idle():
         page.wait_for_function("document.querySelector('#vivo-ai-accounts')?.dataset.taskBusy==='false'")
     panel.get_by_role("button",name="Refresh saved tasks").click()
@@ -164,7 +164,7 @@ def exercise(page, route, label):
       return {source,target};
     }""")
     future=page.evaluate("agent=>window.VivaPhoneAgentAdmin.taskAccess.create(agent,'Forecast target')",forecast_agents["target"])
-    panel=page.locator("#vivo-ai-accounts")
+    panel=open_saved_tasks(page,expect_default=True)
     sources=[]
     for i in range(3):
         historical=page.evaluate("agent=>window.VivaPhoneAgentAdmin.taskAccess.create(agent,'Forecast example')",forecast_agents["source"])
@@ -250,7 +250,7 @@ def exercise(page, route, label):
     assert policy["counts"]["evaluated"]==1 and policy["reviewCandidate"] is None,policy
     assert [r["outcome"] for r in policy["reports"][0]["results"]]==["incorrect","incorrect","abstained"],policy
     assert policy["policies"][2]["paired"]["avoidedIncorrect"]==1 and policy["activePolicyId"]=="baseline/1",policy
-    panel=page.locator("#vivo-ai-accounts")
+    panel=open_saved_tasks(page,expect_default=True)
     panel.get_by_role("button",name="Refresh saved tasks").click()
     idle()
     panel.get_by_role("combobox",name="Saved task in this world and branch").select_option(future["taskId"])

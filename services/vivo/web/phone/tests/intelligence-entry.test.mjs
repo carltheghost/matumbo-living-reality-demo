@@ -30,3 +30,14 @@ test('account refresh and provider activity remain explicit user actions',async(
  assert(!s.includes("button('Add another account',run(()=>offerLogin(null)))"));
  assert(!s.includes('setInterval'));
 });
+
+test('narrow account view keeps connection controls available and folds the existing advanced controls',async()=>{
+ const s=await file('../ai-accounts-panel.mjs');
+ assert.match(s,/const advanced=node\('details'\)/);
+ assert.ok(s.includes("advanced.open=!globalThis.matchMedia?.('(max-width: 700px), (pointer: coarse)').matches"));
+ assert.ok(s.indexOf('section.append(picker,detail,state,loginArea')<s.indexOf('section.append(advanced)'));
+ assert.ok(s.includes("advanced.append(records,button('Load synthetic example'"));
+ assert.ok(s.includes("advanced.append(node('h4','Persistent agent task journal')"));
+ assert.ok(s.includes("min-height:44px"));
+ assert.ok(s.includes("scroll-margin-block:56px"));
+});

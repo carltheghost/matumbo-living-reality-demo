@@ -7,7 +7,7 @@ import json
 import shutil
 import sys
 from playwright.sync_api import sync_playwright
-from browser_agent_stop import enter_local, open_agent_panel
+from browser_agent_stop import enter_local, open_agent_panel, open_saved_tasks
 
 
 def exercise(page, route, label):
@@ -36,6 +36,11 @@ def exercise(page, route, label):
     assert first["result"]["status"]=="accepted",first
     assert first["task"]["steps"][0]["state"]=="confirmed",first
     panel=page.locator("#vivo-ai-accounts")
+    advanced=panel.locator(".vivo-account-advanced")
+    if label=="mobile":
+        assert advanced.get_attribute("open") is None
+        assert not advanced.get_by_role("button",name="Refresh saved tasks").is_visible()
+    panel=open_saved_tasks(page,expect_default=True)
     panel.get_by_role("button",name="Refresh saved tasks").click()
     task_picker=panel.get_by_role("combobox",name="Saved task in this world and branch")
     task_picker.select_option(registered["task"]["taskId"])

@@ -52,7 +52,7 @@ for (const viewport of [{ name: "desktop", width: 1308, height: 786 }, { name: "
       resolveObjectPosition: () => position.clone(),
     });
     let mounted, geometry;
-    const context = { THREE, scene, canonicalObjectIdOf: value => value.id,
+    const context = { THREE, scene, protectedInspectionHost: null, canonicalObjectIdOf: value => value.id,
       canonicalObjectRecords: world.entities, raycastTargets: [object],
       resolveMovementObjectPosition: () => position.clone(), resolveCanonicalSceneObject: () => object,
       objectSpaceWorldVersion: worldVersion, worldMovement: movement,

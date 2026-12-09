@@ -103,14 +103,19 @@ export function createObjectSpacePresentationHost({
     if(!artifactMount)return;
     const current=artifactMount;artifactMount=null;disposeMount(current);
   }
-  let pendingPublication=null;
+  let pendingPublication=null,publicationRequested=false;
   function publishCurrent() {
-    const current=movement.getSnapshot?.()??{};
-    const revision=current.viewContext?.viewRevision??current.viewRevision??-1;
-    if(pendingPublication?.revision===revision)return pendingPublication.promise;
-    const promise=publishCurrentOnce();
-    const pending={revision,promise};pendingPublication=pending;
-    promise.finally(()=>{if(pendingPublication===pending)pendingPublication=null;}).catch(()=>{});
+    publicationRequested=true;
+    if(pendingPublication)return pendingPublication;
+    // A slow display needs the newest accepted view, not a queue of obsolete
+    // camera poses. The host still owns all ordered navigation transactions.
+    const promise=(async()=>{
+      let result=null;
+      while(publicationRequested&&!disposed){publicationRequested=false;result=await publishCurrentOnce();}
+      return result;
+    })();
+    pendingPublication=promise;
+    promise.finally(()=>{if(pendingPublication===promise)pendingPublication=null;}).catch(()=>{});
     return promise;
   }
   async function publishCurrentOnce() {
@@ -121,6 +126,9 @@ export function createObjectSpacePresentationHost({
       &&publisherRef.getSnapshot().lastRevision>=currentViewRevision)return null;
     const snapshot=runtime.getInsideSnapshot();
     const current=snapshot.current;
+    // Back to the exterior is a canonical view change too. Otherwise the
+    // display keeps showing the interior that the phone has already left.
+    if(!current&&!snapshot.objectPath?.length)return publisherRef.clear();
     const navigation=current?.navigation??current;
     const objectId=snapshot.objectPath?.at(-1)?.objectId;
     if(!objectId||!current)throw new Error("CANONICAL_RUNTIME_INTERIOR_SNAPSHOT_MISSING");
@@ -412,7 +420,7 @@ export function createObjectSpacePresentationHost({
     // This prevents a start-event snapshot from publishing the parent while a
     // nested entry is still synchronously constructing the child frame.
     queueMicrotask(()=>{
-      if(transactionDepth===0&&artifactMount&&publisherRef)publishCurrent().catch(error=>onState?.({state:"endpoint-update-failed",error:String(error?.message??error)}));
+      if(transactionDepth===0&&publisherRef&&(artifactMount||(publisherRef.getSnapshot?.().lastRevision??-1)>=0))publishCurrent().catch(error=>onState?.({state:"endpoint-update-failed",error:String(error?.message??error)}));
     });
   });
   async function destroy({exitRuntime=true}={}){

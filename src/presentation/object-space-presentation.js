@@ -108,7 +108,7 @@ export function createMultiEndpointObjectSpacePublisher({
       throw new Error("DUPLICATE_PRESENTATION_ENDPOINT");
     }
     active.set(endpoint.id,endpoint);
-    endpointState.set(endpoint.id,{connected:true,sessionId:null,receiverId:endpoint.id,lastDigest:null});
+    endpointState.set(endpoint.id,{connected:endpoint.requiresExplicitConnection!==true||endpoint.getSnapshot?.().connected===true,sessionId:null,receiverId:endpoint.id,lastDigest:null,epoch:0});
     return true;
   }
   function removeEndpoint(id){endpointState.delete(id);return active.delete(id);}
@@ -188,13 +188,27 @@ export function createMultiEndpointObjectSpacePublisher({
       return deliver(candidate,{update:true});
     });
   }
-  async function disconnect(id){const endpoint=active.get(id);if(!endpoint)return false;endpointState.get(id).connected=false;await endpoint.disconnect?.();return true;}
-  function reconnect(id){return serial(async()=>{
-    const endpoint=active.get(id);if(!endpoint||!lastSnapshot)return false;
-    const state=endpointState.get(id);await (endpoint.reconnect?.()??endpoint.connect?.());
+  async function disconnect(id){const endpoint=active.get(id);if(!endpoint)return false;const state=endpointState.get(id);state.epoch++;state.connected=false;await endpoint.disconnect?.();return true;}
+  function reconnect(id,{alreadyConnected=false}={}){
+    const endpoint=active.get(id),state=endpointState.get(id);if(!endpoint||!state)return Promise.resolve(false);
+    const epoch=state.epoch;
+    // An explicit caller starts platform discovery synchronously. UI callers
+    // that already connected never reopen a chooser from this queued work.
+    let connectionReady;
+    try{connectionReady=alreadyConnected?Promise.resolve():Promise.resolve(endpoint.reconnect?.()??endpoint.connect?.());}
+    catch(error){return Promise.reject(error);}
+    connectionReady.catch(()=>{});
+    return serial(async()=>{
+    await connectionReady;
+    if(state.epoch!==epoch||active.get(id)!==endpoint)throw new Error("ENDPOINT_RECONNECT_CANCELED");
+    if(alreadyConnected&&endpoint.requiresExplicitConnection&&endpoint.getSnapshot?.().connected!==true)throw new Error("ENDPOINT_DISCONNECTED");
     state.connected=true;state.sessionId=null;state.lastDigest=null;
+    if(!lastSnapshot)return true;
     const bound=await bindAndVerify(endpoint,lastSnapshot);
-    await endpoint.publishSnapshot(bound);state.sessionId=bound.sessionId;state.receiverId=bound.receiverId;state.lastDigest=bound.contentDigest;
+    if(state.epoch!==epoch)throw new Error("ENDPOINT_RECONNECT_CANCELED");
+    await endpoint.publishSnapshot(bound);
+    if(state.epoch!==epoch)throw new Error("ENDPOINT_RECONNECT_CANCELED");
+    state.sessionId=bound.sessionId;state.receiverId=bound.receiverId;state.lastDigest=bound.contentDigest;
     return true;
   });}
   return Object.freeze({publish,publishUpdate,clear,addEndpoint,removeEndpoint,disconnect,reconnect,status,
