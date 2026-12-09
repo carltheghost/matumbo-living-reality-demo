@@ -2,7 +2,7 @@
 
 ## Current result
 
-**Browser acceptance is blocked and has not passed.** The focused script was syntax checked with Node; that checks JavaScript parsing only. No page was loaded by either browser acceptance suite in this environment.
+**Local browser execution remains blocked. Hosted acceptance is partially verified and the follow-up revision still requires its own receipts.** The first PR revision passed real desktop/phone Reality Lens, canonical ObjectSpace and service-worker upgrade checks. Its receiver suite reached a stale visibility assertion and failed; the focused projection-controls step was skipped. Those outcomes do not count as passing the full projection gate.
 
 The first attempt used the existing `tests/browser-objectspace-receiver.mjs` against the local candidate. `/usr/bin/chromium` was a wrapper with no installed executable at `/usr/lib/chromium/chromium`, so Chromium exited 127 before opening a page. The one authorized recovery used the installed official Playwright CLI to install Chromium's headless shell in a task-local cache. Its official download returned HTTP 403, with a response saying “Site Unavailable” and “Unable to access this site.” The CLI retried the same URL internally; no alternate download or browser workaround was attempted. No browser binary was installed.
 
@@ -11,9 +11,17 @@ Logs in the verification scratch directory:
 - `browser-receiver.log`: failed original receiver test launch.
 - `browser-install.log`: official Playwright installation denial.
 
+## Initial hosted result and follow-up
+
+The first revision was `ad27e021a89792a45d7fc7d9c8681e6753dbc0f2` in [draft PR #249](https://github.com/carltheghost/matumbo-living-reality-demo/pull/249). Its [Universal workflow](https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/48249599976) passed desktop/phone Reality Lens and then reached real receiver application and exit. The exit receipt had the correct revision, digest and cleared selection, with no page errors. The test still expected the previously applied world to disappear while the clear revision was applying; production intentionally retains it. The follow-up changes that single subsequent-application visibility expectation and keeps the initial fallback check.
+
+The same receipt measured 10,828 ms for combined cold boot and application, exposing the original timeout budget. The follow-up separates a bounded 45-second world-readiness wait from an 8-second application clock and gives the sender a 60-second ACK deadline. Duplicate readiness cannot restart application time. Six deterministic in-process tests pass; they do not replace a successful browser run.
+
+The [Vivo phone workflow](https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/48249599998) passed its real offline upgrade through v47 and its 559 Node plus 108 Station Python tests. Its Android job was blocked by Maven HTTP 429 responses before compilation. [Canonical ObjectSpace browser smoke](https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/48249600337) also passed on desktop and reduced-motion phone. These separate browser receipts must not be used to claim that the focused projection script or physical device journey passed.
+
 ## Focused script
 
-`tests/browser-projection-crew.mjs` is integrated and currently unexecuted in the local environment. It uses the actual phone and canonical controller pages, production renderer, host, publisher, sender adapter, hands panel, Reality Assembly, and TabEngine. It uses an explicit `PresentationRequest` connection and matching applied-ACK fixture. Those fixtures do not certify a physical receiver or actual remote object interaction.
+`tests/browser-projection-crew.mjs` is integrated, locally unexecuted, and was skipped on the first hosted revision after the earlier receiver assertion failed. The follow-up workflow permits this independent step whenever the staged server starts successfully. It uses the actual phone and canonical controller pages, production renderer, host, publisher, sender adapter, hands panel, Reality Assembly, and TabEngine. It uses an explicit `PresentationRequest` connection and matching applied-ACK fixture. Those fixtures do not certify a physical receiver or actual remote object interaction.
 
 The script covers desktop 1365×900 with native keyboard activation and phone 390×844 with native touch and reduced motion:
 
@@ -59,11 +67,11 @@ That existing suite exercises sender snapshots, the real receiver page and its p
 
 ## Required evidence still outstanding
 
-- Both browser suites actually executing and passing against the integrated candidate.
+- Both receiver and projection-controls browser suites executing and passing against the exact follow-up candidate.
 - Browser layout and tap target behavior, especially the display controls inside the existing Hands & eyes panel and its single trigger in the existing toolbar.
 - Physical phone connection and remote object interaction on an authenticated TV receiver.
 - Actual camera hand inference, Android native display capability, and XR hardware verification.
 
-The source review found the HUD inherited `pointer-events:none`, and free-standing controls there could overlap Assembly chrome. The integrated placement hosts the display actions inside the existing Hands & eyes panel and relocates its one trigger into the existing immersive toolbar. The focused browser script now expects that integration. It remains unexecuted; native hit-testing is still a required gate.
+The source review found the HUD inherited `pointer-events:none`, and free-standing controls there could overlap Assembly chrome. The integrated placement hosts the display actions inside the existing Hands & eyes panel and relocates its one trigger into the existing immersive toolbar. The focused browser script now expects that integration. It was skipped on the first hosted revision; native hit-testing in the focused script is still a required gate.
 
 The existing Universal Reality browser proof workflow now runs the focused projection script against its built bundle and uploads its structured evidence. A configured CI step is not a passing receipt; inspect the exact candidate run before closing this gate.

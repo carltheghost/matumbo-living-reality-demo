@@ -303,6 +303,7 @@ try{
       const relevant=entry.nativeInput.filter(input=>input.label==="Present world on TV or projector"||input.label==="Stop display connection"||input.label==="Back one level");
       assert.ok(relevant.length>=6&&relevant.every(input=>input.trusted),"Projection UI did not receive trusted native input");
       assert.ok(relevant.some(input=>device.hasTouch?input.pointerType==="touch":input.type==="keydown"&&input.key==="Enter"));
+      assert.deepEqual(entry.pageErrors,[],"Projection journey raised uncaught page errors");
       entry.stage="complete";entry.passed=true;await save();
     }catch(error){entry.error=String(error?.stack??error);throw error;}finally{await context.close();await save();}
   }

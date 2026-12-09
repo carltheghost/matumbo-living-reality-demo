@@ -408,7 +408,9 @@ try {
       }, clear.viewRevision, { timeout: 20000 });
       entry.clear = await receiverDiagnostics(receiver); await save();
       const clearAck = entry.clear.messages.find(message => message.type === "matumbo:receiver-snapshot-applied" && message.revision === clear.viewRevision);
-      assert.equal(clearAck?.contentDigest, clear.contentDigest); assert.equal(clearAck?.fallbackHiddenBeforeDelivery, false);
+      assert.equal(clearAck?.contentDigest, clear.contentDigest);
+      assert.equal(clearAck?.fallbackHiddenBeforeDelivery, true,
+        "the previously acknowledged world remains visible while the clear revision applies");
       assert.equal(entry.clear.receiver.selectedObjectId, null); assert.equal(entry.clear.receiver.transformEnabled, false);
 
       entry.stage = "receiver-local-input"; await save();

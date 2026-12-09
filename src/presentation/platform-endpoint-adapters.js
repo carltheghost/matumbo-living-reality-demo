@@ -116,7 +116,8 @@ export function createGoogleCastReceiverAdapter({
 
 export function createPresentationApiSenderAdapter({
   url,PresentationRequestRoot=globalThis.PresentationRequest,id="presentation-projector",onStatus=()=>{},
-  connectTimeoutMs=15000,acknowledgementTimeoutMs=10000,
+  // Covers bounded cold receiver boot (45s), application (8s) and transport.
+  connectTimeoutMs=15000,acknowledgementTimeoutMs=60000,
 }={}) {
   let receiverUrl;
   try { receiverUrl=new URL(url); } catch {}
@@ -332,6 +333,7 @@ export function createQrRelayEndpointAdapter({relayClient,id="qr-browser-receive
     publishUpdate:update=>relayClient.publishUpdate(session,update),
     async disconnect(){await session?.close?.();session=null;ticket=null;},
     async reconnect(){return this.connect();},
+    getSnapshot:()=>freeze({connected:Boolean(session)}),
   });
 }
 
@@ -362,20 +364,26 @@ export function mountOneTapPresentationControl({
   if(hands){hands.type="button";hands.textContent="Control display with hands";hands.setAttribute("aria-pressed","false");}
   if(back){back.type="button";back.textContent="Back one level";}
   let selected=routes[0],busy=false,disposed=false,epoch=0,handsActive=false,manualConnected=false;
+  let activation=null,disconnecting=false,localStopUnconfirmed=false;
   const report=value=>{try{onStatus(value);}catch{}};
   function stopHands(){if(!handsActive)return;handsActive=false;try{onControlHands?.(false);}catch{};}
   function refresh(status=null){
     if(disposed)return;
     const current=status??selected[1].getSnapshot?.()??{connected:manualConnected};
-    const connected=current.connected===true;
-    if(!connected)stopHands();
-    button.disabled=busy||current.pending===true||current.stopUnconfirmed===true||connected&&current.worldSynced!==false;
-    button.textContent=busy?"Connecting…":connected&&current.worldSynced===false?"Sync display":"Present world";
-    stop.disabled=!(busy||current.pending||connected);
-    if(selector)selector.disabled=Boolean(busy||current.pending||connected);
-    if(hands){hands.disabled=!connected;hands.textContent=handsActive?"Stop hand control":"Control display with hands";hands.setAttribute("aria-pressed",String(handsActive));}
-    if(back)back.disabled=!connected;
-    label.textContent=current.stopUnconfirmed?"Stop the display in browser controls, then reopen this page."
+    const connected=current.connected===true,cancelPending=Boolean(activation&&activation.attempt!==epoch);
+    const unconfirmed=localStopUnconfirmed||current.stopUnconfirmed===true;
+    const usable=connected&&!cancelPending&&!disconnecting&&!unconfirmed;
+    if(!usable)stopHands();
+    button.disabled=Boolean(activation||disconnecting||unconfirmed||busy||current.pending||connected&&current.worldSynced!==false);
+    button.textContent=cancelPending||disconnecting?"Stopping…":busy?"Connecting…":connected&&current.worldSynced===false?"Sync display":"Present world";
+    stop.disabled=disconnecting||cancelPending&&!unconfirmed||!(busy||current.pending||connected||unconfirmed);
+    if(selector)selector.disabled=Boolean(activation||disconnecting||unconfirmed||busy||current.pending||connected);
+    if(hands){hands.disabled=!usable;hands.textContent=handsActive?"Stop hand control":"Control display with hands";hands.setAttribute("aria-pressed",String(handsActive));}
+    if(back)back.disabled=!usable;
+    label.textContent=localStopUnconfirmed?"Display stop unconfirmed · retry Stop display or finish in platform controls."
+      :current.stopUnconfirmed?"Stop the display in browser controls, then reopen this page."
+      :cancelPending?"Display request canceled · waiting for its connection and cleanup to finish."
+      :disconnecting?"Disconnecting display…"
       :current.worldSynced?"World synchronized on display"
       :current.phase==="synchronizing"?"Applying world on display…"
       :connected?"Display connected · select an object to synchronize"
@@ -386,10 +394,16 @@ export function mountOneTapPresentationControl({
     if(status.state==="disconnected"||status.state==="failed"||status.state==="stop-unconfirmed")manualConnected=false;
     refresh(status);report({path:name,...status});
   })).filter(Boolean);
-  selector?.addEventListener("change",()=>{selected=routes.find(route=>route[0]===selector.value)??routes[0];manualConnected=false;refresh();});
+  selector?.addEventListener("change",()=>{
+    if(disposed||selector.disabled){selector.value=selected[0];return;}
+    selected=routes.find(route=>route[0]===selector.value)??routes[0];manualConnected=false;refresh();
+  });
+  function failedStop(path){localStopUnconfirmed=true;if(!disposed)report({state:"stop-unconfirmed",path});}
+  function checkStopped(path,adapter){const state=adapter.getSnapshot?.();if(state?.connected||state?.stopUnconfirmed)failedStop(path);}
   button.addEventListener("click",async()=>{
-    if(busy||disposed)return;
-    const attempt=++epoch,[name,adapter]=selected;busy=true;refresh();
+    if(button.disabled||busy||disposed||activation||disconnecting)return;
+    const attempt=++epoch,[name,adapter]=selected,request={attempt,name,adapter};
+    activation=request;busy=true;refresh();
     try{
       await adapter.connect();
       if(disposed||attempt!==epoch)return;
@@ -400,20 +414,29 @@ export function mountOneTapPresentationControl({
     }catch{
       if(!disposed&&attempt===epoch)report({state:"connection-failed",path:name});
     }finally{
-      if(!disposed&&attempt===epoch){busy=false;refresh();}
+      // Retain this exact activation until late cleanup settles. Otherwise an
+      // old Cast/QR completion could remain active or close a newer connection.
+      if(disposed||attempt!==epoch){
+        try{await adapter.disconnect?.();checkStopped(name,adapter);}catch{failedStop(name);}
+      }
+      if(activation===request)activation=null;
+      if(!disposed){busy=false;refresh();}
     }
   });
   stop.addEventListener("click",async()=>{
-    ++epoch;busy=false;manualConnected=false;stopHands();
-    try{await onDisconnected(selected[0],selected[1]);}catch{report({state:"stop-unconfirmed",path:selected[0]});}
-    refresh();
+    if(disposed||disconnecting||stop.disabled)return;
+    const [name,adapter]=selected;
+    ++epoch;busy=false;manualConnected=false;localStopUnconfirmed=false;stopHands();disconnecting=true;refresh();
+    try{await onDisconnected(name,adapter);checkStopped(name,adapter);}catch{failedStop(name);}
+    finally{disconnecting=false;refresh();}
   });
   hands?.addEventListener("click",()=>{
+    if(disposed||hands.disabled)return;
     try{handsActive=onControlHands(!handsActive)===true;}catch{handsActive=false;}
     refresh();
     if(handsActive)label.textContent="Hand control ready · start the existing hands camera";
   });
-  back?.addEventListener("click",async()=>{back.disabled=true;try{await onBack();}catch{report({state:"back-unavailable"});}finally{refresh();}});
+  back?.addEventListener("click",async()=>{if(disposed||back.disabled)return;back.disabled=true;try{await onBack();}catch{report({state:"back-unavailable"});}finally{refresh();}});
   const elements=[selector,button,stop,hands,back,label].filter(Boolean);
   // The existing HUD is a pass-through layer; only its actual controls take
   // pointer/touch input, leaving the canvas available between them.

@@ -67,6 +67,7 @@ jobs:
           npm install --no-save --ignore-scripts playwright@1.57.0
           npx playwright install --with-deps chromium
       - name: Serve the exact staged public bundle
+        id: serve_public_bundle
         shell: bash
         run: |
           python3 -m http.server 4184 --bind 127.0.0.1 --directory dist > /tmp/matumbo-http.log 2>&1 &
@@ -95,6 +96,7 @@ jobs:
           MATUMBO_PREVIEW_URL: http://127.0.0.1:4184/
         run: node tests/browser-contract-workflow.mjs
       - name: Verify phone projection controls and preserved Assembly state
+        if: ${{ !cancelled() && steps.serve_public_bundle.outcome == 'success' }}
         env:
           MATUMBO_NODE_DEPENDENCIES: ${{ github.workspace }}/package.json
           MATUMBO_PREVIEW_URL: http://127.0.0.1:4184/

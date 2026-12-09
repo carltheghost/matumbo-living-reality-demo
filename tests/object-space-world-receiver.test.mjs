@@ -678,3 +678,26 @@ for (const transport of ["cast", "presentation"]) {
     assert.equal(joined.bridge.getSnapshot().fallbackVisible, false);
   });
 }
+
+test("duplicate authenticated ready does not resend or reject the applying canonical snapshot", async t => {
+  const session = receiverBridgeSession("presentation");
+  const fixture = await makeFixture({ sessionId: session.sessionId, receiverId: session.receiverId });
+  const joined = joinedReceiverModules(t, fixture, session);
+  const waiting = joined.bridge.presentAndWait(fixture.snapshot, session);
+  waiting.catch(() => {});
+  await joined.waitFor(() => joined.parentToChild.some(message => message.type === "matumbo:receiver-snapshot"));
+  const ready = joined.childToParent.find(message => message.type === "matumbo:receiver-world-ready");
+  assert.ok(ready);
+  joined.deliverChild({ ...ready });
+  const receipt = await waiting;
+  assert.equal(receipt.applied, true);
+  assert.equal(receipt.viewRevision, fixture.snapshot.viewRevision);
+  assert.equal(receipt.contentDigest, fixture.snapshot.contentDigest);
+  joined.deliverChild({ ...ready });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(joined.parentToChild.filter(message => message.type === "matumbo:receiver-snapshot").length, 1);
+  assert.equal(joined.childToParent.filter(message => message.type === "matumbo:receiver-snapshot-rejected").length, 0);
+  assert.equal(joined.bridge.getSnapshot().appliedRevision, fixture.snapshot.viewRevision);
+  assert.equal(joined.frame.style.visibility, "visible");
+});

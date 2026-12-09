@@ -58,6 +58,7 @@ export function createObjectSpaceReceiverFrame({
   receiverId,
   worldUrl = null,
   onStatus = () => {},
+  worldReadyTimeoutMs = 45000,
   applicationTimeoutMs = 8000,
 } = {}) {
   if (!globalRoot?.addEventListener || !frame?.contentWindow || !fallback
@@ -75,6 +76,9 @@ export function createObjectSpaceReceiverFrame({
   let appliedRevision = null;
   let disposed = false;
   let pendingApplication = null;
+  if (!Number.isFinite(worldReadyTimeoutMs) || worldReadyTimeoutMs <= 0) {
+    throw new TypeError("OBJECT_SPACE_RECEIVER_WORLD_READY_TIMEOUT_INVALID");
+  }
   if (!Number.isFinite(applicationTimeoutMs) || applicationTimeoutMs <= 0) {
     throw new TypeError("OBJECT_SPACE_RECEIVER_APPLICATION_TIMEOUT_INVALID");
   }
@@ -120,8 +124,21 @@ export function createObjectSpaceReceiverFrame({
     return true;
   }
 
+  function startApplicationTimer() {
+    const pending = pendingApplication;
+    if (!pending || pending.applicationStarted) return;
+    pending.applicationStarted = true;
+    clearTimeout(pending.timer);
+    pending.timer = setTimeout(() => {
+      if (pendingApplication === pending) settleApplication(new Error("OBJECT_SPACE_RECEIVER_APPLICATION_TIMEOUT"));
+    }, applicationTimeoutMs);
+  }
+
   function sendSnapshot() {
     if (!worldReady || !session || !latestSnapshot || !frame.contentWindow) return false;
+    // Cold world boot has its own bound. Once authenticated readiness permits
+    // delivery, duplicate ready events must never restart application time.
+    startApplicationTimer();
     frame.contentWindow.postMessage({
       type: "matumbo:receiver-snapshot",
       receiverId,
@@ -160,6 +177,7 @@ export function createObjectSpaceReceiverFrame({
       return;
     }
     if (message.type === "matumbo:receiver-world-ready") {
+      if (worldReady) return;
       worldReady = true;
       onStatus({
         state: "world-ready",
@@ -222,9 +240,9 @@ export function createObjectSpaceReceiverFrame({
       latestSnapshot = snapshot;
       appliedRevision = null;
       pendingApplication = pending;
-      if (pending) pending.timer = setTimeout(() => {
-        if (pendingApplication === pending) settleApplication(new Error("OBJECT_SPACE_RECEIVER_APPLICATION_TIMEOUT"));
-      }, applicationTimeoutMs);
+      if (pending && !worldReady) pending.timer = setTimeout(() => {
+        if (pendingApplication === pending) settleApplication(new Error("OBJECT_SPACE_RECEIVER_WORLD_READY_TIMEOUT"));
+      }, worldReadyTimeoutMs);
       // Retain the last accepted view while a newer revision is applying.
       // An explicit rejection still hides it and exposes the fallback.
       fallback.hidden = alreadyVisible;
@@ -242,7 +260,7 @@ export function createObjectSpaceReceiverFrame({
     present,
     presentAndWait(snapshot, receiverSession) {
       return new Promise((resolve, reject) => {
-        try { present(snapshot, receiverSession, { resolve, reject, timer: null }); }
+        try { present(snapshot, receiverSession, { resolve, reject, timer: null, applicationStarted: false }); }
         catch (error) { reject(error); }
       });
     },

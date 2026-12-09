@@ -8,7 +8,7 @@ This candidate continues the existing phone, ObjectSpace, receiver, tracking, As
 
 The recovered phone connection repair is integrated into the full checkout. Failed and canceled requests reset their state, late connections are terminated, Stop closes the actual connection where supported, and an unconfirmed stop stays visible. Android's settings handoff is labeled as settings; it is not treated as a verified display connection. Camera background privacy remains intact.
 
-`createPresentationApiSenderAdapter` now opens discovery only through explicit user activation, waits for an actual connection, binds the canonical snapshot to that connection's session and receiver, and waits for an exact application receipt. A successful send is insufficient. The receiver sends a positive receipt only after its existing child world renderer reports the matching view revision and content digest. Stale connections, mismatched receipts, timeouts, disposal and queued reconnect cancellation are fenced. The host coalesces changing camera views so a slow display receives the latest accepted pose rather than a backlog, and Back publishes the exterior view.
+`createPresentationApiSenderAdapter` now opens discovery only through explicit user activation, waits for an actual connection, binds the canonical snapshot to that connection's session and receiver, and waits for an exact application receipt. A successful send is insufficient. The receiver sends a positive receipt only after its existing child world renderer reports the matching view revision and content digest. Stale connections, mismatched receipts, timeouts, disposal and queued reconnect cancellation are fenced. Cold receiver loading has a separate 45-second deadline; the 8-second application clock starts once authenticated readiness permits delivery. The sender allows 60 seconds for the combined phases. QR exposes only its connection Boolean to the publisher. Generic Cast/QR cancellation retains its activation until late cleanup finishes, and a failed Stop blocks new actions until an explicit retry succeeds. The host coalesces changing camera views so a slow display receives the latest accepted pose rather than a backlog, and Back publishes the exterior view.
 
 PhoneWorld and canonical ObjectSpace have different identities and schemas. The phone's **Open display controller** action therefore hands off to the existing canonical route, preserving the known deployment prefix. Unknown route aliases require explicit same-origin configuration. It does not fabricate receiver snapshots from PhoneWorld records.
 
@@ -18,23 +18,40 @@ Assembly can pause reversibly while canonical display control is active. Its liv
 
 Display actions live inside the existing **Hands & eyes** panel. The original trigger remains reachable in the existing immersive toolbar while Assembly is paused. Controls keep their DOM identity across startup ordering and relocation. Opening the panel never starts a camera. The existing XR owner activates a selection once on the completed action, not twice on both start and completion.
 
-The phone shell advances to v47 and caches the new handoff module. Staged-byte verification rejects an omitted module. The service-worker browser test retains its historical phases and adds a pinned v46-to-v47 upgrade with an offline helper import; that browser test has not run locally.
+The phone shell advances to v47 and caches the new handoff module. Staged-byte verification rejects an omitted module. The service-worker browser test retains its historical phases and adds a pinned v46-to-v47 upgrade with an offline helper import; the real hosted browser gate passed on the first PR revision, while the local browser remains unavailable.
 
 ## Executed software checks
 
 | Check | Result | Boundary |
 | --- | --- | --- |
 | Recovered repair archive and manifest | Integrity verified; recovered 28-test suite passed | Earlier repair, not hardware proof |
-| Full root Node suite | 3,639 passed; 0 failed | Real modules plus labeled in-process fixtures |
+| Full root Node suite after the follow-up fixes | 3,654 passed; 0 failed | Real modules plus labeled in-process fixtures |
 | Phone suite excluding its Chromium case | 558 passed; 0 failed | The known unavailable browser case was explicitly excluded by name |
-| `npm run test:projection` | 333 passed; 0 failed | Overlaps the broad suites; not an additional unique-test total |
+| `npm run test:projection` after the follow-up fixes | 348 passed; 0 failed | Overlaps the broad suites; not an additional unique-test total |
 | Final JavaScript/Python parsing and diff checks | Recorded by integration owner before commit | Syntax and patch hygiene only |
-| Browser acceptance | Blocked before page load | Missing Chromium executable; one official recovery download returned HTTP 403 |
+| Local browser acceptance | Blocked before page load | Missing Chromium executable; one official recovery download returned HTTP 403 |
+| First PR revision hosted browser checks | Canonical ObjectSpace, desktop/phone Reality Lens and v46-to-v47 upgrade passed | Receiver exit assertion failed; new controls gate was skipped; follow-up CI required |
+| First PR revision Android build | Dependency resolution blocked by Maven HTTP 429 | Compilation and tests did not complete |
 | Physical Vivo, TV and XR acceptance | Not completed | Vivo was offline; no connected receiver/headset acceptance receipt |
 
 The first full run exposed a timing-sensitive test and two suites missing the same pre-existing `fake-indexeddb` dependency. The test now waits for the real host publication. The pinned `fake-indexeddb@6.2.4` used by existing CI was installed without scripts, and the final full suite passed. Earlier failed attempts remain in the evidence; they are not relabeled as passes.
 
-The original phone run also exposed the untracked-module packaging boundary and the unavailable Chromium launcher. New files were staged before repeating the packaging checks. The excluded browser case remains an open gate.
+The original phone run also exposed the untracked-module packaging boundary and the unavailable Chromium launcher. New files were staged before repeating the packaging checks. The locally excluded Chromium case subsequently passed in the first PR revision's hosted phone workflow (559 Node tests plus 108 Station Python tests). This does not establish physical device acceptance.
+
+## First PR revision hosted evidence and follow-up
+
+Draft [PR #249](https://github.com/carltheghost/matumbo-living-reality-demo/pull/249) first published commit `ad27e021a89792a45d7fc7d9c8681e6753dbc0f2`, with source tree `21ffc945ea9a95a84c233e09ec1b0e17995e4477`. Its CI merge checkout `006608408137eee7f6071a56e251694a33664699` had the identical tree; it was not merged into main.
+
+- [ObjectSpace integration](https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/48249600196): 333 focused tests passed on that first revision.
+- [Converged ObjectSpace](https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/48249600107): 3,639 root tests passed on that first revision.
+- [ObjectSpace browser smoke](https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/48249600337): real desktop and reduced-motion phone Chromium entry/exit passed without page errors.
+- [Vivo phone workflow](https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/48249599998): real service-worker upgrades including v46-to-v47, mounted economy, authority adapter and static Pages browser jobs passed. The Android job stopped at existing dependency resolution with Maven HTTP 429 responses, before compilation.
+- [XR production bootstrap](https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/48249600354): 18 tests passed; no headset was tested.
+- [Universal browser proof](https://github.com/carltheghost/matumbo-living-reality-demo/actions/runs/48249599976): desktop/phone Reality Lens passed. The receiver exit check failed because its expectation contradicted the deliberate retention of the previous acknowledged view during a new revision. The exact revision, digest and clear-state evidence was correct. This follow-up corrects only that visibility expectation, preserves the initial-application assertion, and lets the independent projection-controls step run when the staged server is ready even if another browser step fails. Failure still fails the overall job.
+
+The receiver browser receipt measured 10,828 ms for combined cold boot and application. That exposed the old shared 8-second receiver deadline and 10-second sender deadline as insufficient. Six deterministic timer regressions cover the new bounded phases, duplicate readiness, disposal and exact session/digest receipts. Eight additional regressions reproduce and repair QR publisher activation and late Cast/QR cancellation. A joined frame/child regression also prevents duplicate readiness from resending an already applying revision. These 15 tests are included in the 3,654 root and 348 focused results above; the suites overlap.
+
+This document records executed checks before publishing the follow-up revision. Its subsequent CI results belong to that exact commit's workflow receipts, not to the first revision's green checks. The focused projection browser gate and full receiver suite still need a successful hosted run of the follow-up build.
 
 ## Reproduce
 
@@ -61,8 +78,8 @@ The existing ObjectSpace integration workflow runs the focused test command. The
 | TV receiver | Existing authenticated session binding and exact renderer-application receipt | Physical receiver applies the expected object, contents, revision and pose |
 | Android | Settings/consent distinguished from connected casting; foreground camera privacy retained | Working native casting provider/registration and real connected-state evidence |
 | XR | Existing renderer/session owner; duplicate selection fixed | Physical VR checks; AR remains unsupported by the current production owner |
-| Interface | Existing panel, reachable single trigger, keyboard focus, 44px display controls, route recovery | Rendered phone hit-testing, wrapping, scrolling, reduced motion and device performance |
-| Verification | Broad/focused tests, staged dependency checks and runnable browser gates | Browser execution, physical journey and explicitly authorized release |
+| Interface | Existing panel, reachable single trigger, keyboard focus, 44px display controls, route recovery | Focused rendered controls/Assembly gate, scrolling and physical device performance |
+| Verification | Broad/focused tests, staged dependency checks and initial hosted browser receipts | Follow-up receiver/controls browser run, physical journey and explicitly authorized release |
 
 One integration editor owns source changes. Three independent specialists reviewed nonoverlapping repository/architecture, transport/evidence/interface and device/XR/negative-test areas. They rotated through the seven workstreams. Seven external independent ChatGPT sessions were not launched: the supplied Muse tab reference was stale, and the browser host blocked the ChatGPT navigation attempt. No quota or browser restriction was bypassed.
 
