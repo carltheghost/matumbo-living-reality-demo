@@ -337,6 +337,8 @@ export function createRealityAssembly({THREE,renderer,scene,camera,controls,worl
   find('[data-enter]').setAttribute('aria-label','Ingredere in verum instrumentum');
   find('[data-directory-toggle]').setAttribute('aria-label','Invenire instrumentum');
   const viewControls=find('#assembly-view-controls'),viewToggle=find('[data-view-controls-toggle]');
+  // Keep the always-visible viewpoint entry point in the native keyboard tab order.
+  viewToggle.tabIndex=0;
   function setViewControlsVisible(visible){
     const restoreFocus=!visible&&!root.hidden&&viewControls.contains(document.activeElement);
     if(visible)setDirectory(false);else orbitNavigation.cancel();
