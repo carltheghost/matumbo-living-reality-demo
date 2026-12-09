@@ -81,6 +81,7 @@ function fixture() {
   const scope = { THREE, camera, controls, scene, world, canvas, workspace, owner, root,
     document: { body }, cssSurfaceHost: new InputSurface(), insideNavigation,
     active: false, saved: null, pausedView: null, destroyed: false, activeLensMode: false,
+    setViewControlsVisible: visible => { scope.viewControlsVisible = Boolean(visible); },
     pointer: null, focusPosition: null, focusTarget: null, viewMode: '3d', interaction: 'orbit', activeLensGroup: 'worlds',
     mountedSurface: null, mountClears: 0, overviews: 0, paints: 0, directoryClosed: 0, orbitCancels: 0, approaches: 0,
     selectedSurface: { hidden: true }, featureMap: new Map([['rooms', { label: 'Rooms' }], ['agent', { label: 'Agent' }]]),

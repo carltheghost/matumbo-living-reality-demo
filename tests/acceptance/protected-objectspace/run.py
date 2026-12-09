@@ -35,8 +35,9 @@ SOURCES={
  'src/render/protected-objectspace-inspection.js':'6e16ad8a10b7c0c4fa8752f3f900e106913157f9',
  'src/domains/object-interior-content-contract.js':'6a5050e2458faa47138a8f625754a114cfabf1e7'}
 # Source pins for the additional native component gate; the original gate remains.
+# The projection hand/orbit integration updates world movement; pin its reviewed candidate blob.
 RENDERER_SOURCES={
- "src/render/world-movement.js": "e759f18b839803bfe8b1929a1d39e7bcd91cf575",
+ "src/render/world-movement.js": "9e8ea090337ea5ae84253bbe522cec751489f3da",
  "src/render/object-space-runtime.js": "47a50ef837d5a9fe072db033f6423db1e2c68cd5",
  "src/render/object-space-information.js": "942d05a47fd7722659d46af3d103432ea17da51e",
  "src/render/object-interior-hierarchy.js": "eb1357bb7f8134bd6011a11d9876748a751eab6c",

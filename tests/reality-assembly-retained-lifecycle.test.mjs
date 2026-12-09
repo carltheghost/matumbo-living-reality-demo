@@ -72,7 +72,7 @@ function fixture({throwOnClose=null}={}){
   document.addEventListener('matumbo:reality-lens-surface-attachment',event=>events.push(event.detail));
   const scope={document,root,cssSurfaceHost:host,selectedSurface:selected,owner,spatial:{nodes},workspace:{activeId:'world:root'},
     featureMap:new Map(features.map(f=>[f.id,f])),relationships:{},realityObjectSurfaceEngine,REALITY_NATIVE_READING_FACETS,
-    active:true,destroyed:false,css3dFailed:false,CSS3DObject,SURFACE_PIXELS_PER_UNIT:80,
+    active:true,pausedView:null,destroyed:false,css3dFailed:false,CSS3DObject,SURFACE_PIXELS_PER_UNIT:80,
     profileFor:()=>undefined,visibleId:id=>id,labelFor:feature=>feature.label,readFeature:()=>({summary:'Fixture current state'}),
     getComputedStyle:node=>({display:node.layoutDisplay??'block',flexDirection:'row'}),
     MutationObserver:class {constructor(callback){this.callback=callback;this.disconnected=false;observers.push(this);}observe(target,options){this.target=target;this.options=options;}disconnect(){this.disconnected=true;}},
