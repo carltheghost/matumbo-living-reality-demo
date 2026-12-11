@@ -118,6 +118,12 @@ def challenge_line(origin, account, kid, nonce, issued, expires):
     return "|".join(("VIVO-PQ1.LOGIN", origin, account, kid, nonce, str(issued), str(expires)))
 
 
+def matching_number(message):
+    """Display the same short comparison number as the phone for this exact challenge."""
+    digest = hashlib.sha256(message.encode("ascii")).digest()
+    return f"{int.from_bytes(digest[:4], 'big') % 1_000_000:06d}"
+
+
 def challenge(db, origin, account):
     validate_binding(origin, account)
     with db:
@@ -193,6 +199,8 @@ def main():
                 result = revoke(db, args.origin, args.account, args.fingerprint)
             elif args.command == "challenge":
                 result = challenge(db, args.origin, args.account)
+                # Keep stdout machine-readable when the caller saves it as the expected challenge.
+                print(f"Match on your phone  {matching_number(result)}", file=sys.stderr)
             else:
                 line = sys.stdin.buffer.read(6145).decode("ascii")
                 if args.command == "enroll":

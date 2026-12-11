@@ -1,5 +1,6 @@
 package com.matumbo.vivo.authenticator
 
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -19,6 +20,13 @@ class PqChallenge internal constructor(
 ) {
     internal fun wire() =
         listOf("VIVO-PQ1.LOGIN", origin, account, credentialId, nonce, issuedAt, expiresAt).joinToString("|")
+
+    /** Public comparison digits. Only a signature over the complete challenge can approve it. */
+    fun matchingNumber(): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(wire().toByteArray(Charsets.US_ASCII))
+        val prefix = ByteBuffer.wrap(digest).int.toLong() and 0xffff_ffffL
+        return (prefix % 1_000_000).toString().padStart(6, '0')
+    }
 }
 
 object PqAuth {

@@ -496,7 +496,8 @@ class AuthenticatorActivity : ComponentActivity() {
 
     private fun confirmChallenge(entry: PqCredential, challenge: PqChallenge) {
         page("Approve sign-in?") { home() }
-        ui.note("Approve only if you started this sign-in and recognize the service and account.")
+        ui.note("Check that these six digits match the sign-in you started. Cancel if the number, service or account differs.")
+        ui.label(challenge.matchingNumber(), 36, ui.accent, bold = true).typeface = Typeface.MONOSPACE
         ui.label("Service", 15, ui.muted, bold = true)
         ui.label(challenge.origin, 21, ui.ink, bold = true)
         ui.label("Account", 15, ui.muted, bold = true)
@@ -505,7 +506,7 @@ class AuthenticatorActivity : ComponentActivity() {
             .format(Date(challenge.expiresAt * 1000))
         ui.note("Expires $expiry")
         val feedback = feedback()
-        ui.button("Approve and export response", true) {
+        ui.button("Numbers match · Sign and export", true) {
             activeSession() ?: return@button
             try {
                 exportPublic(PqAuth.sign(entry, challenge), "vivo-sign-in-response.txt")

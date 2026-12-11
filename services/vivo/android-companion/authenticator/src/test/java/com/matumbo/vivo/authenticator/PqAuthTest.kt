@@ -19,6 +19,12 @@ class PqAuthTest {
         expires: Long = issued + 120
     ) = "VIVO-PQ1.LOGIN|$origin|$account|$keyId|$nonce|$issued|$expires"
 
+    @Test fun matchingNumberKeepsLeadingZeros() {
+        val login = PqChallenge(origin, "alice", "A".repeat(43), "B".repeat(42) + "A",
+            1740000000L, 1740000110L)
+        assertEquals("005583", login.matchingNumber())
+    }
+
     @Test fun generatesStandardKeyAndSignatureSizes() {
         assertEquals(1952, credential.publicKey.size)
         assertEquals(32, credential.privateKey.size)

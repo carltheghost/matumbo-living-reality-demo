@@ -19,7 +19,7 @@ Uninstalling the authenticator, clearing its storage, or losing access to its de
 
 ## Post-quantum signatures
 
-The optional signing flow uses ML-DSA-65, standardized in NIST FIPS 204. Create a service credential for an exact HTTPS origin and account, then give the service operator the public enrollment file through a trusted channel. For a sign-in, review the origin and account, approve a fresh challenge and return the signed response. The included local reference verifier demonstrates this ceremony. Production services must integrate enrollment, session binding, verification and account recovery in their own sign-in flow. [Reference verifier](verifier/) · [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)
+The optional signing flow uses ML-DSA-65, standardized in NIST FIPS 204. Create a service credential for an exact HTTPS origin and account, then give the service operator the public enrollment file through a trusted channel. For a sign-in, check that the six digits on your phone match those displayed by the service. Confirm the origin and account, then sign the challenge and return the signed response. The verifier requires the full signature. Production services must integrate enrollment, session binding, verification and account recovery in their own sign-in flow. [Reference verifier](verifier/) · [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)
 
 Post-quantum protection applies to the challenge signature. Ordinary TOTP codes and manually relayed challenges can still be phished. Device compromise, enrollment mistakes, recovery and the security of the service itself also affect an account. This preview has had no independent security audit.
 

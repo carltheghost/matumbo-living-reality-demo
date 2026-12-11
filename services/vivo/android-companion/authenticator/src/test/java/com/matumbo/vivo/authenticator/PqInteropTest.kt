@@ -23,11 +23,16 @@ class PqInteropTest {
                 val args = mutableListOf("python3", verifier!!, "--db", File(directory, "db").path,
                     operation, origin, account)
                 if (operation == "verify") args.addAll(listOf("--challenge-file", expected.path))
-                val process = ProcessBuilder(args).redirectErrorStream(true).start()
+                val process = ProcessBuilder(args).start()
                 process.outputStream.bufferedWriter().use { it.write(input) }
                 val output = process.inputStream.bufferedReader().use { it.readText() }.trimEnd()
+                val diagnostic = process.errorStream.bufferedReader().use { it.readText() }.trimEnd()
                 val code = process.waitFor()
-                if (success) assertEquals(output, 0, code) else assertNotEquals(output, 0, code)
+                if (success) assertEquals(diagnostic, 0, code) else assertNotEquals(output, 0, code)
+                if (operation == "challenge") {
+                    val phoneNumber = PqAuth.parseChallenge(output).matchingNumber()
+                    assertEquals("Match on your phone  " + phoneNumber, diagnostic)
+                }
                 return output
             }
 
@@ -39,6 +44,7 @@ class PqInteropTest {
             expected.writeText(cli("challenge"))
             cli("verify", response, success = false)
             expected.writeText(challenge)
+            cli("verify", PqAuth.parseChallenge(challenge).matchingNumber(), success = false)
             assertEquals("Verified one login for Alice at https://login.example.test", cli("verify", response))
             cli("verify", response, success = false)
         } finally {

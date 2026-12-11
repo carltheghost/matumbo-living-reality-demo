@@ -133,7 +133,9 @@ class AuthenticatorDeviceTest {
                 assertTrue(activity.textViews().any { it.text == "Approve sign-in?" })
                 assertTrue(activity.textViews().any { it.text == "https://auth.example.invalid" })
                 assertTrue(activity.textViews().any { it.text == "test@example.invalid" })
-                activity.click("Approve and export response")
+                val number = PqAuth.parseChallenge(challenge).matchingNumber()
+                assertTrue(activity.textViews().any { it.text == number })
+                activity.click("Numbers match · Sign and export")
             }
             saveResponseToDownloads()
             waitFor("completed document export") {
