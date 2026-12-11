@@ -65,6 +65,10 @@ jobs:
           cp "$APK" android-evidence/maTumbo-Vivo-30-preview.apk
           sha256sum "$APK" > android-evidence/apk-sha256.txt
           "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" > android-evidence/apk-certificate.txt
+          AUTHENTICATOR=services/vivo/android-companion/authenticator/build/outputs/apk/debug/authenticator-debug.apk
+          cp "$AUTHENTICATOR" android-evidence/vivo-authenticator-debug.apk
+          sha256sum "$AUTHENTICATOR" > android-evidence/authenticator-sha256.txt
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$AUTHENTICATOR" > android-evidence/authenticator-certificate.txt
           cp services/vivo/android-companion/app/build/generated/vivo/assets/vivo/android-bundle.json android-evidence/
       - name: Enable emulator acceleration
         run: |
@@ -96,4 +100,6 @@ jobs:
             services/vivo/android-companion/app/build/outputs/androidTest-results/
             services/vivo/android-companion/app/build/outputs/connected_android_test_additional_output/
             services/vivo/android-companion/app/build/reports/androidTests/
+            services/vivo/android-companion/authenticator/build/test-results/
+            services/vivo/android-companion/authenticator/build/outputs/androidTest-results/
           retention-days: 7

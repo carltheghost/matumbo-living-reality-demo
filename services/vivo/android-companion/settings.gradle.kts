@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "VivoAndroidCompanion"
-include(":app")
+include(":app", ":authenticator")

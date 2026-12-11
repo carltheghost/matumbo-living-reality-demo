@@ -12,6 +12,12 @@ gradle testDebugUnitTest assembleDebug
 
 The debug APK is written under `app/build/outputs/apk/debug/`. The app loads `https://carltheghost.github.io/matumbo-living-reality-demo/services/vivo/web/`; change the source constant only when the canonical Pages URL changes.
 
+## Vivo Authenticator
+
+Install the companion's separate Authenticator APK to generate verification codes offline. Open **Vivo Authenticator** from Android, or tap **Authenticator** in the companion when both APKs share a signing certificate. The authenticator has its own Android app identity and encrypted storage. [Setup, recovery and post-quantum sign-in](authenticator/README.md)
+
+The companion requires full-screen mode for agent taps and swipes so that their screen coordinates cannot land in a neighboring app.
+
 ## Permissions and privacy
 
 No capability is granted by default. Select capabilities in the app, then satisfy Android runtime and device gates. The optional AccessibilityService requires a second explicit in-app enable switch and Android's Accessibility settings switch. The app's kill-switch immediately stops agent actions and hides those tools.

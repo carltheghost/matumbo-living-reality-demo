@@ -1,0 +1,6 @@
+Vivo Authenticator uses AndroidX and the Android Open Source Project,
+ZXing Core (ZXing authors) and ZXing Android Embedded (JourneyApps).
+These components use the Apache License, Version 2.0, included here.
+
+The Bouncy Castle Java provider supplies ML-DSA. Its license is
+included in Bouncy-Castle.txt.

@@ -169,6 +169,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         accessibilityButton = button("Agent UI: off", ::manageAccessibility)
         controls.addView(accessibilityButton, weightedParams())
         controls.addView(button("Audit", ::showAudit), weightedParams())
+        controls.addView(button("Authenticator", ::openAuthenticator), weightedParams())
         root.addView(title)
         root.addView(statusView)
         root.addView(controls)
@@ -185,6 +186,23 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     private fun newWorldView() = WebView(this).apply { id = R.id.vivo_web }
+
+    private fun openAuthenticator() {
+        val target = packageManager.getLaunchIntentForPackage(AUTHENTICATOR_PACKAGE)
+        val trusted = target != null && packageManager.checkSignatures(packageName, AUTHENTICATOR_PACKAGE) ==
+            PackageManager.SIGNATURE_MATCH
+        if (trusted) {
+            try {
+                startActivity(target)
+                return
+            } catch (_: android.content.ActivityNotFoundException) {
+                // The authenticator may have been removed since the package check.
+            }
+        }
+        AlertDialog.Builder(this).setTitle("Vivo Authenticator")
+            .setMessage("Install Vivo Authenticator from the same signed build as this companion, or open your installed authenticator from the Android launcher.")
+            .setPositiveButton("Close", null).show()
+    }
 
     private fun trustedDocument() = !rendererLost && NavigationPolicy.trusted(webView.url)
 
@@ -398,6 +416,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 "phone.projection" -> requestProjection(id, proxy)
                 "phone.sensors.orientation" -> { startSensors(); accept(id, proxy, name, tool.capability, JSONObject(latestOrientation.toString())) }
                 "phone.accessibility.tap", "phone.accessibility.scroll", "phone.accessibility.text", "phone.navigation" -> {
+                    // Android dispatches gestures in screen coordinates, which can reach a neighboring app.
+                    if (isInMultiWindowMode && (name == "phone.accessibility.tap" || name == "phone.accessibility.scroll")) {
+                        throw IllegalStateException("Open Vivo full screen to use agent gestures.")
+                    }
                     val service = VivoAccessibilityService.instance ?: throw IllegalStateException("AccessibilityService is not connected")
                     val result = service.perform(name, args)
                     respond(id, proxy, result.optBoolean("accepted"), result)
@@ -656,6 +678,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     companion object {
+        internal const val AUTHENTICATOR_PACKAGE = "com.matumbo.vivo.authenticator"
         const val PAGES_HOST = "carltheghost.github.io"
         const val PAGES_PATH_PREFIX = "/matumbo-living-reality-demo/services/vivo/web/"
         const val PAGES_URL = "https://carltheghost.github.io/matumbo-living-reality-demo/services/vivo/web/"
