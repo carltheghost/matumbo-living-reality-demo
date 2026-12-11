@@ -136,8 +136,16 @@ class AuthenticatorDeviceTest {
                 activity.click("Approve and export response")
             }
             saveResponseToDownloads()
-            waitForAppWindow()
-            scenario.onActivity { assertLocked(it) }
+            waitFor("completed document export") {
+                var exported = false
+                scenario.onActivity { activity ->
+                    val labels = activity.textViews().map { it.text.toString() }.toList()
+                    assertFalse("Unable to write approved response", labels.any { it.startsWith("Could not write") || it.startsWith("Export interrupted") })
+                    exported = "Document exported." in labels
+                    if (exported) assertLocked(activity)
+                }
+                exported
+            }
             val proof = shell("cat /sdcard/Download/vivo-sign-in-response.txt").trim().split('|')
             assertEquals(3, proof.size)
             assertEquals("VIVO-PQ1.PROOF", proof[0])
@@ -175,21 +183,40 @@ class AuthenticatorDeviceTest {
     private fun unlock(scenario: ActivityScenario<AuthenticatorActivity>) {
         scenario.onActivity { it.click("Unlock") }
         waitForCredentialWindow()
-        shell("input text 467289")
-        shell("input keyevent KEYCODE_ENTER")
+        // The confirmation activity can acquire window focus before its PIN field accepts input.
+        waitFor("focused Android PIN entry") {
+            val editor = shell("dumpsys input_method | grep mServedView")
+            editor.contains("password_entry") || editor.contains("lockPassword") || editor.contains("pinEntry")
+        }
+        shell("input keyevent KEYCODE_4 KEYCODE_6 KEYCODE_7 KEYCODE_2 KEYCODE_8 KEYCODE_9 KEYCODE_ENTER")
         waitForAppWindow()
-        scenario.onActivity { assertTrue("Expected unlocked screen", it.textViews().any { v -> v.text == "Authenticator codes" }) }
+        waitFor("unlocked codes screen after Android verification") {
+            var unlocked = false
+            scenario.onActivity { activity ->
+                // A window may regain focus while Android is still delivering the credential result.
+                unlocked = activity.textViews().any { it.text == "Authenticator codes" }
+                if (activity.textViews().any { it.text.startsWith("Could not unlock the encrypted vault") }) {
+                    val cause = runCatching { Vault(context).open().close() }.exceptionOrNull()
+                    fail("Vault open failed after device verification (${cause?.javaClass?.simpleName ?: "retry succeeded"})")
+                }
+            }
+            unlocked
+        }
     }
 
     private fun waitForCredentialWindow() = waitFor("Android credential prompt") {
         val root = instrumentation.uiAutomation.rootInActiveWindow
-        root?.packageName?.toString() in setOf("com.android.settings", "com.android.systemui") &&
+        val promptLabeled = root?.packageName?.toString() in setOf("com.android.settings", "com.android.systemui") &&
             root?.findAccessibilityNodeInfosByText("Unlock Vivo Authenticator")?.isNotEmpty() == true
+        promptLabeled || focusedWindow().let { "com.android.settings/" in it && "ConfirmLockPassword" in it }
     }
 
     private fun waitForAppWindow() = waitFor("Vivo window") {
-        instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString() == context.packageName
+        instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString() == context.packageName ||
+            "${context.packageName}/" in focusedWindow()
     }
+
+    private fun focusedWindow() = shell("dumpsys window windows | grep mCurrentFocus")
 
     private fun saveResponseToDownloads() {
         waitFor("system document save action") {
