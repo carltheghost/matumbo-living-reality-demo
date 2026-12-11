@@ -1,3 +1,4 @@
+import {mountMissionRoomBots} from './mission-room-bots.js';
 import {
   BOT_ATELIER_TEMPLATES,
   BOT_AVATARS,
@@ -96,6 +97,7 @@ export function createBotPlazaConsole({
   let draftRules = [];
 
   boundaryEl.textContent = BOT_PLAZA_BOUNDARY;
+  mountMissionRoomBots($("bot-plaza-mission-demo"));
 
   // Atelier template picker: one-click starting points. The picker pre-fills
   // the form below — capabilities are NOT auto-approved; the user reviews

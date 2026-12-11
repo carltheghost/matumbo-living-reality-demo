@@ -3470,6 +3470,19 @@
         <button id="bot-plaza-close" type="button" aria-label="Close Bot Plaza">×</button>
       </div>
       <div id="bot-plaza-status" role="status" aria-live="polite">PLAZA OPEN</div>
+      <details id="bot-plaza-mission-demo">
+        <summary><strong>Specialist mission · Test room</strong></summary>
+        <p>Run two local rule-based bots. They do not speak for real people, call an AI model, or post in public rooms.</p>
+        <label class="bot-plaza-field">Mission brief<input data-mission-goal maxlength="240" value="Check the Pocket World layout on a phone"></label>
+        <div class="bot-plaza-sendrow" style="flex-wrap:wrap">
+          <button type="button" data-mission-action="start">Start mission</button>
+          <button type="button" data-mission-action="hatch">Hatch challenger</button>
+          <button type="button" data-mission-action="revise">Run revision</button>
+          <button type="button" data-mission-action="stop">Stop mission</button>
+        </div>
+        <p data-mission-status role="status"></p>
+        <ol data-mission-log aria-label="Mission bot debate"></ol>
+      </details>
       <section aria-labelledby="bot-plaza-roster-title">
         <h3 id="bot-plaza-roster-title" class="room-console-section-title">Bots in the plaza</h3>
         <div id="bot-plaza-roster"></div>
