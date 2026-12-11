@@ -47,6 +47,7 @@ class StaticPackageTests(unittest.TestCase):
                                 "services/vivo/web/phone/index.html", "services/vivo/web/phone/bootstrap.mjs",
                                 "vivo-phone-sw.js", "mobile-chrome.js", "build.txt"}
                     self.assertTrue(required.issubset(archive.namelist()))
+                    self.assertNotIn("forecast-board.html", archive.namelist())
                     for entry in manifest["files"]:
                         path = Path(entry["path"])
                         self.assertFalse(path.is_absolute())

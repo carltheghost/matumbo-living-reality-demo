@@ -10,6 +10,20 @@ With Node 22 or newer installed, run `npm run dev` from the checkout and open `h
 
 On Windows, `run_local.bat` retains the original static launcher and its optional memory API. The original launcher defaults to static port 4173 and API port 4174; `-NoMemoryApi` disables the optional rehearsal service. Its matching stop command remains `scripts/stop-demo.ps1`. These local rehearsals are separate from authenticated hosted services.
 
+## Sports predictions
+
+Open **Contract Atelier** with `?feature=contract-atelier` and choose **Open prediction board**. On the Vivo phone route at `services/vivo/web/phone/index.html`, enter local Vivo, expand the world controls and choose **Predictions**. The same board appears above the simulated market form. Both controls open a separate tab so that unsaved entries stay in place.
+
+To install or refresh a snapshot, run this from the maTumbo root with a checkout of TumboAgent that includes the Diamond Pulse exporter.
+
+```sh
+node /path/to/TumboAgent/server/board-export.js forecast-board.html
+```
+
+The exporter reads public sports feeds. The saved HTML is self-contained and shows the capture time. The app checks for it only when you click the board button. It stays outside Git and the default public builds. A standalone Vivo web server can place the same file at its own web root. If the file is missing, the panel explains how to proceed. **Live Diamond Pulse** opens `http://127.0.0.1:3000/?embed=1` and requires the live service on the browsing device. On a phone this address refers to the phone itself.
+
+The board shows uncertain model estimates. It has no access to draft approval or simulation controls. **Scan games & review drafts** opens the existing review queue. **Scan upcoming games** requests public observations and prepares drafts. Larger queues display 12 pending drafts per page. Only explicit approval opens a draft. The simulation share price, balance and outcome controls remain independent of the board.
+
 ## Optional local provider bridge
 
 The new verified provider launch is an explicit separate command:

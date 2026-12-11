@@ -1657,9 +1657,9 @@ economyContext = mountPhoneEconomyContext({
     if (selection?.selected?.entityId) selectPhoneEntity(selection.selected.entityId, { announce: false, discardPending: false });
   },
 });
-for (const [id, tab] of [['phoneOpenExchange', 'exchange'], ['phoneOpenContracts', 'contracts']]) $(id)?.addEventListener('click', () => {
+for (const [id, tab] of [['phoneOpenPredictions', 'prediction'], ['phoneOpenExchange', 'exchange'], ['phoneOpenContracts', 'contracts']]) $(id)?.addEventListener('click', () => {
   if (!localMode) { status('Enter local Vivo before opening the local economy.'); return; }
-  if (economyContext?.openTab(tab)) status(`LOCAL TUMBO-SIM · ${tab === 'exchange' ? 'exchange' : 'contracts'} opened · simulation only; no live venue or settlement.`);
+  if (economyContext?.openTab(tab)) status(`LOCAL TUMBO-SIM · ${tab} opened · simulation only. No live venue or settlement.`);
   else status('The local economy panel is unavailable; no simulated write was attempted.');
 });
 syncEconomyContext();

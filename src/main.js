@@ -120,6 +120,7 @@ import { createBotRegistry, createBotRuntime } from './domains/bot-plaza.js?v=20
 import { createProposalQueue } from './domains/bot-plaza.js?v=20260918-ctr2';
 import { createContractLedger } from './domains/contract-ledger.js?v=20260920-cflow1';
 import { createBrowserContractAutomation, createBrowserContractWorkspace, createBrowserContractFlow, createUnavailableContractWorkspace } from './domains/contract-runtime.js';
+import { fetchContractScoreboards } from './domains/contract-scoreboards.js';
 import { applyContractPublicEvidence } from './domains/contract-public-evidence.js';
 import { createContractWorldContribution } from './domains/contract-world-projection.js';
 import { COMPUTE_WORLD_SOURCE, createComputeWorldContribution } from './domains/compute-world-projection.js?v=20260925-compute1';
@@ -3537,11 +3538,16 @@ let lastContractEvidenceReport = {observed:0,pending:0,errors:[]};
 const contractFlowOptions = {
   fetchEspnRecords: async () => {
     try {
-      const payload = await fetchMultiSportEvents();
-      lastContractPublicRecords = Array.isArray(payload?.records) ? payload.records : [];
+      const knownIds = [
+        ...(contractProposalQueue?.getProposals() ?? []).map(p => p.eventId),
+        ...(contractAutomation?.list() ?? []).flatMap(c => c.terms.sources.map(s => s.binding?.eventId)),
+        ...contractFlow.getApprovedBindings().map(b => b.gameId),
+      ];
+      const payload = await fetchContractScoreboards({knownIds});
+      lastContractPublicRecords = payload.records;
       lastContractEvidenceReport = applyContractPublicEvidence({engine:contractAutomation,records:lastContractPublicRecords});
-      if(!lastContractPublicRecords.length && payload?.status==='unavailable')throw new Error('Public scoreboards unavailable; contract rules remain waiting for evidence.');
-      return lastContractPublicRecords;
+      if (!payload.coverage.successful) lastContractEvidenceReport.errors.push("Public scoreboards unavailable.");
+      return payload;
     } catch(error) {
       lastContractEvidenceReport={observed:0,pending:0,errors:[String(error?.message??error)]};
       throw error;

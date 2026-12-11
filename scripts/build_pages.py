@@ -40,6 +40,9 @@ def build(destination, *, progress=None):
             count += 1
     report("copy root entrypoints")
     for file in root.iterdir():
+        # The operator's local, time-sensitive Diamond Pulse export stays private.
+        if file.name == "forecast-board.html":
+            continue
         if file.is_file() and not file.is_symlink() and (file.suffix in (".html", ".css") or file.name in ("mobile-chrome.js", "vivo-phone-sw.js") or file.name in ("favicon.svg", ".nojekyll")):
             shutil.copyfile(file, destination / file.name)
             count += 1

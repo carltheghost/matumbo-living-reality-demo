@@ -51,7 +51,7 @@ STATIC_PREFIXES = ("src/", "vendor/three-r179.1/", "vendor/mediapipe-tasks-visio
 ROOT_FILES = frozenset({
     "index.html", "favicon.svg", "mobile-chrome.js", "mobile-layout.css",
     "mobile-polish.css", "token-mobile.css", "paper.html", "paper-live.html",
-    "surface-field.html", "token-lifecycle.html",
+    "surface-field.html", "token-lifecycle.html", "forecast-board.html",
     "cast-receiver.html", "presentation-receiver.html",
     "field-lab-grab.html", "field-lab-phone.html", "field-lab-studio.html",
 })

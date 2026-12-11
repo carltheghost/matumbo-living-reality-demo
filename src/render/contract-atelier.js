@@ -20,6 +20,7 @@ import { rankProposalsForReview } from "../domains/bot-plaza.js?v=20260922-cache
 
 import { createPersistentContractAtelier } from "../domains/contract-atelier-persistence.js";
 import { mountManualContractTools } from "./manual-contract-tools.js";
+import { createForecastLauncher } from "./simulated-economy-panel.js";
 
 export { CONTRACT_ATELIER_CONSOLE_SOURCE };
 export const CONTRACT_ATELIER_RENDER_SOURCE = CONTRACT_ATELIER_CONSOLE_SOURCE;
@@ -125,6 +126,22 @@ export function createContractAtelierConsole({
   }
 
   const studio = atelier ?? createPersistentContractAtelier({ storage });
+  const forecasts = createForecastLauncher(documentRoot);
+  // The workbench folds siblings after the status into the saved desk.
+  // Keep forecasts immediately above it and provide a direct review jump.
+  statusEl.before?.(forecasts);
+  const reviewJump = element(documentRoot, "button", "contract-atelier-action", "Review sports drafts");
+  if (proposalQueue) {
+    reviewJump.type = "button";
+    reviewJump.addEventListener("click", () => {
+      const desk = reviewEl.closest("details");
+      if (desk) desk.open = true;
+      reviewEl.tabIndex = -1;
+      reviewEl.focus();
+      reviewEl.scrollIntoView({ block: "start" });
+    });
+    forecasts.append(reviewJump);
+  }
   let opened = panel.hidden !== true;
   let selectedId = null;
   const manualTools = mountManualContractTools({
@@ -622,6 +639,10 @@ export function createContractAtelierConsole({
   // injected shared desk when one is wired). EDIT changes the permitted
   // draft fields inline. DISMISS returns the draft to the bot.
   let editingProposalId = null;
+  const reviewPageSize = 12;
+  let reviewPage = 0;
+  let scanning = false;
+  let scanSummary = "";
 
   function isEffectivelyExpired(proposal, nowMs) {
     if (!proposal) return false;
@@ -832,33 +853,72 @@ export function createContractAtelierConsole({
     if (typeof onScanRequested === "function") {
       const scanButton = element(documentRoot, "button", "contract-atelier-scan-button", "SCAN UPCOMING GAMES");
       scanButton.type = "button";
+      scanButton.disabled = scanning || Boolean(editingProposalId);
       scanButton.setAttribute("aria-label", "Scan ESPN for upcoming games and draft contracts for review");
+      const note = element(documentRoot, "p", "contract-atelier-card-meta", scanSummary);
+      note.setAttribute("role", "status");
       scanButton.addEventListener("click", async () => {
-        scanButton.disabled = true;
-        statusEl.textContent = "SCANNING ESPN FOR UPCOMING GAMES…";
+        if (scanning || editingProposalId) return;
+        scanning = scanButton.disabled = true;
+        scanSummary = note.textContent = statusEl.textContent = "SCANNING ESPN FOR UPCOMING GAMES…";
         try {
           const result = await onScanRequested();
           const count = Array.isArray(result?.proposals) ? result.proposals.length : 0;
           const errors = Array.isArray(result?.errors) ? result.errors.filter(Boolean) : [];
-          statusEl.textContent = errors.length
-            ? `SCAN PARTIAL · ${count} DRAFT${count === 1 ? "" : "S"} QUEUED · ${errors.length} FEED ISSUE${errors.length === 1 ? "" : "S"} (QUEUE UNAFFECTED)`
+          scanSummary = errors.length
+            ? `SCAN PARTIAL · ${count} DRAFT${count === 1 ? "" : "S"} QUEUED · ${errors.length} FEED ISSUE${errors.length === 1 ? "" : "S"}`
             : `SCAN DONE · ${count} DRAFT${count === 1 ? "" : "S"} QUEUED FOR REVIEW`;
+          const coverage = result?.coverage;
+          if (Number.isInteger(coverage?.upcoming)) {
+            scanSummary += ` · ${coverage.upcoming} eligible games`;
+            if (coverage.requested) scanSummary += ` · ${coverage.successful}/${coverage.requested} scoreboards read`;
+            if (coverage.remaining > 0) scanSummary += ` · Scan again for ${coverage.remaining} more.`;
+          }
+          if (count) reviewPage = 0;
         } catch (error) {
-          statusEl.textContent = `SCAN FAILED · ${String(error?.message ?? error).toUpperCase().slice(0, 80)} · QUEUE UNAFFECTED`;
+          scanSummary = `SCAN FAILED · ${String(error?.message ?? error).toUpperCase().slice(0, 80)} · QUEUE UNAFFECTED`;
         } finally {
-          scanButton.disabled = false;
+          scanning = false;
+          statusEl.textContent = scanSummary;
+          renderReview();
         }
       });
-      reviewEl.append(scanButton);
+      reviewEl.append(scanButton, note);
     }
     const { pending, decided } = readReviewQueue();
+    reviewJump.textContent = `Scan games & review drafts · ${pending.length} pending`;
     if (!pending.length) {
       reviewEl.append(element(documentRoot, "div", "contract-atelier-empty",
         "Nothing waiting. When a bot drafts a contract it will appear here."));
     }
-    pending.forEach((proposal) => {
+    const pages = Math.ceil(pending.length / reviewPageSize);
+    reviewPage = Math.max(0, Math.min(reviewPage, pages - 1));
+    const start = reviewPage * reviewPageSize;
+    function pager() {
+      const controls = element(documentRoot, "div", "contract-atelier-review-actions");
+      const summary = element(documentRoot, "span", "contract-atelier-card-meta",
+        `${start + 1}–${Math.min(pending.length, start + reviewPageSize)} of ${pending.length} pending`);
+      function move(label, delta) {
+        const control = element(documentRoot, "button", "contract-atelier-action", label);
+        control.type = "button";
+        control.disabled = Boolean(editingProposalId) || reviewPage + delta < 0 || reviewPage + delta >= pages;
+        control.addEventListener("click", () => {
+          reviewPage += delta;
+          renderReview();
+          reviewEl.tabIndex = -1;
+          reviewEl.focus?.();
+          reviewEl.scrollIntoView?.({ block: "start" });
+        });
+        return control;
+      }
+      controls.append(move("Previous drafts", -1), summary, move("Next drafts", 1));
+      return controls;
+    }
+    if (pages > 1) reviewEl.append(pager());
+    pending.slice(start, start + reviewPageSize).forEach((proposal) => {
       reviewEl.append(proposal.id === editingProposalId ? renderProposalEdit(proposal) : renderProposalCard(proposal));
     });
+    if (pages > 1) reviewEl.append(pager());
     if (decided.length) {
       const details = element(documentRoot, "details", "contract-atelier-review-decided");
       details.append(element(documentRoot, "summary", null, `DECIDED · ${decided.length}`));
@@ -876,7 +936,8 @@ export function createContractAtelierConsole({
   let unsubscribeReviewQueue = null;
   if (proposalQueue && typeof proposalQueue.subscribe === "function") {
     unsubscribeReviewQueue = proposalQueue.subscribe(() => {
-      if (opened) renderReview();
+      // A scan can emit once per draft. Publish the complete batch once.
+      if (opened && !scanning) renderReview();
     });
   }
   void unsubscribeReviewQueue;

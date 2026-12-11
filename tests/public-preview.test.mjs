@@ -13,6 +13,7 @@ test('public preview allowlist, read-only routes, context and live revisions', a
   await mkdir(path.join(root,'assets','avatar'), {recursive:true});
   await mkdir(path.join(root,'public','models'), {recursive:true});
   await writeFile(path.join(root,'mobile-chrome.js'),'export const mobile=true;');
+  await writeFile(path.join(root,'forecast-board.html'),'<title>Saved forecast board</title>');
   await writeFile(path.join(root,'mobile-layout.css'),'body{margin:0}');
   await writeFile(path.join(root,'assets','avatar','avatar.webp'),Buffer.from([82,73,70,70]));
   await writeFile(path.join(root,'assets','avatar','manifest.json'),'{}');
@@ -32,7 +33,9 @@ test('public preview allowlist, read-only routes, context and live revisions', a
   assert.match(await rootResponse.text(),/__preview\/client.js/);
   for(const p of ['/.env','/.git/config','/package.json','/README.md','/runtime/merge4/server.js','/scripts/public-preview.mjs','/vite.config.js','/internal.js','/src/%2e%2e%5c.env','/src/../.env','/src/not.js','/assets/.env','/public/../.env','/api/world'])assert.equal((await fetch(base+p)).status,404,p);
   assert.equal((await fetch(base+'/src/main.js')).status,200,'src assets remain public');
+  assert.equal((await fetch(base+'/forecast-board.html',{method:'HEAD'})).status,200);
   for (const [asset, type] of [
+    ['/forecast-board.html','text/html'],
     ['/mobile-chrome.js?v=20261003-calm6','text/javascript'],
     ['/mobile-layout.css?v=mobile1','text/css'],
     ['/assets/avatar/avatar.webp','image/webp'],

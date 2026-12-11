@@ -371,6 +371,7 @@ class BridgeHTTPTests(unittest.TestCase):
         (self.root / "index.html").write_text("<html>Reality Lens</html>", encoding="utf-8")
         (self.root / "src" / "app.js").write_text("export const ok=true;", encoding="utf-8")
         (self.root / "mobile-chrome.js").write_text("export const mobile=true;", encoding="utf-8")
+        (self.root / "forecast-board.html").write_text("<title>Local forecast</title>", encoding="utf-8")
         (self.root / "mobile-layout.css").write_text("body{margin:0}", encoding="utf-8")
         (self.root / "assets").mkdir()
         (self.root / "assets" / "avatar.glb").write_bytes(b"glTF")
@@ -500,6 +501,8 @@ class BridgeHTTPTests(unittest.TestCase):
         self.assertEqual(self.request("/")[0], 200)
         self.assertIn("javascript", self.request("/src/app.js")[1]["Content-Type"])
         self.assertEqual(self.request("/mobile-chrome.js")[0], 200)
+        self.assertEqual(self.request("/forecast-board.html", method="HEAD")[0], 200)
+        self.assertEqual(self.request("/forecast-board.html")[2], b"<title>Local forecast</title>")
         self.assertEqual(self.request("/mobile-layout.css")[0], 200)
         self.assertEqual(self.request("/assets/avatar.glb")[0], 200)
 

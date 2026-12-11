@@ -155,7 +155,7 @@ export const FEATURE_DEFINITIONS = Object.freeze([
     kicker: "create · stake · resolve",
     focusOrganId: "contract",
     sources: ["contract-atelier"],
-    description: "Create a pool, binary or multi-outcome contract, fund a local house, stake rehearsal credits and resolve its logic. Manual contracts are saved locally and support replay-validated backups.",
+    description: "Browse sports predictions, scan games for review or create a pool, binary or multi-outcome contract. Manual contracts are saved locally and support replay-validated backups.",
     boundary: "Every contract is a fictional local rehearsal. No wallet, chain, custody, settlement, wagering, or real money exists; stakes are rehearsal credits with zero real value.",
   }),
   Object.freeze({

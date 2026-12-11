@@ -20,7 +20,7 @@ const rootBrowserAssets = new Set([
   'mobile-polish.css', 'token-mobile.css', 'paper.html', 'paper-live.html',
   'surface-field.html', 'token-lifecycle.html', 'vivo-phone-sw.js',
   'cast-receiver.html', 'presentation-receiver.html', 'field-lab-grab.html',
-  'field-lab-phone.html', 'field-lab-studio.html',
+  'field-lab-phone.html', 'field-lab-studio.html', 'forecast-board.html',
 ]);
 const allowed = p => !p.split('/').some(s => !s || s.startsWith('.') || s.includes(':') || s.includes('\\'))
   && Boolean(types[path.extname(p)])
