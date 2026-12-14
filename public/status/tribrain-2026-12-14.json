@@ -1,0 +1,167 @@
+{
+  "schema": "matumbo.tribrain-status/1",
+  "verifiedDate": "2026-12-14",
+  "source": {
+    "pr": 64,
+    "url": "https://github.com/carltheghost/matumbo-living-reality/pull/64",
+    "commit": "928aaf058499473e34f9439744756e91868ca348",
+    "changedFiles": 37,
+    "state": "open-draft-unmerged"
+  },
+  "scope": "Offline CPU evaluation; original synthetic prompts; no production activation",
+  "benchmark": {
+    "seeds": [
+      11,
+      29,
+      47
+    ],
+    "steps": 320,
+    "batch": 16,
+    "uniquePrompts": 88,
+    "configurations": 12,
+    "crystal": {
+      "rawBefore": [
+        58,
+        120
+      ],
+      "rawAfter": [
+        81,
+        120
+      ],
+      "supportedAdviceBefore": [
+        26,
+        96
+      ],
+      "supportedAdviceAfter": [
+        33,
+        96
+      ],
+      "falseAcceptBefore": [
+        3,
+        24
+      ],
+      "falseAcceptAfter": [
+        3,
+        24
+      ]
+    },
+    "treasury": {
+      "rawBefore": [
+        110,
+        144
+      ],
+      "rawAfter": [
+        114,
+        144
+      ],
+      "supportedAdviceBefore": [
+        61,
+        120
+      ],
+      "supportedAdviceAfter": [
+        63,
+        120
+      ],
+      "falseAcceptBefore": [
+        0,
+        24
+      ],
+      "falseAcceptAfter": [
+        0,
+        24
+      ]
+    },
+    "repeatability": {
+      "matchingModelHashes": 12,
+      "matchingNumpyScores": 12,
+      "matchingNativePredictions": 12
+    },
+    "limitation": "Same 40 Crystal and 48 Treasury cases repeated across seeds; not independent population trials. Raw classification is NumPy; advice is native policy output."
+  },
+  "loaders": {
+    "partsMalformedRejectedBefore": [
+      0,
+      16
+    ],
+    "partsMalformedRejectedAfter": [
+      16,
+      16
+    ],
+    "miniForgedAssignmentsRejectedBefore": [
+      0,
+      8
+    ],
+    "miniForgedAssignmentsRejectedAfter": [
+      8,
+      8
+    ],
+    "validControlsAcceptedBoth": true,
+    "qtTested": false
+  },
+  "verifiedCounts": {
+    "Candidate slots audited": "33",
+    "Historical score summaries": "66",
+    "Distinct task groups": "23",
+    "Historical service outcomes / unique prompts": "699 / 233",
+    "Baseline file bodies verified": "65 / 65",
+    "Original training-input pins": "18 / 18",
+    "Conversation excerpt references": "18",
+    "Complete historical chats read": "0; total unknown",
+    "Historical evidence files read in full": "2",
+    "PR metadata records / tree entries": "57 / 1,475",
+    "Focused test methods passed": "39",
+    "Independent synthetic selector checks": "12,288",
+    "Mini layouts checked": "30",
+    "Reproduced model hashes / score sets": "12 / 12"
+  },
+  "dataRepair": {
+    "syntheticFitRowsAdded": 176,
+    "independentConfirmationCases": 88,
+    "crystalFit": [
+      36,
+      116
+    ],
+    "treasuryFit": [
+      44,
+      137
+    ],
+    "treasuryOldRowsQuarantined": 3
+  },
+  "lifecycle": {
+    "candidatesInstalledByTask": 0,
+    "candidatesActivatedByTask": 0,
+    "liveInstalledCount": null,
+    "productionDeploymentPerformed": false,
+    "mainMerged": false
+  },
+  "blockers": [
+    "Original GPU checkpoint and weight bytes were unavailable for verification.",
+    "Windows/Qt candidate import, restart, fallback and the real app path remain unverified. The native Mini adapter is offline review only.",
+    "The model selector is not automatically invoked by the app; deployment p95 latency and peak memory remain unmeasured.",
+    "Crystal still falsely accepts the same one of eight unsupported prompts in each seed. Treasury seed 47 declines from 39/48 to 38/48 raw correct.",
+    "The original 33-slot installer plan cannot approve the changed Crystal/Treasury corpus without a separately reviewed corpus binding.",
+    "Complete project-chat coverage and the Default-memory setting remain unverified; the connected world/computer was offline at the original review."
+  ],
+  "matumboInstruction": {
+    "title": "matumbo: pull Foundry.",
+    "body": "Pull the latest verified Foundry source into an isolated review workspace using the existing source/import path. Preserve the current world and its backup. Review TriBrain draft PR #64 at the pinned commit below. Record the exact Foundry revision and report whether the pull succeeded. Do not merge main, activate candidates, or deploy production Foundry. This is a posted instruction; acknowledgment and execution have not been verified.",
+    "acknowledged": false,
+    "executionVerified": false,
+    "existingChannel": "https://github.com/carltheghost/matumbo-living-reality/pull/35"
+  },
+  "publication": {
+    "existingDemoUrl": "https://carltheghost.github.io/matumbo-living-reality-demo/",
+    "repository": "carltheghost/matumbo-living-reality-demo",
+    "sourceBaseCommit": "9dd53f2e558b9415b1ed02f5b1e151706e8b2506",
+    "pagesUpdatedByThisStatusTask": false,
+    "state": "draft-publication-only",
+    "blocker": "Existing deploy-pages.yml deploy job permits refs/heads/main only; no main merge or workflow change authorized."
+  },
+  "sources": {
+    "benchmark": "https://github.com/carltheghost/matumbo-living-reality/blob/928aaf058499473e34f9439744756e91868ca348/docs/evidence/task1-2026-12-14/benchmark.json",
+    "verification": "https://github.com/carltheghost/matumbo-living-reality/blob/928aaf058499473e34f9439744756e91868ca348/docs/evidence/task1-2026-12-14/verification.json",
+    "reproduction": "https://github.com/carltheghost/matumbo-living-reality/blob/928aaf058499473e34f9439744756e91868ca348/docs/evidence/task1-2026-12-14/reproduction.json",
+    "coverage": "https://github.com/carltheghost/matumbo-living-reality/blob/928aaf058499473e34f9439744756e91868ca348/docs/evidence/task1-2026-12-14/context-coverage.json",
+    "modelAudit": "https://github.com/carltheghost/matumbo-living-reality/blob/928aaf058499473e34f9439744756e91868ca348/docs/evidence/task1-2026-12-14/model-audit.json"
+  }
+}

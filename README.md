@@ -5,6 +5,7 @@ An interactive 3D world with named, movable objects whose own controls open in p
 ## Open the project
 
 - [Existing Living Reality site](https://carltheghost.github.io/matumbo-living-reality-demo/)
+- [TriBrain verified status — 2026-12-14 (draft; Pages publication pending)](STATUS.md#tribrain-verified-status--2026-12-14)
 - [Current local launch, provider bridge, and portable package guide](docs/CURRENT_LOCAL_WORKFLOWS.md)
 - [Commit-specific review and verification reports](docs/reviews/)
 
