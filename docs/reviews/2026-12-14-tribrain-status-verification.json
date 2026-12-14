@@ -1,0 +1,51 @@
+{
+  "schema": "matumbo.tribrain-status-verification/1",
+  "date": "2026-12-14",
+  "sourceEvidenceCommit": "928aaf058499473e34f9439744756e91868ca348",
+  "demoBaseCommit": "9dd53f2e558b9415b1ed02f5b1e151706e8b2506",
+  "python": "3.12.16",
+  "benchmarkAggregateParity": true,
+  "html": {
+    "oneMainHeading": true,
+    "uniqueElementIds": true,
+    "ariaLabelTargetsResolve": true,
+    "viewportPresent": true,
+    "scriptCount": 0,
+    "requiredStatusTextPresent": true,
+    "localJsonLinkResolves": true,
+    "existingWorldReturnPath": "./index.html",
+    "worldReturnTargetVerifiedInRepositoryTree": true
+  },
+  "localHttp": [
+    {
+      "path": "tribrain-status.html",
+      "httpStatus": 200,
+      "bodyMatchesSource": true
+    },
+    {
+      "path": "public/status/tribrain-2026-12-14.json",
+      "httpStatus": 200,
+      "bodyMatchesSource": true
+    }
+  ],
+  "bundleRuleCheck": {
+    "rootHtmlIncluded": true,
+    "publicJsonIncluded": true,
+    "source": "scripts/build_static_site.py at demoBaseCommit",
+    "completeBundleRun": false
+  },
+  "browser": {
+    "attempted": true,
+    "status": "blocked",
+    "reason": "System Chromium launcher points to an unavailable executable; no installed Playwright Chromium found",
+    "desktopPhoneKeyboardReducedMotionVerified": false
+  },
+  "artifactHashes": {
+    "tribrain-status.html": "989a2959505d4974adb1fa48faaf3ec76f4963b302ae18cc14fe4ade82ce8a25",
+    "public/status/tribrain-2026-12-14.json": "f8619d3bdf1c801dee2a7ee99adf2a015d17bd34045df43788dc0fb088ad84c3",
+    "STATUS.md": "854d4a7bcafe83c1f4874eddd63e5ab87f706a738012a484c1a09ad68c42ed69",
+    "README.md": "486b8c8646b4e11330041e40a87913e4b7c927bd43abca44d356b1289192f1d7"
+  },
+  "scope": "Static status source/data and local HTTP only; complete world bundle/CI, physical phone, public Pages and production Foundry not changed or tested",
+  "publicationBlocker": "Pages deploy job allows main only; no main writes or workflow changes authorized"
+}
