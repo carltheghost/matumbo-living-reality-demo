@@ -14,6 +14,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.TextView
+import android.widget.ProgressBar
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -189,10 +190,10 @@ class AuthenticatorActivity : ComponentActivity() {
         ui.clear()
     }
 
-    private fun page(title: String, goBack: (() -> Unit)?) {
+    private fun page(title: String, category: String = "Account setup", goBack: (() -> Unit)?) {
         clearScreen()
         back = goBack
-        ui.header(title)
+        ui.header(title, category, goBack == null) { lockMessage = ""; lock() }
     }
 
     private fun cancelButton() = ui.button("Cancel") { back?.invoke() }
@@ -207,11 +208,12 @@ class AuthenticatorActivity : ComponentActivity() {
     }
 
     private fun locked() {
-        page("Vivo Authenticator", null)
+        page("Vivo Authenticator", "Device vault", null)
         if (lockMessage.isNotEmpty()) ui.note(lockMessage)
         if (keyguard.isDeviceSecure) {
-            ui.note("Unlock with your Android screen lock to view codes and approve sign-ins. Vivo locks after two minutes of inactivity or nine minutes per session.")
+            ui.note("Use your Android screen lock to view offline codes and approve sign-ins.")
             ui.button("Unlock", true) { unlock() }
+            ui.policy()
         } else {
             ui.note("Set a PIN, pattern, or password in Android settings to use your authenticator.")
         }
@@ -238,37 +240,26 @@ class AuthenticatorActivity : ComponentActivity() {
         }
     }
 
-    private class CodeRow(val entry: TotpAccount, val code: TextView, val timer: TextView) {
+    private class CodeRow(val entry: TotpAccount, val code: TextView, val timer: TextView, val bar: ProgressBar) {
         var lastPeriod = Long.MIN_VALUE
     }
 
     private fun home(message: String = "") {
         val session = activeSession() ?: return
-        page("Authenticator codes") { lock() }
+        page("Authenticator codes", "Offline vault") { lock() }
+        ui.tabs(false, { home() }, ::approvals)
         if (message.isNotEmpty()) ui.note(message)
         val rows = session.accounts.map { entry ->
             val card = ui.card()
             ui.label(entry.issuer.ifBlank { entry.account }, 18, ui.ink, card, true)
             if (entry.issuer.isNotBlank()) ui.label(entry.account, 15, ui.muted, card)
             val code = ui.label("", 32, ui.accent, card, true).apply { typeface = Typeface.MONOSPACE }
-            val row = CodeRow(entry, code, ui.label("", 14, ui.muted, card))
+            val row = CodeRow(entry, code, ui.label("", 14, ui.muted, card), ui.timeBar(card, entry.period))
             ui.button("Manage account", parent = card) { manageAccount(entry) }
             row
         }
         if (rows.isEmpty()) ui.note("Add an account using the QR code or setup key from its two-step verification settings.")
         ui.button("Add account", true) { addMenu() }
-        ui.section("Service credentials")
-        if (session.credentials.isEmpty()) ui.note("Use a service credential with a site that supports Vivo ML-DSA sign-in.")
-        session.credentials.forEach { entry ->
-            val card = ui.card()
-            ui.label(entry.origin, 17, ui.ink, card, true)
-            ui.label(entry.account, 15, ui.muted, card)
-            ui.button("Manage credential", parent = card) { manageCredential(entry) }
-        }
-        ui.button("Create service credential") { newCredential() }
-        if (session.credentials.isNotEmpty()) ui.button("Review sign-in challenge") { enterChallenge() }
-        ui.button("Lock") { lockMessage = ""; lock() }
-
         if (rows.isNotEmpty()) {
             val refresh = object : Runnable {
                 override fun run() {
@@ -279,10 +270,12 @@ class AuthenticatorActivity : ComponentActivity() {
                         if (step != row.lastPeriod) {
                             val code = Totp.code(row.entry, seconds)
                             val split = code.length / 2
-                            row.code.text = code.take(split) + " " + code.drop(split)
+                            row.code.text = getString(R.string.code_groups, code.take(split), code.drop(split))
                             row.lastPeriod = step
                         }
-                        row.timer.text = "Changes in ${row.entry.period - seconds % row.entry.period} s"
+                        val remaining = row.entry.period - (seconds % row.entry.period).toInt()
+                        row.timer.text = getString(R.string.remaining_seconds, remaining)
+                        row.bar.progress = remaining
                     }
                     tick.postDelayed(this, 1000 - now % 1000)
                 }
@@ -291,12 +284,32 @@ class AuthenticatorActivity : ComponentActivity() {
         }
     }
 
+    private fun approvals() {
+        val session = activeSession() ?: return
+        page("Service credentials", "ML-DSA-65") { home() }
+        ui.tabs(true, { home() }, ::approvals)
+        if (session.credentials.isEmpty()) {
+            ui.note("Create a signing key for a service that supports Vivo approvals. Only the public enrollment document goes to the service.")
+        } else {
+            ui.button("Review sign-in challenge", true) { enterChallenge() }
+        }
+        session.credentials.forEach { entry ->
+            val card = ui.card()
+            ui.label(entry.origin, 17, ui.ink, card, true)
+            ui.label(entry.account, 15, ui.muted, card)
+            ui.button("Manage credential", parent = card) { manageCredential(entry) }
+        }
+        ui.button("Create service credential", session.credentials.isEmpty()) { newCredential() }
+    }
+
     private fun addMenu(message: String = "") {
         page("Add account") { home() }
         if (message.isNotEmpty()) ui.note(message)
+        ui.note("Open two-step verification in your service’s security settings. Choose an authenticator app, then use one of these methods.")
         ui.button("Scan QR code", true) { requestScan() }
         ui.button("Enter setup key") { manual() }
         ui.button("Paste setup link") { pasteUri() }
+        ui.note("Keep the service’s recovery codes somewhere safe outside this device.")
         cancelButton()
     }
 
@@ -394,7 +407,7 @@ class AuthenticatorActivity : ComponentActivity() {
     }
 
     private fun manageAccount(entry: TotpAccount) {
-        page("Manage account") { home() }
+        page("Manage account", "Offline vault") { home() }
         ui.label(entry.issuer, 20, ui.ink, bold = true)
         ui.label(entry.account, 17, ui.ink)
         ui.note("${entry.digits} digits · ${entry.period} seconds · ${entry.algorithm}")
@@ -405,7 +418,7 @@ class AuthenticatorActivity : ComponentActivity() {
     }
 
     private fun confirmRemoval(name: String, remove: (VaultSession) -> Unit) {
-        page("Remove from this device?") { home() }
+        page("Remove from this device?", "Account recovery") { home() }
         ui.label(name, 18, ui.ink, bold = true)
         ui.note("You may need another sign-in method or a recovery code to access the service.")
         ui.button("Remove from device") {
@@ -419,7 +432,7 @@ class AuthenticatorActivity : ComponentActivity() {
     }
 
     private fun newCredential() {
-        page("Create service credential") { home() }
+        page("Create service credential", "ML-DSA-65") { approvals() }
         ui.note("Enter the HTTPS origin and account supplied by the service. After creation, export its public enrollment document.")
         val origin = ui.input("HTTPS origin", "https://login.example.com", maxLength = 268)
         val account = ui.input("Account", "name@example.com", maxLength = 128)
@@ -456,7 +469,7 @@ class AuthenticatorActivity : ComponentActivity() {
     }
 
     private fun manageCredential(entry: PqCredential) {
-        page("Service credential") { home() }
+        page("Service credential", "ML-DSA-65") { approvals() }
         ui.label(entry.origin, 20, ui.ink, bold = true)
         ui.label(entry.account, 17, ui.ink)
         ui.label("Public key fingerprint", 15, ui.muted, bold = true)
@@ -470,11 +483,11 @@ class AuthenticatorActivity : ComponentActivity() {
         ui.button("Remove credential") {
             confirmRemoval("${entry.origin} · ${entry.account}") { it.removeCredential(entry.id) }
         }
-        ui.button("Back") { home() }
+        ui.button("Back") { approvals() }
     }
 
     private fun enterChallenge() {
-        page("Review sign-in challenge") { home() }
+        page("Review sign-in challenge", "ML-DSA-65") { approvals() }
         val text = ui.input("Challenge from your service", maxLength = 1025, multiline = true)
         val feedback = feedback()
         ui.button("Review challenge", true) {
@@ -495,9 +508,9 @@ class AuthenticatorActivity : ComponentActivity() {
     }
 
     private fun confirmChallenge(entry: PqCredential, challenge: PqChallenge) {
-        page("Approve sign-in?") { home() }
+        page("Approve sign-in?", "ML-DSA-65") { approvals() }
         ui.note("Check that these six digits match the sign-in you started. Cancel if the number, service or account differs.")
-        ui.label(challenge.matchingNumber(), 36, ui.accent, bold = true).typeface = Typeface.MONOSPACE
+        ui.label(challenge.matchingNumber(), 36, ui.accent, ui.card(), true).typeface = Typeface.MONOSPACE
         ui.label("Service", 15, ui.muted, bold = true)
         ui.label(challenge.origin, 21, ui.ink, bold = true)
         ui.label("Account", 15, ui.muted, bold = true)

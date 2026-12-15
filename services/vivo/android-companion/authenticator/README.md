@@ -44,3 +44,24 @@ python3 -m unittest discover -v -s authenticator/verifier
 ```
 
 The connected Android tests include a credential lifecycle test that creates and modifies a disposable vault. That test requires a fresh AOSP emulator configured with the fixture PIN specified in `AuthenticatorDeviceTest.kt` and the instrumentation argument `disposableVivoAvd=true`.
+
+## Vivo Studio layout
+
+**Codes** shows the current time-based codes and the remaining lifetime of each. **Approvals** manages ML-DSA-65 credentials and opens the challenge review. The six-digit comparison is a human check. The service still has to verify the complete signed response for the correct login. **Lock** closes either tab and discards the session. On screens at least 720 dp wide the vault illustration sits beside the controls.
+
+## Disposable emulator checks
+
+Use an isolated test AVD with the test PIN, empty Authenticator storage and no real accounts. Build and install the matching debug and instrumentation packages on this AVD only. Never clear or reuse a personal vault for these tests. Select the emulator explicitly with ANDROID_SERIAL. The lifecycle and QR tests each need a separate clean installation. The QR test uses the public RFC test key and a fictional account. Start that AVD with the rear camera set to `-camera-back imagefile:/absolute/path/to/authenticator/verification/qr-fixture.png` and grant the app camera access in its test settings.
+
+```sh
+runner=com.matumbo.vivo.authenticator.test/androidx.test.runner.AndroidJUnitRunner
+suite=com.matumbo.vivo.authenticator.AuthenticatorDeviceTest
+# First fresh test instance
+adb shell am instrument -w -e disposableVivoAvd true -e studioEvidence true \
+  -e class "$suite#deviceCredentialProtectsEnrollmentSigningAndRecovery" "$runner"
+# Separate fresh QR test instance
+adb shell am instrument -w -e disposableVivoAvd true -e studioEvidence true -e studioQr true \
+  -e class "$suite#scanSyntheticCameraAndCompareSixDigits" "$runner"
+```
+
+The optional studioEvidence argument renders the app view into the test installation’s private cache/studio directory. It excludes system dialogs, camera previews and editable fields. The instrumentation checks FLAG_SECURE at every capture. The production app has no screenshot path.

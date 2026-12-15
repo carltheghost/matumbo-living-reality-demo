@@ -1,0 +1,11 @@
+<resources>
+    <style name="StudioTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F9FCFB</item>
+        <item name="android:colorAccent">#006D64</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:statusBarColor">#F9FCFB</item>
+        <item name="android:navigationBarColor">#F9FCFB</item>
+        <item name="android:forceDarkAllowed" tools:targetApi="29" xmlns:tools="http://schemas.android.com/tools">false</item>
+    </style>
+</resources>

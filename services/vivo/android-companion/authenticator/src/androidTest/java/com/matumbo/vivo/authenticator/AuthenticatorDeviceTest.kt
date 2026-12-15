@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.KeyguardManager
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -21,6 +23,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.security.KeyStore
+import java.nio.ByteBuffer
+import java.util.Locale
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import java.util.Base64
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
@@ -66,6 +72,53 @@ class AuthenticatorDeviceTest {
         }
     }
 
+    /** Separate clean AVD run with verification/qr-fixture.png as the rear camera. */
+    @Test fun scanSyntheticCameraAndCompareSixDigits() {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("disposableVivoAvd") == "true" && args.getString("studioQr") == "true")
+        assertTrue(Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assertTrue(context.getSystemService(KeyguardManager::class.java).isDeviceSecure)
+        assertEquals(PackageManager.PERMISSION_GRANTED, context.checkSelfPermission(Manifest.permission.CAMERA))
+        assertFalse(File(context.noBackupFilesDir, "vivo-authenticator.v1").exists())
+        assertFalse(KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.containsAlias("vivo.authenticator.vault.v1"))
+
+        ActivityScenario.launch(AuthenticatorActivity::class.java).use { scenario ->
+            unlock(scenario)
+            scenario.onActivity {
+                it.click("Add account")
+                it.click("Scan QR code")
+            }
+            waitFor("synthetic camera QR") {
+                var decoded = false
+                scenario.onActivity { activity ->
+                    decoded = activity.textViews().any { it.text == "Review account" }
+                }
+                decoded
+            }
+            scenario.onActivity { activity ->
+                val labels = activity.textViews().map { it.text.toString() }.toList()
+                assertTrue(labels.containsAll(listOf("Google", "qr@example.invalid", "6 digits · 30 seconds · SHA1")))
+                activity.click("Save account")
+            }
+            // RFC 4226 dynamic truncation, independent of the app parser and TOTP implementation.
+            waitFor("matching RFC 6238 code") {
+                val counter = ByteBuffer.allocate(8).putLong(System.currentTimeMillis() / 30000).array()
+                val mac = Mac.getInstance("HmacSHA1")
+                mac.init(SecretKeySpec("12345678901234567890".toByteArray(), "HmacSHA1"))
+                val digest = mac.doFinal(counter)
+                val number = ByteBuffer.wrap(digest).getInt(digest.last().toInt() and 15) and Int.MAX_VALUE
+                val six = String.format(Locale.US, "%06d", number % 1_000_000)
+                var matches = false
+                scenario.onActivity { activity ->
+                    matches = activity.textViews().any { it.text == six.take(3) + " " + six.drop(3) }
+                }
+                matches
+            }
+            scenario.checkPage("qr-enrolled", "qr@example.invalid")
+            scenario.onActivity { it.click("Lock"); assertLocked(it) }
+        }
+    }
+
     /** Opt in on a fresh disposable AOSP emulator already configured with the test PIN 467289. */
     @Test fun deviceCredentialProtectsEnrollmentSigningAndRecovery() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("disposableVivoAvd") == "true")
@@ -77,14 +130,17 @@ class AuthenticatorDeviceTest {
         assertFalse("Use an empty installation", file.exists() || store.containsAlias(alias))
 
         ActivityScenario.launch(AuthenticatorActivity::class.java).use { scenario ->
+            scenario.checkPage("locked", "Vivo Authenticator")
             scenario.onActivity { it.click("Unlock") }
             waitForCredentialWindow()
             shell("input keyevent KEYCODE_BACK")
             waitForAppWindow()
             scenario.onActivity { assertLocked(it) }
             unlock(scenario)
+            scenario.checkPage("empty", "Authenticator codes")
+            scenario.onActivity { it.click("Add account") }
+            scenario.checkPage("add-account", "Add account")
             scenario.onActivity { activity ->
-                activity.click("Add account")
                 activity.click("Enter setup key")
                 activity.field("Service").setText("Vivo RFC fixture")
                 activity.field("Account").setText("test@example.invalid")
@@ -94,6 +150,22 @@ class AuthenticatorDeviceTest {
                 activity.click("Save account")
                 assertTrue(activity.textViews().any { it.text == "Vivo RFC fixture" })
                 assertTrue(activity.textViews().any { it.text.matches(Regex("[0-9]{4} [0-9]{4}")) })
+            }
+            scenario.checkPage("codes", "Authenticator codes")
+            scenario.onActivity { activity ->
+                activity.click("Manage account")
+                activity.click("Remove account")
+                assertTrue(activity.textViews().any { it.text.contains("recovery code") })
+            }
+            scenario.checkPage("removal", "Remove from this device?")
+            scenario.onActivity { activity ->
+                activity.click("Cancel")
+                assertTrue(activity.textViews().any { it.text == "Vivo RFC fixture" })
+                activity.click("Approvals")
+                assertFalse(activity.textViews().any { it.text == "Vivo RFC fixture" })
+                activity.click("Codes")
+                assertTrue(activity.textViews().any { it.text == "Vivo RFC fixture" })
+                activity.click("Approvals")
                 activity.click("Create service credential")
                 activity.field("HTTPS origin").setText("https://auth.example.invalid")
                 activity.field("Account").setText("test@example.invalid")
@@ -106,6 +178,8 @@ class AuthenticatorDeviceTest {
             scenario.recreate()
             scenario.onActivity { assertLocked(it) }
             unlock(scenario)
+            scenario.onActivity { it.click("Approvals") }
+            scenario.checkPage("approvals", "Review sign-in challenge")
 
             val key = store.getKey(alias, null) as SecretKey
             val keyInfo = SecretKeyFactory.getInstance("AES", "AndroidKeyStore")
@@ -135,8 +209,9 @@ class AuthenticatorDeviceTest {
                 assertTrue(activity.textViews().any { it.text == "test@example.invalid" })
                 val number = PqAuth.parseChallenge(challenge).matchingNumber()
                 assertTrue(activity.textViews().any { it.text == number })
-                activity.click("Numbers match · Sign and export")
             }
+            scenario.checkPage("approve", "Approve sign-in?")
+            scenario.onActivity { it.click("Numbers match · Sign and export") }
             saveResponseToDownloads()
             waitFor("completed document export") {
                 var exported = false
@@ -171,6 +246,39 @@ class AuthenticatorDeviceTest {
                 file.writeBytes(envelope)
             }
             Vault(context).open().use { assertEquals(1, it.accounts.size) }
+        }
+    }
+
+    // Only called after the empty vault and disposable AVD checks above. Keep FLAG_SECURE on.
+    // Draw the app's laid-out content only, never system windows, inputs or a camera preview.
+    private fun ActivityScenario<AuthenticatorActivity>.checkPage(name: String, expected: String) {
+        val capture = InstrumentationRegistry.getArguments().getString("studioEvidence") == "true"
+        instrumentation.waitForIdleSync()
+        var image: Bitmap? = null
+        waitFor("layout of $name") {
+            var ready = false
+            onActivity { activity ->
+                assertTrue(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+                val content = activity.findViewById<ViewGroup>(android.R.id.content)
+                val labels = activity.textViews().toList()
+                assertFalse(labels.any { it is EditText })
+                assertTrue("Expected $expected", labels.any { it.text == expected })
+                ready = content.isLaidOut && !content.isLayoutRequested &&
+                    labels.any { it.text == expected && it.isShown && it.width > 0 && it.height > 0 }
+                if (ready && capture) {
+                    image = Bitmap.createBitmap(content.width, content.height, Bitmap.Config.ARGB_8888)
+                        .also { content.draw(Canvas(it)) }
+                }
+            }
+            ready
+        }
+        image?.let { bitmap ->
+            val folder = File(context.cacheDir, "studio")
+            check(folder.isDirectory || folder.mkdirs())
+            File(folder, "$name.png").outputStream().use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+            bitmap.recycle()
         }
     }
 
