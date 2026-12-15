@@ -54,9 +54,9 @@
     {
       "source": "src/render/simulated-economy-panel.js",
       "staged": "services/vivo/web/phone/vendor/economy/src/render/simulated-economy-panel.js",
-      "bytes": 46674,
-      "sha256": "194b5e742982a74c4c79b3887dd06bf1492ec61a84c1097694d23e88fcb724de",
-      "gitBlob": "c872e799a78cbb0c88f67b6d2f862eed2b895f87"
+      "bytes": 51951,
+      "sha256": "1d0663b07555899e8584b54e6bb450db31f21ea8c4ffcc8282aeafd757f47f56",
+      "gitBlob": "643da3c174730da2893577119ab70c26debc1fd3"
     },
     {
       "source": "src/render/token-economy-overview.js",

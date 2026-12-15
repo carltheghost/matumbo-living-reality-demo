@@ -1,11 +1,11 @@
-"""Exercise real v13 -> v14 -> v16 -> v17 -> v18 -> v23 -> v24 -> v25 -> v45 -> v46 -> v47 service-worker upgrades.
+"""Exercise real v13 -> v14 -> v16 -> v17 -> v18 -> v23 -> v24 -> v25 -> v45 -> v46 -> v47 -> v48 service-worker upgrades.
 
 The test serves eleven deployments from one origin. The historical deployments
 are extracted from pinned repository commits, so the v13 shell is the actual
 pre-house-pool release, the v14 shell is the actual house-pool release, and
 the v16 shell is the exact historical v16 release. The v17 shell is the exact
 deployed current-main base before the phone-route repair, v18 is the exact
-deployed shell after that repair, v23 is the last deployed shell before the material-contact repair, and v24 is the pinned pre-Station shell, and v25 is the pinned pre-mission shell, v45 is the exact reviewed pre-Creator integration, v46 is the pinned pre-reconciliation shell, and v47 is the current shell. It verifies
+deployed shell after that repair, v23 is the last deployed shell before the material-contact repair, and v24 is the pinned pre-Station shell, and v25 is the pinned pre-mission shell, v45 is the exact reviewed pre-Creator integration, v46 is the pinned pre-reconciliation shell, v47 is the pre-forecast shell and v48 is current. It verifies
 each cache before poisoning it, retires every cache,
 creates and preserves a house-pool contribution, and reopens the phone route
 offline after each upgrade.
@@ -41,6 +41,8 @@ V25_CACHE = "vivo-phone-shell-2026-11-26-v25"
 V45_CACHE = "vivo-phone-shell-2026-12-04-v45"
 V46_CACHE = "vivo-phone-shell-2026-12-04-v46"
 V47_CACHE = "vivo-phone-shell-2026-12-09-v47"
+V48_CACHE = "vivo-phone-shell-2026-12-15-v48"
+HISTORICAL_V47_COMMIT = "9dd53f2e558b9415b1ed02f5b1e151706e8b2506"
 HISTORICAL_V46_COMMIT = "7dc65d699f902db17b5ea8a494febb665c22795b"
 HISTORICAL_V45_COMMIT = "5eb8ad6522d4cd28cb1b9720a4f2133dd5d76180"
 HISTORICAL_V25_COMMIT = "2f5c12a03283e0b88e1e9b2d1c642b7b99f990cf"
@@ -394,6 +396,7 @@ def run() -> dict[str, Any]:
         v25_root = make_historical_deployment(repo_root, temporary_root, "v25", HISTORICAL_V25_COMMIT, V25_CACHE)
         v45_root = make_historical_deployment(repo_root, temporary_root, "v45", HISTORICAL_V45_COMMIT, V45_CACHE)
         v46_root = make_historical_deployment(repo_root, temporary_root, "v46", HISTORICAL_V46_COMMIT, V46_CACHE)
+        v47_root = make_historical_deployment(repo_root, temporary_root, "v47", HISTORICAL_V47_COMMIT, V47_CACHE)
         server = DeploymentServer(("127.0.0.1", 0), DeploymentHandler)
         set_deployment(server, v13_root)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -602,9 +605,9 @@ def run() -> dict[str, Any]:
                 assert cache_snapshot(page, V46_CACHE, [PROJECTION_ROUTE_PATH])["assets"][PROJECTION_ROUTE_PATH] is None
                 context.set_offline(False)
                 legacy_v46 = mark_legacy_cache(page, V46_CACHE, "/* retired v46 cache marker */", V46_TO_V47_EXISTING_PATHS)
-                set_deployment(server, web_root)
+                set_deployment(server, v47_root)
                 upgraded_v47 = wait_for_upgrade(page, V46_CACHE, V47_CACHE, V46_TO_V47_ASSERT_PATHS)
-                assert_exact_cached_assets(upgraded_v47, expected_cached_assets(web_root, V46_TO_V47_ASSERT_PATHS))
+                assert_exact_cached_assets(upgraded_v47, expected_cached_assets(v47_root, V46_TO_V47_ASSERT_PATHS))
                 account_path = "phone/ai-accounts-panel.mjs"
                 assert upgraded_v47["assets"][account_path] != (v46_root / account_path).read_text(encoding="utf-8")
                 assert "vivo-account-advanced" in upgraded_v47["assets"][account_path]
@@ -631,6 +634,22 @@ def run() -> dict[str, Any]:
                 }""")
                 expected_handoff = f"http://127.0.0.1:{server.server_port}/index.html?feature=reality-lens&projection-controller=1"
                 assert projection_handoff == expected_handoff, projection_handoff
+
+                context.set_offline(False)
+                changed = [PANEL_PATH, MANIFEST_PATH, "phone/index.html", "phone/phone-world.css", "phone/bootstrap.mjs"]
+                mark_legacy_cache(page, V47_CACHE, "/* retired v47 cache marker */", changed)
+                set_deployment(server, web_root)
+                upgraded_v48 = wait_for_upgrade(page, V47_CACHE, V48_CACHE, V46_TO_V47_ASSERT_PATHS)
+                assert_exact_cached_assets(upgraded_v48, expected_cached_assets(web_root, V46_TO_V47_ASSERT_PATHS))
+                for asset in changed:
+                    assert upgraded_v48["assets"][asset] != upgraded_v47["assets"][asset], asset
+                context.set_offline(True)
+                after_v48 = reopen_pool_offline(page, route, before)
+                for key in ("worldId", "branchId", "eyeId", "availableTumbo", "pool"):
+                    assert after_v48[key] == before[key], key
+                assert set(before["receiptIds"]).issubset(after_v48["receiptIds"])
+                page.locator('[data-action="tab:prediction"]').click()
+                page.get_by_role("button", name="Open prediction board").wait_for()
                 assert not page_errors, page_errors
                 result = {
                     "v13ToV14": {
@@ -765,6 +784,13 @@ def run() -> dict[str, Any]:
                         "worldBranchEyePreserved": all(after_v47[key] == before[key] for key in ("worldId", "branchId", "eyeId")),
                         "cacheNames": upgraded_v47["names"],
                     },
+                    "v47ToV48": {
+                        "historicalCommit": HISTORICAL_V47_COMMIT,
+                        "oldCacheRetired": V47_CACHE not in upgraded_v48["names"],
+                        "newCachePresent": V48_CACHE in upgraded_v48["names"],
+                        "predictionControlsReopenedOffline": True,
+                        "housePoolReopenedOffline": after_v48["pool"] == before["pool"],
+                    },
                     "persistedBalancePreservedAcrossV45": after_v45["availableTumbo"] == before["availableTumbo"],
                     "persistedReceiptPreservedAcrossV45": set(before["receiptIds"]).issubset(after_v45["receiptIds"]),
                     "persistedBalancePreservedAcrossV16": after_v16["availableTumbo"] == before["availableTumbo"],
@@ -778,8 +804,8 @@ def run() -> dict[str, Any]:
                     "persistedBalancePreservedAcrossV24": after_v24["availableTumbo"] == before["availableTumbo"],
                     "persistedReceiptPreservedAcrossV24": set(before["receiptIds"]).issubset(after_v24["receiptIds"]),
                     "housePoolReopenedOffline": True,
-                    "cacheNames": upgraded_v47["names"],
-                    "pool": after_v47["pool"],
+                    "cacheNames": upgraded_v48["names"],
+                    "pool": after_v48["pool"],
                     "pageErrors": page_errors,
                 }
                 print(json.dumps(result, indent=2))

@@ -22,6 +22,11 @@ User-created contracts keep working exactly as before — drafts arrive
 
 ## Files
 
+- `src/domains/contract-scoreboards.js` reads 12 fixed ESPN competitions on
+  request. It checks today and tomorrow in Eastern time and retains the NFL
+  weekly slate. A league with a saved event also gets a previous-day check
+  for final results. Up to four requests run at once. The separate 3D sports
+  display keeps its existing three scoreboards.
 - `src/domains/contract-flow.js` — the integration controller
   (`createContractFlow`). Pure domain logic: ESPN record mapping,
   draft normalization (`startsAt`, canonical `draft` status), odds
@@ -70,8 +75,12 @@ User-created contracts keep working exactly as before — drafts arrive
 ## Operating it
 
 1. Open the Contract Atelier, find "CONTRACTS FOR YOUR REVIEW".
-2. Press SCAN UPCOMING GAMES — drafts appear as review cards with the
-   odds line on their SOURCES row.
+2. Press SCAN UPCOMING GAMES. The status shows upcoming fixtures, successful
+   reads and any remaining games. Each scan queues up to 48 new drafts,
+   taking one fixture per league per round. Use Next drafts to review the
+   queue or scan again for the next batch. An event with a repeated team
+   pairing has no name-only price attached. A scheduled fixture alone says
+   nothing about which team will win.
 3. APPROVE opens the book (quote frozen into the ledger); EDIT adjusts;
    DISMISS returns the draft.
 4. When the event lands, `flow.gradeOnLanding(contractId, { winner })`
@@ -80,6 +89,8 @@ User-created contracts keep working exactly as before — drafts arrive
 
 ## Tests
 
+- `tests/contract-scoreboards.test.mjs` covers dated reads, held event IDs,
+  filtering, partial failures, multiple batches and ambiguous team pairs.
 - `tests/contract-flow.test.mjs` — 15 tests: mapping, normalization,
   odds attach/reject, idempotent scan, review submission, approval-time
   freezing, stale-quote honesty, grading, anti-double-grade, forever claim,

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#122444">
+  <title>Prediction Exchange · maTumbo</title>
+  <link rel="stylesheet" href="exchange.css">
+  <link rel="icon" href="../../../favicon.svg">
+  <script type="module" src="exchange.js"></script>
+</head>
+<body>
+<header>
+  <a class="brand" href="../../../" aria-label="maTumbo home"><i>ṁ</i>maTumbo</a>
+  <nav>
+    <a class="current" href="#foundry">Foundry</a>
+    <button data-mode="motion">Motion studio</button>
+    <a href="../../../?feature=block-world">Pocket World</a>
+    <a href="../../../?feature=rooms">Team Studio</a>
+  </nav>
+  <div class="tools">
+    <button data-gallery data-icon="blocks">Your apps</button>
+    <button class="brain" data-analysis data-icon="sparkles">TriBrain</button>
+    <button id="search" data-icon="search" aria-label="Search markets"></button>
+    <button data-inbox data-icon="inbox" aria-label="Forecast files"></button>
+    <button data-settings data-icon="settings" aria-label="Display settings"></button>
+    <button id="menu" data-icon="menu" aria-label="Navigation"></button>
+  </div>
+</header>
+<main>
+  <section id="foundry" aria-labelledby="title">
+    <div class="intro">
+      <div class="eyebrow">08 <span>/</span> FORECASTS</div>
+      <h1 id="title">Prediction<br>Exchange</h1>
+      <p>Create a question, make a forecast and record<br class="wide"> the evidence that resolves it.</p>
+      <div class="row">
+        <a href="#markets" class="gold">Open markets <span data-icon="arrow-up-right"></span></a>
+        <button data-mode="projection" class="outline" data-icon="monitor">Projection</button>
+      </div>
+      <div class="row minor">
+        <a href="../../../?feature=contract-atelier" class="inside">Inside <span data-icon="arrow-up-right"></span></a>
+        <a href="../../../?feature=gesture-lens" data-icon="hand">Watch hands</a>
+      </div>
+    </div>
+    <div class="stage">
+      <div class="halo"></div>
+      <div id="fallback" hidden></div>
+      <canvas tabindex="0" role="button" aria-label="Prediction balance. Drag to rotate, scroll to zoom, press Enter to open."></canvas>
+    </div>
+    <div id="rail" role="group" aria-label="Object controls">
+      <button id="spin" data-icon="rotate-3d" aria-pressed="false">Spin</button>
+      <div class="cluster">
+        <button id="minus" data-icon="minus" aria-label="Zoom out"></button>
+        <button id="plus" data-icon="plus" aria-label="Zoom in"></button>
+        <button id="reset" data-icon="rotate-ccw" aria-label="Reset view"></button>
+      </div>
+      <label>Open <input type="range" min="0" max="100" value="0" id="open"></label>
+      <button id="inspect" data-icon="sliders-horizontal">Inspect</button>
+      <button id="night" data-icon="moon" aria-pressed="true">Night</button>
+      <button data-mode="projection" data-icon="maximize" aria-label="Expand view"></button>
+    </div>
+    <button id="back" class="outline" data-icon="arrow-left">Foundry</button>
+  </section>
+  <section id="collection" aria-label="Collection">
+    <div class="bar">
+      <h2>Collection <small>15</small></h2>
+      <div class="studios">
+        <button class="current" data-mode="motion" data-icon="box">Object Studio</button>
+        <a href="../../../?feature=contract-atelier">Atelier</a>
+        <a href="../../../?feature=reality-lens">Reality Lens</a>
+        <a href="../../../?feature=world-events">Expedition</a>
+      </div>
+      <button data-gallery data-icon="list">View all</button>
+      <button class="round" id="prev" data-icon="chevron-left" aria-label="Previous objects"></button>
+      <button class="round" id="next" data-icon="chevron-right" aria-label="Next objects"></button>
+    </div>
+    <div class="tiles" id="strip"></div>
+  </section>
+  <section id="markets" aria-label="Forecast markets" tabindex="-1">
+    <div class="bar">
+      <h2>Markets</h2><span class="pill">Paper only</span>
+      <button data-inbox data-icon="folder-open">Snapshot</button>
+      <a href="#foundry">Foundry ↑</a>
+    </div>
+    <p id="status" role="status">Reading saved forecasts…</p>
+    <div id="data" hidden>
+      <div class="filters">
+        <label><span data-icon="search"></span><input type="search" placeholder="Find a team or league" aria-label="Find a team or league"></label>
+        <select aria-label="Sport"></select>
+        <span id="count" aria-live="polite"></span>
+      </div>
+      <div class="split">
+        <div class="panel">
+          <table aria-label="Saved match probabilities">
+            <thead><tr><th>Fixture</th><th>Home</th><th>Draw</th><th>Away</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <div id="pager">
+            <button class="round" id="older" aria-label="Previous page" data-icon="chevron-left"></button>
+            <span></span>
+            <button class="round" id="newer" aria-label="Next page" data-icon="chevron-right"></button>
+          </div>
+        </div>
+        <article tabindex="-1" class="panel" id="analysis"></article>
+      </div>
+    </div>
+    <button data-inbox id="choose" data-icon="folder-open" class="outline" hidden>Choose forecast board</button>
+    <p class="note">Saved estimates only. No orders, payments or settlement. <a href="../../../?feature=contract-atelier">Create a paper question <span data-icon="arrow-up-right"></span></a></p>
+  </section>
+</main>
+<dialog aria-labelledby="dialog-title">
+  <div class="bar"><h2 id="dialog-title"></h2><button data-icon="x" class="round" aria-label="Close"></button></div>
+  <div id="content"></div>
+</dialog>
+</body>
+</html>

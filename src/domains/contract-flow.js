@@ -37,6 +37,7 @@ import {
 import { toCanonical } from "./contract-status-vocab.js?v=20260922-cache2";
 
 const FLOW_SOURCE = "contract-flow";
+const REVIEW_BATCH_SIZE = 48;
 const REVIEW_DIALECT = "review";
 const LEDGER_DIALECT = "ledger";
 export const CONTRACT_FLOW_STORAGE_KEY = 'matumbo.contract-flow.v1';
@@ -205,7 +206,7 @@ export function describeOddsQuote(quote) {
  * Build the contract flow controller.
  *
  * @param {object} deps
- * @param {Function} deps.fetchEspnRecords — async () => normalized ESPN records[]
+ * @param {Function} deps.fetchEspnRecords — async () => records[] or {records, coverage, errors}
  * @param {object} deps.outcomeDesk — canonical createOutcomeContracts() desk
  * @param {object} deps.proposalQueue — canonical createProposalQueue()
  * @param {object} deps.ledger — createContractLedger()
@@ -309,6 +310,8 @@ export function createContractFlow({
     } catch (error) { throw new Error(`Contract approval restore failed; saved data was not changed: ${error.message}`); }
   }
   let latestRecords = [];
+  let latestCoverage = null;
+  let scanErrors = [];
   let lastAutomation = freezeDeep({ checked: 0, graded: [], waiting: [], errors: [] });
 
   function alreadyQueued(gameId) {
@@ -329,11 +332,16 @@ export function createContractFlow({
    * Idempotent on gameId across scans.
    */
   function scanToday() {
+    // A failed scan must never replay a previous public result.
+    latestRecords = [];
+    latestCoverage = null;
+    scanErrors = [];
     return Promise.resolve()
       .then(() => fetchEspnRecords())
-      .then((records) => {
-        latestRecords = Array.isArray(records) ? records : [];
-        const games = mapGames(records);
+      .then((payload) => {
+        latestRecords = Array.isArray(payload) ? payload : Array.isArray(payload?.records) ? payload.records : [];
+        scanErrors = Array.isArray(payload?.errors) ? payload.errors : [];
+        const games = mapGames(latestRecords.filter(r => !r?.statusDetail || r.statusDetail.state === "pre"));
         const upcoming = games.filter((game) => {
           try {
             return isUpcoming(game, now());
@@ -341,12 +349,27 @@ export function createContractFlow({
             return false;
           }
         });
-        const fresh = dedupeGames(upcoming, seenGameIds);
-        const drafts = [];
+        const queued = new Set((proposalQueue.getProposals?.() ?? []).map(p => p.eventId));
+        const fresh = dedupeGames(upcoming, seenGameIds).filter(g => !queued.has(g.gameId));
+        // Large college schedules should not crowd every other league off
+        // the first review page. Take one game per league per round.
+        const leagues = new Map();
         for (const game of fresh) {
+          const key = game.league.name;
+          if (!leagues.has(key)) leagues.set(key, []);
+          leagues.get(key).push(game);
+        }
+        const batch = [];
+        for (let round = 0; batch.length < Math.min(REVIEW_BATCH_SIZE, fresh.length); round++) {
+          for (const rows of leagues.values()) {
+            if (rows[round]) batch.push(rows[round]);
+            if (batch.length === REVIEW_BATCH_SIZE) break;
+          }
+        }
+        latestCoverage = {...payload?.coverage, upcoming:upcoming.length, remaining:fresh.length - batch.length};
+        const drafts = [];
+        for (const game of batch) {
           const gameId = cleanText(game.gameId || game.id);
-          if (!gameId || seenGameIds.has(gameId) || alreadyQueued(gameId)) continue;
-          seenGameIds.add(gameId);
           let proposal = null;
           try {
             proposal = gameToDraft(game);
@@ -355,6 +378,7 @@ export function createContractFlow({
           }
           const draft = normalizeDraft(proposal, now);
           if (!draft) continue;
+          seenGameIds.add(gameId);
           draftsByGameId.set(gameId, draft);
           drafts.push(draft);
         }
@@ -383,6 +407,16 @@ export function createContractFlow({
         markets = markets.concat(polymarket.markets);
       }
     }
+    // Some men's and women's teams share names, and series can repeat
+    // a matchup on consecutive days. A name-only quote cannot distinguish
+    // those games. Hold it even if one of them is in a later review batch.
+    const pairKey = names => JSON.stringify(names.map(name => cleanText(name).toLowerCase()).sort());
+    const occurrences = new Map();
+    for (const record of latestRecords) {
+      if (!Array.isArray(record?.teams)) continue;
+      const pair = pairKey(record.teams.map(team => team?.name));
+      occurrences.set(pair, (occurrences.get(pair) ?? 0) + 1);
+    }
     return Object.freeze(
       list.map((draft) => {
         if (!isRecord(draft) || markets.length === 0) {
@@ -401,7 +435,10 @@ export function createContractFlow({
         };
         let attached = null;
         try {
-          attached = attachOddsToDraft({ game: gameView }, { markets });
+          const teams = [gameView.home, gameView.away];
+          const matching = occurrences.get(pairKey(teams)) > 1 ? [] :
+            markets.filter(m => teams.every(t => t && m.question?.toLowerCase().includes(t.toLowerCase())));
+          attached = attachOddsToDraft({ game: gameView }, { markets:matching });
         } catch {
           attached = null;
         }
@@ -478,12 +515,13 @@ export function createContractFlow({
     let drafts = [];
     try {
       drafts = await scanToday();
+      errors.push(...scanErrors);
     } catch (error) {
       errors.push(`scan: ${error?.message ?? error}`);
     }
     let enriched = drafts;
     try {
-      enriched = await enrichWithOdds(drafts);
+      if (drafts.length) enriched = await enrichWithOdds(drafts);
     } catch (error) {
       errors.push(`odds: ${error?.message ?? error}`);
     }
@@ -494,7 +532,8 @@ export function createContractFlow({
       errors.push(`queue: ${error?.message ?? error}`);
     }
     const automation = reconcileApprovedContracts(latestRecords);
-    return freezeDeep({ proposals, drafts: enriched, errors, automation });
+    if (proposals.length < enriched.length) errors.push("Some proposals could not be queued.");
+    return freezeDeep({ proposals, drafts: enriched, errors, automation, coverage:latestCoverage });
   }
 
   /**
@@ -616,7 +655,11 @@ export function createContractFlow({
   }
 
   async function refreshApprovedContracts() {
-    try { latestRecords = await fetchEspnRecords(); return reconcileApprovedContracts(Array.isArray(latestRecords) ? latestRecords : []); }
+    try {
+      const payload = await fetchEspnRecords();
+      latestRecords = Array.isArray(payload) ? payload : Array.isArray(payload?.records) ? payload.records : [];
+      return reconcileApprovedContracts(latestRecords);
+    }
     catch (error) { return freezeDeep({checked: 0, graded: [], waiting: [], errors: [String(error?.message ?? error)]}); }
   }
 

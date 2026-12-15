@@ -46,13 +46,13 @@ The application-owned `runUserRequestedContractScan` shares one in-flight
 promise and calls the existing `contractFlow.scanAndQueue()` owner. The visible
 controls retain their own status and review rendering.
 
-The scan:
-
-1. Calls the existing fetchSportsEvents.
-2. Keeps only games whose start time is still in the future.
-3. Deduplicates by game id.
-4. Creates one DRAFT proposal per upcoming game.
-5. Stores those proposals in the automatic-contract review queue.
+In the running app, the Contract Atelier uses `fetchContractScoreboards`
+from `src/domains/contract-scoreboards.js` to read 12 fixed competitions.
+Only upcoming, scheduled games with confirmed participants can become
+drafts. The flow removes duplicate and previously queued game IDs and adds
+up to 48 new drafts per visible scan, sharing the batch across leagues.
+The status includes remaining games. See [Contract flow](CONTRACT_FLOW.md)
+for the full wiring and the separate rules for approved local books.
 
 Do not call the scan during boot, on a timer, or in online, pageshow, or
 visibilitychange handlers. Coalesce simultaneous button presses into the same

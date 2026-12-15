@@ -25,3 +25,5 @@ runtime/merge4/node_modules/
 node_modules/
 dist/
 work/
+# Local Diamond Pulse export. The launcher also works without a snapshot.
+/forecast-board.html

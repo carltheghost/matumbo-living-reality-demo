@@ -49,6 +49,91 @@ function button(root, label, action, className = "") {
   return element;
 }
 
+// The same renderer ships at /src/render/ and in the standalone Vivo mirror.
+// Keep the deployment prefix when hosted under a Pages project path.
+export function forecastBoardUrl(moduleUrl = import.meta.url) {
+  const url = new URL("../../", moduleUrl);
+  url.pathname = url.pathname.replace(/\/(?:services\/vivo\/web\/)?phone\/vendor\/economy\/$/, "/");
+  return new URL("forecast-board.html", url).href;
+}
+
+// Shared read-only destinations for both panels. No model, contract,
+// selection, local storage, or position data is passed to either destination.
+export function createForecastLauncher(root) {
+  const section = root.createElement("section");
+  section.className = "sports-predictions";
+  section.setAttribute("aria-label", "Sports predictions");
+  if (root.head && !byId(root, "sports-predictions-style")) {
+    const style = root.createElement("style");
+    style.id = "sports-predictions-style";
+    style.textContent = `
+.sports-predictions{flex:none;display:grid;gap:8px;min-width:0;padding:12px;margin:0 0 8px;border-radius:12px;border:1px solid #34625d;background:linear-gradient(115deg,#112f32,#101e28);color:#e5fff6;text-align:left;font:13px/1.4 system-ui,sans-serif}
+.sports-predictions .exchange-launch,body.assembly-mode #reality-assembly #contract-atelier-console .exchange-launch{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:4px 14px;border:1px solid #cab47b;border-radius:9px;background:linear-gradient(100deg,#101d3deb,#1c34664d),var(--exchange-scene) center 64%/cover;color:#fff1c7!important;font:600 20px/1.15 Georgia,serif;letter-spacing:-.03em;text-decoration:none}
+.sports-predictions .exchange-launch:hover{border-color:white}
+.sports-predictions strong{font-size:16px;letter-spacing:-.02em}
+.sports-predictions p{color:#bdd5db;margin:0;font-size:12px;overflow-wrap:anywhere}
+.sports-predictions .prediction-actions{display:flex;gap:8px;flex-wrap:wrap}
+.sports-predictions .prediction-actions :is(a,button){flex:1 1 130px;min-height:44px;display:flex;justify-content:center;align-items:center;text-align:center;text-decoration:none;box-sizing:border-box;cursor:pointer;font:650 13px/1.25 system-ui,sans-serif;letter-spacing:normal;text-transform:none;border-radius:8px;border:1px solid #568781;padding:7px 9px;color:#d6fff5;background:#16383c;white-space:normal;overflow-wrap:anywhere}
+.sports-predictions .prediction-actions .prediction-snapshot,body.assembly-mode #reality-assembly #contract-atelier-console .prediction-snapshot{color:#08292a!important;background:#94e5cd!important;border-color:#94e5cd!important;font-weight:700}
+.sports-predictions .prediction-actions :is(a,button):is(:focus-visible,:hover){outline:2px solid #c2ffef;outline-offset:2px}
+.sports-predictions [role=status]:empty{display:none}
+.sports-predictions [role=status],.sports-predictions [role=status] a{color:#ffe4a8}
+`;
+    root.head.append(style);
+  }
+  const exchange = text(root, "a", "Prediction Exchange", "exchange-launch");
+  exchange.href = new URL("src/render/exchange/index.html", forecastBoardUrl()).href;
+  exchange.target = "_blank";
+  exchange.rel = "noopener noreferrer";
+  exchange.style?.setProperty("--exchange-scene", `url("${new URL("lake.webp", exchange.href)}")`);
+  const links = text(root, "div", "", "prediction-actions");
+  const open = text(root, "button", "Open prediction board", "prediction-snapshot");
+  open.type = "button";
+  const live = text(root, "a", "Live Diamond Pulse");
+  live.href = "http://127.0.0.1:3000/?embed=1";
+  live.target = "_blank";
+  live.rel = "noopener noreferrer";
+  const message = text(root, "p", "");
+  message.setAttribute("role", "status");
+  open.addEventListener("click", async () => {
+    // Reserve a tab during the gesture so checking a missing installation
+    // never navigates away from an unsaved draft or opens a 404 page.
+    const view = root.defaultView;
+    const tab = view.open("about:blank", "_blank");
+    if (!tab) {
+      message.textContent = "Allow a new tab to open the prediction board.";
+      return;
+    }
+    tab.opener = null;
+    open.disabled = true;
+    message.textContent = "";
+    try {
+      const url = forecastBoardUrl();
+      const response = await view.fetch(url, {
+        method: "HEAD", mode: "same-origin", credentials: "omit", redirect: "error",
+        cache: "no-store", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) {
+        throw new Error("Missing prediction board");
+      }
+      if (!tab.closed) tab.location.replace(url);
+    } catch {
+      tab.close();
+      message.textContent = "Snapshot unavailable. Install forecast-board.html at the app root or open Live Diamond Pulse on this device.";
+    } finally {
+      open.disabled = false;
+    }
+  });
+  links.append(open, live);
+  section.append(
+    text(root, "strong", "Sports predictions"),
+    exchange, links, message,
+    text(root, "p", "Saved probabilities are estimates. They cannot settle a contract."),
+    text(root, "p", "Live view requires Diamond Pulse running on this device at port 3000."),
+  );
+  return section;
+}
+
 function field(root, label, input, id) {
   const wrapper = root.createElement("label");
   wrapper.className = "sim-economy-field";
@@ -324,14 +409,15 @@ export function mountSimulatedEconomyPanel({
   const predictionCreate = button(documentRoot, "Open demo market", "prediction:create", "sim-economy-primary");
   const predictionForm = documentRoot.createElement("div");
   predictionForm.append(field(documentRoot, "Question", predictionTitle, "sim-economy-prediction-title"), field(documentRoot, "Outcomes · comma separated", predictionOutcomes, "sim-economy-prediction-outcomes"), field(documentRoot, "Cost per share · TUMBO-SIM fluff (not odds)", predictionPrice, "sim-economy-prediction-price"), actions(documentRoot, [predictionCreate]), text(documentRoot, "p", "This is a simulated accounting cost, not a probability, market quote, confidence score, or forecast. Settlement is manual demo input only.", "sim-economy-note"));
-  predictionTab.append(section(documentRoot, "Prediction market", predictionForm));
+  predictionTab.append(createForecastLauncher(documentRoot));
+  predictionTab.append(section(documentRoot, "Prediction Exchange · simulated market", predictionForm));
   const predictionTrust = documentRoot.createElement("section");
   predictionTrust.className = "sim-economy-prediction-trust";
   predictionTrust.dataset.verification = "unverified";
   predictionTrust.setAttribute("aria-label", "Prediction uncertainty and verification");
   predictionTrust.append(
     text(documentRoot, "strong", "UNCERTAINTY & VERIFICATION"),
-    text(documentRoot, "span", "Model estimate · NOT AVAILABLE — no forecasting model is connected."),
+    text(documentRoot, "span", "Model estimate · NOT AVAILABLE — demo markets are independent of the sports board."),
     text(documentRoot, "span", "Market signal · NOT AVAILABLE — no external market quote is loaded."),
     text(documentRoot, "span", "Evidence · UNVERIFIED — user-entered local demo data only."),
     text(documentRoot, "span", "Resolution · MANUAL SIMULATION — no independent oracle or dispute tribunal has verified an outcome."),

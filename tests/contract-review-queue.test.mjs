@@ -389,3 +389,55 @@ test("review snapshot is frozen and carries the queue counts", () => {
   assert.deepEqual(snapshot.reviewQueue, { wired: true, pending: 1, decided: 0 });
   assert.ok(Object.isFrozen(snapshot));
 });
+
+test("a large review queue pages every pending draft without approving it", () => {
+  const doc = interactiveDocument();
+  const queue = fakeProposalQueue();
+  for (let i = 1; i <= 25; i++) {
+    submitScoutProposal(queue, {title: `Fixture ${i}`, eventId: `evt:${i}`});
+  }
+  const consoleApi = createContractAtelierConsole({ documentRoot: doc, proposalQueue: queue });
+  const review = doc.byId("contract-atelier-review");
+  const titles = () => review.children.filter(card => card.className === "contract-atelier-card")
+    .map(card => card.children.find(node => node.className === "contract-atelier-card-name").textContent);
+  const first = titles();
+  assert.equal(first.length, 12);
+  lastButton(doc, "Next drafts").click();
+  const next = titles();
+  assert.equal(next.length, 12);
+  lastButton(doc, "Next drafts").click();
+  const last = titles();
+  assert.equal(last.length, 1);
+  assert.equal(new Set([...first, ...next, ...last]).size, 25);
+  assert.equal(lastButton(doc, "Next drafts").disabled, true);
+  assert.deepEqual(consoleApi.getSnapshot().reviewQueue, {wired: true, pending: 25, decided: 0});
+  lastButton(doc, "DISMISS").click();
+  assert.equal(titles().length, 12, "empty last page returns to the previous page");
+  lastButton(doc, "Previous drafts").click();
+  assert.deepEqual(titles(), first);
+});
+
+test("a batched scan shows source coverage and keeps draft approval separate", async () => {
+  const doc = interactiveDocument();
+  const queue = fakeProposalQueue();
+  let requests = 0;
+  const api = createContractAtelierConsole({
+    documentRoot: doc, proposalQueue: queue,
+    async onScanRequested() {
+      requests++;
+      return {
+        proposals: [submitScoutProposal(queue)],
+        errors: ["one outage"],
+        coverage: {upcoming: 80, remaining: 25, successful: 23, requested: 24},
+      };
+    },
+  });
+  assert.equal(requests, 0);
+  const scan = lastButton(doc, "SCAN UPCOMING GAMES");
+  scan.click();
+  scan.click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(requests, 1);
+  assert.match(subtreeText(doc.byId("contract-atelier-review")), /SCAN PARTIAL.*80 eligible games.*23\/24 scoreboards read.*Scan again for 25 more/);
+  assert.deepEqual(api.getSnapshot().reviewQueue, {wired: true, pending: 1, decided: 0});
+});
