@@ -25,6 +25,10 @@ class VivoAccessibilityService : AccessibilityService() {
 
     fun perform(name: String, args: JSONObject): JSONObject {
         if (!enabledByUser()) return reject(name, "accessibility", "Accessibility agent control is disabled or revoked")
+        val activePackage = rootInActiveWindow?.packageName
+        if (activePackage == null || activePackage.toString() == MainActivity.AUTHENTICATOR_PACKAGE) {
+            return reject(name, "accessibility", "Agent controls are unavailable in this window")
+        }
         val success = try {
             when (name) {
                 "phone.accessibility.tap" -> gesture(args, scroll = false)
