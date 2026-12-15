@@ -66,3 +66,27 @@ Browser storage is scoped to its origin. Different hostnames or ports have diffe
 ## Verification commands
 
 Run `npm test` for the full current Node suite. Run the focused Python tests for package reproducibility and bridge contracts through `python -m unittest discover -s tests -p test_package_demo.py -v`, `test_provider_bridge.py`, and `test_gpt_bridge.py`. The Windows CI lane executes real launch/reuse/guarded-stop and read-only status tests. Current browser workflows exercise the exact composed scene, Creator flow, Rooms/My GPT, shared tracking workers, contracts, and the published bundle. Review a workflow's result for the exact commit; an older pass does not verify a new build.
+
+### Prediction Exchange
+
+Open **Prediction Exchange** in Contract Atelier or in the Vivo phone's
+Predictions panel. The same view is available at
+`src/render/exchange/index.html` under the app root. The Foundry scene uses
+local fonts, illustrations and the existing Three.js build. With WebGL unavailable,
+a still image replaces the object. No camera permission is needed. The header
+and collection point to the demo's existing features. TriBrain opens the selected
+fixture's saved analysis and does not invoke an inference service.
+
+**Open markets** reads a local `forecast-board.html` at the app root. If it is
+absent, use **Snapshot** to select the export on your device. The file is read
+in memory as a compressed data block. No HTML from the file is executed or
+uploaded. The date is the export time in UTC. The question count includes one
+winner question per fixture plus its related questions. All rows remain
+searchable, including dates that have passed since export. The table pages 12
+fixtures at a time. No balances, orders, sign-in tokens or contract changes are
+used by this view. **Inside** returns to the local Contract Atelier workflow.
+
+From a checkout with a loopback static server on port 8123 and Playwright
+installed, run `node tests/browser-prediction-exchange.mjs` for interaction,
+responsive layout, offline file import and isolation checks. The browser test
+supplies an in-memory test file and blocks outbound requests.

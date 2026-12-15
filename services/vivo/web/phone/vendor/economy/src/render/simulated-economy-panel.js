@@ -57,7 +57,7 @@ export function forecastBoardUrl(moduleUrl = import.meta.url) {
   return new URL("forecast-board.html", url).href;
 }
 
-// One separate, read-only destination for both panels. No model, contract,
+// Shared read-only destinations for both panels. No model, contract,
 // selection, local storage, or position data is passed to either destination.
 export function createForecastLauncher(root) {
   const section = root.createElement("section");
@@ -68,6 +68,8 @@ export function createForecastLauncher(root) {
     style.id = "sports-predictions-style";
     style.textContent = `
 .sports-predictions{flex:none;display:grid;gap:8px;min-width:0;padding:12px;margin:0 0 8px;border-radius:12px;border:1px solid #34625d;background:linear-gradient(115deg,#112f32,#101e28);color:#e5fff6;text-align:left;font:13px/1.4 system-ui,sans-serif}
+.sports-predictions .exchange-launch,body.assembly-mode #reality-assembly #contract-atelier-console .exchange-launch{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:4px 14px;border:1px solid #cab47b;border-radius:9px;background:linear-gradient(100deg,#101d3deb,#1c34664d),var(--exchange-scene) center 64%/cover;color:#fff1c7!important;font:600 20px/1.15 Georgia,serif;letter-spacing:-.03em;text-decoration:none}
+.sports-predictions .exchange-launch:hover{border-color:white}
 .sports-predictions strong{font-size:16px;letter-spacing:-.02em}
 .sports-predictions p{color:#bdd5db;margin:0;font-size:12px;overflow-wrap:anywhere}
 .sports-predictions .prediction-actions{display:flex;gap:8px;flex-wrap:wrap}
@@ -79,6 +81,11 @@ export function createForecastLauncher(root) {
 `;
     root.head.append(style);
   }
+  const exchange = text(root, "a", "Prediction Exchange", "exchange-launch");
+  exchange.href = new URL("src/render/exchange/index.html", forecastBoardUrl()).href;
+  exchange.target = "_blank";
+  exchange.rel = "noopener noreferrer";
+  exchange.style?.setProperty("--exchange-scene", `url("${new URL("lake.webp", exchange.href)}")`);
   const links = text(root, "div", "", "prediction-actions");
   const open = text(root, "button", "Open prediction board", "prediction-snapshot");
   open.type = "button";
@@ -120,7 +127,7 @@ export function createForecastLauncher(root) {
   links.append(open, live);
   section.append(
     text(root, "strong", "Sports predictions"),
-    links, message,
+    exchange, links, message,
     text(root, "p", "Saved probabilities are estimates. They cannot settle a contract."),
     text(root, "p", "Live view requires Diamond Pulse running on this device at port 3000."),
   );
