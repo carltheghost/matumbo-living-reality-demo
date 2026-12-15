@@ -47,6 +47,8 @@ The connected Android tests include a credential lifecycle test that creates and
 
 ## Vivo Studio layout
 
+[View phone and wide-screen captures from the emulator](verification/README.md)
+
 **Codes** shows the current time-based codes and the remaining lifetime of each. **Approvals** manages ML-DSA-65 credentials and opens the challenge review. The six-digit comparison is a human check. The service still has to verify the complete signed response for the correct login. **Lock** closes either tab and discards the session. On screens at least 720 dp wide the vault illustration sits beside the controls.
 
 ## Disposable emulator checks
