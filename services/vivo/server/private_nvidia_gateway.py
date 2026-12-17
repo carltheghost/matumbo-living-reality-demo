@@ -16,6 +16,8 @@ from .free_ai_gateway import (
     UsageLedger, _day, _digest, _json, _need, answer_text, make_payload, upstream,
 )
 
+from .native420_inspect import Native420Inspect
+
 TRIAL = "nvidia"
 ACCOUNT_REVIEW = 253402300799
 APP_ID = re.compile(r"[a-z][a-z0-9-]{0,31}\Z")
@@ -40,6 +42,10 @@ class PrivateNvidia:
         self.cache = OrderedDict()
         self.apps, self.lanes = {}, ()
         self.config_error = False
+        self.local, self.local_apps = None, frozenset()
+        self.local_busy = False
+        self.review_until = 0
+        self.local_ledger = UsageLedger(str(path) + '.native420') if str(path) != ':memory:' else UsageLedger(':memory:')
         env = os.environ if env is None else env
         manifest = env.get("VIVO_NV_INTERNAL_POLICY", "")
         if not manifest:
@@ -60,13 +66,27 @@ class PrivateNvidia:
                   all(APP_ID.fullmatch(a) and isinstance(d, str) and DIGEST.fullmatch(d)
                       for a, d in apps.items()) and len(set(apps.values())) == len(apps))
             key = env.get("VIVO_NV_INTERNAL_KEY", "")
-            _need(isinstance(key, str) and 16 <= len(key) <= 2048 and
+            _need(key == "" or (isinstance(key, str) and 16 <= len(key) <= 2048 and
                   all(33 <= ord(c) <= 126 for c in key) and
-                  key != env.get("VIVO_FREE_AI_NVIDIA_KEY") and _digest(key) not in apps.values())
-            self.apps = apps
-            self.lanes = tuple(Lane(TRIAL, m, url, key, TOTAL_DAILY, TOTAL_MINUTE, until) for m in models)
+                  key != env.get("VIVO_FREE_AI_NVIDIA_KEY") and _digest(key) not in apps.values()))
+            self.apps, self.review_until = apps, until
+            if key:
+                self.lanes = tuple(Lane(TRIAL, m, url, key, TOTAL_DAILY, TOTAL_MINUTE, until) for m in models)
         except (ValueError, TypeError, OverflowError, RecursionError, FreeAIError):
             self.config_error = True
+        if env.get('VIVO_NV_420_POLICY'):
+            try:
+                local_raw = env['VIVO_NV_420_POLICY']
+                _need(len(local_raw) <= 4096)
+                local = _json(local_raw)
+                _need(isinstance(local, dict) and set(local) == {'port', 'checkpoint', 'apps'})
+                identities = local['apps']
+                _need(isinstance(identities, list) and 1 <= len(identities) <= 16 and
+                      all(isinstance(n,str) and n in self.apps for n in identities))
+                self.local = Native420Inspect(local['port'], local['checkpoint'])
+                self.local_apps = frozenset(identities)
+            except (ValueError, TypeError, OverflowError, RecursionError, FreeAIError):
+                self.config_error = True
 
     def bind_app(self, token):
         _need(isinstance(token, str) and re.fullmatch(r"[A-Za-z0-9_-]{43,128}", token) is not None,
@@ -84,10 +104,12 @@ class PrivateNvidia:
         return {"mode": "private-internal-testing", "state": state, "configurationError": self.config_error,
                 "publicTrialDoor": "locked", "attemptsToday": self.ledger.count(_day(now), provider=TRIAL),
                 "dailyLimit": TOTAL_DAILY, "perAppDailyLimit": APP_DAILY, "pending": self.pending,
-                "triBrain": "not-wired", "realProviderVerified": False}
+                "triBrain": "inspect-configured" if self.local else "disabled", "realProviderVerified": False}
 
     async def respond(self, app, body):
         _need(app in self.apps, "AUTH_REQUIRED", 401)
+        if isinstance(body, dict) and 'task' in body:
+            return await self.respond_local(app, body)
         _need(isinstance(body, dict) and set(body) == {"requestId", "prompt", "externalSend"}, "REQUEST_INVALID")
         nonce, prompt = body["requestId"], body["prompt"]
         _need(body["externalSend"] is True, "EXTERNAL_SEND_REQUIRED")
@@ -147,7 +169,26 @@ class PrivateNvidia:
                 self.serial.release()
             self.pending -= 1
 
+    async def respond_local(self, app, body):
+        _need(set(body) == {'requestId', 'task'} and isinstance(body['requestId'], str) and
+              ID_RE.fullmatch(body['requestId']), 'REQUEST_INVALID')
+        _need(self.local and self.review_until > self.clock(), 'LOCAL_420_DISABLED', 503)
+        _need(app in self.local_apps, 'LOCAL_TASK_DENIED', 403)
+        _need(not self.local_busy, 'LOCAL_420_BUSY', 429)
+        task = body['task']
+        _need(isinstance(task, dict) and set(task) == {'tool','value'} and task['tool'] == 'inspect'
+              and isinstance(task['value'],str) and re.fullmatch(r'[A-Za-z0-9._-]{1,64}',task['value']), 'LOCAL_TASK_INVALID')
+        _need(not SECRET_RE.search(task['value']) and not any(k.key in task['value'] for k in self.lanes), 'SECRET_LIKE_INPUT')
+        budget = Lane('native420-inspect', 'native420', '', '', 24, 4, 0)
+        self.local_ledger.reserve(_digest(app), _digest(body['requestId']), budget, self.clock(), 8, 24)
+        self.local_busy = True
+        try:
+            return {**await self.local.run(task), 'requestId': body['requestId']}
+        finally:
+            self.local_busy = False
+
     def close(self):
+        self.local_ledger.close()
         self.cache.clear()
         self.ledger.close()
 
