@@ -205,7 +205,7 @@ def make_payload(lane, prompt):
     return payload
 
 
-async def upstream(lane, payload):
+async def upstream(lane, payload, *, strict_status=False):
     """Fixed TLS destinations; do not forward headers, redirects or raw errors."""
     headers = {"Authorization": f"Bearer {lane.key}", "Accept": "application/json",
                "Accept-Encoding": "identity"}
@@ -220,6 +220,8 @@ async def upstream(lane, payload):
                 if response.status in (401, 402, 403):
                     raise FreeAIError("UPSTREAM_ACCOUNT_REVIEW", 503)
                 if response.status != 200:
+                    if strict_status and not (response.status in (408, 404) or 500 <= response.status <= 599):
+                        raise FreeAIError("UPSTREAM_INVALID", 502)
                     raise FreeAIError("UPSTREAM_UNAVAILABLE", 502)
                 if response.content_type != "application/json" or response.headers.get("Content-Encoding", "identity") != "identity":
                     raise FreeAIError("UPSTREAM_INVALID", 502)
