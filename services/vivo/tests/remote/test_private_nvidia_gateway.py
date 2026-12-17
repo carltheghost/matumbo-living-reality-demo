@@ -8,8 +8,8 @@ import unittest
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
-from vivo.server.free_ai_gateway import FreeAIError, SPECS, load_lanes
-from vivo.server.private_nvidia_gateway import PrivateNvidia, attach_private_nvidia
+from services.vivo.server.free_ai_gateway import FreeAIError, SPECS, load_lanes
+from services.vivo.server.private_nvidia_gateway import PrivateNvidia, attach_private_nvidia
 
 MODELS = sorted(SPECS["nvidia"][1])
 A, B = "fixture_a_" + "a"*43, "fixture_b_" + "b"*43
