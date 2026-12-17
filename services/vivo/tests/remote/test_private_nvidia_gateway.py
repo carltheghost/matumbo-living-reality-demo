@@ -120,6 +120,44 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.g.pending,0)
         self.assertEqual(self.calls,[])
 
+    async def test_native_typed_loopback_and_scoped_deny(self):
+        pin = "a"*64
+        calls=[]
+        stale=[False]
+        native=web.Application()
+        async def status(req):
+            return web.json_response({"weightSha256":"b"*64 if stale[0] else pin,"parameterCount":420000000})
+        async def run(req):
+            p=await req.json()
+            self.assertEqual(p, {"plan":{"version":"matumbo.hybrid.plan.v1","steps":[
+                {"id":"check","tool":"inspect","args":{"value":{"fixture":"alpha"}}}]}})
+            calls.append(p)
+            return web.json_response({"status":"completed","runtime":"local-native","neuralCalls":1,
+                "committedWrites":[],"weightSha256":pin,"parameterCount":420000000,
+                "answer":{"sha256":H('{"fixture":"alpha"}')},"steps":[{"verification":{"valid":True}}]})
+        native.router.add_get("/api/hybrid420/status",status)
+        native.router.add_post("/api/hybrid420/run",run)
+        async with TestServer(native) as host:
+            config=dict(self.env,VIVO_NV_420_POLICY=json.dumps(
+                {"port":host.port,"checkpoint":pin,"apps":["writer"]}))
+            config.pop("VIVO_NV_INTERNAL_KEY")
+            g=PrivateNvidia(Path(self.tmp.name)/"typed.sqlite",env=config,clock=lambda:self.now,transport=self.mock)
+            self.addCleanup(g.close)
+            self.assertEqual(g.status()["triBrain"],"inspect-configured")
+            self.assertEqual(g.status()["state"],"disabled")
+            typed={"requestId":"fixture_inspect_00001","task":{"tool":"inspect","value":"alpha"}}
+            with self.assertRaisesRegex(FreeAIError,"LOCAL_TASK_DENIED"):
+                await g.respond("review",typed)
+            r=await g.respond("writer",typed)
+            self.assertEqual(r["answerSha256"],H('{"fixture":"alpha"}'))
+            self.assertEqual(g.status()["attemptsToday"],0)
+            self.assertEqual(self.calls,[])
+            self.assertEqual(len(calls),1)
+            stale[0]=True
+            with self.assertRaisesRegex(FreeAIError,"LOCAL_420_UNAVAILABLE"):
+                await g.respond("writer",{**typed,"requestId":"fixture_inspect_00002"})
+            self.assertEqual(len(calls),1)
+
     async def test_http_identity_secret_and_origin(self):
         a=web.Application()
         owner,member="owner-token-fixture-012345","member-token-fixture-012345"
