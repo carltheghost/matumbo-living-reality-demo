@@ -50,6 +50,23 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(FreeAIError):
             load_lanes({"VIVO_FREE_AI_ACCOUNTS":json.dumps([trial]),"VIVO_FREE_AI_NVIDIA_KEY":KEY},self.now)
 
+    async def test_private_trial_key_cannot_enable_shared_lane(self):
+        production = dict(
+            provider="nvidia", model=MODELS[0], dailyRequests=5, minuteRequests=1,
+            freeOnlyConfirmed=True, sharedUseApproved=True,
+            nvidiaProductionEntitlementConfirmed=True, reviewUntil=self.now + 60,
+        )
+        env = {**self.env, "VIVO_FREE_AI_ACCOUNTS": json.dumps([production]),
+               "VIVO_FREE_AI_NVIDIA_KEY": KEY}
+        with self.assertRaisesRegex(FreeAIError, "NVIDIA_ENTITLEMENT_COLLISION"):
+            load_lanes(env, self.now)
+        private = PrivateNvidia(":memory:", env=env, clock=lambda: self.now, transport=self.mock)
+        self.addCleanup(private.close)
+        self.assertEqual(private.status()["state"], "disabled")
+        self.assertFalse(self.calls)
+        env["VIVO_FREE_AI_NVIDIA_KEY"] = "different-fixture-production-key"
+        self.assertIn("nvidia", load_lanes(env, self.now))
+
     async def test_same_key_failover_and_reserve(self):
         self.errors.append(FreeAIError("UPSTREAM_UNAVAILABLE",502))
         r=await self.g.respond("writer",payload())
