@@ -117,6 +117,9 @@ def load_lanes(env, now):
         key = env.get("VIVO_FREE_AI_" + provider.upper() + "_KEY", "")
         _need(isinstance(key, str) and 16 <= len(key) <= 2048 and
               all(33 <= ord(c) <= 126 for c in key) and key not in keys)
+        # A key reserved for private evaluation must never enter the shared lane.
+        if provider == "nvidia":
+            _need(key != env.get("VIVO_NV_INTERNAL_KEY"), "NVIDIA_ENTITLEMENT_COLLISION")
         if provider == "cloudflare":
             account = env.get("VIVO_FREE_AI_CLOUDFLARE_ACCOUNT_ID", "")
             _need(isinstance(account, str) and re.fullmatch(r"[a-fA-F0-9]{32}", account) is not None)
