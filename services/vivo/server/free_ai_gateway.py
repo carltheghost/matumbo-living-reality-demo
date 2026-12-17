@@ -117,6 +117,9 @@ def load_lanes(env, now):
         key = env.get("VIVO_FREE_AI_" + provider.upper() + "_KEY", "")
         _need(isinstance(key, str) and 16 <= len(key) <= 2048 and
               all(33 <= ord(c) <= 126 for c in key) and key not in keys)
+        # A key reserved for private evaluation must never enter the shared lane.
+        if provider == "nvidia":
+            _need(key != env.get("VIVO_NV_INTERNAL_KEY"), "NVIDIA_ENTITLEMENT_COLLISION")
         if provider == "cloudflare":
             account = env.get("VIVO_FREE_AI_CLOUDFLARE_ACCOUNT_ID", "")
             _need(isinstance(account, str) and re.fullmatch(r"[a-fA-F0-9]{32}", account) is not None)
@@ -205,7 +208,7 @@ def make_payload(lane, prompt):
     return payload
 
 
-async def upstream(lane, payload):
+async def upstream(lane, payload, *, strict_status=False):
     """Fixed TLS destinations; do not forward headers, redirects or raw errors."""
     headers = {"Authorization": f"Bearer {lane.key}", "Accept": "application/json",
                "Accept-Encoding": "identity"}
@@ -220,6 +223,8 @@ async def upstream(lane, payload):
                 if response.status in (401, 402, 403):
                     raise FreeAIError("UPSTREAM_ACCOUNT_REVIEW", 503)
                 if response.status != 200:
+                    if strict_status and not (response.status in (408, 404) or 500 <= response.status <= 599):
+                        raise FreeAIError("UPSTREAM_INVALID", 502)
                     raise FreeAIError("UPSTREAM_UNAVAILABLE", 502)
                 if response.content_type != "application/json" or response.headers.get("Content-Encoding", "identity") != "identity":
                     raise FreeAIError("UPSTREAM_INVALID", 502)

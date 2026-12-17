@@ -30,6 +30,7 @@ from .application.adaptive_host import AdaptiveApplicationHost
 from .authority.module_routes import install_module_routes
 from .conversation import ConversationAdapter, attach_conversation_routes
 from .free_ai_gateway import FreeAIGateway, attach_free_ai_routes
+from .private_nvidia_gateway import PrivateNvidia, attach_private_nvidia
 from .council_memory import EvidenceVault, attach_memory_routes
 from .geometry import Geometry
 
@@ -519,6 +520,13 @@ async def make_remote_app(data_dir, owner_token, origin, *, store="posix", conve
     )
 
     attach_free_ai_routes(app, gateway=free_ai, origin=origin, authenticate=gateway.authenticate)
+    private_nvidia = PrivateNvidia(gateway.data_dir / "private-nvidia-usage.sqlite")
+    attach_private_nvidia(app, service=private_nvidia, origin=origin, authenticate=gateway.authenticate)
+
+    async def close_private_nvidia(_app):
+        private_nvidia.close()
+
+    app.on_cleanup.append(close_private_nvidia)
     attach_memory_routes(app, vault=memory, origin=origin, authenticate=gateway.authenticate,
                          invitations=gateway.invites.list)
 
