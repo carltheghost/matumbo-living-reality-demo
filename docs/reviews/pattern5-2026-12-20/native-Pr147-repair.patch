@@ -1,0 +1,210 @@
+--- a/src/pattern5.hpp
++++ b/src/pattern5.hpp
+@@ -32,6 +32,9 @@
+ struct Aabb {Vec3 min{},max{};};
+ class PatternWorld {
+ public:
++ // Explicit logical triangle-payload budgets, not an RSS/VRAM guarantee.
++ static constexpr std::size_t maxTriangleBytes = 128u * 1024u * 1024u;
++ static constexpr std::size_t maxTriangles = maxTriangleBytes / sizeof(Triangle);
+  bool addPrototype(Prototype p);
+  bool addInstance(Instance p);
+  bool movePart(std::string_view object,std::string_view part,Pose pose);
+@@ -46,6 +49,9 @@
+ private:
+  std::vector<Prototype> prototypes_;
+  std::vector<Instance> instances_;
++ std::vector<Aabb> bounds_;
++ std::size_t prototypeTriangles_ = 0;
++ std::size_t visibleTriangles_ = 0;
+ };
+ struct Decision {bool usePattern=false;float repetition=0;float projectedErrorPx=0;std::string reason;};
+ // Only geometrically identical, nondeforming pieces may share one pattern.
+--- a/src/pattern5.cpp
++++ b/src/pattern5.cpp
+@@ -1,59 +1,93 @@
+ #include "pattern5.hpp"
+ #include <algorithm>
+ #include <limits>
+-#include <unordered_set>
++
+ namespace vivo::pattern5 {
+ namespace {
+ bool finite(Vec3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
+ bool valid(Pose p){return finite(p.center)&&std::isfinite(p.yaw)&&std::isfinite(p.scale)&&p.scale>0&&p.scale<10000;}
+-Vec3 transformed(Vec3 p,Pose t){float c=std::cos(t.yaw),s=std::sin(t.yaw);return {t.center.x+t.scale*(c*p.x+s*p.z),t.center.y+t.scale*p.y,t.center.z+t.scale*(-s*p.x+c*p.z)};}
+-Vec3 rotate(Vec3 p,Pose t){float c=std::cos(t.yaw),s=std::sin(t.y);return unit({c*p.x+s*p.z,p.y,-s*p.x+c*p.z});}
+-Triangle transformed(Triangle t,Pose p){
+- auto f=[&](Vertex &v){v.point=transformed(v.point,p);v.normal=rotate(v.normal,p);};
++struct Transform {
++ Pose pose;
++ double c,s;
++ explicit Transform(Pose p):pose(p),c(std::cos(double(p.yaw))),s(std::sin(double(p.yaw))){}
++ std::array<double,3> point(Vec3 p)const{
++  return {double(pose.center.x)+double(pose.scale)*(c*p.x+s*p.z),
++          double(pose.center.y)+double(pose.scale)*p.y,
++          double(pose.center.z)+double(pose.scale)*(-s*p.x+c*p.z)};
++ }
++ Vec3 normal(Vec3 p)const{
++  const double x=c*p.x+s*p.z,y=p.y,z=-s*p.x+c*p.z;
++  const double n=std::sqrt(x*x+y*y+z*z); // float inputs squared in double cannot overflow.
++  if(n<=1e-9)return {0,1,0};
++  return {float(x/n),float(y/n),float(z/n)};
++ }
++};
++// An affine map reaches each component's extrema on the AABB corners.
++// This O(1) conservative check permits safe float conversion for every vertex.
++bool fits(const Aabb& b,Pose p){
++ if(!valid(p))return false;
++ const Transform tr(p);
++ constexpr double limit=std::numeric_limits<float>::max();
++ for(float x:{b.min.x,b.max.x})for(float y:{b.min.y,b.max.y})for(float z:{b.min.z,b.max.z})
++  for(double a:tr.point({x,y,z}))if(!std::isfinite(a)||a < -limit||a > limit)return false;
++ return true;
++}
++Triangle transformed(Triangle t,const Transform& tr){
++ auto f=[&](Vertex &v){const auto p=tr.point(v.point);v.point={float(p[0]),float(p[1]),float(p[2])};v.normal=tr.normal(v.normal);};
+  f(t.a);f(t.b);f(t.c);return t;
+ }
+ }
+ bool PatternWorld::addPrototype(Prototype p){
+- if(p.name.empty()||p.name.size()>96||p.triangles.empty()||p.triangles.size()>500000)return false;
+- for(const auto&t:p.triangles)for(auto v:{t.a,t.b,t.c})if(!finite(v.point)||!finite(v.normal))return false;
+- prototypes_.push_back(std::move(p));return true;
++ if(p.name.empty()||p.name.size()>96||p.triangles.empty()||p.triangles.size()>500000||
++    p.triangles.size()>maxTriangles-prototypeTriangles_)return false;
++ auto first=p.triangles.front().a.point;
++ Aabb b{first,first};
++ for(const auto&t:p.triangles)for(auto v:{t.a,t.b,t.c}){
++  if(!finite(v.point)||!finite(v.normal))return false;
++  b.min={std::min(b.min.x,v.point.x),std::min(b.min.y,v.point.y),std::min(b.min.z,v.point.z)};
++  b.max={std::max(b.max.x,v.point.x),std::max(b.max.y,v.point.y),std::max(b.max.z,v.point.z)};
++ }
++ const auto count=p.triangles.size();
++ // Maintain parallel vectors even if the second allocation throws.
++ bounds_.push_back(b);
++ try{prototypes_.push_back(std::move(p));}catch(...){bounds_.pop_back();throw;}
++ prototypeTriangles_+=count;
++ return true;
+ }
+ bool PatternWorld::addInstance(Instance p){
+  if(p.objectId.empty()||p.partId.empty()||p.objectId.size()>96||p.partId.size()>96||
+-    p.prototypeIndex>=prototypes_.size()||!valid(p.pose)||instances_.size()>=100000)return false;
++    p.prototypeIndex>=prototypes_.size()||instances_.size()>=100000||!fits(bounds_[p.prototypeIndex],p.pose))return false;
++ const auto count=p.visible?prototypes_[p.prototypeIndex].triangles.size():0;
++ if(count>maxTriangles-visibleTriangles_)return false;
+  if(std::any_of(instances_.begin(),instances_.end(),[&](const Instance&x){return x.objectId==p.objectId&&x.partId==p.partId;}))return false;
+- instances_.push_back(std::move(p));return true;
++ instances_.push_back(std::move(p));visibleTriangles_+=count;return true;
+ }
+ bool PatternWorld::movePart(std::string_view object,std::string_view part,Pose pose){
+- if(!valid(pose))return false;
+  auto it=std::find_if(instances_.begin(),instances_.end(),[&](const Instance&i){return i.objectId==object&&i.partId==part;});
+- if(it==instances_.end()||it->pinned)return false;
++ if(it==instances_.end()||it->pinned||!fits(bounds_[it->prototypeIndex],pose))return false;
+  it->pose=pose;return true;
+ }
+ bool PatternWorld::setVisible(std::string_view object,std::string_view part,bool v){
+  auto it=std::find_if(instances_.begin(),instances_.end(),[&](const Instance&i){return i.objectId==object&&i.partId==part;});
+  if(it==instances_.end()||it->pinned)return false;
++ if(it->visible==v)return true;
++ const auto count=prototypes_[it->prototypeIndex].triangles.size();
++ if(v){if(count>maxTriangles-visibleTriangles_)return false;visibleTriangles_+=count;}
++ else visibleTriangles_-=count;
+  it->visible=v;return true;
+ }
+ Mesh PatternWorld::expand()const{
+- Mesh out;std::size_t count=0;
+- for(const auto &i:instances_)if(i.visible)count+=prototypes_[i.prototypeIndex].triangles.size();
+- out.reserve(count);
+- for(const auto&i:instances_)if(i.visible)for(const auto&t:prototypes_[i.prototypeIndex].triangles)
+-   out.push_back(transformed(t,i.pose));
++ Mesh out;out.reserve(visibleTriangles_);
++ for(const auto&i:instances_)if(i.visible){
++  const Transform tr(i.pose);
++  for(const auto&t:prototypes_[i.prototypeIndex].triangles)out.push_back(transformed(t,tr));
++ }
+  return out;
+ }
+ std::size_t PatternWorld::residentBytes()const{
+- std::size_t sum=0;
+- for(const auto&p:prototypes_)sum+=p.triangles.size()*sizeof(Triangle);
+- sum+=instances_.size()*sizeof(Instance);
+- return sum;
+-}
+-std::size_t PatternWorld::expandedBytes()const{
+- std::size_t sum=0;
+- for(const auto&i:instances_)if(i.visible)sum+=prototypes_[i.prototypeIndex].triangles.size()*sizeof(Triangle);
+- return sum;
++ return prototypeTriangles_*sizeof(Triangle)+instances_.size()*sizeof(Instance)+bounds_.size()*sizeof(Aabb);
+ }
++std::size_t PatternWorld::expandedBytes()const{return visibleTriangles_*sizeof(Triangle);}
+ Decision choose(bool identical,bool deforming,std::size_t repeated,float deviation){
+  if(!identical)return {false,0,deviation,"Unique geometry: retain whole-object rendering"};
+  if(deforming)return {false,0,deviation,"Deforming or volumetric effect: retain original renderer"};
+@@ -62,4 +96,3 @@
+  return {true,1.f/float(repeated),deviation,"Exact repeated local mesh with independent named transforms"};
+ }
+ } // namespace vivo::pattern5
+-
+--- /dev/null
++++ b/tests/pattern5_bounds_test.cpp
+@@ -0,0 +1,58 @@
++#include "pattern5.hpp"
++#include <cmath>
++#include <iostream>
++#include <limits>
++#include <random>
++#include <stdexcept>
++using namespace vivo::pattern5;
++size_t n=0;
++void check(bool c,const char*why){++n;if(!c)throw std::runtime_error(why);}
++bool finite(Vec3 p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);}
++int main(){
++ try{
++  const float max=std::numeric_limits<float>::max();
++  const Triangle huge{{{max,0,0},{max,max,max}},{{0,1,0},{0,0,1}},{{0,0,1},{1,0,0}},7};
++  PatternWorld overflow;
++  check(overflow.addPrototype({"huge",{huge}}),"finite prototype");
++  check(!overflow.addInstance({"object","overflow",0,{{},0,2}}),"overflow scale accepted");
++  check(overflow.addInstance({"object","safe",0,{{},0,.5f}}),"safe scale rejected");
++  check(!overflow.movePart("object","safe",{{},0,2}),"overflow move accepted");
++  check(overflow.instances()[0].pose.scale==.5f,"failed move mutated original");
++  const auto safe=overflow.expand();
++  check(safe.size()==1&&finite(safe[0].a.point)&&finite(safe[0].a.normal),"nonfinite output");
++  check(std::abs(len(safe[0].a.normal)-1)<1e-6f,"huge normal not normalized");
++  const Triangle tri{{{1,2,3},{0,0,1}},{{2,1,0},{0,1,0}},{{0,1,1},{1,0,0}},4};
++  PatternWorld w;check(w.addPrototype({"one",{tri}}),"prototype");
++  check(w.addInstance({"a","pinned",0,{{},0,1},true}),"pinned");
++  check(w.addInstance({"b","moving",0,{{},0,1}}),"moving");
++  std::mt19937 rng(42);std::uniform_real_distribution<float> pos(-100,100),yaw(-10,10),scale(.1f,8);
++  for(int i=0;i<500;i++){
++   const Pose p{{pos(rng),pos(rng),pos(rng)},yaw(rng),scale(rng)};
++   check(w.movePart("b","moving",p),"valid move rejected");
++   const auto out=w.expand();check(out.size()==2,"count");
++   const double c=std::cos(double(p.yaw)),s=std::sin(double(p.yaw));
++   const auto q=out[1].a.point;
++   check(q.x==float(double(p.center.x)+double(p.scale)*(c+3*s))&&
++         q.y==float(double(p.center.y)+2*double(p.scale))&&
++         q.z==float(double(p.center.z)+double(p.scale)*(-s+3*c)),"point mismatch");
++   check(std::abs(len(out[1].a.normal)-1)<1e-6f,"invalid normal");
++   check(out[0].a.point.x==1&&out[1].material==4,"identity or material changed");
++   check(w.setVisible("b","moving",false)&&w.setVisible("b","moving",false),"hide/idempotency");
++   check(w.expandedBytes()==sizeof(Triangle),"hidden bytes");
++   check(w.setVisible("b","moving",true)&&w.setVisible("b","moving",true),"show/idempotency");
++   check(w.expandedBytes()==2*sizeof(Triangle),"visible bytes");
++  }
++  check(!w.movePart("a","pinned",{{1,2,3},0,1})&&!w.setVisible("a","pinned",false),"pin mutated");
++  PatternWorld budget; constexpr size_t batch=250000;
++  check(budget.addPrototype({"repeat",Mesh(batch,tri)}),"budget prototype");
++  constexpr size_t fit=PatternWorld::maxTriangles/batch;
++  for(size_t i=0;i<fit;i++)check(budget.addInstance({"object",std::to_string(i),0,{}}),"capacity accepted under bound");
++  check(!budget.addInstance({"object","too-many",0,{}}),"capacity exceeded");
++  check(budget.addInstance({"object","hidden",0,{},false,false}),"hidden instance refused");
++  auto before=budget.expandedBytes();
++  check(!budget.setVisible("object","hidden",true)&&budget.expandedBytes()==before,"failed show changed state");
++  check(budget.setVisible("object","0",false)&&budget.setVisible("object","hidden",true),"capacity reuse");
++  check(budget.expandedBytes()==before&&before<=PatternWorld::maxTriangleBytes,"budget accounting");
++  std::cout<<"checks="<<n<<" cap_bytes="<<PatternWorld::maxTriangleBytes<<" active_bytes="<<before<<"\n";
++ }catch(const std::exception&e){std::cerr<<"FAIL "<<n<<": "<<e.what()<<"\n";return 1;}
++}
