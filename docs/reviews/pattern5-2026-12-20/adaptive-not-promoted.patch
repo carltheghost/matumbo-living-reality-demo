@@ -1,0 +1,57 @@
+--- a/reality-world/depth-renderer.mjs
++++ b/reality-world/depth-renderer.mjs
+@@ -213,7 +213,7 @@
+   // A frame has 20 reusable screen tiles. Never repeat or mirror a pixel
+   // into another tile: only its own exact previous pixels can be retained.
+   const full = 0xfffff, projection = new THREE.Matrix4();
+-  let pattern = null, instanceBasis=null;
++  let pattern = null, viewBasis=null, denseCooldown=0;
+   const same = (a,b) => a.length === b.length && a.every((v,i)=>v===b[i]);
+   // Whole-view movement and dense scenes never need per-geometry tile bounds.
+   function tileBounds(data) {
+@@ -277,7 +277,7 @@
+     const background = scene.background?.isColor ? scene.background : new THREE.Color('#0c1417');
+     frustum.setFromProjectionMatrix(viewProjection); hasGlass = false;
+     const bg=packColor(background.r, background.g, background.b), meshes=[];
+-    let eligible=true, hasInstances=false, rowCount=0;
++    let eligible=true, rowCount=0;
+     info.render.calls = 0; info.render.triangles = 0; info.render.meshes = 0;
+     const lights = [], materials = new Map(), up = new THREE.Vector3(0, 1, 0).transformDirection(camera.matrixWorldInverse);
+     let ambient = .165, sky = .205;
+@@ -287,7 +287,6 @@
+         // DataTexture bytes may change in-place without a version bump. Canvas
+         // maps already have versioned snapshots in textureData; match those.
+         const m=object.material;
+-        if(object.isInstancedMesh)hasInstances=true;
+         rowCount+=object.isInstancedMesh ? object.count : 1;
+         if(Array.isArray(m) || !m || m.map?.image?.data instanceof Uint8Array)eligible=false;
+       }
+@@ -439,11 +438,16 @@
+     }
+     // A changing view generally invalidates every fitting. Bypass row
+     // bookkeeping until the view settles, then seed a fresh retained frame.
+-    if(hasInstances && eligible && rowCount<=128){
++    if(eligible && rowCount<=128){
+       projection.multiplyMatrices(viewProjection,scene.matrixWorld);
+-      if(instanceBasis && !instanceBasis.equals(projection))eligible=false;
+-      (instanceBasis??=new THREE.Matrix4()).copy(projection);
+-    }else instanceBasis=null;
++      if(viewBasis && !viewBasis.equals(projection)){
++        eligible=false; denseCooldown=0;
++      }
++      (viewBasis??=new THREE.Matrix4()).copy(projection);
++      // Reassess dense animation periodically rather than retaining rows
++      // whose entire frame changes. Whole rendering remains authoritative.
++      if(denseCooldown>0){denseCooldown--;eligible=false;}
++    }else {viewBasis=null;denseCooldown=0;}
+     const previous=pattern;
+     pattern=null;
+     let dirty=full;
+@@ -486,6 +490,7 @@
+           if(dirty===full)break;
+         }
+       }
++      if(reuse && dirty===full && changed.length>Math.max(4,rows.length*2/3))denseCooldown=4;
+       erase(dirty,bg);
+       for(const row of rows){
+         if(row.triangles!==undefined && (!dirty || (dirty!==full && row.data && !(dirty&footprint(row))))){

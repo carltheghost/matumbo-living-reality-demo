@@ -1,0 +1,309 @@
+{
+  "v812-frames": [
+    {
+      "name": "agent geometry memory",
+      "mesh_nodes": 19,
+      "geometries": 13,
+      "unshared_bytes": 507856,
+      "unique_bytes": 346536
+    },
+    {
+      "name": "actual retained Agent face: local eye translation",
+      "size": [
+        320,
+        240
+      ],
+      "frames": 200,
+      "baseline": {
+        "median_ms": 0.7272749999999633,
+        "p95_ms": 1.3537589999999682
+      },
+      "candidate": {
+        "median_ms": 0.6161679999999023,
+        "p95_ms": 1.6010200000000623
+      },
+      "median_speedup": 1.1803193284949536,
+      "p95_speedup": 0.8455603302893877,
+      "nonidentical_frames": 0,
+      "rgba_rmse": 0,
+      "max_channel_error": 0,
+      "mean_dirty_tiles": 1,
+      "full_redraw_frames": 0
+    },
+    {
+      "name": "actual retained Agent face: changing camera",
+      "size": [
+        320,
+        240
+      ],
+      "frames": 200,
+      "baseline": {
+        "median_ms": 2.1360560000000532,
+        "p95_ms": 4.675500000000056
+      },
+      "candidate": {
+        "median_ms": 2.156167000000096,
+        "p95_ms": 6.243790999999874
+      },
+      "median_speedup": 0.990672800390674,
+      "p95_speedup": 0.7488239116267906,
+      "nonidentical_frames": 0,
+      "rgba_rmse": 0,
+      "max_channel_error": 0,
+      "mean_dirty_tiles": 20,
+      "full_redraw_frames": 200
+    },
+    {
+      "name": "Steam ship geometry memory",
+      "mesh_nodes": 15,
+      "geometries": 15,
+      "unshared_bytes": 1174896,
+      "unique_bytes": 1174896
+    },
+    {
+      "name": "actual Steam ship: boiler disassembly",
+      "size": [
+        320,
+        240
+      ],
+      "frames": 200,
+      "baseline": {
+        "median_ms": 12.560200999999324,
+        "p95_ms": 25.32808599999953
+      },
+      "candidate": {
+        "median_ms": 13.397401999999602,
+        "p95_ms": 29.876495000000432
+      },
+      "median_speedup": 0.9375101978726694,
+      "p95_speedup": 0.847759618388943,
+      "nonidentical_frames": 0,
+      "rgba_rmse": 0,
+      "max_channel_error": 0,
+      "mean_dirty_tiles": 20,
+      "full_redraw_frames": 200
+    }
+  ],
+  "v814-large": [
+    {
+      "name": "agent geometry memory",
+      "mesh_nodes": 19,
+      "geometries": 13,
+      "unshared_bytes": 507856,
+      "unique_bytes": 346536
+    },
+    {
+      "name": "actual retained Agent face: local eye translation",
+      "size": [
+        640,
+        480
+      ],
+      "frames": 200,
+      "baseline": {
+        "median_ms": 1.4353209999999308,
+        "p95_ms": 1.988615000000209
+      },
+      "candidate": {
+        "median_ms": 1.1847239999999601,
+        "p95_ms": 1.689393999999993
+      },
+      "median_speedup": 1.211523527842754,
+      "p95_speedup": 1.1771173568748423,
+      "nonidentical_frames": 0,
+      "rgba_rmse": 0,
+      "max_channel_error": 0,
+      "mean_dirty_tiles": 1,
+      "full_redraw_frames": 0
+    },
+    {
+      "name": "actual retained Agent face: changing camera",
+      "size": [
+        640,
+        480
+      ],
+      "frames": 200,
+      "baseline": {
+        "median_ms": 3.0177840000005745,
+        "p95_ms": 4.671723999999813
+      },
+      "candidate": {
+        "median_ms": 3.050062999999682,
+        "p95_ms": 7.090707000000293
+      },
+      "median_speedup": 0.9894169399126803,
+      "p95_speedup": 0.6588516490668166,
+      "nonidentical_frames": 0,
+      "rgba_rmse": 0,
+      "max_channel_error": 0,
+      "mean_dirty_tiles": 20,
+      "full_redraw_frames": 200
+    },
+    {
+      "name": "Steam ship geometry memory",
+      "mesh_nodes": 15,
+      "geometries": 15,
+      "unshared_bytes": 1174896,
+      "unique_bytes": 1174896
+    },
+    {
+      "name": "actual Steam ship: boiler disassembly",
+      "size": [
+        640,
+        480
+      ],
+      "frames": 200,
+      "baseline": {
+        "median_ms": 41.36006599999928,
+        "p95_ms": 164.85732300000018
+      },
+      "candidate": {
+        "median_ms": 41.123819999999796,
+        "p95_ms": 220.09020699999746
+      },
+      "median_speedup": 1.0057447484207325,
+      "p95_speedup": 0.7490443361707687,
+      "nonidentical_frames": 0,
+      "rgba_rmse": 0,
+      "max_channel_error": 0,
+      "mean_dirty_tiles": 20,
+      "full_redraw_frames": 200
+    }
+  ],
+  "adaptive-large": [
+    {
+      "name": "agent geometry memory",
+      "mesh_nodes": 19,
+      "geometries": 13,
+      "unshared_bytes": 507856,
+      "unique_bytes": 346536
+    },
+    {
+      "name": "actual retained Agent face: local eye translation",
+      "size": [
+        640,
+        480
+      ],
+      "frames": 200,
+      "baseline": {
+        "median_ms": 1.5150810000000092,
+        "p95_ms": 1.9330300000001444
+      },
+      "candidate": {
+        "median_ms": 1.2468780000001516,
+        "p95_ms": 1.7223039999998946
+      },
+      "median_speedup": 1.2150996328428483,
+      "p95_speedup": 1.1223512225485528,
+      "nonidentical_frames": 0,
+      "rgba_rmse": 0,
+      "max_channel_error": 0,
+      "mean_dirty_tiles": 1,
+      "full_redraw_frames": 0
+    },
+    {
+      "name": "actual retained Agent face: changing camera",
+      "size": [
+        640,
+        480
+      ],
+      "frames": 200,
+      "baseline": {
+        "median_ms": 2.618402999999489,
+        "p95_ms": 8.680149999999685
+      },
+      "candidate": {
+        "median_ms": 2.8284480000002077,
+        "p95_ms": 10.042230000000018
+      },
+      "median_speedup": 0.9257384261613778,
+      "p95_speedup": 0.8643647875023446,
+      "nonidentical_frames": 0,
+      "rgba_rmse": 0,
+      "max_channel_error": 0,
+      "mean_dirty_tiles": 20,
+      "full_redraw_frames": 200
+    },
+    {
+      "name": "Steam ship geometry memory",
+      "mesh_nodes": 15,
+      "geometries": 15,
+      "unshared_bytes": 1174896,
+      "unique_bytes": 1174896
+    },
+    {
+      "name": "actual Steam ship: boiler disassembly",
+      "size": [
+        640,
+        480
+      ],
+      "frames": 200,
+      "baseline": {
+        "median_ms": 28.818412000000535,
+        "p95_ms": 109.7396749999989
+      },
+      "candidate": {
+        "median_ms": 30.770340999999462,
+        "p95_ms": 84.55899099999988
+      },
+      "median_speedup": 0.9365645964079838,
+      "p95_speedup": 1.2977883688323464,
+      "nonidentical_frames": 0,
+      "rgba_rmse": 0,
+      "max_channel_error": 0,
+      "mean_dirty_tiles": 20,
+      "full_redraw_frames": 200
+    }
+  ],
+  "patrol": [
+    {
+      "name": "actual Steam patrol construction",
+      "samples": 20,
+      "baseline": {
+        "median_ms": 56.602216,
+        "p95_ms": 75.35988099999986
+      },
+      "candidate": {
+        "median_ms": 19.8278949999999,
+        "p95_ms": 56.81391600000006
+      },
+      "median_speedup": 2.854676000654648,
+      "p95_speedup": 1.3264334921042897,
+      "baseline_geometry": {
+        "mesh_nodes": 76,
+        "geometries": 76,
+        "unshared_bytes": 1875408,
+        "unique_bytes": 1875408
+      },
+      "candidate_geometry": {
+        "mesh_nodes": 76,
+        "geometries": 24,
+        "unshared_bytes": 1875408,
+        "unique_bytes": 537432
+      },
+      "geometry_and_pose_checks": 402
+    }
+  ],
+  "transfer_check": {
+    "frames": 40,
+    "exact_backing_buffer_comparisons": 80,
+    "backend": "simulated Canvas dirty-rectangle transfer, not browser"
+  },
+  "native_trials": [
+    "checks=34 repeats=20 patch_fraction=5.000% triangles=81920 pattern_resident_bytes=313216 full_geometry_bytes=6225920 memory_reduction_percent=94.969 rebuild_us=3041.207 instance_edit_us=0.377 synthetic_rms_position_error=0.000 gpu_fps=NOT_MEASURED physical_quality=NOT_MEASURED",
+    "checks=34 repeats=20 patch_fraction=5.000% triangles=81920 pattern_resident_bytes=313240 full_geometry_bytes=6225920 memory_reduction_percent=94.969 rebuild_us=9706.173 instance_edit_us=0.312 synthetic_rms_position_error=0.000 gpu_fps=NOT_MEASURED physical_quality=NOT_MEASURED",
+    "checks=34 repeats=20 patch_fraction=5.000% triangles=81920 pattern_resident_bytes=313216 full_geometry_bytes=6225920 memory_reduction_percent=94.969 rebuild_us=4664.285 instance_edit_us=0.379 synthetic_rms_position_error=0.000 gpu_fps=NOT_MEASURED physical_quality=NOT_MEASURED",
+    "checks=34 repeats=20 patch_fraction=5.000% triangles=81920 pattern_resident_bytes=313240 full_geometry_bytes=6225920 memory_reduction_percent=94.969 rebuild_us=4307.569 instance_edit_us=0.308 synthetic_rms_position_error=0.000 gpu_fps=NOT_MEASURED physical_quality=NOT_MEASURED",
+    "checks=34 repeats=20 patch_fraction=5.000% triangles=81920 pattern_resident_bytes=313216 full_geometry_bytes=6225920 memory_reduction_percent=94.969 rebuild_us=3101.845 instance_edit_us=0.366 synthetic_rms_position_error=0.000 gpu_fps=NOT_MEASURED physical_quality=NOT_MEASURED",
+    "checks=34 repeats=20 patch_fraction=5.000% triangles=81920 pattern_resident_bytes=313240 full_geometry_bytes=6225920 memory_reduction_percent=94.969 rebuild_us=3146.645 instance_edit_us=0.372 synthetic_rms_position_error=0.000 gpu_fps=NOT_MEASURED physical_quality=NOT_MEASURED"
+  ],
+  "site_test_summary": [
+    "\u2139 tests 66",
+    "\u2139 suites 0",
+    "\u2139 pass 66",
+    "\u2139 fail 0",
+    "\u2139 cancelled 0",
+    "\u2139 skipped 0",
+    "\u2139 todo 0",
+    "\u2139 duration_ms 4380.099395"
+  ]
+}
