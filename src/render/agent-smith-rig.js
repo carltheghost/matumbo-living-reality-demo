@@ -39,10 +39,19 @@ const EYE_WHITE = '#f2ede4';
 const PUPIL = '#14100c';
 const MOUTH = '#40251a';
 
-export function buildAgentSmithRig(THREE, { seed = 0 } = {}) {
+export function buildAgentSmithRig(THREE, { seed = 0, reusePatterns = false } = {}) {
   if (!THREE) throw new Error('buildAgentSmithRig needs THREE');
-  const disposables = [];
-  const track = (d) => { disposables.push(d); return d; };
+  const disposables = new Set();
+  const track = (d) => { disposables.add(d); return d; };
+  // Each bilateral part retains its own Mesh, transform, joint and pick ID.
+  // Only the immutable, identical local geometry is shared within this rig.
+  // Unique features (skull, nose, smile, hair) are never approximated.
+  // The full allocation path remains available for matched A/B measurements.
+  const pattern = (make) => {
+    if (!reusePatterns) return make;
+    let geometry;
+    return () => (geometry ??= make());
+  };
 
   const group = new THREE.Group();
   group.name = 'Agent Smith';
@@ -107,8 +116,9 @@ export function buildAgentSmithRig(THREE, { seed = 0 } = {}) {
     const shirtPanel = mesh(new THREE.BoxGeometry(0.15, 0.40, 0.02), shirtMat, spine, 'greet');
     shirtPanel.position.set(0, 0.32, 0.138);
     // Lapels.
+    const lapelShape = pattern(() => new THREE.BoxGeometry(0.085, 0.34, 0.018));
     for (const side of [-1, 1]) {
-      const lapel = mesh(new THREE.BoxGeometry(0.085, 0.34, 0.018), suitMat, spine, 'torso');
+      const lapel = mesh(lapelShape(), suitMat, spine, 'torso');
       lapel.position.set(side * 0.108, 0.36, 0.152);
       lapel.rotation.z = -side * 0.30;
       lapel.rotation.y = side * 0.18;
@@ -153,19 +163,23 @@ export function buildAgentSmithRig(THREE, { seed = 0 } = {}) {
     );
     hairCap.position.set(0, 0.048, -0.014);
     hairCap.scale.set(0.99, 1.03, 0.96);
+    const earShape = pattern(() => new THREE.SphereGeometry(0.032, 12, 10));
+    const whiteShape = pattern(() => new THREE.SphereGeometry(0.033, 14, 10));
+    const pupilShape = pattern(() => new THREE.SphereGeometry(0.0135, 10, 8));
+    const browShape = pattern(() => new THREE.BoxGeometry(0.058, 0.013, 0.018));
     for (const side of [-1, 1]) {
-      const ear = mesh(new THREE.SphereGeometry(0.032, 12, 10), skinMat, head, 'head');
+      const ear = mesh(earShape(), skinMat, head, 'head');
       ear.position.set(side * 0.168, -0.01, 0.005);
       // Eyes: warm white with dark pupils, per the reference's friendly read.
-      const white = mesh(new THREE.SphereGeometry(0.033, 14, 10), eyeWhiteMat, head, 'head');
+      const white = mesh(whiteShape(), eyeWhiteMat, head, 'head');
       white.position.set(side * 0.066, 0.020, 0.150);
       white.scale.set(1, 1.2, 0.6);
       white.userData.baseScaleY = 1.2;
       blinkers.push(white);
-      const pupil = mesh(new THREE.SphereGeometry(0.0135, 10, 8), pupilMat, head, 'head');
+      const pupil = mesh(pupilShape(), pupilMat, head, 'head');
       pupil.position.set(side * 0.066, 0.020, 0.168);
       // Brows.
-      const brow = mesh(new THREE.BoxGeometry(0.058, 0.013, 0.018), hairMat, head, 'head');
+      const brow = mesh(browShape(), hairMat, head, 'head');
       brow.position.set(side * 0.066, 0.082, 0.158);
       brow.rotation.z = -side * 0.09;
     }
@@ -182,47 +196,56 @@ export function buildAgentSmithRig(THREE, { seed = 0 } = {}) {
   }
 
   // ---- arms: brown sleeves, skin hands ----
+  const shoulderShape = pattern(() => new THREE.SphereGeometry(0.085, 14, 10));
+  const sleeveShape = pattern(() => new THREE.CapsuleGeometry(0.062, 0.20, 6, 12));
+  const forearmShape = pattern(() => new THREE.CapsuleGeometry(0.055, 0.18, 6, 12));
+  const cuffShape = pattern(() => new THREE.CylinderGeometry(0.06, 0.062, 0.05, 14));
+  const palmShape = pattern(() => new THREE.SphereGeometry(0.058, 14, 10));
+  const thumbShape = pattern(() => new THREE.CapsuleGeometry(0.016, 0.045, 4, 8));
   for (const side of [-1, 1]) {
     const name = side < 0 ? 'left' : 'right';
     const arm = joint(name + 'Arm', spine, side * 0.245, 0.47, 0);
     arm.rotation.z = side * 0.10;
     {
-      const shoulder = mesh(new THREE.SphereGeometry(0.085, 14, 10), suitMat, arm);
+      const shoulder = mesh(shoulderShape(), suitMat, arm);
       shoulder.position.set(0, -0.02, 0);
       shoulder.scale.set(1.1, 0.9, 1);
-      const sleeve = mesh(new THREE.CapsuleGeometry(0.062, 0.20, 6, 12), suitMat, arm);
+      const sleeve = mesh(sleeveShape(), suitMat, arm);
       sleeve.position.set(0, -0.16, 0);
     }
     const elbow = joint(name + 'Elbow', arm, 0, -0.31, 0);
     elbow.rotation.x = -0.06;
     {
-      const forearm = mesh(new THREE.CapsuleGeometry(0.055, 0.18, 6, 12), suitMat, elbow);
+      const forearm = mesh(forearmShape(), suitMat, elbow);
       forearm.position.set(0, -0.13, 0);
-      const cuff = mesh(new THREE.CylinderGeometry(0.06, 0.062, 0.05, 14), shirtMat, elbow);
+      const cuff = mesh(cuffShape(), shirtMat, elbow);
       cuff.position.set(0, -0.26, 0);
     }
     const hand = joint(name + 'Hand', elbow, 0, -0.30, 0);
     {
-      const palm = mesh(new THREE.SphereGeometry(0.058, 14, 10), skinMat, hand);
+      const palm = mesh(palmShape(), skinMat, hand);
       palm.position.set(0, -0.07, 0);
       palm.scale.set(0.92, 1.3, 0.92);
-      const thumb = mesh(new THREE.CapsuleGeometry(0.016, 0.045, 4, 8), skinMat, hand);
+      const thumb = mesh(thumbShape(), skinMat, hand);
       thumb.position.set(side * 0.05, -0.05, 0.02);
       thumb.rotation.z = -side * 0.5;
     }
   }
 
   // ---- legs: brown trousers, black dress shoes, dangling (he floats) ----
+  const thighShape = pattern(() => new THREE.CapsuleGeometry(0.078, 0.30, 6, 12));
+  const shoeShape = pattern(() => new THREE.SphereGeometry(0.085, 16, 12));
+  const toeShape = pattern(() => new THREE.SphereGeometry(0.05, 12, 10));
   for (const side of [-1, 1]) {
     const name = side < 0 ? 'left' : 'right';
     const leg = joint(name + 'Leg', root, side * 0.105, -0.04, 0);
     {
-      const thigh = mesh(new THREE.CapsuleGeometry(0.078, 0.30, 6, 12), trouserMat, leg);
+      const thigh = mesh(thighShape(), trouserMat, leg);
       thigh.position.set(0, -0.20, 0);
-      const shoe = mesh(new THREE.SphereGeometry(0.085, 16, 12), shoeMat, leg);
+      const shoe = mesh(shoeShape(), shoeMat, leg);
       shoe.position.set(0, -0.52, 0.045);
       shoe.scale.set(0.95, 0.62, 1.55);
-      const toeCap = mesh(new THREE.SphereGeometry(0.05, 12, 10), shoeMat, leg);
+      const toeCap = mesh(toeShape(), shoeMat, leg);
       toeCap.position.set(0, -0.545, 0.14);
       toeCap.scale.set(0.9, 0.55, 0.9);
     }
@@ -244,6 +267,6 @@ export function buildAgentSmithRig(THREE, { seed = 0 } = {}) {
     baseHeight: AGENT_SMITH_BASE_HEIGHT,
     seed,
     displayName: AGENT_SMITH_DISPLAY_NAME,
-    dispose() { for (const d of disposables) { try { d.dispose?.(); } catch { /* noop */ } } },
+    dispose() { for (const d of disposables) { try { d.dispose?.(); } catch { /* noop */ } } disposables.clear(); },
   });
 }
